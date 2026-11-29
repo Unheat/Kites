@@ -1,7 +1,7 @@
 /**
  * Cloudflare Workers AI Native Binding Adapter
  *
- * Invokes native @cf/meta/llama-3.2-1b-instruct via env.AI.
+ * Invokes the route's Workers AI model (currently @cf/ibm-granite/granite-4.0-h-micro) via env.AI.
  * Guarantees in-flight concurrency lease retention across timeout races to prevent unbounded background overlap.
  * Compliant with ES2022 (no findLast), validates string responses, and forwards temperature.
  */
@@ -110,11 +110,12 @@ export async function executeWorkersAI(
 
       const outputPlan = resolveOutputPlan(route, request);
       if (outputPlan.kind === 'json-schema') {
-        // WORKAROUND NOTE: @cf/meta/llama-3.2-1b-instruct answers HTTP 500 to a probing request
-        // that carries `response_format.type = 'json_schema'` in BOTH shapes tried so far: this
-        // bare `json_schema: <schema>` form and OpenAI's `{name, strict, schema}` envelope.
-        // `json_object` works. No route may declare the json-schema capability for Cloudflare
-        // Workers AI until one of these shapes is verified against the live binding.
+        // WORKAROUND NOTE: Workers AI answered HTTP 500 to a probing request that carries
+        // `response_format.type = 'json_schema'` in BOTH shapes tried on the retired
+        // @cf/meta/llama-3.2-1b-instruct: this bare `json_schema: <schema>` form and OpenAI's
+        // `{name, strict, schema}` envelope. `json_object` worked there. Schema behaviour on
+        // @cf/ibm-granite/granite-4.0-h-micro is unverified. No route may declare the json-schema
+        // capability for Cloudflare Workers AI until a shape is verified against the live binding.
         runOptions.response_format = {
           type: 'json_schema',
           json_schema: outputPlan.schema,
@@ -187,7 +188,12 @@ export async function executeWorkersAI(
     return {
       success: false,
       statusCode: isTimeout ? 408 : 500,
-      error: isTimeout ? `Workers AI timeout after ${timeoutMs}ms` : 'Workers AI execution failure',
+      // Keep the binding's own message: it separates a retired model (HTTP 410, error 5028) from
+      // capacity, which a bare 500 cannot. Surfaces only in server-side logs and the health
+      // handler's console.error, never in the HTTP report.
+      error: isTimeout
+        ? `Workers AI timeout after ${timeoutMs}ms`
+        : `Workers AI execution failure${err?.message ? `: ${String(err.message).slice(0, 200)}` : ''}`,
     };
   } finally {
     if (timer) clearTimeout(timer);

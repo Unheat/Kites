@@ -137,10 +137,11 @@ export function resolveProbeMode(route: ProviderRouteConfig): ProbeMode {
 /**
  * Map an upstream HTTP status onto a credential verdict.
  *
- * 401/403 mean the credential itself is rejected (revoked, rotated, wrong project).
- * 429 means the credential is valid but the account is throttled — a healthy key.
- * 400/404/422 mean the provider authenticated the key and then rejected the request shape,
- * which is a catalog/model problem rather than a credential problem.
+   * 401/403 mean the credential itself is rejected (revoked, rotated, wrong project).
+   * 429 means the credential is valid but the account is throttled — a healthy key.
+   * 400/404/410/422 mean the provider authenticated the key and then rejected the request shape
+   * or the model (410 is Cloudflare's "model retired" answer, error 5028) — a catalog/model
+   * problem rather than a credential or capacity problem.
  *
  * @param statusCode - Upstream HTTP status, or null when the call never completed.
  * @returns Verdict describing credential health rather than request success.
@@ -151,7 +152,7 @@ export function classifyVerdict(statusCode: number | null): KeyVerdict {
   if (statusCode === 401 || statusCode === 403) return 'invalid_key';
   if (statusCode === 429) return 'rate_limited';
   if (statusCode === 402) return 'budget_exhausted';
-  if (statusCode === 400 || statusCode === 404 || statusCode === 422) return 'request_rejected';
+  if (statusCode === 400 || statusCode === 404 || statusCode === 410 || statusCode === 422) return 'request_rejected';
   return 'upstream_error';
 }
 

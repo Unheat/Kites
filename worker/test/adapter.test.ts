@@ -259,13 +259,13 @@ describe('OpenAI-Compatible Adapter Unit Tests', () => {
 
 describe('Workers AI Adapter Concurrency and Lease Tests', () => {
   const cfRoute: ProviderRouteConfig = {
-    id: 'cf-llama-3.2-1b',
-    name: 'CF Llama 1B',
+    id: 'cf-granite-4-micro',
+    name: 'CF Granite 4.0 Micro',
     enabled: true,
-    priority: 9,
+    priority: 8,
     qualityTier: 'emergency',
     type: 'workers-ai',
-    modelName: '@cf/meta/llama-3.2-1b-instruct',
+    modelName: '@cf/ibm-granite/granite-4.0-h-micro',
     defaultTimeoutMs: 3000,
     outputCapability: 'prompt-only',
     verificationEvidence: 'documented',

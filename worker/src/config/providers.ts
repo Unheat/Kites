@@ -275,22 +275,27 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
   },
 
   // 8. Cloudflare Native Workers AI (Emergency last fallback, lowest token cost against 10k daily neurons guard)
-  // Live probe 2026-11: `json_object` returns a usable keyed translation, while
-  // `response_format.type = 'json_schema'` answers HTTP 500 in both envelope shapes tried, so this
-  // route declares json-object. Declaring json-schema here silently killed the route in
-  // production, because the Durable Object always attaches a schema to its request.
+  // The original emergency model `@cf/meta/llama-3.2-1b-instruct` was retired by Cloudflare on
+  // 2026-11-20 (changelog "Planned model deprecations"; retired models answer 410/5028). Granite
+  // 4.0 Micro is the cheapest surviving catalog model ($0.017/$0.11 per M tokens in/out vs the 1B
+  // Llama's $0.027/$0.201), which keeps the low-cost emergency intent. JSON Mode on granite is NOT
+  // yet probed live; until a health run proves it, the keyed-JSON contract here is unverified.
+  // Historical probe note (on the retired 1B): `response_format.type = 'json_schema'` answered
+  // HTTP 500 in both envelope shapes tried, while `json_object` returned usable keyed JSON — so
+  // declaring json-schema on a Workers AI route stays forbidden until verified against the live
+  // binding for the serving model.
   {
-    id: 'cf-llama-3.2-1b',
-    name: 'Cloudflare Workers AI Llama 3.2 1B',
+    id: 'cf-granite-4-micro',
+    name: 'Cloudflare Granite 4.0 Micro',
     enabled: true,
     priority: 8,
     qualityTier: 'emergency',
     type: 'workers-ai',
-    modelName: '@cf/meta/llama-3.2-1b-instruct',
+    modelName: '@cf/ibm-granite/granite-4.0-h-micro',
     rpdLimit: 4500,
     maxInflight: 2,
     defaultTimeoutMs: 3000,
     outputCapability: 'json-object',
-    verificationEvidence: 'documented',
+    verificationEvidence: 'unknown',
   },
 ];
