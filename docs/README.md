@@ -38,6 +38,7 @@ Read in this order:
 | --- | --- |
 | [Overview](architecture/overview.md) | Six-part runtime topology, security and privacy boundaries |
 | [Pipeline](architecture/pipeline.md) | Numbered pipeline stages, algorithms, thresholds, known limits |
+| [Translation waterfall](architecture/translation-waterfall.md) | Engine selection, WebLLM request path, `auto` source resolution, target-language oracle |
 | [Page text pipeline](architecture/page-text-pipeline.md) | Contract-level index of OCR → balloon ownership → merge → region units |
 | [Typesetting pipeline contract](architecture/typesetting-pipeline-contract.md) | Route ownership, donor mapping, parity limits, evidence requirements |
 | [Contour canvas renderer](architecture/cotrans-default-renderer.md) | Font resolution, measurement, draw order, placement |

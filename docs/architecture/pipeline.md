@@ -222,6 +222,10 @@ Historical delimiter tagging (`⟦0⟧ dialogue ⟦1⟧`) suffered from model de
 If the primary translation engine fails (rate limit, out of memory, network drop), Kites automatically falls back through the user's configured chain:
 $$\text{WebLLM} \longrightarrow \text{Cloudflare Shared Pool} \longrightarrow \text{Google Translate} \longrightarrow \text{Custom API}$$
 
+The full request path through that waterfall — engine selection, WebLLM initialization and per-chunk
+inference, recovery, the echo guard, `auto` source resolution and the target-language oracle — is
+traced in [translation-waterfall.md](translation-waterfall.md).
+
 ---
 
 ### Stage 5: Bubble Container Extraction & Layout Resolution
