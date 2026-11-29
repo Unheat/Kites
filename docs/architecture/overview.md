@@ -46,7 +46,7 @@ graph TB
     subgraph CloudflareBackend["5. Cloudflare Worker Backend (Optional)"]
         WorkerRouter["API Gateway Router<br/>(api.12094852.xyz)"]
         WorkerDO["Durable Object (SQLite)<br/>Quota & Rate Limiting"]
-        ProviderPool["AI Provider Pool<br/>(Groq / Mistral / Google / CF)"]
+        ProviderPool["AI Provider Pool<br/>(Groq / Typhoon / Google / CF)"]
     end
 
     subgraph DesktopUI["6. Extension UI & Dashboard"]
@@ -141,7 +141,7 @@ graph TB
 - **API Gateway (`api.12094852.xyz`):** An edge-hosted translation proxy enabling shared community AI access without requiring users to purchase API keys.
 - **Durable Objects with SQLite:** Enforces per-Google-account allowances (`MAX_USER_QUOTA = 100`, `MAX_USER_DAILY_ATTEMPTS = 250`), a conservative global daily cap of 10,000 attempts, and sliding-window rate limits. Read the live values from `worker/src/durable/quotaService.ts` and `worker/src/security/rate-limiter.ts`; deployment state must be verified separately.
 - **Resilient Multi-Provider Waterfall:**
-  $$\text{Groq} \longrightarrow \text{Mistral} \longrightarrow \text{Google AI Studio} \longrightarrow \text{Cloudflare Workers AI}$$
+  $$\text{Groq} \longrightarrow \text{Typhoon} \longrightarrow \text{Google AI Studio} \longrightarrow \text{OpenRouter Free} \longrightarrow \text{Cloudflare Workers AI}$$
   If one provider experiences downtime or rate limits (HTTP 429), the Worker automatically cascades to the next provider within milliseconds.
 
 👉 *Detailed guide: [`docs/architecture/backend-worker.md`](backend-worker.md)*

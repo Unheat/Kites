@@ -326,7 +326,7 @@ export async function handleProviderHealth(
     return jsonResponse({ error: { message: 'Unauthorized', code: 'invalid_token' } }, 401, headers);
   }
 
-  // Optional single-route targeting: `?route=mistral-3b` spends exactly one upstream call, which
+  // Optional single-route targeting: `?route=typhoon-30b-a3b` spends exactly one upstream call, which
   // is what you want when checking one suspect route without touching every other provider.
   const requestedRoute = new URL(request.url).searchParams.get('route');
   const selected = requestedRoute

@@ -18,7 +18,6 @@ function makeEnv(overrides: Record<string, unknown> = {}): any {
     GROQ_API_KEY: 'test-key',
     GEMINI_API_KEY: 'test-key',
     OPENROUTER_API_KEY: 'test-key',
-    MISTRAL_API_KEY: 'test-key',
     TYPHOON_API_KEY: 'test-key',
     ...overrides,
   };
@@ -33,7 +32,7 @@ function makeEnv(overrides: Record<string, unknown> = {}): any {
  *
  * @param token - Value sent in x-provider-health-token, or null to omit it.
  * @param ip - Client IP placed in cf-connecting-ip.
- * @param query - Optional query string, e.g. `?route=mistral-3b`.
+ * @param query - Optional query string, e.g. `?route=typhoon-30b-a3b`.
  * @returns Incoming Request for the handler.
  */
 function makeRequest(token: string | null, ip = '203.0.113.10', query = ''): Request {
@@ -185,7 +184,7 @@ describe('provider health verdicts', () => {
       );
     }) as unknown as typeof fetch);
 
-    await handleProviderHealth(makeRequest('diag-token', '203.0.113.44', '?route=mistral-3b'), makeEnv(), 'req-budget', {});
+    await handleProviderHealth(makeRequest('diag-token', '203.0.113.44', '?route=typhoon-30b-a3b'), makeEnv(), 'req-budget', {});
 
     expect(sentMaxTokens).toBeGreaterThanOrEqual(512);
   });
@@ -205,7 +204,7 @@ describe('provider health verdicts', () => {
     }) as unknown as typeof fetch);
 
     const body = await (
-      await handleProviderHealth(makeRequest('diag-token', '203.0.113.40', '?route=mistral-3b'), makeEnv(), 'req-retry', {})
+      await handleProviderHealth(makeRequest('diag-token', '203.0.113.40', '?route=typhoon-30b-a3b'), makeEnv(), 'req-retry', {})
     ).json() as any;
 
     expect(body.results[0].verdict).toBe('ok');
@@ -221,13 +220,13 @@ describe('provider health verdicts', () => {
       { status: 200 }
     )));
 
-    const request = new Request('https://example.test/internal/provider-health?route=mistral-3b', {
+    const request = new Request('https://example.test/internal/provider-health?route=typhoon-30b-a3b', {
       headers: { 'x-provider-health-token': 'diag-token', 'cf-connecting-ip': '203.0.113.14' },
     });
     const body = await (await handleProviderHealth(request, makeEnv(), 'req-one', {})).json() as any;
 
     expect(body.results).toHaveLength(1);
-    expect(body.results[0].id).toBe('mistral-3b');
+    expect(body.results[0].id).toBe('typhoon-30b-a3b');
   });
 
   it('keeps the first attempt evidence when the retry fails at the transport level', async () => {
@@ -246,7 +245,7 @@ describe('provider health verdicts', () => {
     }) as unknown as typeof fetch);
 
     const body = await (
-      await handleProviderHealth(makeRequest('diag-token', '203.0.113.41', '?route=mistral-3b'), makeEnv(), 'req-retry-fail', {})
+      await handleProviderHealth(makeRequest('diag-token', '203.0.113.41', '?route=typhoon-30b-a3b'), makeEnv(), 'req-retry-fail', {})
     ).json() as any;
 
     expect(body.results[0].verdict).toBe('invalid_output');
@@ -269,7 +268,7 @@ describe('provider health verdicts', () => {
     let limited: Response | null = null;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const response = await handleProviderHealth(
-        makeRequest('diag-token', '203.0.113.99', '?route=mistral-3b'),
+        makeRequest('diag-token', '203.0.113.99', '?route=typhoon-30b-a3b'),
         makeEnv(),
         `req-burst-${attempt}`,
         {}

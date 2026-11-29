@@ -80,7 +80,6 @@ npx wrangler secret put JWT_SALT
 npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put GROQ_API_KEY
-npx wrangler secret put MISTRAL_API_KEY
 npx wrangler secret put TYPHOON_API_KEY
 
 # Enables the live credential health probe (route answers 404 while unset)

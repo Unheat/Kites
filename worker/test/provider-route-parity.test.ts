@@ -78,12 +78,13 @@ describe('real provider catalog request parity', () => {
     expect(body.reasoning_format).toBeUndefined();
   });
 
-  it('adds no reasoning or routing parameters to a plain route', async () => {
-    const body = await payloadFor('mistral-3b');
+  it('adds no reasoning or routing parameters to a plain prompt-only route', async () => {
+    const body = await payloadFor('typhoon-30b-a3b');
     expect(body.include_reasoning).toBeUndefined();
     expect(body.reasoning_effort).toBeUndefined();
     expect(body.reasoning_format).toBeUndefined();
     expect(body.provider).toBeUndefined();
-    expect(body.response_format.type).toBe('json_object');
+    // prompt-only strips response_format entirely, even when the inbound request carries one
+    expect(body.response_format).toBeUndefined();
   });
 });

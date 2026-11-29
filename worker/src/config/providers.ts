@@ -274,26 +274,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'probed',
   },
 
-  // 8. Mistral AI (free Experiment plan: 1 req/s, 500K tokens/minute; live probe ok)
-  {
-    id: 'mistral-3b',
-    name: 'Mistral Ministral 3B',
-    enabled: true,
-    priority: 8,
-    qualityTier: 'medium',
-    type: 'openai-compatible',
-    baseUrl: 'https://api.mistral.ai/v1',
-    modelName: 'ministral-3b-2512',
-    apiKeyEnvVar: 'MISTRAL_API_KEY',
-    rpsLimit: 1,
-    tpmLimit: 500000,
-    maxInflight: 2,
-    defaultTimeoutMs: 3500,
-    outputCapability: 'json-object',
-    verificationEvidence: 'documented',
-  },
-
-  // 9. Cloudflare Native Workers AI (Emergency last fallback, lowest token cost against 10k daily neurons guard)
+  // 8. Cloudflare Native Workers AI (Emergency last fallback, lowest token cost against 10k daily neurons guard)
   // Live probe 2026-11: `json_object` returns a usable keyed translation, while
   // `response_format.type = 'json_schema'` answers HTTP 500 in both envelope shapes tried, so this
   // route declares json-object. Declaring json-schema here silently killed the route in
@@ -302,7 +283,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     id: 'cf-llama-3.2-1b',
     name: 'Cloudflare Workers AI Llama 3.2 1B',
     enabled: true,
-    priority: 9,
+    priority: 8,
     qualityTier: 'emergency',
     type: 'workers-ai',
     modelName: '@cf/meta/llama-3.2-1b-instruct',

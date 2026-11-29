@@ -1,7 +1,7 @@
 /**
  * Generic OpenAI-Compatible Adapter
  *
- * Used for Groq, OpenRouter, Mistral, and standard OpenAI-compatible endpoints.
+ * Used for Groq, OpenRouter, Typhoon, and standard OpenAI-compatible endpoints.
  * Enforces route-specific structured output formatting, Groq reasoning controls,
  * OpenRouter strict feature-routing flags, 64KB response body bounds, and explicit refusal checks.
  */
