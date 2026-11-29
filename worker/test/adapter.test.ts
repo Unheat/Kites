@@ -385,4 +385,29 @@ describe('Workers AI Adapter Concurrency and Lease Tests', () => {
     });
     expect(res.data?.choices[0].message.content).toBe('{"b0":"Translated Object"}');
   });
+
+  it('parses the OpenAI-compatible chat.completion envelope current Workers AI models return', async () => {
+    // Verified live 2026-11-29 on @cf/ibm-granite/granite-4.0-h-micro: the binding returns a full
+    // chat.completion instead of the legacy `{response}` field. Without this branch every
+    // current-model request answered 502 "non-string and non-object response payload".
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        id: 'chatcmpl-probe',
+        object: 'chat.completion',
+        created: 1795984210,
+        model: '@cf/ibm-granite/granite-4.0-h-micro',
+        choices: [
+          { index: 0, message: { role: 'assistant', content: '{"b0":"Hello."}' }, finish_reason: 'stop' },
+        ],
+        usage: { prompt_tokens: 57, completion_tokens: 20, total_tokens: 77 },
+      }),
+    };
+
+    const res = await executeWorkersAI(cfRoute, sampleRequest, mockAi, 2000);
+    expect(res.success).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(res.data?.choices[0].message.content).toBe('{"b0":"Hello."}');
+    expect(res.data?.choices[0].finish_reason).toBe('stop');
+    expect(res.data?.usage?.total_tokens).toBe(77);
+  });
 });

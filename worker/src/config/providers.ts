@@ -278,13 +278,16 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
   // The original emergency model `@cf/meta/llama-3.2-1b-instruct` was retired by Cloudflare on
   // 2026-11-20 (changelog "Planned model deprecations"; retired models answer 410/5028). Granite
   // 4.0 Micro is the cheapest surviving catalog model ($0.017/$0.11 per M tokens in/out vs the 1B
-  // Llama's $0.027/$0.201), which keeps the low-cost emergency intent.
-  // Live probe 2026-11-29: with `response_format: {type:'json_object'}` granite answered 502 via
-  // the binding, and it is absent from the JSON Mode supported-models page, so this route is
-  // prompt-only: keys are prompt-enforced and validated after the fact. Keep the historical note:
-  // on the retired 1B, `response_format.type = 'json_schema'` answered HTTP 500 in both envelope
-  // shapes tried while `json_object` worked — never declare json-schema on a Workers AI route
-  // until verified against the live binding for the serving model.
+  // Llama's $0.027/$0.201; measured 0.29 neurons/request, ≈1300/day at the rpd guard), which
+  // keeps the low-cost emergency intent.
+  // Probe 2026-11-29 (direct via the AI binding): the first deploys answered 502 because current
+  // Workers AI chat models return an OpenAI-compatible chat.completion envelope instead of the
+  // legacy `{response}` field — not because of the output mode. granite accepts
+  // `response_format: {type:'json_object'}` and answers clean keyed JSON with finish stop in
+  // every mode tried, so this route declares json-object. Keep the historical note: on the
+  // retired 1B, `response_format.type = 'json_schema'` answered HTTP 500 in both envelope shapes
+  // tried — never declare json-schema on a Workers AI route until verified against the live
+  // binding for the serving model.
   {
     id: 'cf-granite-4-micro',
     name: 'Cloudflare Granite 4.0 Micro',
@@ -296,7 +299,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     rpdLimit: 4500,
     maxInflight: 2,
     defaultTimeoutMs: 3000,
-    outputCapability: 'prompt-only',
-    verificationEvidence: 'unknown',
+    outputCapability: 'json-object',
+    verificationEvidence: 'probed',
   },
 ];

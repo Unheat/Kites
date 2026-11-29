@@ -137,13 +137,19 @@ export async function executeWorkersAI(
       timeoutPromise,
     ]);
 
-    // Validate response payload type: accepts string or parsed JSON object from Workers AI JSON Mode
-    const rawResponse = aiResult?.response;
+    // Two live envelopes: legacy models answered `{response: string | object, usage}`; the current
+    // Workers AI chat models (verified 2026-11-29 on granite-4.0-h-micro) answer an
+    // OpenAI-compatible chat.completion with `choices[0].message.content`. Accept both, because
+    // Cloudflare swapped the shape without a version boundary.
+    const legacyResponse = aiResult?.response;
+    const chatChoice = aiResult?.choices?.[0];
     let contentString: string;
-    if (typeof rawResponse === 'string') {
-      contentString = rawResponse;
-    } else if (rawResponse !== null && typeof rawResponse === 'object') {
-      contentString = JSON.stringify(rawResponse);
+    if (typeof legacyResponse === 'string') {
+      contentString = legacyResponse;
+    } else if (legacyResponse !== null && typeof legacyResponse === 'object') {
+      contentString = JSON.stringify(legacyResponse);
+    } else if (typeof chatChoice?.message?.content === 'string') {
+      contentString = chatChoice.message.content;
     } else {
       return {
         success: false,
@@ -154,7 +160,7 @@ export async function executeWorkersAI(
 
     const promptTokens = aiResult?.usage?.prompt_tokens ?? Math.max(1, Math.ceil(userMsg.length / 4));
     const completionTokens = aiResult?.usage?.completion_tokens ?? Math.max(1, Math.ceil(contentString.length / 4));
-    const finishReason = aiResult?.finish_reason || 'stop';
+    const finishReason = chatChoice?.finish_reason ?? aiResult?.finish_reason ?? 'stop';
 
     const syntheticResponse: OpenAIChatResponse = {
       id: `cf-ai-${Date.now()}`,
