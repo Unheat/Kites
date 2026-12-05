@@ -1,10 +1,26 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, it } from 'vitest';
-import { act, createElement, useEffect, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { db } from '../../db';
-import { addJobsToProject, createProject, removeJobsFromProject } from './projectStore';
-import { useProjectLibraryRevision } from './libraryRevision';
+import {
+  addJobsToProject,
+  createProject,
+  deleteProject,
+  removeJobsFromProject,
+  renameProject,
+  reorderProjectPages,
+  setProjectCover,
+} from './projectStore';
+import { getProjectLibraryRevision } from './libraryRevision';
+import { ProjectsDashboard } from '../projects/ProjectsDashboard';
+import { PageRail } from '../projects/PageRail';
+
+// Thumbnail compositing needs a real canvas. These tests assert which rows a view re-reads,
+// not how it paints them.
+vi.mock('../canvas/thumbnailRenderer', () => ({
+  getTranslatedPageThumbnailUrl: async () => null,
+}));
 
 /** Fixed epoch used by the fixtures so ordering assertions stay deterministic. */
 const NOW = 1729800000000;
@@ -24,15 +40,15 @@ async function clearDatabase(): Promise<void> {
 }
 
 /**
- * Polls the rendered text until it matches, flushing React work between polls.
+ * Polls the rendered text until it contains the expected fragment, flushing React work between polls.
  *
  * @param container - Mounted DOM node to inspect.
- * @param expected - Exact text content the view must reach.
- * @returns Resolves when the text matches.
+ * @param expected - Text fragment the view must reach.
+ * @returns Resolves when the text appears.
  */
 async function waitForText(container: HTMLElement, expected: string): Promise<void> {
   const deadline = Date.now() + 2000;
-  while (container.textContent !== expected) {
+  while (!container.textContent?.includes(expected)) {
     if (Date.now() > deadline) {
       throw new Error(`Timed out waiting for "${expected}"; view still shows "${container.textContent}"`);
     }
@@ -42,38 +58,21 @@ async function waitForText(container: HTMLElement, expected: string): Promise<vo
   }
 }
 
-/**
- * Minimal mounted project view: it snaps the project's page count from IndexedDB and re-reads
- * whenever the project library revision changes. This is the exact read/dependency shape used by
- * ProjectCard and PageRail, so it fails the same way they do when nothing invalidates the snapshot.
- *
- * @param props - Target project ID.
- * @returns Rendered page-count text.
- */
-function PageCountProbe({ projectId }: { projectId: number }) {
-  const revision = useProjectLibraryRevision();
-  const [pageCount, setPageCount] = useState<number | null>(null);
-
-  useEffect(() => {
-    let isCancelled = false;
-    void db.translationJobs
-      .where('folderId')
-      .equals(projectId)
-      .count()
-      .then((count) => {
-        if (!isCancelled) setPageCount(count);
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [projectId, revision]);
-
-  return createElement('span', null, pageCount === null ? 'loading' : String(pageCount));
-}
-
 describe('project library revision', () => {
   let container: HTMLDivElement;
   let root: Root;
+
+  /**
+   * Mounts a React element into the shared container.
+   *
+   * @param element - Element to render.
+   * @returns Resolves after React flushed the initial render and its effects.
+   */
+  const render = async (element: ReactElement): Promise<void> => {
+    await act(async () => {
+      root.render(element);
+    });
+  };
 
   beforeEach(async () => {
     await clearDatabase();
@@ -90,37 +89,77 @@ describe('project library revision', () => {
     await clearDatabase();
   });
 
-  it('re-reads a mounted project view after the library adds pages to it', async () => {
+  it('refreshes the projects dashboard after the library adds and removes pages', async () => {
     const projectId = await createProject('Chapter 1');
     const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
 
-    await act(async () => {
-      root.render(createElement(PageCountProbe, { projectId }));
-    });
-    await waitForText(container, '0');
+    await render(
+      createElement(ProjectsDashboard, {
+        onOpenProject: () => {},
+        onOpenAddFromLibrary: () => {},
+      })
+    );
+    await waitForText(container, '0 pages');
 
     // Exactly what AddFromLibraryModal runs when the user confirms "Add to Project".
     await act(async () => {
       await addJobsToProject(projectId, [jobId]);
     });
-
-    await waitForText(container, '1');
-  });
-
-  it('re-reads a mounted project view after pages leave the project', async () => {
-    const projectId = await createProject('Chapter 1');
-    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
-    await addJobsToProject(projectId, [jobId]);
-
-    await act(async () => {
-      root.render(createElement(PageCountProbe, { projectId }));
-    });
-    await waitForText(container, '1');
+    await waitForText(container, '1 page');
 
     await act(async () => {
       await removeJobsFromProject([jobId]);
     });
+    await waitForText(container, '0 pages');
+  });
 
-    await waitForText(container, '0');
+  it('refreshes the Studio page rail after the library adds pages', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+
+    await render(
+      createElement(PageRail, {
+        projectId,
+        onSelectPage: () => {},
+        onOpenAddFromLibrary: () => {},
+      })
+    );
+    await waitForText(container, 'Pages (0)');
+
+    await act(async () => {
+      await addJobsToProject(projectId, [jobId]);
+    });
+    await waitForText(container, 'Pages (1)');
+  });
+
+  it('notifies after every project store mutation', async () => {
+    let lastRevision = getProjectLibraryRevision();
+    const expectBump = (): void => {
+      const current = getProjectLibraryRevision();
+      expect(current).toBeGreaterThan(lastRevision);
+      lastRevision = current;
+    };
+
+    const projectId = await createProject('Chapter 1');
+    expectBump();
+
+    await renameProject(projectId, 'Chapter 1 Revised');
+    expectBump();
+
+    await setProjectCover(projectId, 7);
+    expectBump();
+
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [jobId]);
+    expectBump();
+
+    await reorderProjectPages(projectId, [jobId]);
+    expectBump();
+
+    await removeJobsFromProject([jobId]);
+    expectBump();
+
+    await deleteProject(projectId, false);
+    expectBump();
   });
 });
