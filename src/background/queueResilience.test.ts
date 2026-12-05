@@ -454,7 +454,10 @@ describe('queue capacity limit', () => {
     });
 
     // Try to queue a 3rd job
-    await queueTranslation('https://cdn.example.com/q3.webp', 1);
+    const admission = await queueTranslation('https://cdn.example.com/q3.webp', 1);
+
+    // The caller must be told the request was rejected, not acknowledged as queued.
+    expect(admission).toEqual({ status: 'rejected', reason: expect.stringContaining('full') });
 
     // 3rd job must not be added to the queue
     const count = await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/q3.webp').count();
@@ -469,5 +472,20 @@ describe('queue capacity limit', () => {
         error: expect.stringContaining('full'),
       },
     });
+  });
+
+  it('reports a duplicate in-flight request without adding another job row', async () => {
+    const existingId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/already-running.webp',
+      tabId: 1,
+    });
+
+    const admission = await queueTranslation('https://cdn.example.com/already-running.webp', 1);
+
+    expect(admission).toEqual({ status: 'duplicate' });
+    expect(await db.translationJobs.count()).toBe(1);
+    expect((await db.translationJobs.get(existingId))?.status).toBe('processing');
   });
 });
