@@ -48,7 +48,7 @@ import {
   createAutoTranslateRetryScheduler,
   shouldQueueAutoTranslateTarget,
 } from './autoTranslateState';
-import { isQueueFullError } from '../shared/translationErrors';
+import { formatCropTranslationError, isQueueFullError } from '../shared/translationErrors';
 
 // Minimum rendered dimensions prevent controls and thumbnails from entering the pipeline.
 const IMAGE_SCAN_DEBOUNCE_MS = 300;
@@ -1556,7 +1556,7 @@ function GlobalOverlay() {
       } catch (error) {
         console.error('[Content Script] Crop translation failed:', error);
         setCrops((prev) => prev.map((candidate) => candidate.id === id
-          ? { ...candidate, status: 'failed', error: error instanceof Error ? error.message : String(error) }
+          ? { ...candidate, status: 'failed', error: formatCropTranslationError(error instanceof Error ? error.message : String(error)) }
           : candidate));
       }
     });
@@ -1753,7 +1753,7 @@ function GlobalOverlay() {
         setCrops((prev) =>
           prev.map((c) =>
             c.id === requestId
-              ? { ...c, status: 'failed', error: error || 'Translation failed' }
+              ? { ...c, status: 'failed', error: formatCropTranslationError(error) }
               : c
           )
         );

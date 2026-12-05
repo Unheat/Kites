@@ -26,6 +26,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<ProjectFolder | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgressText, setExportProgressText] = useState('');
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [totalImages, setTotalImages] = useState(0);
@@ -85,6 +86,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   const handleBatchExport = async (format: BatchExportFormat) => {
     if (!selectedProjectId) return;
+    setExportError(null);
     setIsExporting(true);
     setExportProgressText('Preparing export bundle...');
     try {
@@ -94,7 +96,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       });
     } catch (err) {
       console.error('[Dashboard] Export failed:', err);
-      alert(err instanceof Error ? err.message : 'Export failed');
+      setExportError(err instanceof Error ? err.message : 'Export failed');
     } finally {
       setIsExporting(false);
       setExportProgressText('');
@@ -115,6 +117,23 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         onCreateNewProject={handleCreateProject}
         onBackToEditor={onBackToEditor}
       />
+
+      {exportError && (
+        <div
+          role="alert"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-950/90 px-3 py-2 text-xs text-red-100 shadow-xl"
+        >
+          <span>{exportError}</span>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="rounded p-0.5 text-red-200 hover:bg-red-900/60 hover:text-white cursor-pointer"
+            aria-label="Dismiss export error"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* Center Projects Grid */}
       <ProjectsGrid
