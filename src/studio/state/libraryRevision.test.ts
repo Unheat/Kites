@@ -2,8 +2,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { db } from '../../db';
-import { createProject } from './projectStore';
+import { db, deleteJobs } from '../../db';
+import { createProject, addJobsToProject } from './projectStore';
+import { uploadStudioPagesBatch } from '../../shared/studioUpload';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
 import { PageRail } from '../projects/PageRail';
 import { AddFromLibraryModal } from '../modals/AddFromLibraryModal';
@@ -100,6 +101,15 @@ describe('project library revision', () => {
   const detailsPane = (): Element | undefined =>
     Array.from(container.querySelectorAll('aside')).find((el) => el.textContent?.includes('Details'));
 
+  /**
+   * Reads the project card that renders the fixture project, so assertions target the card's own
+   * page count instead of any "N page" text elsewhere in the layout (e.g. the modal footer).
+   *
+   * @returns The card root, or undefined before the grid renders it.
+   */
+  const projectCard = (): Element | undefined =>
+    findElement(container, 'h3', 'Chapter 1')?.closest('.rounded-xl') ?? undefined;
+
   beforeEach(async () => {
     await clearDatabase();
     container = document.createElement('div');
@@ -147,8 +157,10 @@ describe('project library revision', () => {
     await click(findElement(container, 'span', `#${jobId}`));
     await click(findElement(container, 'button', 'Add to Project'));
 
-    await waitForText(container, '1 page');
-    await waitForText(detailsPane() ?? container, '1 page');
+    expect(projectCard()).toBeDefined();
+    await waitForText(projectCard()!, '1 page');
+    expect(projectCard()?.textContent).not.toContain('0 pages');
+    await waitForText(detailsPane()!, '1 page');
   });
 
   it('refreshes the Studio page rail after the library adds pages', async () => {
@@ -178,5 +190,50 @@ describe('project library revision', () => {
     await click(findElement(container, 'button', 'Add to Project'));
 
     await waitForText(container, 'Pages (1)');
+  });
+
+  it('refreshes the Studio page rail after an upload into the project', async () => {
+    const projectId = await createProject('Chapter 1');
+    vi.spyOn(chrome.runtime, 'sendMessage').mockResolvedValue({ status: 'queued' } as never);
+
+    await render(
+      createElement(PageRail, {
+        projectId,
+        onSelectPage: () => {},
+        onOpenAddFromLibrary: () => {},
+      })
+    );
+    await waitForText(container, 'Pages (0)');
+
+    await act(async () => {
+      await uploadStudioPagesBatch(
+        [new File(['page'], 'page.png', { type: 'image/png' })],
+        undefined,
+        { folderId: projectId }
+      );
+    });
+
+    await waitForText(container, 'Pages (1)');
+  });
+
+  it('refreshes the Studio page rail after a page is deleted', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [jobId]);
+
+    await render(
+      createElement(PageRail, {
+        projectId,
+        onSelectPage: () => {},
+        onOpenAddFromLibrary: () => {},
+      })
+    );
+    await waitForText(container, 'Pages (1)');
+
+    await act(async () => {
+      await deleteJobs([jobId]);
+    });
+
+    await waitForText(container, 'Pages (0)');
   });
 });
