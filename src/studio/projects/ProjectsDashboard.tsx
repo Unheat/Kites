@@ -51,6 +51,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   const handleCreateProject = async () => {
     const newId = await createProject();
+    // Select only once the list contains the new project, or the details pane renders a frame
+    // with no selection before its row exists.
+    await refreshProjects();
     setSelectedProjectId(newId);
   };
 

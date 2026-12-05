@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getProjectLibraryRevision, subscribeToProjectLibrary } from './libraryRevision';
+import { getProjectLibraryRevision, subscribeToProjectLibrary } from '../../shared/libraryRevision';
 
 /**
  * React binding for the project library revision.

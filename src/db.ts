@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { TypesetMode } from './shared/constants';
 import type { HistoryRetentionPeriod } from './shared/types';
 import { STORAGE_KEYS } from './shared/constants';
+import { notifyProjectLibraryChanged } from './shared/libraryRevision';
 
 // Retention presets use elapsed 24-hour days; a month is a fixed 30-day window.
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -166,6 +167,10 @@ export async function deleteJobs(jobIds: number[]): Promise<void> {
     await db.images.where('jobId').anyOf(jobIds).delete();
     await db.translationJobs.bulkDelete(jobIds);
   });
+
+  // Deletion removes the job from any project it belonged to, including during retention cleanup,
+  // which has no caller left to notify mounted project views.
+  notifyProjectLibraryChanged();
 }
 
 /**

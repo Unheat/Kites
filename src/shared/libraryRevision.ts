@@ -1,12 +1,8 @@
 /**
- * Monotonic revision of the project library: the project records and the pages that belong to them.
- *
- * IndexedDB stays the source of truth. Every view that shows project pages keeps a derived snapshot,
- * so a write must invalidate all of them; without it a page added from the library stays invisible
- * until the extension reloads and remounts every view.
- *
- * Deliberately React-free: the mutation side (`projectStore`, `App` composition root) notifies, and
- * only the view side subscribes through `useProjectLibraryRevision`.
+ * Monotonic revision of the project library: project records and the pages that belong to them.
+ * IndexedDB stays the source of truth and views hold derived snapshots, so every write path must
+ * invalidate them; otherwise a page added from the library stays invisible until the extension is
+ * reloaded. React-free: writers notify, only views subscribe (`useProjectLibraryRevision`).
  */
 let libraryRevision = 0;
 

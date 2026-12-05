@@ -28,7 +28,6 @@ import {
 } from './shared/studioUpload';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from './shared/constants';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
-import { notifyProjectLibraryChanged } from './studio/state/libraryRevision';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
 
 export type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -327,9 +326,6 @@ export default function App() {
         setActiveJobId(firstQueuedId);
       }
     } finally {
-      // The upload path writes folderId straight to IndexedDB, bypassing projectStore, so an open
-      // project view has to be told to re-read like it would be after any store mutation.
-      notifyProjectLibraryChanged();
       uploadInFlightRef.current = false;
       setIsUploading(false);
       setUploadProgress(null);
@@ -353,8 +349,6 @@ export default function App() {
   const handleDeleteJob = async (jobId: number, e: React.MouseEvent) => {
     e.stopPropagation();
     await deleteJobs([jobId]);
-    // Deleting a member page changes the project's page list outside projectStore as well.
-    notifyProjectLibraryChanged();
     await loadJobs();
     if (activeJobId === jobId) {
       setActiveJobId(null);

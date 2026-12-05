@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { notifyProjectLibraryChanged } from './libraryRevision';
 import {
   SUPPORTED_STUDIO_FILE_EXTENSIONS,
   SUPPORTED_STUDIO_MIME_TYPES,
@@ -78,6 +79,9 @@ async function uploadSinglePage(
     await db.images.add({ jobId: id as number, rawImageBlob: file });
     return id as number;
   });
+
+  // The page is committed and may already belong to a project, so mounted project views must re-read.
+  notifyProjectLibraryChanged();
 
   try {
     const response = await chrome.runtime.sendMessage({

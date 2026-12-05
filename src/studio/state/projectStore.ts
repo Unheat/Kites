@@ -1,5 +1,5 @@
 import { db, deleteJobs } from '../../db';
-import { notifyProjectLibraryChanged } from './libraryRevision';
+import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 
 /** Default fallback name for newly created manga projects. */
 export const DEFAULT_PROJECT_TITLE = 'Untitled Manga';
