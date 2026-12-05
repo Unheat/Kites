@@ -50,6 +50,9 @@ export interface ActiveDragState {
 /** Minimum allowable width and height for an interactive text block in pixels. */
 export const MIN_BLOCK_SIZE = 24;
 
+/** Coalesces page-rail refreshes so a batch of terminal events reloads the rail once. */
+const PAGE_RAIL_REFRESH_DEBOUNCE_MS = 300;
+
 /**
  * Computes bounded rectangle coordinates and dimensions based on handle movement.
  * (Preserved for backward-compatibility with testing and geometry utilities)
@@ -129,6 +132,27 @@ export default function App() {
   // Cache-freshness token for the Studio page rail: bumped when project membership or a
   // persisted page changes, so the rail re-reads rows instead of remounting the editor.
   const [pagesRevision, setPagesRevision] = useState(0);
+  const pagesRevisionTimerRef = useRef<number | null>(null);
+
+  /**
+   * Marks the Studio page rail stale after a trailing debounce.
+   *
+   * A 60-page batch emits one terminal event per page; refreshing on every event would
+   * re-query every project job and rebuild thumbnails 60 times.
+   */
+  const bumpPagesRevision = useCallback(() => {
+    if (pagesRevisionTimerRef.current !== null) return;
+    pagesRevisionTimerRef.current = window.setTimeout(() => {
+      pagesRevisionTimerRef.current = null;
+      setPagesRevision((revision) => revision + 1);
+    }, PAGE_RAIL_REFRESH_DEBOUNCE_MS);
+  }, []);
+
+  useEffect(() => () => {
+    if (pagesRevisionTimerRef.current !== null) {
+      window.clearTimeout(pagesRevisionTimerRef.current);
+    }
+  }, []);
 
   const handleOpenProject = async (projectId: number) => {
     setCurrentProjectId(projectId);
@@ -253,19 +277,19 @@ export default function App() {
     const handleRuntimeMessage = (message: any) => {
       if (message?.type === 'JOB_COMPLETED' || message?.type === 'IMAGE_TRANSLATED') {
         void loadJobs();
-        setPagesRevision((revision) => revision + 1);
+        bumpPagesRevision();
         const completedJobId = message.payload?.jobId;
         if (!completedJobId || completedJobId === activeJobId) {
           void loadJobDetails(activeJobId);
         }
       } else if (message?.type === 'JOB_ERROR') {
         void loadJobs();
-        setPagesRevision((revision) => revision + 1);
+        bumpPagesRevision();
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);
     return () => chrome.runtime.onMessage.removeListener(handleRuntimeMessage);
-  }, [activeJobId, loadJobs, loadJobDetails]);
+  }, [activeJobId, loadJobs, loadJobDetails, bumpPagesRevision]);
 
   const activeJob = jobs.find((j) => j.id === activeJobId);
   const activeJobTargetLang = activeJob?.targetLang;
@@ -331,7 +355,7 @@ export default function App() {
         setActiveJobId(firstQueuedId);
       }
     } finally {
-      if (firstQueuedId !== null) setPagesRevision((revision) => revision + 1);
+      if (firstQueuedId !== null) bumpPagesRevision();
       uploadInFlightRef.current = false;
       setIsUploading(false);
       setUploadProgress(null);
@@ -356,7 +380,7 @@ export default function App() {
     e.stopPropagation();
     await deleteJobs([jobId]);
     await loadJobs();
-    setPagesRevision((revision) => revision + 1);
+    bumpPagesRevision();
     if (activeJobId === jobId) {
       setActiveJobId(null);
     }
@@ -429,7 +453,7 @@ export default function App() {
         onClose={() => setIsAddFromLibraryOpen(false)}
         onJobsAdded={() => {
           void loadJobs();
-          setPagesRevision((revision) => revision + 1);
+          bumpPagesRevision();
           if (activeJobId) void loadJobDetails(activeJobId);
         }}
       />
