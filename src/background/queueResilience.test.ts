@@ -116,6 +116,7 @@ import {
   sendMessageToOffscreen,
   processQueue,
   queueTranslation,
+  queueCapturedTranslation,
   enqueueStudioJob,
 } from './index';
 import { db } from '../db';
@@ -487,5 +488,30 @@ describe('queue capacity limit', () => {
     expect(admission).toEqual({ status: 'duplicate' });
     expect(await db.translationJobs.count()).toBe(1);
     expect((await db.translationJobs.get(existingId))?.status).toBe('processing');
+  });
+
+  it('rejects a captured crop at capacity instead of acknowledging it as queued', async () => {
+    (globalThis as any).chrome.storage.local.get.mockResolvedValue({
+      popupState: { concurrency: 1 },
+    });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/fill.webp',
+      tabId: 1,
+    });
+
+    const admission = await queueCapturedTranslation(
+      'capture-1',
+      'data:text/plain;base64,aGk=',
+      7
+    );
+
+    expect(admission).toEqual({ status: 'rejected', reason: expect.stringContaining('full') });
+    expect(await db.translationJobs.where('srcUrl').equals('kites-capture:capture-1').count()).toBe(0);
+    expect((globalThis as any).chrome.tabs.sendMessage).toHaveBeenCalledWith(7, {
+      type: 'CAPTURE_TRANSLATION_ERROR',
+      payload: { requestId: 'capture-1', error: expect.stringContaining('full') },
+    });
   });
 });

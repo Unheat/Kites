@@ -443,7 +443,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       console.log('[Background] Received TRANSLATE_CAPTURED_IMAGE from content script. Request ID:', requestId);
       queueCapturedTranslation(requestId, dataUrl, _sender.tab?.id)
-        .then(() => sendResponse({ status: 'queued' }))
+        .then((admission) => sendResponse(
+          admission.status === 'rejected'
+            ? { status: 'error', error: admission.reason }
+            : { status: 'queued' }
+        ))
         .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
     }).catch((err) => {
       sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -897,9 +901,13 @@ export async function queueTranslation(
  * @param {string} requestId - Unique identifier for the capture session.
  * @param {string} dataUrl - Base64 data URL of the cropped screen area.
  * @param {number} [tabId] - ID of the tab that requested translation.
- * @returns {Promise<void>}
+ * @returns {Promise<QueueAdmission>} Whether the crop was queued or rejected at capacity.
  */
-async function queueCapturedTranslation(requestId: string, dataUrl: string, tabId?: number): Promise<void> {
+export async function queueCapturedTranslation(
+  requestId: string,
+  dataUrl: string,
+  tabId?: number
+): Promise<QueueAdmission> {
   const response = await fetch(dataUrl);
   const blob = await response.blob();
   const srcUrl = `kites-capture:${requestId}`;
@@ -918,7 +926,7 @@ async function queueCapturedTranslation(requestId: string, dataUrl: string, tabI
         payload: { requestId, error: QUEUE_FULL_REASON }
       }).catch(() => {});
     }
-    return;
+    return { status: 'rejected', reason: QUEUE_FULL_REASON };
   }
 
   console.log('[Background] Queuing captured screen area:', srcUrl);
@@ -935,6 +943,7 @@ async function queueCapturedTranslation(requestId: string, dataUrl: string, tabI
   });
 
   processQueue();
+  return { status: 'queued' };
 }
 
 /**
