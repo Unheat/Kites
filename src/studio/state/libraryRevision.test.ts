@@ -1,20 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement, type ReactElement } from 'react';
+import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { db } from '../../db';
-import {
-  addJobsToProject,
-  createProject,
-  deleteProject,
-  removeJobsFromProject,
-  renameProject,
-  reorderProjectPages,
-  setProjectCover,
-} from './projectStore';
-import { getProjectLibraryRevision } from './libraryRevision';
+import { createProject } from './projectStore';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
 import { PageRail } from '../projects/PageRail';
+import { AddFromLibraryModal } from '../modals/AddFromLibraryModal';
 
 // Thumbnail compositing needs a real canvas. These tests assert which rows a view re-reads,
 // not how it paints them.
@@ -40,22 +32,48 @@ async function clearDatabase(): Promise<void> {
 }
 
 /**
- * Polls the rendered text until it contains the expected fragment, flushing React work between polls.
+ * Polls a node's text until it contains the expected fragment, flushing React work between polls.
  *
- * @param container - Mounted DOM node to inspect.
+ * @param node - Mounted DOM node to inspect.
  * @param expected - Text fragment the view must reach.
  * @returns Resolves when the text appears.
  */
-async function waitForText(container: HTMLElement, expected: string): Promise<void> {
+async function waitForText(node: { textContent: string | null }, expected: string): Promise<void> {
   const deadline = Date.now() + 2000;
-  while (!container.textContent?.includes(expected)) {
+  while (!node.textContent?.includes(expected)) {
     if (Date.now() > deadline) {
-      throw new Error(`Timed out waiting for "${expected}"; view still shows "${container.textContent}"`);
+      throw new Error(`Timed out waiting for "${expected}"; view still shows "${node.textContent}"`);
     }
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
   }
+}
+
+/**
+ * Finds the first element matching a selector whose text contains a fragment.
+ *
+ * @param node - Subtree to search.
+ * @param selector - CSS selector for the candidate elements.
+ * @param text - Text fragment the element must contain.
+ * @returns Matching element, or undefined when none matches.
+ */
+function findElement(node: ParentNode, selector: string, text: string): Element | undefined {
+  return Array.from(node.querySelectorAll(selector)).find((el) => el.textContent?.includes(text));
+}
+
+/**
+ * Dispatches a real bubbling click and lets React flush the resulting work.
+ *
+ * @param element - Target element; the test fails if the element was not found.
+ * @returns Resolves after React handled the click.
+ */
+async function click(element: Element | undefined): Promise<void> {
+  expect(element).toBeDefined();
+  await act(async () => {
+    element!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 describe('project library revision', () => {
@@ -74,6 +92,14 @@ describe('project library revision', () => {
     });
   };
 
+  /**
+   * Reads the selected project's details pane out of the dashboard layout.
+   *
+   * @returns The details aside, or undefined before it mounts.
+   */
+  const detailsPane = (): Element | undefined =>
+    Array.from(container.querySelectorAll('aside')).find((el) => el.textContent?.includes('Details'));
+
   beforeEach(async () => {
     await clearDatabase();
     container = document.createElement('div');
@@ -89,28 +115,40 @@ describe('project library revision', () => {
     await clearDatabase();
   });
 
-  it('refreshes the projects dashboard after the library adds and removes pages', async () => {
+  it('updates the card and details pane after adding a page from the library modal', async () => {
     const projectId = await createProject('Chapter 1');
     const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
 
     await render(
-      createElement(ProjectsDashboard, {
-        onOpenProject: () => {},
-        onOpenAddFromLibrary: () => {},
-      })
+      createElement(
+        Fragment,
+        null,
+        createElement(ProjectsDashboard, {
+          onOpenProject: () => {},
+          onOpenAddFromLibrary: () => {},
+        }),
+        createElement(AddFromLibraryModal, {
+          isOpen: true,
+          projectId,
+          onClose: () => {},
+          // Deliberately a no-op: the dashboard has to refresh from the library write itself, not
+          // from the editor reload App performs inside this callback.
+          onJobsAdded: () => {},
+        })
+      )
     );
-    await waitForText(container, '0 pages');
 
-    // Exactly what AddFromLibraryModal runs when the user confirms "Add to Project".
-    await act(async () => {
-      await addJobsToProject(projectId, [jobId]);
-    });
+    await waitForText(container, 'Chapter 1');
+    await click(findElement(container, 'h3', 'Chapter 1'));
+    await waitForText(detailsPane() ?? container, '0 pages');
+
+    // Pick the library page, then confirm the add exactly as a user does.
+    await waitForText(container, `#${jobId}`);
+    await click(findElement(container, 'span', `#${jobId}`));
+    await click(findElement(container, 'button', 'Add to Project'));
+
     await waitForText(container, '1 page');
-
-    await act(async () => {
-      await removeJobsFromProject([jobId]);
-    });
-    await waitForText(container, '0 pages');
+    await waitForText(detailsPane() ?? container, '1 page');
   });
 
   it('refreshes the Studio page rail after the library adds pages', async () => {
@@ -118,48 +156,27 @@ describe('project library revision', () => {
     const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
 
     await render(
-      createElement(PageRail, {
-        projectId,
-        onSelectPage: () => {},
-        onOpenAddFromLibrary: () => {},
-      })
+      createElement(
+        Fragment,
+        null,
+        createElement(PageRail, {
+          projectId,
+          onSelectPage: () => {},
+          onOpenAddFromLibrary: () => {},
+        }),
+        createElement(AddFromLibraryModal, {
+          isOpen: true,
+          projectId,
+          onClose: () => {},
+        })
+      )
     );
+
     await waitForText(container, 'Pages (0)');
+    await waitForText(container, `#${jobId}`);
+    await click(findElement(container, 'span', `#${jobId}`));
+    await click(findElement(container, 'button', 'Add to Project'));
 
-    await act(async () => {
-      await addJobsToProject(projectId, [jobId]);
-    });
     await waitForText(container, 'Pages (1)');
-  });
-
-  it('notifies after every project store mutation', async () => {
-    let lastRevision = getProjectLibraryRevision();
-    const expectBump = (): void => {
-      const current = getProjectLibraryRevision();
-      expect(current).toBeGreaterThan(lastRevision);
-      lastRevision = current;
-    };
-
-    const projectId = await createProject('Chapter 1');
-    expectBump();
-
-    await renameProject(projectId, 'Chapter 1 Revised');
-    expectBump();
-
-    await setProjectCover(projectId, 7);
-    expectBump();
-
-    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
-    await addJobsToProject(projectId, [jobId]);
-    expectBump();
-
-    await reorderProjectPages(projectId, [jobId]);
-    expectBump();
-
-    await removeJobsFromProject([jobId]);
-    expectBump();
-
-    await deleteProject(projectId, false);
-    expectBump();
   });
 });

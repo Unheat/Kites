@@ -12,6 +12,7 @@ import {
   getProjectStats,
   getStorageQuota,
 } from './projectStore';
+import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 
 const NOW = 1729800000000;
 
@@ -200,6 +201,37 @@ describe('projectStore database operations', () => {
     const stats = await getProjectStats(projectId);
 
     expect(stats.totalBytes).toBe(23);
+  });
+
+  it('notifies project views after every mutation', async () => {
+    let lastRevision = getProjectLibraryRevision();
+    const expectBump = (): void => {
+      const current = getProjectLibraryRevision();
+      expect(current).toBeGreaterThan(lastRevision);
+      lastRevision = current;
+    };
+
+    const projectId = await createProject('Chapter 1');
+    expectBump();
+
+    await renameProject(projectId, 'Chapter 1 Revised');
+    expectBump();
+
+    await setProjectCover(projectId, 7);
+    expectBump();
+
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [jobId]);
+    expectBump();
+
+    await reorderProjectPages(projectId, [jobId]);
+    expectBump();
+
+    await removeJobsFromProject([jobId]);
+    expectBump();
+
+    await deleteProject(projectId, false);
+    expectBump();
   });
 
   it('handles storage quota query gracefully', async () => {
