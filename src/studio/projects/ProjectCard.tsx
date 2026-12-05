@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MoreVertical, Folder, Layers, Trash2, Edit2, Play, Download } from 'lucide-react';
 import { db, type ProjectFolder, type TranslationJob } from '../../db';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
-import { useProjectLibraryRevision } from '../state/libraryRevision';
+import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 
 /** Maximum number of thumbnail previews rendered inside the project card strip. */
 const MAX_PREVIEW_THUMBNAILS = 4;

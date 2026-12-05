@@ -15,7 +15,7 @@ import {
 import { db, type TranslationJob } from '../../db';
 import type { BatchExportFormat } from '../export/batchExport';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
-import { useProjectLibraryRevision } from '../state/libraryRevision';
+import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 
 export interface PageRailProps {
   projectId: number;

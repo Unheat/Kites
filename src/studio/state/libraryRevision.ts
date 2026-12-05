@@ -1,11 +1,12 @@
-import { useSyncExternalStore } from 'react';
-
 /**
  * Monotonic revision of the project library: the project records and the pages that belong to them.
  *
  * IndexedDB stays the source of truth. Every view that shows project pages keeps a derived snapshot,
  * so a write must invalidate all of them; without it a page added from the library stays invisible
  * until the extension reloads and remounts every view.
+ *
+ * Deliberately React-free: the mutation side (`projectStore`, `App` composition root) notifies, and
+ * only the view side subscribes through `useProjectLibraryRevision`.
  */
 let libraryRevision = 0;
 
@@ -43,21 +44,4 @@ export function subscribeToProjectLibrary(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
-}
-
-/**
- * React binding for the project library revision.
- *
- * Include the returned value in the dependency list of any effect that snapshots project pages or
- * project records from IndexedDB. The effect then re-reads after every library write instead of
- * holding the snapshot it took on mount.
- *
- * @returns Current project library revision.
- */
-export function useProjectLibraryRevision(): number {
-  return useSyncExternalStore(
-    subscribeToProjectLibrary,
-    getProjectLibraryRevision,
-    getProjectLibraryRevision
-  );
 }

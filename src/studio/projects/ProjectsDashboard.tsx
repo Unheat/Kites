@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { db, type ProjectFolder } from '../../db';
 import { createProject, deleteProject, renameProject } from '../state/projectStore';
-import { useProjectLibraryRevision } from '../state/libraryRevision';
+import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 import type { BatchExportFormat } from '../export/batchExport';
 import { LibrarySidebar } from './LibrarySidebar';
 import { ProjectsGrid } from './ProjectsGrid';
@@ -51,7 +51,6 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   const handleCreateProject = async () => {
     const newId = await createProject();
-    await refreshProjects();
     setSelectedProjectId(newId);
   };
 
@@ -66,7 +65,6 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
     e.preventDefault();
     if (!renameTarget || !renameTarget.id || !renameValue.trim()) return;
     await renameProject(renameTarget.id, renameValue);
-    await refreshProjects();
     setRenameTarget(null);
   };
 
@@ -78,7 +76,6 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const handleConfirmDelete = async (cascade: boolean) => {
     if (!deleteTarget || !deleteTarget.id) return;
     await deleteProject(deleteTarget.id, cascade);
-    await refreshProjects();
     if (selectedProjectId === deleteTarget.id) {
       setSelectedProjectId(null);
     }
