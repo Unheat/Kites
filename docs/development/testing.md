@@ -35,7 +35,7 @@ graph TD
 
 ## ⚡ Tier 1: Automated Unit Tests (`npm test`)
 
-Unit tests run via **Vitest** under `src/`. The local-main merge check on 2026-10-28 reported 104 files / 1,122 passing tests; duration depends on hardware and parallel workers. The 2026-12-05 lifecycle pass reported 122 files / 1,360 tests with 3 pre-existing failures in `cotransDefaultRenderer.test.ts` (2) and `studioTypeset.test.ts` (1); see [Devlog 092](../dev-history/devlog/092_phase92_translation_lifecycle_and_design_registry.md). These checks do not establish visual parity:
+Unit tests run via **Vitest** under `src/`. The local-main merge check on 2026-10-28 reported 104 files / 1,122 passing tests; duration depends on hardware and parallel workers. The 2026-12-05 lifecycle pass reported 122 files / 1,361 tests with 3 pre-existing failures in `cotransDefaultRenderer.test.ts` (2) and `studioTypeset.test.ts` (1); see [Devlog 092](../dev-history/devlog/092_phase92_translation_lifecycle_and_design_registry.md). These checks do not establish visual parity:
 
 ```bash
 npm test

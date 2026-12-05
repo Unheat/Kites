@@ -56,7 +56,7 @@ full suite, lint, production build, diff hygiene.
    internals; the dashboard no longer blocks the page.
 7. **Verified.** New suites: `queueAdmission.test.ts`, `autoTranslateState.test.ts`,
    `PageRail.test.tsx`, `dnrRefererRule.test.ts`, `translationErrors.test.ts`, plus admission
-   assertions in `queueResilience.test.ts`. The full suite reports **1,360 tests / 122 files** at the
+   assertions in `queueResilience.test.ts`. The full suite reports **1,361 tests / 122 files** at the
    end of phase 5.
 
 ---
@@ -71,16 +71,19 @@ full suite, lint, production build, diff hygiene.
   failure state, avoiding duplicate inference after an accepted request that later times out.
 * **Same-language translation stays.** Running the pipeline with unchanged text is a supported way
   to test typesetting and placement without a translation factor. No source/target guard was added.
-* **Immediate thumbnail revocation was kept.** The rail keeps the old list until every regenerated
-  thumbnail resolves; Chromium keeps an image that has already loaded rendered after its blob URL is
-  revoked. Deferring revocation would leak URLs for no visible benefit.
-* **Audit rounds 1 and 2 corrected five things.** A retry could be scheduled after effect teardown
+* **Thumbnail revocation is deferred.** `invalidateJobThumbnail` drops the cache entry immediately but
+  waits 2s before `URL.revokeObjectURL`, because a mounted rail or project card can still be
+  rendering the old URL while its replacement loads. The earlier immediate-revoke rationale
+  (Chromium keeps an already-loaded image rendered) was not verified in a browser; the timeout
+  removes that dependency.
+* **Audit rounds 1–3 corrected six things.** A retry could be scheduled after effect teardown
   (fixed with a disposable scheduler), the crop path still duplicated the capacity formula and
   rejection string (fixed by sharing them and by returning an honest crop admission), terminal job
   events each triggered a full rail reload (bursts now collapse into one trailing-debounced reload;
-  completions spaced by job duration still refresh once so status stays current), and the rail could
+  completions spaced by job duration still refresh once so status stays current), the rail could
   cache the raw pre-translation preview forever (terminal job events now invalidate it before the
-  reload).
+  reload), and dashboard cards never re-read after completion (they now consume the same revision
+  and the deferred revoke keeps their old image alive until the swap).
 * **Three test failures pre-date this work.** `cotransDefaultRenderer.test.ts` (2) and
   `studioTypeset.test.ts` (1) fail on the untouched baseline. They are unrelated to these changes
   and were not "fixed" by weakening assertions.

@@ -81,6 +81,10 @@ batch queue is full, or a translation queued after Auto is disabled.
 * Terminal job events also call `invalidateJobThumbnail(jobId)` before the bump. A queued page's
   rail preview can be cached from the raw blob before the pipeline writes `translatedImageBlob`;
   without invalidation the raw preview would stay cached indefinitely.
+* The same revision is passed through `ProjectsDashboard` to every `ProjectCard` and to
+  `ProjectDetailsPane`, so dashboard previews also re-read after terminal writes without remounting.
+  `invalidateJobThumbnail` drops the cache entry immediately but defers `URL.revokeObjectURL` by 2s so
+  a mounted consumer can swap its `<img>` before the old URL is released.
 * `PageRail` reloads when `refreshToken` changes. It is intentionally **not** remounted: collapse
   state and the export menu survive a refresh.
 * Old blob URLs are revoked immediately on invalidation. The rail keeps the previous list rendered
@@ -177,7 +181,7 @@ filter.
 | DNR Referer scope | `src/background/dnrRefererRule.test.ts` |
 | Friendly failure copy | `src/shared/translationErrors.test.ts` |
 
-Gate: `npm test`, `npm run lint`, `npm run build`. On 2026-12-05 the suite reported 1,360 tests / 122
+Gate: `npm test`, `npm run lint`, `npm run build`. On 2026-12-05 the suite reported 1,361 tests / 122
 files with 3 pre-existing failures: `cotransDefaultRenderer.test.ts` (2) and
 `studioTypeset.test.ts` (1). Those predate the lifecycle work and are unrelated; do not use them to
 judge these contracts.
