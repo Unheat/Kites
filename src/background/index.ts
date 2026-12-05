@@ -20,6 +20,7 @@ import {
   runBatchQueue,
   type QueueAdmission,
 } from './queueAdmission';
+import { buildRefererRule } from './dnrRefererRule';
 
 registerReadingCommands();
 
@@ -1094,31 +1095,11 @@ async function fetchImageWithReferer(url: string, pageUrl?: string): Promise<Res
   }
 
   const ruleId = ++corsRuleCounter;
-  let urlHostname = '';
-  try {
-    urlHostname = new URL(url).hostname;
-  } catch {
-    urlHostname = url.split('/')[2] || '';
+  const rule = buildRefererRule({ ruleId, requestUrl: url, pageUrl });
+  if (!rule) {
+    // Unparseable request URL: fetch plainly instead of installing a catch-all header rule.
+    return fetch(url);
   }
-
-  const rule: chrome.declarativeNetRequest.Rule = {
-    id: ruleId,
-    priority: 2,
-    action: {
-      type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType,
-      requestHeaders: [
-        {
-          header: 'Referer',
-          operation: 'set' as chrome.declarativeNetRequest.HeaderOperation,
-          value: pageUrl,
-        },
-      ],
-    },
-    condition: {
-      urlFilter: urlHostname || '*',
-      resourceTypes: ['xmlhttprequest' as chrome.declarativeNetRequest.ResourceType, 'image' as chrome.declarativeNetRequest.ResourceType, 'other' as chrome.declarativeNetRequest.ResourceType],
-    },
-  };
 
   try {
     // Clear any stale session rule left under this ID by an earlier service-worker
