@@ -1,4 +1,5 @@
 import { db, deleteJobs } from '../../db';
+import { notifyProjectLibraryChanged } from './libraryRevision';
 
 /** Default fallback name for newly created manga projects. */
 export const DEFAULT_PROJECT_TITLE = 'Untitled Manga';
@@ -49,6 +50,7 @@ export async function createProject(title?: string, description?: string): Promi
     customOrder: [],
   });
 
+  notifyProjectLibraryChanged();
   return Number(projectId);
 }
 
@@ -67,6 +69,8 @@ export async function renameProject(projectId: number, title: string): Promise<v
     title: cleanTitle,
     updatedAt: Date.now(),
   });
+
+  notifyProjectLibraryChanged();
 }
 
 /**
@@ -81,6 +85,8 @@ export async function setProjectCover(projectId: number, jobId: number): Promise
     coverJobId: jobId,
     updatedAt: Date.now(),
   });
+
+  notifyProjectLibraryChanged();
 }
 
 /**
@@ -108,6 +114,8 @@ export async function deleteProject(projectId: number, cascadeDeleteJobs = false
   }
 
   await db.projectFolders.delete(projectId);
+
+  notifyProjectLibraryChanged();
 }
 
 /**
@@ -141,6 +149,8 @@ export async function addJobsToProject(projectId: number, jobIds: number[]): Pro
       coverJobId: project.coverJobId ?? jobIds[0],
     });
   });
+
+  notifyProjectLibraryChanged();
 }
 
 /**
@@ -176,6 +186,8 @@ export async function removeJobsFromProject(jobIds: number[]): Promise<void> {
       }
     }
   });
+
+  notifyProjectLibraryChanged();
 }
 
 /**
@@ -198,6 +210,8 @@ export async function reorderProjectPages(projectId: number, orderedJobIds: numb
       updatedAt: Date.now(),
     });
   });
+
+  notifyProjectLibraryChanged();
 }
 
 /**

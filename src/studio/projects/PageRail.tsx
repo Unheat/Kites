@@ -15,6 +15,7 @@ import {
 import { db, type TranslationJob } from '../../db';
 import type { BatchExportFormat } from '../export/batchExport';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
+import { useProjectLibraryRevision } from '../state/libraryRevision';
 
 export interface PageRailProps {
   projectId: number;
@@ -36,6 +37,10 @@ export const PageRail: React.FC<PageRailProps> = ({
 }) => {
   const [pages, setPages] = useState<PageItem[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
+
+  // The rail is mounted for the whole editing session, so it must re-read after pages are added
+  // from the library rather than keep the list it loaded for this project.
+  const libraryRevision = useProjectLibraryRevision();
   const [isExporting, setIsExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
@@ -70,7 +75,7 @@ export const PageRail: React.FC<PageRailProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, libraryRevision]);
 
   const handleExport = async (format: BatchExportFormat) => {
     setExportMenuOpen(false);

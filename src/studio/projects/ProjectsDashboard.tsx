@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { db, type ProjectFolder } from '../../db';
 import { createProject, deleteProject, renameProject } from '../state/projectStore';
+import { useProjectLibraryRevision } from '../state/libraryRevision';
 import type { BatchExportFormat } from '../export/batchExport';
 import { LibrarySidebar } from './LibrarySidebar';
 import { ProjectsGrid } from './ProjectsGrid';
@@ -27,6 +28,10 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [totalImages, setTotalImages] = useState(0);
 
+  // Re-read whenever pages move in or out of a project, including additions made from the
+  // library modal that this dashboard does not own.
+  const libraryRevision = useProjectLibraryRevision();
+
   const refreshProjects = useCallback(async () => {
     try {
       const allProjects = await db.projectFolders.toArray();
@@ -40,7 +45,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   useEffect(() => {
     void refreshProjects();
-  }, [refreshProjects]);
+  }, [refreshProjects, libraryRevision]);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MoreVertical, Folder, Layers, Trash2, Edit2, Play, Download } from 'lucide-react';
 import { db, type ProjectFolder, type TranslationJob } from '../../db';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
+import { useProjectLibraryRevision } from '../state/libraryRevision';
 
 /** Maximum number of thumbnail previews rendered inside the project card strip. */
 const MAX_PREVIEW_THUMBNAILS = 4;
@@ -50,6 +51,10 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   const [thumbUrls, setThumbUrls] = useState<string[]>([]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
+  // The card's own page list is a snapshot; a library write must re-read it even though the
+  // project ID it is keyed on never changes.
+  const libraryRevision = useProjectLibraryRevision();
+
   // Compute scaled preview image dimensions based on slider rem setting
   const thumbW = Math.round(tileSizeRem * 9.5); // 48px to 135px
   const thumbH = Math.round(thumbW * 1.42);      // proportional 3:4 portrait aspect
@@ -88,7 +93,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project.id]);
+  }, [project.id, libraryRevision]);
 
   const pageCount = memberJobs.length;
   const lastActiveTime = project.updatedAt || project.timestamp;
