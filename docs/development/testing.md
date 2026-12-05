@@ -35,7 +35,7 @@ graph TD
 
 ## ⚡ Tier 1: Automated Unit Tests (`npm test`)
 
-Unit tests run via **Vitest** under `src/`. The local-main merge check on 2026-10-28 reported 104 files / 1,122 passing tests; duration depends on hardware and parallel workers. These checks do not establish visual parity:
+Unit tests run via **Vitest** under `src/`. The local-main merge check on 2026-10-28 reported 104 files / 1,122 passing tests; duration depends on hardware and parallel workers. The 2026-12-05 lifecycle pass reported 122 files / 1,359 tests with 3 pre-existing failures in `cotransDefaultRenderer.test.ts` (2) and `studioTypeset.test.ts` (1); see [Devlog 092](../dev-history/devlog/092_phase92_translation_lifecycle_and_design_registry.md). These checks do not establish visual parity:
 
 ```bash
 npm test
@@ -50,6 +50,7 @@ npm test
 - **Database & Queue Lifecycle:** Dexie.js IndexedDB schema migrations, orphan job cleanup, and configurable history retention (1 day, 1 week, 1 month, or Never). Cleanup excludes active jobs and skips deletion when settings cannot be read.
 - **Chapter ZIP Export:** Page-scoped reading order, detached-image retention, ZIP contents, size limits, partial failures, and duplicate-export protection (`chapterZip.test.ts`).
 - **Translation Glossary:** Bounded dictionary normalization, per-request terminology snapshots, prompt data boundaries, and forwarding through the translation waterfall (`glossary.test.ts`, `BaseLlmTranslationEngine.test.ts`, `TranslationManager.test.ts`).
+- **Translation Lifecycle Contracts:** Honest queue admission and batch acknowledgements, auto-translate skip plus bounded retry with teardown, Studio rail refresh tokens, DNR Referer domain scoping, and friendly crop error copy (`queueAdmission.test.ts`, `queueResilience.test.ts`, `autoTranslateState.test.ts`, `PageRail.test.tsx`, `dnrRefererRule.test.ts`, `translationErrors.test.ts`). See [Translation Lifecycle & By-Design Registry](translation-lifecycle-and-design-registry.md).
 - **Reading Shortcuts:** Editable-field and modifier guards, original/translated toggling, and top-frame command routing (`readingShortcuts.test.ts`, `readingCommands.test.ts`).
 
 ### Source-port contour validation

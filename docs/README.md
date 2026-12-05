@@ -149,6 +149,7 @@ Key technical decisions and architectural trade-offs are documented under [`docs
 
 - **[Development Setup](development/setup.md)** — Toolchain prerequisites (Node.js 22.14 LTS), Chrome WebGPU flags, and building with Vite + CRXJS.
 - **[Testing & Quality Gates](development/testing.md)** — Automated unit testing (`npm test`), E2E browser tests, and standalone visual tests.
+- **[Translation Lifecycle & By-Design Registry](development/translation-lifecycle-and-design-registry.md)** — Queue admission and acknowledgement contract, auto-translate skip/retry rules, rail thumbnail freshness, DNR Referer scope, failure copy, and the audited non-defects.
 - **[Coding Standards & Invariants](development/coding-standards.md)** — WebGPU lifecycle, defensive programming, docstring requirements, and no magic numbers/strings.
 - **[Workarounds & Upstream Mitigations](development/workarounds.md)** — Documented mitigations for Vite 8 / Rolldown, CRXJS 2.7.1, SPA image replacement, WebGPU state restoration, and Telea Taylor gradient stabilization.
 - **[CI/CD & Release Pipeline](development/ci-cd.md)** — GitHub Actions workflows (CI, pipeline smoke matrix, model registry URL validation), extension release packaging, and the Cloudflare Worker preview → staging → production ladder.
@@ -166,4 +167,5 @@ All historical development records, research reports, and phase logs are preserv
 - **[Devlog 078: Browser Font and Contour Investigation](dev-history/devlog/078_phase78_koharu_typesetting_visual_parity_browser_canvas_discrepancy.md)** — Reproduced syntax defect, rejected hypotheses, custom tuning, and visual-validation limits.
 - **[Devlog 079: Font Catalog and Picker](dev-history/devlog/079_phase79_on_demand_font_catalog_and_picker.md)** — On-demand library, imports, schema, and search-index crash.
 - **[Devlog 080: Cumulative Integration Catch-up](dev-history/devlog/080_phase80_cumulative_integration_documentation_catchup.md)** — Storage, translation, export, inference scheduling, and Studio integration changes outside the font incident.
+- **[Devlog 092: Translation Lifecycle Hardening](dev-history/devlog/092_phase92_translation_lifecycle_and_design_registry.md)** — Re-audit outcomes, the five lifecycle fixes, and the classification table for findings that are by design.
 - **[`docs/fullplan.md`](fullplan.md)** — The master project scope specification and roadmap.
