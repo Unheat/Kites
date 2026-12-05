@@ -80,9 +80,6 @@ async function uploadSinglePage(
     return id as number;
   });
 
-  // The page is committed and may already belong to a project, so mounted project views must re-read.
-  notifyProjectLibraryChanged();
-
   try {
     const response = await chrome.runtime.sendMessage({
       target: 'background',
@@ -108,6 +105,10 @@ async function uploadSinglePage(
       console.error('[Studio] Failed to mark uploaded page as errored:', jobId, persistError);
     }
     throw error;
+  } finally {
+    // The row and its final queue status are both persisted now, so project views re-read once:
+    // a page that failed to queue must appear with its error badge, not a stale "queued" one.
+    notifyProjectLibraryChanged();
   }
 }
 
