@@ -29,6 +29,7 @@ import {
 import { STUDIO_IMAGE_INPUT_ACCEPT } from './shared/constants';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
+import { invalidateJobThumbnail } from './studio/canvas/thumbnailRenderer';
 
 export type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -50,7 +51,7 @@ export interface ActiveDragState {
 /** Minimum allowable width and height for an interactive text block in pixels. */
 export const MIN_BLOCK_SIZE = 24;
 
-/** Coalesces page-rail refreshes so a batch of terminal events reloads the rail once. */
+/** Absorbs bursts of page-rail refresh triggers into one trailing reload. */
 const PAGE_RAIL_REFRESH_DEBOUNCE_MS = 300;
 
 /**
@@ -277,13 +278,17 @@ export default function App() {
     const handleRuntimeMessage = (message: any) => {
       if (message?.type === 'JOB_COMPLETED' || message?.type === 'IMAGE_TRANSLATED') {
         void loadJobs();
-        bumpPagesRevision();
         const completedJobId = message.payload?.jobId;
+        // The rail may have cached the pre-translation raw preview; drop it before reloading.
+        if (typeof completedJobId === 'number') invalidateJobThumbnail(completedJobId);
+        bumpPagesRevision();
         if (!completedJobId || completedJobId === activeJobId) {
           void loadJobDetails(activeJobId);
         }
       } else if (message?.type === 'JOB_ERROR') {
         void loadJobs();
+        const failedJobId = message.payload?.jobId;
+        if (typeof failedJobId === 'number') invalidateJobThumbnail(failedJobId);
         bumpPagesRevision();
       }
     };
