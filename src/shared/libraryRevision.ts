@@ -1,8 +1,9 @@
 /**
  * Monotonic revision of the project library: project records and the pages that belong to them.
- * IndexedDB stays the source of truth and views hold derived snapshots, so every write path must
- * invalidate them; otherwise a page added from the library stays invisible until the extension is
- * reloaded. React-free: writers notify, only views subscribe (`useProjectLibraryRevision`).
+ * IndexedDB stays the source of truth and views hold derived snapshots, so every write that changes
+ * project records or page membership must invalidate them; otherwise a page added from the library
+ * stays invisible until the extension is reloaded. Page status updates are intentionally not part of
+ * this contract. React-free: writers notify, only views subscribe (`useProjectLibraryRevision`).
  */
 let libraryRevision = 0;
 

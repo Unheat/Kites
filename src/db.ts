@@ -154,22 +154,37 @@ db.version(6).stores({
  * @param jobIds - Translation job identifiers to remove.
  * @returns Resolves after every parent and child record is deleted.
  */
+/**
+ * Deletes job rows with their image and text children, without opening a transaction.
+ * Callers own the transaction and the project-library invalidation, so this stays safe to use
+ * inside a larger write that must commit before any view re-reads.
+ *
+ * @param jobIds - Translation job identifiers to remove; must be non-empty.
+ * @returns Resolves once the parent and child rows are deleted.
+ */
+async function deleteJobRows(jobIds: number[]): Promise<void> {
+  const images = await db.images.where('jobId').anyOf(jobIds).toArray();
+  const imageIds = images.flatMap((image) => image.id === undefined ? [] : [image.id]);
+
+  if (imageIds.length > 0) {
+    await db.textBlocks.where('imageId').anyOf(imageIds).delete();
+  }
+  await db.images.where('jobId').anyOf(jobIds).delete();
+  await db.translationJobs.bulkDelete(jobIds);
+}
+
+/**
+ * Deletes jobs and all associated image and text records in one transaction.
+ *
+ * @param jobIds - Translation job identifiers to remove.
+ * @returns Resolves after every parent and child record is deleted and project views are notified.
+ */
 export async function deleteJobs(jobIds: number[]): Promise<void> {
   if (jobIds.length === 0) return;
 
-  await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, async () => {
-    const images = await db.images.where('jobId').anyOf(jobIds).toArray();
-    const imageIds = images.flatMap((image) => image.id === undefined ? [] : [image.id]);
+  await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, () => deleteJobRows(jobIds));
 
-    if (imageIds.length > 0) {
-      await db.textBlocks.where('imageId').anyOf(imageIds).delete();
-    }
-    await db.images.where('jobId').anyOf(jobIds).delete();
-    await db.translationJobs.bulkDelete(jobIds);
-  });
-
-  // Deletion removes the job from any project it belonged to, including during retention cleanup,
-  // which has no caller left to notify mounted project views.
+  // The deleted job may have been a project member, so mounted project views must re-read.
   notifyProjectLibraryChanged();
 }
 
@@ -233,18 +248,22 @@ export async function cleanupOldJobs(
     console.log(`[Database] Running cleanup for jobs older than ${daysToKeep} days...`);
     // Select and cascade under one write lock so an inactive job cannot become
     // active between the eligibility check and deletion in another context.
+    let removedCount = 0;
     await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, async () => {
       const oldJobKeys = await db.translationJobs.where('timestamp').below(cutoffTime)
         .filter((job) => job.folderId === undefined && (job.status === undefined || job.status === 'completed' || job.status === 'error'))
         .primaryKeys();
       const oldJobs = oldJobKeys.filter((jobId): jobId is number => jobId !== undefined);
       if (oldJobs.length > 0) {
-        await deleteJobs(oldJobs);
+        await deleteJobRows(oldJobs);
+        removedCount = oldJobs.length;
         console.log(`[Database] Cleaned up ${oldJobs.length} old jobs.`);
       } else {
         console.log('[Database] No old jobs to clean up.');
       }
     });
+    // Notify only once the lock is released: subscribers re-read IndexedDB immediately.
+    if (removedCount > 0) notifyProjectLibraryChanged();
   } catch (error) {
     console.error('[Database] Cleanup failed:', error);
   }
