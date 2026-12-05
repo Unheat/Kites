@@ -329,18 +329,39 @@ export default function BatchScanPanel() {
       });
 
       if (res?.status === 'success') {
-        const count = res.queuedCount ?? urlsToQueue.length;
-        setStatusMessage(`Queued ${count} pages. Starting sequential translation.`);
-        const queuedUrls = new Set(urlsToQueue);
+        // Paint only the URLs the background actually admitted. Rejected pages stay
+        // visibly retryable instead of showing a spinner for a job that was never queued.
+        const acceptedUrls = new Set<string>(
+          Array.isArray(res.queuedUrls) ? res.queuedUrls : urlsToQueue
+        );
+        const rejectedUrls = new Set<string>(
+          Array.isArray(res.rejected)
+            ? res.rejected.map((entry: { url: string }) => entry.url)
+            : []
+        );
+
+        setStatusMessage(
+          rejectedUrls.size > 0
+            ? `Queued ${acceptedUrls.size} of ${urlsToQueue.length} pages. ${rejectedUrls.size} could not be queued; retry them after the current pages finish.`
+            : `Queued ${acceptedUrls.size} pages. Starting sequential translation.`
+        );
 
         setPageItems((prev) =>
           prev.map((item) =>
-            queuedUrls.has(item.url) ? { ...item, status: 'queued' as const } : item
+            acceptedUrls.has(item.url)
+              ? { ...item, status: 'queued' as const }
+              : rejectedUrls.has(item.url)
+                ? { ...item, status: 'error' as const }
+                : item
           )
         );
         setHistoryItems((prev) =>
           prev.map((item) =>
-            queuedUrls.has(item.url) ? { ...item, status: 'queued' as const } : item
+            acceptedUrls.has(item.url)
+              ? { ...item, status: 'queued' as const }
+              : rejectedUrls.has(item.url)
+                ? { ...item, status: 'error' as const }
+                : item
           )
         );
       } else {

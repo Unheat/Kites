@@ -55,7 +55,8 @@ describe('resolveQueueCapacity', () => {
 
   it('clamps interactive concurrency to the supported range and defaults to three', () => {
     expect(resolveQueueCapacity(undefined, false)).toBe(3);
-    expect(resolveQueueCapacity(0, false)).toBe(1);
+    // Falsy concurrency keeps the historical default instead of collapsing to one slot.
+    expect(resolveQueueCapacity(0, false)).toBe(3);
     expect(resolveQueueCapacity(99, false)).toBe(MAX_INTERACTIVE_QUEUE_CAPACITY);
     expect(resolveQueueCapacity(4, false)).toBe(4);
   });

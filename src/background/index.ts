@@ -13,6 +13,12 @@ import { normalizeGlossaryEntries } from '../shared/glossary';
 import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '../shared/siteRules';
 import { oAuthManager } from './auth/OAuthManager';
 import { registerReadingCommands } from './readingCommands';
+import {
+  classifyQueueAdmission,
+  resolveQueueCapacity,
+  runBatchQueue,
+  type QueueAdmission,
+} from './queueAdmission';
 
 registerReadingCommands();
 
@@ -337,7 +343,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         console.log('[Background] Received TRANSLATE_IMAGE from content script. URL:', srcUrl);
         queueTranslation(srcUrl, _sender.tab?.id)
-          .then(() => sendResponse({ status: 'queued' }))
+          .then((admission) => sendResponse(
+            admission.status === 'rejected'
+              ? { status: 'error', error: admission.reason }
+              : { status: 'queued' }
+          ))
           .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
       }).catch((err) => {
         sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -365,16 +375,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
 
         console.log(`[Background] Received BATCH_QUEUE_TRANSLATIONS for ${urls.length} images.`);
-        let queuedCount = 0;
-        for (const url of urls) {
-          try {
-            await queueTranslation(url, targetTabId, true);
-            queuedCount++;
-          } catch (err) {
-            console.warn(`[Background] Failed to queue batch image ${url}:`, err);
-          }
-        }
-        sendResponse({ status: 'success', queuedCount, total: urls.length });
+        const outcome = await runBatchQueue(
+          urls,
+          (url) => queueTranslation(url, targetTabId, true)
+        );
+        sendResponse({
+          status: 'success',
+          queuedCount: outcome.queuedUrls.length,
+          total: urls.length,
+          queuedUrls: outcome.queuedUrls,
+          rejected: outcome.rejected,
+        });
       }).catch((err) => {
         sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
       });
@@ -818,17 +829,19 @@ export async function sendMessageToOffscreen(message: any, timeoutMs: number = 3
   throw new Error(`Message ${message.type} to offscreen timed out after ${timeoutMs}ms`);
 }
 
-const MAX_BATCH_QUEUE_CAPACITY = 100;
-
 /**
  * Inserts the image URL into the Dexie queue as "queued" and triggers the queue loop.
  * 
  * @param {string} srcUrl - The URL of the image to queue.
  * @param {number} [tabId] - The ID of the tab that requested the translation (for returning result).
  * @param {boolean} [isBatch=false] - Whether this is a batch queue from the chapter scanner.
- * @returns {Promise<void>}
+ * @returns {Promise<QueueAdmission>} Whether the request was queued, already in flight, or rejected.
  */
-export async function queueTranslation(srcUrl: string, tabId?: number, isBatch = false) {
+export async function queueTranslation(
+  srcUrl: string,
+  tabId?: number,
+  isBatch = false
+): Promise<QueueAdmission> {
   // Guard against duplicate queueing if a job for this URL is currently in flight
   const inFlightJob = srcUrl
     ? await db.translationJobs
@@ -837,29 +850,32 @@ export async function queueTranslation(srcUrl: string, tabId?: number, isBatch =
         .and((job) => ['queued', 'downloading', 'processing'].includes(job.status as string))
         .first()
     : null;
-  const isStale = inFlightJob && (Date.now() - inFlightJob.timestamp > 15000);
 
-  if (inFlightJob && !isStale) {
-    console.log('[Background] URL already in active processing. Skipping duplicate:', srcUrl);
-    return;
-  }
-
-  // Queue capacity guard: allow up to configured max queue capacity, or MAX_BATCH_QUEUE_CAPACITY for batch panel
+  // Queue capacity guard: configured interactive concurrency, or the larger batch cap.
   const stateData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
   const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
-  const maxQueueCapacity = isBatch
-    ? MAX_BATCH_QUEUE_CAPACITY
-    : Math.min(10, Math.max(1, popupState?.concurrency || 3));
-  const queuedCount = await db.translationJobs.where('status').equals('queued').count();
-  if (queuedCount >= maxQueueCapacity) {
-    console.warn(`[Background] Translation queue is at maximum capacity (${queuedCount}/${maxQueueCapacity}). Rejecting request:`, srcUrl);
+  const admission = classifyQueueAdmission({
+    inFlight: inFlightJob
+      ? { status: inFlightJob.status as string, timestamp: inFlightJob.timestamp }
+      : null,
+    queuedCount: await db.translationJobs.where('status').equals('queued').count(),
+    capacity: resolveQueueCapacity(popupState?.concurrency, isBatch),
+  });
+
+  if (admission.status === 'duplicate') {
+    console.log('[Background] URL already in active processing. Skipping duplicate:', srcUrl);
+    return admission;
+  }
+
+  if (admission.status === 'rejected') {
+    console.warn(`[Background] Translation queue is at maximum capacity. Rejecting request:`, srcUrl);
     if (tabId) {
       chrome.tabs.sendMessage(tabId, {
         type: 'TRANSLATION_ERROR',
-        payload: { originalUrl: srcUrl, error: 'Translation queue is full. Please wait for current images to finish.' }
+        payload: { originalUrl: srcUrl, error: admission.reason }
       }).catch(() => {});
     }
-    return;
+    return admission;
   }
 
   console.log('[Background] Queuing image URL:', srcUrl);
@@ -872,6 +888,7 @@ export async function queueTranslation(srcUrl: string, tabId?: number, isBatch =
   
   // Kick off the queue processor
   processQueue();
+  return admission;
 }
 
 /**
