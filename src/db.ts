@@ -149,12 +149,6 @@ db.version(6).stores({
 });
 
 /**
- * Deletes jobs and all associated image and text records in one transaction.
- *
- * @param jobIds - Translation job identifiers to remove.
- * @returns Resolves after every parent and child record is deleted.
- */
-/**
  * Deletes job rows with their image and text children, without opening a transaction.
  * Callers own the transaction and the project-library invalidation, so this stays safe to use
  * inside a larger write that must commit before any view re-reads.

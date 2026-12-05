@@ -421,6 +421,8 @@ export default function App() {
         isOpen={isAddFromLibraryOpen}
         projectId={addFromLibraryProjectId}
         onClose={() => setIsAddFromLibraryOpen(false)}
+        // Editor-only refresh. The project views (dashboard, cards, rail) re-read through the
+        // shared library revision that the projectStore/delete/upload write paths bump.
         onJobsAdded={() => {
           void loadJobs();
           if (activeJobId) void loadJobDetails(activeJobId);
