@@ -2,8 +2,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { db, deleteJobs } from '../../db';
+import { cleanupOldJobs, db, deleteJobs } from '../../db';
 import { createProject, addJobsToProject } from './projectStore';
+import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 import { uploadStudioPagesBatch } from '../../shared/studioUpload';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
 import { PageRail } from '../projects/PageRail';
@@ -17,6 +18,12 @@ vi.mock('../canvas/thumbnailRenderer', () => ({
 
 /** Fixed epoch used by the fixtures so ordering assertions stay deterministic. */
 const NOW = 1729800000000;
+
+/** Milliseconds in one day, used to age fixtures past a retention cutoff. */
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Age applied to fixtures that must be eligible for retention cleanup. */
+const RETENTION_AGE_MS = 40 * MILLISECONDS_PER_DAY;
 
 // React only flushes effects without a warning when the test tells it that it owns the act queue.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,6 +129,7 @@ describe('project library revision', () => {
       root.unmount();
     });
     container.remove();
+    vi.restoreAllMocks();
     await clearDatabase();
   });
 
@@ -157,10 +165,14 @@ describe('project library revision', () => {
     await click(findElement(container, 'span', `#${jobId}`));
     await click(findElement(container, 'button', 'Add to Project'));
 
-    expect(projectCard()).toBeDefined();
-    await waitForText(projectCard()!, '1 page');
+    const card = projectCard();
+    expect(card, 'project card should be rendered').toBeDefined();
+    await waitForText(card!, '1 page');
     expect(projectCard()?.textContent).not.toContain('0 pages');
-    await waitForText(detailsPane()!, '1 page');
+
+    const pane = detailsPane();
+    expect(pane, 'details pane should be rendered').toBeDefined();
+    await waitForText(pane!, '1 page');
   });
 
   it('refreshes the Studio page rail after the library adds pages', async () => {
@@ -214,6 +226,16 @@ describe('project library revision', () => {
     });
 
     await waitForText(container, 'Pages (1)');
+  });
+
+  it('notifies project views after retention cleanup deletes old pages', async () => {
+    await db.translationJobs.add({ timestamp: NOW - RETENTION_AGE_MS, status: 'completed' });
+    const before = getProjectLibraryRevision();
+
+    await cleanupOldJobs(1);
+
+    expect(getProjectLibraryRevision()).toBeGreaterThan(before);
+    expect(await db.translationJobs.count()).toBe(0);
   });
 
   it('refreshes the Studio page rail after a page is deleted', async () => {
