@@ -126,6 +126,9 @@ export default function App() {
 
   // Studio editor is the default workspace; Projects dashboard is an optional library manager
   const [appMode, setAppMode] = useState<'dashboard' | 'editor'>('editor');
+  // Cache-freshness token for the Studio page rail: bumped when project membership or a
+  // persisted page changes, so the rail re-reads rows instead of remounting the editor.
+  const [pagesRevision, setPagesRevision] = useState(0);
 
   const handleOpenProject = async (projectId: number) => {
     setCurrentProjectId(projectId);
@@ -250,12 +253,14 @@ export default function App() {
     const handleRuntimeMessage = (message: any) => {
       if (message?.type === 'JOB_COMPLETED' || message?.type === 'IMAGE_TRANSLATED') {
         void loadJobs();
+        setPagesRevision((revision) => revision + 1);
         const completedJobId = message.payload?.jobId;
         if (!completedJobId || completedJobId === activeJobId) {
           void loadJobDetails(activeJobId);
         }
       } else if (message?.type === 'JOB_ERROR') {
         void loadJobs();
+        setPagesRevision((revision) => revision + 1);
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);
@@ -326,6 +331,7 @@ export default function App() {
         setActiveJobId(firstQueuedId);
       }
     } finally {
+      if (firstQueuedId !== null) setPagesRevision((revision) => revision + 1);
       uploadInFlightRef.current = false;
       setIsUploading(false);
       setUploadProgress(null);
@@ -350,6 +356,7 @@ export default function App() {
     e.stopPropagation();
     await deleteJobs([jobId]);
     await loadJobs();
+    setPagesRevision((revision) => revision + 1);
     if (activeJobId === jobId) {
       setActiveJobId(null);
     }
@@ -422,6 +429,7 @@ export default function App() {
         onClose={() => setIsAddFromLibraryOpen(false)}
         onJobsAdded={() => {
           void loadJobs();
+          setPagesRevision((revision) => revision + 1);
           if (activeJobId) void loadJobDetails(activeJobId);
         }}
       />
@@ -544,6 +552,7 @@ export default function App() {
                 projectName={activeProject?.title}
                 onBackToProjects={() => setAppMode('dashboard')}
                 onSelectPage={(jobId) => setActiveJobId(jobId)}
+                pagesRevision={pagesRevision}
                 onOpenAddFromLibrary={() => {
                   if (currentProjectId) {
                     setAddFromLibraryProjectId(currentProjectId);

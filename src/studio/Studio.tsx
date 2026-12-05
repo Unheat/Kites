@@ -40,6 +40,7 @@ import {
   downloadCanvasAsFile,
   copyCanvasToClipboard,
 } from './canvas/compositeExport';
+import { invalidateJobThumbnail } from './canvas/thumbnailRenderer';
 import { StudioCanvas } from './canvas/StudioCanvas';
 import { prepareInitialTextObject } from './canvas/studioTypeset';
 import { EraseSettings } from './tools/EraseSettings';
@@ -77,6 +78,8 @@ export interface StudioProps {
   onBackToProjects?: () => void;
   onSelectPage?: (jobId: number) => void;
   onOpenAddFromLibrary?: () => void;
+  /** Bumped by App after pages are uploaded, added from the library, or deleted. */
+  pagesRevision?: number;
 }
 
 // Stable fallback prevents resetting editor state on unrelated renders without initial objects.
@@ -109,6 +112,7 @@ export const Studio: React.FC<StudioProps> = ({
   onBackToProjects,
   onSelectPage,
   onOpenAddFromLibrary,
+  pagesRevision = 0,
 }) => {
   const activeTool = useStudioStore((s) => s.activeTool);
   const isInfoPanelOpen = useStudioStore((s) => s.isInfoPanelOpen);
@@ -127,6 +131,8 @@ export const Studio: React.FC<StudioProps> = ({
   const [isRetranslating, setIsRetranslating] = useState(false);
   const [isColorizing, setIsColorizing] = useState(false);
   const [isPageColorized, setIsPageColorized] = useState(false);
+  // Local half of the PageRail refresh token: bumped after persisted edits in this Studio.
+  const [railRevision, setRailRevision] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [copiedImageToast, setCopiedImageToast] = useState(false);
@@ -462,6 +468,9 @@ export const Studio: React.FC<StudioProps> = ({
             } catch (err) {
               console.warn('[Studio] Failed to update colorTier on save:', err);
             }
+            // Persisted raster/text changed: drop the composited preview and re-read the rail.
+            invalidateJobThumbnail(jobId);
+            setRailRevision((revision) => revision + 1);
           }
         }
         setIsSaving(false);
@@ -549,6 +558,8 @@ export const Studio: React.FC<StudioProps> = ({
         } catch (dbErr) {
           console.warn('[Studio] Failed to sync colorTier to IndexedDB:', dbErr);
         }
+        invalidateJobThumbnail(jobId);
+        setRailRevision((revision) => revision + 1);
       }
 
       setToastMessage('Page colorized · Press Ctrl+Z to undo');
@@ -690,6 +701,11 @@ export const Studio: React.FC<StudioProps> = ({
         }
       }
 
+      if (jobId) {
+        invalidateJobThumbnail(jobId);
+        setRailRevision((revision) => revision + 1);
+      }
+
       setToastMessage('Page retranslated · Press Ctrl+Z to undo');
       setTimeout(() => {
         setToastMessage((curr) => (curr?.includes('retranslated') ? null : curr));
@@ -710,6 +726,7 @@ export const Studio: React.FC<StudioProps> = ({
         <PageRail
           projectId={projectId}
           activeJobId={jobId}
+          refreshToken={`${pagesRevision}:${railRevision}`}
           onSelectPage={onSelectPage}
           onOpenAddFromLibrary={onOpenAddFromLibrary || (() => {})}
         />

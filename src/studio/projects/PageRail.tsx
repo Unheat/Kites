@@ -19,6 +19,8 @@ import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 export interface PageRailProps {
   projectId: number;
   activeJobId?: number;
+  /** Changes whenever the caller persisted a page edit or membership change. */
+  refreshToken?: string;
   onSelectPage: (jobId: number) => void;
   onOpenAddFromLibrary: () => void;
 }
@@ -31,6 +33,7 @@ interface PageItem {
 export const PageRail: React.FC<PageRailProps> = ({
   projectId,
   activeJobId,
+  refreshToken,
   onSelectPage,
   onOpenAddFromLibrary,
 }) => {
@@ -41,6 +44,9 @@ export const PageRail: React.FC<PageRailProps> = ({
 
   useEffect(() => {
     let isCancelled = false;
+    // Participates in the dependency contract: the caller bumps it after writes so this
+    // effect re-reads job rows and regenerated thumbnails without remounting the rail.
+    void refreshToken;
 
     const loadPages = async () => {
       const jobs = await db.translationJobs
@@ -70,7 +76,7 @@ export const PageRail: React.FC<PageRailProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, refreshToken]);
 
   const handleExport = async (format: BatchExportFormat) => {
     setExportMenuOpen(false);
