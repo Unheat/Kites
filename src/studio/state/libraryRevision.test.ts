@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { cleanupOldJobs, db, deleteJobs } from '../../db';
-import { createProject, addJobsToProject, removeJobsFromProject } from './projectStore';
+import {
+  addJobsToProject,
+  createProject,
+  deleteProject,
+  removeJobsFromProject,
+  renameProject,
+} from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 import { uploadStudioPagesBatch } from '../../shared/studioUpload';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
@@ -233,6 +239,28 @@ describe('project library revision', () => {
     });
 
     await waitForText(container, 'Pages (1)');
+  });
+
+  it('refreshes the dashboard after a project is renamed and deleted', async () => {
+    const projectId = await createProject('Chapter 1');
+
+    await render(
+      createElement(ProjectsDashboard, {
+        onOpenProject: () => {},
+        onOpenAddFromLibrary: () => {},
+      })
+    );
+    await waitForText(container, 'Chapter 1');
+
+    await act(async () => {
+      await renameProject(projectId, 'Chapter 2');
+    });
+    await waitForText(container, 'Chapter 2');
+
+    await act(async () => {
+      await deleteProject(projectId, false);
+    });
+    await waitForText(container, 'No manga projects found');
   });
 
   it('notifies project views after retention cleanup deletes old pages', async () => {
