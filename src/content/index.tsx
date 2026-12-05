@@ -44,7 +44,10 @@ import {
   replaceImageWithTranslation,
   toggleImageDisplay,
 } from './imageReplacer';
-import { autoTranslateRetryDelay, isTargetAlreadyTranslated } from './autoTranslateState';
+import {
+  createAutoTranslateRetryScheduler,
+  shouldQueueAutoTranslateTarget,
+} from './autoTranslateState';
 import { isQueueFullError } from '../shared/translationErrors';
 
 // Minimum rendered dimensions prevent controls and thumbnails from entering the pipeline.
@@ -1833,10 +1836,8 @@ function GlobalOverlay() {
     if (!isEnabled || !autoTranslate) return;
 
     const queuedUrls = new Set<string>();
-    // Per-URL queue-capacity retry state. One pending timer per URL keeps a late
-    // intersection event from stacking duplicate retries.
-    const retryAttempts = new Map<string, number>();
-    const retryTimers = new Map<string, number>();
+    // Owns the bounded queue-full retry budget and timers for this effect run.
+    const retryScheduler = createAutoTranslateRetryScheduler();
     const translatedSources = new WeakSet<Element>();
     const observedSurfaces = new WeakSet<HTMLElement>();
     const targetsBySurface = new WeakMap<HTMLElement, MediaTarget>();
@@ -1849,14 +1850,14 @@ function GlobalOverlay() {
     const pendingStyleTargets = new Set<Element>();
 
     const queueVisibleImage = (target: MediaTarget) => {
-      const { sourceElement, srcUrl } = target;
+      const { srcUrl } = target;
       // Hover, the reader, or an earlier auto pass may already have replaced this image;
       // re-queueing it would run OCR/inference again for an unchanged page.
-      if (isTargetAlreadyTranslated(target)) {
-        translatedSources.add(sourceElement);
-        return;
-      }
-      if (translatedSources.has(sourceElement) || queuedUrls.has(srcUrl) || retryTimers.has(srcUrl)) return;
+      if (!shouldQueueAutoTranslateTarget(target, {
+        translatedElements: translatedSources,
+        queuedUrls,
+        retryPending: retryScheduler.hasPending(srcUrl),
+      })) return;
       registerMediaTarget(target);
       // Lock queue-time position before auto-translate fires; the reader may navigate before completion.
       rememberChapterRequest(srcUrl, target);
@@ -1871,17 +1872,9 @@ function GlobalOverlay() {
           // Only a full queue is worth retrying automatically; pipeline failures surface
           // through the hover control's visible failure state instead of silent churn.
           if (!isQueueFullError(failure)) return;
-          const completedRetries = retryAttempts.get(srcUrl) ?? 0;
-          const retryDelay = autoTranslateRetryDelay(completedRetries);
-          if (retryDelay === null) return;
-          retryAttempts.set(srcUrl, completedRetries + 1);
-          const timer = window.setTimeout(() => {
-            retryTimers.delete(srcUrl);
-            queueVisibleImage(target);
-          }, retryDelay);
-          retryTimers.set(srcUrl, timer);
+          retryScheduler.schedule(srcUrl, () => queueVisibleImage(target));
         } else {
-          retryAttempts.delete(srcUrl);
+          retryScheduler.settle(srcUrl);
         }
       });
     };
@@ -2012,9 +2005,7 @@ function GlobalOverlay() {
       window.removeEventListener('resize', scheduleObserve);
       if (rescanTimeoutId !== null) window.clearTimeout(rescanTimeoutId);
       if (flushTimeoutId !== null) window.clearTimeout(flushTimeoutId);
-      for (const timer of retryTimers.values()) window.clearTimeout(timer);
-      retryTimers.clear();
-      retryAttempts.clear();
+      retryScheduler.dispose();
     };
   }, [isEnabled, autoTranslate]);
 
