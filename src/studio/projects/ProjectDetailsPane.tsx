@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { db, type ProjectFolder } from '../../db';
 import { getProjectStats, type ProjectStats } from '../state/projectStore';
+import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 import type { BatchExportFormat } from '../export/batchExport';
 
@@ -32,6 +33,10 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const [stats, setStats] = useState<ProjectStats | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+
+  // Re-read on library writes directly instead of relying on the dashboard handing down a new
+  // project object; memoizing that list later must not bring the stale pane back.
+  const libraryRevision = useProjectLibraryRevision();
 
   useEffect(() => {
     let isCancelled = false;
@@ -70,7 +75,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project]);
+  }, [project, libraryRevision]);
 
   if (!project) {
     return (

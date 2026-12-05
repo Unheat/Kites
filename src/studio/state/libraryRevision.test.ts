@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { cleanupOldJobs, db, deleteJobs } from '../../db';
-import { createProject, addJobsToProject } from './projectStore';
+import { createProject, addJobsToProject, removeJobsFromProject } from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 import { uploadStudioPagesBatch } from '../../shared/studioUpload';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
@@ -173,6 +173,13 @@ describe('project library revision', () => {
     const pane = detailsPane();
     expect(pane, 'details pane should be rendered').toBeDefined();
     await waitForText(pane!, '1 page');
+
+    // Removal has to move the pane back too, not only the rail.
+    await act(async () => {
+      await removeJobsFromProject([jobId]);
+    });
+    await waitForText(projectCard()!, '0 pages');
+    await waitForText(detailsPane()!, '0 pages');
   });
 
   it('refreshes the Studio page rail after the library adds pages', async () => {
