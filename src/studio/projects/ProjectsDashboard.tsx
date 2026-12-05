@@ -10,12 +10,15 @@ export interface ProjectsDashboardProps {
   onOpenProject: (projectId: number) => void;
   onOpenAddFromLibrary: (projectId: number) => void;
   onBackToEditor?: () => void;
+  /** Bumped by the app after writes so cards and the details cover re-read previews. */
+  refreshToken?: number;
 }
 
 export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onOpenProject,
   onOpenAddFromLibrary,
   onBackToEditor,
+  refreshToken = 0,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [renameTarget, setRenameTarget] = useState<ProjectFolder | null>(null);
@@ -126,6 +129,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
           handleBatchExport('images');
         }}
         onCreateProject={handleCreateProject}
+        refreshToken={refreshToken}
       />
 
       {/* Right Details Sidebar */}
@@ -134,6 +138,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         onOpenStudio={() => selectedProjectId && onOpenProject(selectedProjectId)}
         onAddFromLibrary={() => selectedProjectId && onOpenAddFromLibrary(selectedProjectId)}
         onBatchExport={handleBatchExport}
+        refreshToken={refreshToken}
       />
 
       {/* Rename Modal */}

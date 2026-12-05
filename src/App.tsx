@@ -466,6 +466,7 @@ export default function App() {
       {/* MODE 1: PROJECTS DASHBOARD */}
       {appMode === 'dashboard' ? (
         <ProjectsDashboard
+          refreshToken={pagesRevision}
           onOpenProject={handleOpenProject}
           onBackToEditor={() => setAppMode('editor')}
           onOpenAddFromLibrary={(projId) => {

@@ -21,6 +21,8 @@ export interface ProjectDetailsPaneProps {
   onOpenStudio: () => void;
   onAddFromLibrary: () => void;
   onBatchExport: (format: BatchExportFormat) => void;
+  /** Bumped by the app after writes so the cover preview is re-read without remounting. */
+  refreshToken?: number;
 }
 
 export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
@@ -28,6 +30,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   onOpenStudio,
   onAddFromLibrary,
   onBatchExport,
+  refreshToken = 0,
 }) => {
   const [stats, setStats] = useState<ProjectStats | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -70,7 +73,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project]);
+  }, [project, refreshToken]);
 
   if (!project) {
     return (

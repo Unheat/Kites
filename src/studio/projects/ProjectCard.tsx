@@ -15,6 +15,8 @@ export interface ProjectCardProps {
   onDelete: () => void;
   onExport: () => void;
   tileSizeRem?: number;
+  /** Bumped by the app after writes so cached previews are re-read without remounting. */
+  refreshToken?: number;
 }
 
 /**
@@ -45,6 +47,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onDelete,
   onExport,
   tileSizeRem = 7.5,
+  refreshToken = 0,
 }) => {
   const [memberJobs, setMemberJobs] = useState<TranslationJob[]>([]);
   const [thumbUrls, setThumbUrls] = useState<string[]>([]);
@@ -88,7 +91,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project.id]);
+  }, [project.id, refreshToken]);
 
   const pageCount = memberJobs.length;
   const lastActiveTime = project.updatedAt || project.timestamp;

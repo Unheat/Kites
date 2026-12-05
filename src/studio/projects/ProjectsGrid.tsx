@@ -23,6 +23,8 @@ export interface ProjectsGridProps {
   onDeleteProject: (projectId: number) => void;
   onExportProject: (projectId: number) => void;
   onCreateProject: () => void;
+  /** Forwarded to every card so cached previews refresh after writes. */
+  refreshToken?: number;
 }
 
 export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
@@ -34,6 +36,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
   onDeleteProject,
   onExportProject,
   onCreateProject,
+  refreshToken = 0,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortKey, setSortKey] = useState<ProjectSortKey>('modified');
@@ -131,6 +134,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
                   project={project}
                   isSelected={isSelected}
                   tileSizeRem={tileSizeRem}
+                  refreshToken={refreshToken}
                   onSelect={() => project.id && onSelectProject(project.id)}
                   onOpen={() => project.id && onOpenProject(project.id)}
                   onRename={() => project.id && onRenameProject(project.id)}

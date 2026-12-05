@@ -140,18 +140,34 @@ export async function getTranslatedPageThumbnailUrl(
  *
  * @param jobId - Job ID whose thumbnail needs refreshing.
  */
+/** Delay before a superseded URL is revoked so mounted consumers can swap their `<img>` first. */
+const THUMBNAIL_REVOKE_DELAY_MS = 2000;
+
+/** Superseded thumbnail URLs awaiting revocation, keyed by URL with their timer ID. */
+const pendingThumbnailRevocations = new Map<string, number>();
+
 export function invalidateJobThumbnail(jobId: number): void {
   const existing = compositedThumbnailCache.get(jobId);
-  if (existing) {
+  if (!existing) return;
+  compositedThumbnailCache.delete(jobId);
+  // A mounted rail/card can still be rendering `existing`; revoking synchronously can break
+  // that image before its refresh lands. Revoke after the swap window instead.
+  const timer = window.setTimeout(() => {
+    pendingThumbnailRevocations.delete(existing);
     URL.revokeObjectURL(existing);
-    compositedThumbnailCache.delete(jobId);
-  }
+  }, THUMBNAIL_REVOKE_DELAY_MS);
+  pendingThumbnailRevocations.set(existing, timer);
 }
 
 /**
  * Clears and revokes all cached thumbnail URLs across the session.
  */
 export function clearThumbnailCache(): void {
+  for (const [url, timer] of pendingThumbnailRevocations) {
+    window.clearTimeout(timer);
+    URL.revokeObjectURL(url);
+  }
+  pendingThumbnailRevocations.clear();
   for (const url of compositedThumbnailCache.values()) {
     URL.revokeObjectURL(url);
   }
