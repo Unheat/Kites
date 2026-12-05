@@ -29,7 +29,8 @@ Rules:
   queued again; the stale row is reclaimed by the 2-minute recovery path.
 * Interactive capacity: `min(10, max(1, concurrency || 3))`. Batch capacity: `100`.
 * `TRANSLATE_IMAGE` acks `{status:'queued'}` only for `queued` / `duplicate`; a rejection becomes
-  `{status:'error', error: reason}`.
+  `{status:'error', error: reason}`. `TRANSLATE_CAPTURED_IMAGE` follows the same rule: a crop
+  rejected at capacity returns an error ack in addition to sending `CAPTURE_TRANSLATION_ERROR`.
 * `BATCH_QUEUE_TRANSLATIONS` returns `queuedUrls` and `rejected: [{url,error}]`. The panel paints
   only admitted URLs as queued and rejected cards as retryable errors.
 * The crop path uses the same `resolveQueueCapacity` and `QUEUE_FULL_REASON`; do not reintroduce a
@@ -74,15 +75,20 @@ batch queue is full, or a translation queued after Auto is disabled.
   page, and persisting a colorization.
 * App bumps a page revision after: uploads that queued at least one page, deleting a job, adding
   pages from the library, and terminal job events (`JOB_COMPLETED`, `IMAGE_TRANSLATED`,
-  `JOB_ERROR`). The bump is trailing-debounced at 300ms so a 60-page batch reloads the rail once.
+  `JOB_ERROR`). The bump is trailing-debounced at 300ms so bursts collapse into one reload; job
+  completions are normally spaced by pipeline duration and still refresh once each, which is what
+  keeps status icons current. This is not a whole-batch coalescer.
+* Terminal job events also call `invalidateJobThumbnail(jobId)` before the bump. A queued page's
+  rail preview can be cached from the raw blob before the pipeline writes `translatedImageBlob`;
+  without invalidation the raw preview would stay cached indefinitely.
 * `PageRail` reloads when `refreshToken` changes. It is intentionally **not** remounted: collapse
   state and the export menu survive a refresh.
 * Old blob URLs are revoked immediately on invalidation. The rail keeps the previous list rendered
   until the new list is ready, and Chromium keeps an already-decoded image rendered after its blob
   URL is revoked; deferring revocation would leak URLs without a visible benefit.
 
-**Regression signal:** editing a page and seeing the old thumbnail, a deleted page still in the rail,
-a newly added page missing from the rail, or one rail reload per page during a batch.
+**Regression signal:** editing a page and seeing the old thumbnail, a completed page still showing
+its raw preview, a deleted page still in the rail, or a newly added page missing from the rail.
 
 ---
 
@@ -132,9 +138,9 @@ referenced devlog in the same PR, and add a test for the behavior the design pro
 | --- | --- | --- | --- |
 | 1 | 60s per-job timeout too short | **By design.** Bounded job budget; timeout releases the queue slot. | [Devlog 057](../dev-history/devlog/057_phase57_audit_followups_incremental_autotranslate_and_registry_hygiene.md) — "Deliberately Skipped"; `SINGLE_JOB_TIMEOUT_MS` = 60s. |
 | 2 | 2-minute stale reclaimer races live jobs | **By design.** Recovery for dead slots. A tracked `processing` job errors at 60s before the 2-minute window; only the untimed image fetch can outlive it. Inference is not cancelled — accepted risk. | [Workarounds §8](workarounds.md), [Devlog 040](../dev-history/devlog/040_phase40_codebase_audit_hotkey_closures_and_inpaint_masking.md), `queueResilience.test.ts`. |
-| 8 | Same-language translation is pointless / should be blocked | **By design.** A same-language run executes the real pipeline with effectively unchanged text to test typesetting and placement without a translation factor. | [Devlog 057](../dev-history/devlog/057_phase57_audit_followups_incremental_autotranslate_and_registry_hygiene.md); no source/target guard in `src/`. |
+| 8 | Same-language translation is pointless / should be blocked | **By design.** A same-language run executes the real pipeline with effectively unchanged text to test typesetting and placement without a translation factor. | Project-owner decision recorded in [Devlog 092](../dev-history/devlog/092_phase92_translation_lifecycle_and_design_registry.md) (2026-12-05); no source/target guard in `src/`. |
 | 10 | Home tab exposes too few controls | **By design.** Home is a status/entry surface; controls live with the state they own. | Reader/Studio runtime plan §5.1; [Devlog 048](../dev-history/devlog/048_phase48_reader_studio_runtime_improvements.md). |
-| 13 | Dashboard thumbnails serial / lazy | **Known debt,** deferred optimization (Optimization 7), not a correctness bug. | [Devlog 061](../dev-history/devlog/061_phase61_clean_architecture_foundations_and_subsystem_boundaries.md). |
+| 13 | Dashboard thumbnails serial / lazy | **Known debt,** deferred optimization (Optimization 7), not a correctness bug. | [Reader/Studio runtime plan](reader-studio-runtime-improvement-plan.md), Optimization 7. |
 | 14 | Boundary workaround is unclean | **Designed workaround** for an MV3 boundary with no direct API. | [Devlog 015](../dev-history/devlog/015_phase15_offscreen_webgpu_detection_and_lama_recovery.md), [Workarounds](workarounds.md). |
 | 11 | Missing batching / lazy work | **Optimization,** no incorrect behavior demonstrated. | Re-audit; no failing reproducer. |
 | 4 | Unspecified behavior is wrong | **Unclassified.** No documentation or reproducer establishes intent or failure. Needs evidence before work. | — |
@@ -171,7 +177,7 @@ filter.
 | DNR Referer scope | `src/background/dnrRefererRule.test.ts` |
 | Friendly failure copy | `src/shared/translationErrors.test.ts` |
 
-Gate: `npm test`, `npm run lint`, `npm run build`. On 2026-12-05 the suite reported 1,359 tests / 122
+Gate: `npm test`, `npm run lint`, `npm run build`. On 2026-12-05 the suite reported 1,360 tests / 122
 files with 3 pre-existing failures: `cotransDefaultRenderer.test.ts` (2) and
 `studioTypeset.test.ts` (1). Those predate the lifecycle work and are unrelated; do not use them to
 judge these contracts.

@@ -31,7 +31,7 @@ full suite, lint, production build, diff hygiene.
 
 | PR | Branch | Findings | What changed |
 | --- | --- | --- | --- |
-| 1 | `fix/queue-admission-contract` | #3 | `queueTranslation` returns `queued` / `duplicate` / `rejected{reason}`. `TRANSLATE_IMAGE` returns an error ack on rejection. Batch responses carry `queuedUrls` and per-URL `rejected` entries; the batch panel paints only admitted URLs and marks rejected cards retryable. |
+| 1 | `fix/queue-admission-contract` | #3 | `queueTranslation` returns `queued` / `duplicate` / `rejected{reason}`. `TRANSLATE_IMAGE` returns an error ack on rejection. Batch responses carry `queuedUrls` and per-URL `rejected` entries; the batch panel paints only admitted URLs and marks rejected cards retryable. `TRANSLATE_CAPTURED_IMAGE` and the crop path use the same admission contract. |
 | 2 | `fix/auto-translate-target-state` | #5 | Auto mode skips targets already marked `data-kites-translated`, and retries queue-full rejections with 5s / 10s / 20s backoff through a scheduler that owns its timers and disposes with the effect. |
 | 3 | `fix/studio-rail-thumbnail-freshness` | #6 | `PageRail` re-reads on a refresh token. Studio invalidates the composited thumbnail after save, retranslate, and colorize. App bumps a coalesced page revision after uploads, deletes, library adds, and terminal job events. |
 | 4 | `fix/dnr-referer-domain-scope` | #12 | The temporary anti-hotlinking rule uses `condition.requestDomains` instead of a substring `urlFilter`; unparseable URLs fetch without a rule instead of a `*` catch-all. |
@@ -56,7 +56,7 @@ full suite, lint, production build, diff hygiene.
    internals; the dashboard no longer blocks the page.
 7. **Verified.** New suites: `queueAdmission.test.ts`, `autoTranslateState.test.ts`,
    `PageRail.test.tsx`, `dnrRefererRule.test.ts`, `translationErrors.test.ts`, plus admission
-   assertions in `queueResilience.test.ts`. The full suite reports **1,359 tests / 122 files** at the
+   assertions in `queueResilience.test.ts`. The full suite reports **1,360 tests / 122 files** at the
    end of phase 5.
 
 ---
@@ -74,10 +74,13 @@ full suite, lint, production build, diff hygiene.
 * **Immediate thumbnail revocation was kept.** The rail keeps the old list until every regenerated
   thumbnail resolves; Chromium keeps an image that has already loaded rendered after its blob URL is
   revoked. Deferring revocation would leak URLs for no visible benefit.
-* **Audit round 1 corrected three things.** A retry could be scheduled after effect teardown (fixed
-  with a disposable scheduler), the crop path still duplicated the capacity formula and rejection
-  string (fixed by sharing them), and terminal job events caused one rail reload per page (fixed
-  with a 300ms trailing debounce).
+* **Audit rounds 1 and 2 corrected five things.** A retry could be scheduled after effect teardown
+  (fixed with a disposable scheduler), the crop path still duplicated the capacity formula and
+  rejection string (fixed by sharing them and by returning an honest crop admission), terminal job
+  events each triggered a full rail reload (bursts now collapse into one trailing-debounced reload;
+  completions spaced by job duration still refresh once so status stays current), and the rail could
+  cache the raw pre-translation preview forever (terminal job events now invalidate it before the
+  reload).
 * **Three test failures pre-date this work.** `cotransDefaultRenderer.test.ts` (2) and
   `studioTypeset.test.ts` (1) fail on the untouched baseline. They are unrelated to these changes
   and were not "fixed" by weakening assertions.
@@ -90,9 +93,9 @@ full suite, lint, production build, diff hygiene.
 | --- | --- | --- | --- |
 | 1 | The 60s per-job timeout is too short and kills legitimate work. | A bounded job budget is deliberate; the timeout releases the queue slot instead of letting one page wedge the pipeline forever. The 2-minute stale reclaim is sized as twice that budget. | Devlog 057 lists the 60s timeout under **Deliberately Skipped**; `SINGLE_JOB_TIMEOUT_MS` and `STALE_JOB_TIMEOUT_MS` in `src/background/index.ts`. |
 | 2 | The 2-minute stale reclaimer races live jobs. | Reclaim is the recovery path for a slot whose owner died. A tracked `processing` job is marked error at 60s before it can reach two minutes; only the untimed image fetch can outlive the window. Inference is not cancelled, and that residual risk was accepted. | `docs/development/workarounds.md` §8, Devlog 040, `queueResilience.test.ts` stale-reclamation suite. |
-| 8 | Same-language selection should be blocked or skipped. | Same-language runs the real pipeline with effectively unchanged text so typesetting, placement, and rendering can be tested without a translation factor. No target-list filter or hint is intentional. | Devlog 057 (incremental auto-translate investigation) and the language selector; no `source === target` guard exists in `src/`. |
+| 8 | Same-language selection should be blocked or skipped. | Same-language runs the real pipeline with effectively unchanged text so typesetting, placement, and rendering can be tested without a translation factor. No target-list filter or hint is intentional. | Project-owner decision recorded in this devlog (2026-12-05); no `source === target` guard exists in `src/`. |
 | 10 | The Home tab exposes too few controls. | The Home tab is intentionally a status/entry surface; per-image and per-project controls live in the surfaces that own that state. | Reader/Studio runtime plan §5.1 and Devlog 048. |
-| 13 | Dashboard thumbnails generate serially / lazily. | Known performance debt, not a correctness bug: it is Optimization 7 in the runtime plan, deferred on purpose. | Devlog 061. |
+| 13 | Dashboard thumbnails generate serially / lazily. | Known performance debt, not a correctness bug: it is Optimization 7 in the runtime plan, deferred on purpose. | [`reader-studio-runtime-improvement-plan.md`](../../development/reader-studio-runtime-improvement-plan.md), Optimization 7. |
 | 14 | A boundary workaround is "unclean". | The workaround exists to cross a MV3 boundary that has no direct API. Removing it would break the feature it supports. | Devlog 015 and `docs/development/workarounds.md`. |
 | 11 | Batching/lazy work is missing. | An optimization opportunity, not a defect; no incorrect behavior was demonstrated. | Audit re-check; no failing scenario. |
 | 4 | Unspecified behavior is wrong. | Unclassified: no documentation or reproducer established intent or failure. Needs evidence before work. | — |
