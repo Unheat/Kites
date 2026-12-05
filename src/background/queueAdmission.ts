@@ -32,7 +32,6 @@ export type QueueAdmission =
 
 /** Minimal in-flight job shape needed for the duplicate decision. */
 export interface InFlightJobSnapshot {
-  status: string;
   timestamp: number;
 }
 

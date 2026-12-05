@@ -21,7 +21,7 @@ describe('classifyQueueAdmission', () => {
   it('treats a recently touched in-flight job as a duplicate instead of adding a second row', () => {
     expect(
       classifyQueueAdmission({
-        inFlight: { status: 'processing', timestamp: now - 1_000 },
+        inFlight: { timestamp: now - 1_000 },
         queuedCount: 0,
         capacity: 3,
         now,
@@ -32,7 +32,7 @@ describe('classifyQueueAdmission', () => {
   it('allows an in-flight job older than the stale window to be queued again', () => {
     expect(
       classifyQueueAdmission({
-        inFlight: { status: 'processing', timestamp: now - DUPLICATE_IN_FLIGHT_STALE_MS - 1 },
+        inFlight: { timestamp: now - DUPLICATE_IN_FLIGHT_STALE_MS - 1 },
         queuedCount: 0,
         capacity: 3,
         now,

@@ -14,6 +14,7 @@ import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '
 import { oAuthManager } from './auth/OAuthManager';
 import { registerReadingCommands } from './readingCommands';
 import {
+  QUEUE_FULL_REASON,
   classifyQueueAdmission,
   resolveQueueCapacity,
   runBatchQueue,
@@ -855,9 +856,7 @@ export async function queueTranslation(
   const stateData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
   const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
   const admission = classifyQueueAdmission({
-    inFlight: inFlightJob
-      ? { status: inFlightJob.status as string, timestamp: inFlightJob.timestamp }
-      : null,
+    inFlight: inFlightJob ? { timestamp: inFlightJob.timestamp } : null,
     queuedCount: await db.translationJobs.where('status').equals('queued').count(),
     capacity: resolveQueueCapacity(popupState?.concurrency, isBatch),
   });
@@ -907,14 +906,16 @@ async function queueCapturedTranslation(requestId: string, dataUrl: string, tabI
 
   const stateData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
   const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
-  const maxQueueCapacity = Math.min(10, Math.max(1, popupState?.concurrency || 3));
+  // Share the interactive capacity and rejection copy with queueTranslation; the crop path
+  // must not drift from the policy the content script classifies on.
+  const maxQueueCapacity = resolveQueueCapacity(popupState?.concurrency, false);
   const queuedCount = await db.translationJobs.where('status').equals('queued').count();
   if (queuedCount >= maxQueueCapacity) {
     console.warn(`[Background] Translation queue is at maximum capacity (${queuedCount}/${maxQueueCapacity}). Rejecting capture request:`, srcUrl);
     if (tabId) {
       chrome.tabs.sendMessage(tabId, {
         type: 'CAPTURE_TRANSLATION_ERROR',
-        payload: { requestId, error: 'Translation queue is full. Please wait for current images to finish.' }
+        payload: { requestId, error: QUEUE_FULL_REASON }
       }).catch(() => {});
     }
     return;
