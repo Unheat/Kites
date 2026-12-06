@@ -174,6 +174,11 @@ describe('Studio upload queue routing', () => {
     await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image']) as unknown as Blob });
     await enqueueStudioJob(jobId!);
     expect(await waitForJobTerminalStatus(jobId!)).toBe('completed');
+    // The editor listens for this event to drop its cached thumbnail; pin its payload.
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId, status: 'completed' },
+    });
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'PROCESS_JOB', target: 'offscreen', source: 'background', request: true,
       payload: { jobId, debugPipelineAudit: false },

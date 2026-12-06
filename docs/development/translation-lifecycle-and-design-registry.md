@@ -84,12 +84,13 @@ Two different revisions cover two different kinds of write; do not collapse them
   `ProjectDetailsPane` re-read on it. Page *status* updates are intentionally not part of this
   contract.
 * **`refreshToken` (a page's preview and terminal status).** Studio bumps it after a save, after a
-  retranslate, and when a job reaches a terminal state on the runtime channel: `JOB_COMPLETED` /
-  `JOB_ERROR` from the offscreen pipeline, and `JOB_STATUS_CHANGED` from the background's own
-  terminal writes (restart reset, stale reclamation, failed pipeline response). Those writes are not
-  library writes, so without the token the rail would keep its cached thumbnail. The tab-scoped
-  `IMAGE_TRANSLATED` / `TRANSLATION_ERROR` messages never reach the editor page; do not listen for
-  them there.
+  retranslate, and when the background announces a terminal job state as `JOB_STATUS_CHANGED`.
+  The background owns that event: it relays the offscreen pipeline's `JOB_COMPLETED` / `JOB_ERROR`
+  and emits it directly for the terminal rows it writes itself (restart reset, stale reclamation,
+  failed pipeline response, completed delivery), deduplicating a back-to-back report into one
+  refresh. Those writes are not library writes, so without the token the rail would keep its cached
+  thumbnail. The tab-scoped `IMAGE_TRANSLATED` / `TRANSLATION_ERROR` messages never reach the editor
+  page; do not listen for them there.
 * `invalidateJobThumbnail(jobId)` must run **before** the token bump that is expected to show the
   new preview. The cache entry is dropped immediately; `URL.revokeObjectURL` is deferred by 2s so a
   mounted rail tile or card can swap its `<img>` first.

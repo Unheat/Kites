@@ -338,6 +338,17 @@ chrome.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnCli
 
 // Forward messages from content script or offscreen to popup
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  // The offscreen pipeline announces its terminal state on the runtime channel. Relay it into
+  // the one event the editor and dashboard listen to; announceJobStatus dedupes the duplicate
+  // report the background makes when it also writes the terminal row.
+  if (message?.type === 'JOB_COMPLETED' || message?.type === 'JOB_ERROR') {
+    const finishedJobId = message.payload?.jobId;
+    if (typeof finishedJobId === 'number') {
+      announceJobStatus(finishedJobId, message.type === 'JOB_COMPLETED' ? 'completed' : 'error');
+    }
+    return false;
+  }
+
   // Model download and initialization events are the only liveness signal a first-run job has:
   // they keep its wait alive instead of failing it for taking longer than a normal page.
   if (message?.source === 'offscreen') {
@@ -541,11 +552,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       console.log('[Background] Received TRANSLATE_CAPTURED_IMAGE from content script. Request ID:', requestId);
       queueCapturedTranslation(requestId, dataUrl, _sender.tab?.id)
-        .then((admission) => sendResponse(
-          admission.status === 'rejected'
-            ? { status: 'error', error: admission.reason }
-            : { status: 'queued' }
-        ))
+        .then((admission) => sendResponse(toTranslationAck(admission)))
         .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
     }).catch((err) => {
       sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -721,7 +728,7 @@ export async function resetOrphanedInFlightJobs(): Promise<void> {
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the extension restarted.');
-      broadcastJobStatus(job.id!, 'error');
+      announceJobStatus(job.id!, 'error');
     }
   } catch (err) {
     console.error('[Background] Failed to reset orphaned in-flight jobs:', err);
@@ -1187,7 +1194,30 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
  * @param status - New terminal status.
  * @returns Nothing.
  */
-function broadcastJobStatus(jobId: number, status: 'completed' | 'error'): void {
+/** Terminal statuses already announced, so one job transition emits one event. */
+const announcedJobStatuses = new Map<number, 'completed' | 'error'>();
+
+/** Upper bound for the dedupe map; terminal statuses are never revisited. */
+const MAX_ANNOUNCED_JOB_STATUSES = 64;
+
+/**
+ * Announces a job's terminal status once, on the runtime channel every extension page receives.
+ *
+ * The offscreen pipeline already emits `JOB_COMPLETED`/`JOB_ERROR`, and the background relays
+ * those into this event; its own terminal writes call it directly. Offscreen and background can
+ * report the same transition back-to-back, so the map keeps the editor's refresh to one per job.
+ *
+ * @param jobId - Translation job whose status changed.
+ * @param status - New terminal status.
+ * @returns Nothing.
+ */
+function announceJobStatus(jobId: number, status: 'completed' | 'error'): void {
+  if (announcedJobStatuses.get(jobId) === status) return;
+  announcedJobStatuses.set(jobId, status);
+  if (announcedJobStatuses.size > MAX_ANNOUNCED_JOB_STATUSES) {
+    const oldest = announcedJobStatuses.keys().next().value;
+    if (oldest !== undefined) announcedJobStatuses.delete(oldest);
+  }
   try {
     chrome.runtime.sendMessage({
       type: 'JOB_STATUS_CHANGED',
@@ -1228,7 +1258,7 @@ export async function reclaimStaleJobs(): Promise<void> {
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the processing context was lost.');
-      broadcastJobStatus(job.id!, 'error');
+      announceJobStatus(job.id!, 'error');
     }
   } catch (err) {
     // Never let queue maintenance block actual work.
@@ -1487,7 +1517,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     
     if (offscreenResponse?.status === 'success' && offscreenResponse?.bakedBase64) {
       await db.translationJobs.update(jobId, { status: 'completed' });
-      broadcastJobStatus(jobId, 'completed');
+      announceJobStatus(jobId, 'completed');
       if (tabId) {
         if (srcUrl.startsWith('kites-capture:')) {
           const requestId = srcUrl.replace('kites-capture:', '');
@@ -1538,7 +1568,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
 
     console.error(`[Background] Failed to process image for job ${jobId}:`, error);
     await db.translationJobs.update(jobId, { status: 'error' });
-    broadcastJobStatus(jobId, 'error');
+    announceJobStatus(jobId, 'error');
 
     // Notify tab immediately so the user interface spinner unfreezes without delay
     if (tabId) {

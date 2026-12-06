@@ -84,8 +84,9 @@ re-read against the current code instead of being rebased mechanically:
 
 7. **Terminal broadcast and ack mapping (audit follow-up)** — `toTranslationAck` centralizes the
    handler ack and is unit-tested. The background broadcasts `JOB_STATUS_CHANGED` after its own
-   terminal writes (restart reset, stale reclamation, failed response), and Studio listens to that
-   plus the offscreen pipeline's `JOB_COMPLETED` / `JOB_ERROR`. The batch panel shows the per-URL
+   terminal writes (restart reset, stale reclamation, failed response, completed delivery) and
+   relays the offscreen pipeline's `JOB_COMPLETED` / `JOB_ERROR` into the same event, deduplicated
+   per job. Studio listens only to `JOB_STATUS_CHANGED`. The batch panel shows the per-URL
    rejection reason instead of assuming "queue full", and background crop notifications carry raw
    text so the content script is the only formatter.
 
