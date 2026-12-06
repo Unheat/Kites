@@ -258,7 +258,7 @@ export default function HelpTooltip({
         id={id}
         style={{
           width: `${defaultWidth}px`,
-          maxWidth: `calc(100% - ${VIEWPORT_PADDING_PX * 2}px)`,
+          maxWidth: `calc(100dvw - ${VIEWPORT_PADDING_PX * 2}px)`,
         }}
         className={`absolute z-[100] pointer-events-none transition-opacity duration-150 ${
           isVisible ? 'opacity-100' : 'opacity-0'

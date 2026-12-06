@@ -66,27 +66,30 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
     const loadPreviews = async () => {
       if (!project.id) return;
-      const jobs = await db.translationJobs
-        .where('folderId')
-        .equals(project.id)
-        .sortBy('projectOrder');
+      try {
+        const jobs = await db.translationJobs
+          .where('folderId')
+          .equals(project.id)
+          .sortBy('projectOrder');
 
-      if (isCancelled) return;
-      setMemberJobs(jobs);
+        if (isCancelled) return;
+        setMemberJobs(jobs);
 
-      const previewJobs = jobs.slice(0, MAX_PREVIEW_THUMBNAILS);
-      const urls: string[] = [];
+        const previewJobs = jobs.slice(0, MAX_PREVIEW_THUMBNAILS);
+        const urls: string[] = [];
 
-      for (const job of previewJobs) {
-        if (isCancelled) break;
-        if (!job.id) continue;
-        const thumbUrl = await getTranslatedPageThumbnailUrl(job.id, 400);
-        if (thumbUrl) urls.push(thumbUrl);
-      }
+        for (const job of previewJobs) {
+          if (isCancelled) break;
+          if (!job.id) continue;
+          const thumbUrl = await getTranslatedPageThumbnailUrl(job.id, 400);
+          if (thumbUrl) urls.push(thumbUrl);
+        }
 
-      if (!isCancelled) {
-        setThumbUrls(urls);
-        setThumbsLoading(false);
+        if (!isCancelled) setThumbUrls(urls);
+      } catch (err) {
+        console.error('[ProjectCard] Failed to load previews:', err);
+      } finally {
+        if (!isCancelled) setThumbsLoading(false);
       }
     };
 

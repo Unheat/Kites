@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Layers,
   ChevronLeft,
@@ -44,6 +44,7 @@ export const PageRail: React.FC<PageRailProps> = ({
 }) => {
   const [pages, setPages] = useState<PageItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   // The rail is mounted for the whole editing session, so it must re-read after pages are added
@@ -56,27 +57,36 @@ export const PageRail: React.FC<PageRailProps> = ({
     let isCancelled = false;
 
     const loadPages = async () => {
-      setIsLoading(true);
-      const jobs = await db.translationJobs
-        .where('folderId')
-        .equals(projectId)
-        .sortBy('projectOrder');
+      // A save or retranslate bumps refreshToken; that must not flash the list
+      // back to skeletons, so only the first read (or a project switch) loads.
+      if (!hasLoadedRef.current) setIsLoading(true);
+      try {
+        const jobs = await db.translationJobs
+          .where('folderId')
+          .equals(projectId)
+          .sortBy('projectOrder');
 
-      if (isCancelled) return;
+        if (isCancelled) return;
 
-      const items: PageItem[] = [];
-      for (const job of jobs) {
-        if (isCancelled) break;
-        let thumbUrl: string | null = null;
-        if (job.id) {
-          thumbUrl = await getTranslatedPageThumbnailUrl(job.id, 350);
+        const items: PageItem[] = [];
+        for (const job of jobs) {
+          if (isCancelled) break;
+          let thumbUrl: string | null = null;
+          if (job.id) {
+            thumbUrl = await getTranslatedPageThumbnailUrl(job.id, 350);
+          }
+          items.push({ job, thumbUrl });
         }
-        items.push({ job, thumbUrl });
-      }
 
-      if (!isCancelled) {
-        setPages(items);
-        setIsLoading(false);
+        if (!isCancelled) setPages(items);
+      } catch (err) {
+        // A failed read must not leave the rail on a skeleton forever.
+        console.error('[PageRail] Failed to load pages:', err);
+      } finally {
+        if (!isCancelled) {
+          hasLoadedRef.current = true;
+          setIsLoading(false);
+        }
       }
     };
 
