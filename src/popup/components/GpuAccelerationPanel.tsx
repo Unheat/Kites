@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
 import type { PopupState } from '../../shared/types';
 import { ModelRegistry } from '../services/ModelRegistry';
 import type { Engine } from './EngineSelectionPanel';
@@ -37,7 +38,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
     ? `${activeEngine.name} • ${activeEngine.vramEstimate || '0 MB'}` 
     : 'Google Translate • 0 MB';
   const inpaintVramText = INPAINT_VRAM_MAP[state.activeInpaintId] || 'Inpaint Engine • ~50 MB';
-  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? 'off'] || 'Off • 0 MB';
+  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] || 'Off • 0 MB';
 
   return (
     <div className="flex flex-col gap-1.5">

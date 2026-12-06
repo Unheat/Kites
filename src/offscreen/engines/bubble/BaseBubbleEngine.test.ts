@@ -4,6 +4,15 @@ import { NeuralBubbleEngine } from './NeuralBubbleEngine';
 import { BubbleManager } from '../../services/BubbleManager';
 import { NeuralBubbleDetector } from './NeuralBubbleDetector';
 
+vi.mock('./NeuralBubbleDetector', () => ({
+  NeuralBubbleDetector: {
+    ensureSession: vi.fn().mockResolvedValue(true),
+    isProviderCurrent: vi.fn().mockResolvedValue(true),
+    detect: vi.fn(),
+    dispose: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
 describe('Bubble Engine OOP Abstraction', () => {
   it('HeuristicBubbleEngine implements IBubbleEngine interface', async () => {
     const engine = new HeuristicBubbleEngine();

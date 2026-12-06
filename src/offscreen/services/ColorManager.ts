@@ -188,6 +188,27 @@ export class ColorManager {
   }
 
   /**
+   * Removes cached model bytes after in-flight colorization completes and the session is unloaded.
+   *
+   * @param removeFiles - Family-specific Cache API removal operation.
+   * @returns Result returned by the cache removal operation.
+   */
+  async deleteModel<T>(removeFiles: () => Promise<T>): Promise<T> {
+    return this.serializeLifecycle(async () => {
+      await this.waitForUsersToDrain();
+      await this.destroyActiveEngine();
+      return this.serializeInference(removeFiles);
+    });
+  }
+
+  private async destroyActiveEngine(): Promise<void> {
+    if (!this.activeEngine) return;
+    await this.activeEngine.destroy();
+    this.activeEngine = null;
+    this.activeTier = null;
+  }
+
+  /**
    * Colorizes an image using the selected tier.
    *
    * @param imageBuffer - Source image ArrayBuffer (e.g. post-inpainting).
@@ -224,11 +245,7 @@ export class ColorManager {
   async destroy(): Promise<void> {
     await this.serializeLifecycle(async () => {
       await this.waitForUsersToDrain();
-      if (this.activeEngine) {
-        await this.activeEngine.destroy();
-        this.activeEngine = null;
-        this.activeTier = null;
-      }
+      await this.destroyActiveEngine();
     });
   }
 

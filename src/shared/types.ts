@@ -2,6 +2,7 @@
  * Shared message types between Content, Background, and Offscreen contexts.
  */
 import { DEFAULT_OCR_TIER_ID } from './ocrTiers';
+import { DEFAULT_BUBBLE_MODE } from './bubbleTiers';
 import { DEFAULT_SFX_POLICY, type SfxPolicyId } from './sfx/sfxPolicy';
 export type MessageType = 
   | 'TRANSLATE_IMAGE'    // Content -> Background
@@ -184,6 +185,8 @@ export interface DeleteModelMessage {
   payload: {
     /** Registry id of the model to delete. */
     modelId: string;
+    /** Model family selecting its cache and lifecycle manager. */
+    category?: ModelCategory;
   };
 }
 
@@ -308,7 +311,7 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   renderFontStrokeDisabled: false,
   renderFontAlignment: 'auto',
   renderFontMinSize: 6,
-  bubbleMode: 'off',
+  bubbleMode: DEFAULT_BUBBLE_MODE,
   sfxPolicy: DEFAULT_SFX_POLICY,
   historyRetention: '1week',
   customPrompt: '',

@@ -176,12 +176,15 @@ import type { ModelInitializationStage } from '../../shared/types';
  * Dynamically maps to any preset registered in ocrRegistry.
  */
 export type OcrTier = string;
+
+/** Reports start and completion of model initialization stages. */
 export type InitializationLifecycleCallback = (
   phase: 'started' | 'finished',
   stage?: ModelInitializationStage,
   modelName?: string
 ) => void;
 
+/** Coordinates OCR engine initialization, inference leases, and cache lifecycle. */
 export class OcrManager {
   /** Artwork classifier; injected so a model-backed classifier can replace the rule set. */
   private readonly artworkClassifier: IArtworkClassifier;
@@ -1269,8 +1272,8 @@ export class OcrManager {
     const finalTexts = pick(mergedTexts);
     const finalScores = pick(mergedScores);
 
-    // Classification runs on text plus one size ratio, so it works in every bubble tier including
-    // the default 'off'. A dictionary hit catches lettering; the size ratio catches brush strokes
+    // Classification runs on text plus one size ratio, so it works independently of bubble mode.
+    // A dictionary hit catches lettering; the size ratio catches brush strokes
     // read as text; a bare glyph or two is never language.
     const finalBoxes = pick(mergedBoxes);
     const finalFontSizes = pick(mergedFontSizes);
@@ -1371,6 +1374,24 @@ export class OcrManager {
     } finally {
       release();
     }
+  }
+
+  /**
+   * Removes cached OCR files after active recognition completes and the session is unloaded.
+   *
+   * @param removeFiles - Family-specific Cache API removal operation.
+   * @returns Result returned by the cache removal operation.
+   */
+  async deleteModel<T>(removeFiles: () => Promise<T>): Promise<T> {
+    return this.serializeLifecycle(async () => {
+      await this.waitForUsersToDrain();
+      if (this.activeEngine) {
+        await this.activeEngine.destroy();
+        this.activeEngine = null;
+        this.activeTier = null;
+      }
+      return removeFiles();
+    });
   }
 
   /**

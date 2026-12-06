@@ -4,7 +4,7 @@
  * Two failure modes motivate this module. A sound effect read as text gets translated and its
  * hand lettering erased; a brush stroke read as two glyphs becomes a literal word ("糸" → silk,
  * "銃" → gun) stamped over the art. Both are irreversible, so classification is conservative and
- * text-first: it runs in every bubble tier, including the default `BubbleDetectionMode = 'off'`.
+ * text-first: it runs independently of the optional bubble geometry tier.
  *
  * The contract exists so a model-backed classifier (the COO detector/recognizer pair the Koharu
  * donor uses) can replace the rule set without any service changing.

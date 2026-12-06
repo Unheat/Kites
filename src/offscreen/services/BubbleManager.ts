@@ -15,6 +15,7 @@ export class BubbleManager {
   private activeEngine: IBubbleEngine | null = null;
   private activeMode: BubbleDetectionMode | null = null;
   private activeUsers = 0;
+  private neuralUnavailable = false;
   private lifecycleQueue: Promise<void> = Promise.resolve();
 
   /**
@@ -51,6 +52,7 @@ export class BubbleManager {
    */
   private createEngine(mode: BubbleDetectionMode): IBubbleEngine | null {
     if (mode === 'neural') {
+      if (this.neuralUnavailable) return null;
       return new NeuralBubbleEngine();
     }
     if (mode === 'heuristic') {
@@ -79,6 +81,7 @@ export class BubbleManager {
    * @param popupState - Settings state for WebGPU overrides.
    * @param onInitialization - Optional lifecycle progress callback.
    * @returns Leased engine and idempotent release callback.
+   * @throws If neural engine initialization fails.
    */
   async acquireEngine(
     mode: BubbleDetectionMode,
@@ -112,6 +115,9 @@ export class BubbleManager {
             }
             try {
               await newEngine.init(options);
+            } catch (error) {
+              if (isNeural) this.neuralUnavailable = true;
+              throw error;
             } finally {
               if (isNeural) {
                 onInitialization?.('finished', 'bubble', mode);
@@ -168,11 +174,29 @@ export class BubbleManager {
   }
 
   /**
+   * Resets the neural tier after its model becomes unavailable.
+   *
+   * @returns A promise that resolves after active detections release their engine.
+   */
+  async resetNeural(): Promise<void> {
+    return this.serializeLifecycle(async () => {
+      await this.waitForUsersToDrain();
+      if (this.activeMode === 'neural') {
+        await this.activeEngine?.destroy();
+        this.activeEngine = null;
+        this.activeMode = null;
+      }
+      this.neuralUnavailable = true;
+    });
+  }
+
+  /**
    * Destroys any currently active bubble engine and releases resources.
    */
   async destroy(): Promise<void> {
     return this.serializeLifecycle(async () => {
       await this.waitForUsersToDrain();
+      this.neuralUnavailable = false;
       if (this.activeEngine) {
         console.log('[BubbleManager] Destroying active bubble engine...');
         await this.activeEngine.destroy();

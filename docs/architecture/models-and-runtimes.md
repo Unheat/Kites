@@ -150,12 +150,18 @@ graph TD
   - `Ministral-3B-Instruct-q4f16_1-MLC` (High reasoning capacity for dense literary prose).
   - `SmolLM2-135M-Instruct-q0f16-MLC` (Ultra-lightweight pipeline verification tier).
 
+  The registry ships these and more; the curated dropdown recommendations per size tier are
+  maintained in `src/shared/engineOrdering.ts` (`RECOMMENDED_TRANSLATION_MODEL_ENTRIES`), which
+  dropdowns derive from. The complete request path through this engine — waterfall lifecycle,
+  chunking, recovery, echo guard — is traced in [translation-waterfall.md](translation-waterfall.md).
+
 ### 2. Cloudflare Shared Pool (`worker/`)
 - Edge-hosted community pool with multi-provider failover:
-  - **Mistral AI:** Ministral 3B.
   - **Groq:** Qwen 2.5 72B / GPT-OSS 120B.
+  - **Typhoon:** Typhoon 2.5 30B A3B.
   - **Google AI Studio:** Gemma 4 26B / 31B.
-  - **Cloudflare Workers AI:** Llama 3.2 1B.
+  - **OpenRouter Free:** routed free model.
+  - **Cloudflare Workers AI:** Granite 4.0 Micro (emergency).
 
 ### 3. Custom API & Google Translate
 - Direct user-configured endpoints supporting OpenAI GPT-4o, Anthropic Claude 3.5 Sonnet, and Google Gemini 1.5 Pro.
@@ -166,7 +172,7 @@ graph TD
 
 ## Speech Bubble Detection & Layout Subsystem (current 2026-10-28)
 
-Current runtime modes are `off`, `heuristic`, and `neural`. The former separate `neural-mask` choice was removed in cumulative `origin/main..main` through `656d720`. Neural detection with OCR boxes consumes prototype mask evidence when available; it is not a box-only tier followed by a separate active smart-mask tier.
+Current runtime modes are `off`, `heuristic`, and `neural`; `neural` is the default. A missing model or failed YOLO initialization degrades that run to the `off` route without silently switching to heuristic, and startup retries model installation. The former separate `neural-mask` choice was removed in cumulative `origin/main..main` through `656d720`. Neural detection with OCR boxes consumes prototype mask evidence when available; it is not a box-only tier followed by a separate active smart-mask tier.
 
 ```mermaid
 flowchart TD
@@ -194,7 +200,7 @@ A 12% safe core applies to computed-box paths, not every contour route. Closed s
 - **Active registry:** `src/offscreen/engines/bubble/bubbleRegistry.ts` selects `mednasserallah/manga109-segmentation-bubble-onnx`, file `manga109_segmentation_bubble_1024.onnx`.
 - **Input:** 1024 × 1024; YOLO11n box predictions and prototype segmentation masks. `NeuralBubbleEngine` converts matched masks into per-text-box shape evidence before contour extraction.
 - **Execution provider:** requested WebGPU uses `powerPreference: 'high-performance'`, with WASM fallback. The registry does not select a separate FP16 model, and browser thread availability must not be assumed.
-- **Caching:** `BubbleCacheManager` checks `kites-bubble-models-v1`; an uncached model can make neural detection unavailable. The UI tier and a successful script exit are not proof that neural inference ran.
+- **Caching:** `BubbleCacheManager` checks `kites-bubble-models-v1`; install runs on extension startup/update and uses the shared retrying, length-checked ONNX downloader. Failure leaves this run on the `off` route and startup retries later. The UI tier and a successful script exit are not proof that neural inference ran.
 
 ### 3. Historical detector and tier taxonomy
 The previous 640px detector-v4 model and separate `neural-mask` choice are historical. Current public modes are `off`, `heuristic`, and `neural`; legacy `neural-mask` selections normalize to `neural`. Segmentation is already part of the active neural implementation, not a deferred extra tier.
@@ -207,19 +213,21 @@ The previous 640px detector-v4 model and separate `neural-mask` choice are histo
    - `kites-ocr-models-v1`, `kites-inpaint-models-v1`, `kites-bubble-models-v1` and `kites-color-models-v1` are opened by the matching `*CacheManager`. The cache name is a versioned constant in each manager; bumping it invalidates previous downloads.
    - ONNX model buffers (`.onnx`), external tensor blobs (`.data`), and character dictionaries (`.txt`) are cached on first download.
    - Subsequent extension launches load models from the local disk cache with zero network requests.
-2. **Multi-Stage Cold-Start Lifecycle Feedback:**
+2. **ONNX Download Integrity and Retry:** `OnnxModelCache` checks `Response.ok`, consumes the full body before committing, compares received bytes with `Content-Length` when available, and retries failed fetch/body attempts up to three times with bounded delay. Cached ONNX responses are checked against retained length metadata when present; truncated responses are evicted. A failed attempt is reported to the UI, and a later extension/browser startup requests the model again.
+4. **Multi-Stage Cold-Start Lifecycle Feedback:**
    - Cold model initialization across `ocr`, `inpaint`, `translation`, and `bubble` managers triggers `ModelInitializationMessage` events.
    - UI status indicators display informative badges (e.g. `"Preparing OCR (v6-medium)…"`) with a snappy 150ms debounce, giving instant feedback when switching tiers.
-3. **Explicit Tensor Ownership & Memory Disposal:**
+5. **Explicit Tensor Ownership & Memory Disposal:**
    - All ONNX inference blocks (`NeuralBubbleDetector`, `CustomPaddleDetector`, `PaddleOcrEngine`) execute inside `try ... finally` blocks.
    - Input tensors (`tensorImages`, `orig_target_sizes`) and all returned output tensors explicitly call `.dispose()` immediately after reading data, preventing WebGPU VRAM leaks.
-4. **Monotonic Progress Reporting & Session Eviction:**
+6. **Monotonic Progress Reporting & Session Eviction:**
    - Background downloads emit `MODEL_DOWNLOAD_PROGRESS` events to update extension UI progress bars.
    - When users switch OCR or Inpainting tiers in settings, previous ONNX sessions or WebLLM instances are cleanly disposed of via `engine.destroy()`, releasing GPU buffers and WebGPU VRAM.
-5. **Deleting a Downloaded WebLLM Model:**
+7. **Deleting Downloaded Models:**
    - `webllm/model` (tensor shards, `tensor-cache.json` manifest, tokenizer), `webllm/config` (`mlc-chat-config.json`) and `webllm/wasm` (compiled `model_lib`) are the three caches WebLLM owns; the names live in `WEBLLM_CACHE_SCOPES` (`src/shared/constants.ts`) because they are the library's on-disk contract.
    - `WebLlmCacheManager.deleteModel()` sweeps every key under the model's `cleanModelUrl()` prefix (always `.../resolve/main/`, so a `-MLC-1k` sibling never matches a `-MLC` prefix) and never touches the network. The library's `deleteModelAllInfoInCache()` is deliberately unused: it never deletes the manifest, and `ArtifactCache.addToCache` only writes missing keys, so it leaves a stale manifest that a later download would reuse.
    - A `model_lib` is deleted only when no other installable registry model references it (11 of the 59 registry models are shared-library pairs), so deleting one model cannot break another model's offline cold start.
    - The deletion runs inside `TranslationManager`'s lifecycle queue: in-flight translations finish, a resident engine is unloaded first, and files are left untouched if the unload rejects. A download that is running or queued refuses the request, because WebLLM exposes no cancellation and the stream would re-populate the cache after the sweep.
    - The popup resets `activeEngineId` to `gg-translate` (and prunes `fallbackChain`) when the deleted model was selected, so `PRELOAD_ACTIVE_ENGINE` on the next browser start cannot silently re-download the freed gigabytes.
+   - `DELETE_MODEL` dispatches by model category. OCR and color deletions first finish active inference and unload their family manager, then remove URLs from that family Cache API store. The popup offers these delete controls with inline confirmation and resets a selected OCR/color tier to its built-in/default choice. YOLO deletion is rejected so the new bubble default is not user-removable, and the default OCR tier (`DEFAULT_OCR_TIER_ID`) is undeletable for the same reason: startup re-downloads it and deletion repair falls back to it, so removing its files would be silently undone. Inpainting deletion is not exposed. WebLLM retains its separate cache-scope and shared-file logic above.
    - Deletion is per-model only. A whole-cache sweep is not exposed; a registry entry that has drifted out of the bundled catalog surfaces an explicit error instead.

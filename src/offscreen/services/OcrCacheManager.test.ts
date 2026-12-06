@@ -71,7 +71,11 @@ describe('OcrCacheManager', () => {
     it('fetches and caches if missing from cache', async () => {
       mockCache.match.mockResolvedValue(undefined);
       const testBuffer = new Uint8Array([5, 6, 7, 8]).buffer;
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(testBuffer, { status: 200 }));
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(testBuffer, {
+        status: 200,
+        headers: { 'content-length': '4' },
+      }));
+      mockCache.match.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce(new Response(testBuffer));
 
       const buffer = await OcrCacheManager.getModelBuffer('https://example.com/model.onnx');
       expect(new Uint8Array(buffer)).toEqual(new Uint8Array([5, 6, 7, 8]));

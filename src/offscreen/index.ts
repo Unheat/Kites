@@ -24,6 +24,7 @@ import { inpaintRegistry } from './engines/inpaint/inpaintRegistry';
 import { BUILTIN_INPAINT_IDS } from '../shared/inpaintTiers';
 import { colorRegistry } from './engines/color/colorRegistry';
 import { BUILTIN_COLOR_IDS, type ColorTierId } from '../shared/colorTiers';
+import { DEFAULT_OCR_TIER_ID } from '../shared/ocrTiers';
 import { isColorGpuAvailable } from '../shared/utils/hardwareUtils';
 import { ocrRegistry, resolveOcrTier } from './engines/ocr/ocrRegistry';
 import { bubbleRegistry } from './engines/bubble/bubbleRegistry';
@@ -139,7 +140,7 @@ chrome.runtime.onMessage.addListener((message: ProcessJobMessage | any, _sender:
   }
 
   if (message.type === 'DELETE_MODEL' && message.payload?.modelId) {
-    handleDeleteModel(message.payload.modelId)
+    handleDeleteModel(message.payload.modelId, message.payload.category)
       .then((outcome) => sendResponse({ status: 'success', ...outcome }))
       .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
     return true;
@@ -521,9 +522,43 @@ async function handleStartDownload(modelId: string, category?: string) {
  * after the manager has unloaded a resident engine and let in-flight translations finish.
  *
  * @param modelId - Registry model id to delete.
+ * @param category - Optional model family; omitted for WebLLM.
  * @returns Count of removed cache entries plus sibling registry ids that shared the same files.
  */
-async function handleDeleteModel(modelId: string): Promise<{ removedEntries: number; alsoRemoved: string[] }> {
+async function handleDeleteModel(
+  modelId: string,
+  category?: string,
+): Promise<{ removedEntries: number; alsoRemoved: string[] }> {
+  if (modelId === 'bubble-yolo' || category === 'bubble') {
+    throw new Error('YOLO bubble model cannot be deleted');
+  }
+  if (category === 'ocr') {
+    // The default tier is re-downloaded at every startup and is the fallback selection after any
+    // deletion, so removing its files is a trap; the UI hides the control and the route refuses it.
+    if (modelId === DEFAULT_OCR_TIER_ID) throw new Error('The default OCR tier cannot be deleted');
+    if (!ocrRegistry[modelId]) throw new Error(`Unknown OCR model: ${modelId}`);
+    if (activeDownloadModelId === modelId || downloadQueue.some((item) => item.modelId === modelId)) {
+      throw new Error(`Cannot delete ${modelId} while its download is active or queued`);
+    }
+    const removedEntries = await pipelineOrchestrator.ocrManager.deleteModel(() => OcrCacheManager.deleteModel(modelId));
+    delete activeDownloads[modelId];
+    chrome.runtime.sendMessage({ type: 'MODEL_DELETED', payload: { modelId, category: 'ocr', alsoRemoved: [] } }).catch(() => {});
+    return { removedEntries, alsoRemoved: [] };
+  }
+  if (category === 'color') {
+    const entry = colorRegistry[modelId];
+    if (!entry) throw new Error(`Unknown color model: ${modelId}`);
+    if (activeDownloadModelId === modelId || downloadQueue.some((item) => item.modelId === modelId)) {
+      throw new Error(`Cannot delete ${modelId} while its download is active or queued`);
+    }
+    const removedEntries = Number(await pipelineOrchestrator.colorManager.deleteModel(
+      () => ColorCacheManager.deleteModel(entry.onnxUrl),
+    ));
+    delete activeDownloads[modelId];
+    chrome.runtime.sendMessage({ type: 'MODEL_DELETED', payload: { modelId, category: 'color', alsoRemoved: [] } }).catch(() => {});
+    return { removedEntries, alsoRemoved: [] };
+  }
+  if (category && category !== 'translation') throw new Error(`Deletion is not supported for ${category} models`);
   // The download id stays set until its final `.finally`, which runs after the weights are already
   // cached and the engine is initializing. Only an unfinished write is a real conflict: at 100% the
   // deletion can proceed (it still waits for the manager to release the engine).
@@ -650,23 +685,7 @@ async function runTranslationPipeline(jobId: number): Promise<string> {
   return await pipelineOrchestrator.runPipeline(jobId, reportInitialization);
 }
 
-// Auto-check and cache default OCR model (v6-small) when offscreen document initializes
-if (typeof caches !== 'undefined') {
-  OcrCacheManager.isModelCached('v6-small')
-    .then((isCached) => {
-      if (!isCached) {
-        console.log('[Offscreen] Default OCR model (v6-small) not cached. Auto-initiating background download...');
-        handleStartDownload('v6-small', 'ocr').catch((err) => {
-          console.warn('[Offscreen] Auto-download of default OCR model failed:', err);
-        });
-      } else {
-        console.log('[Offscreen] Default OCR model (v6-small) is already cached.');
-      }
-    })
-    .catch((err) => {
-      console.warn('[Offscreen] Error checking default OCR cache status on startup:', err);
-    });
-}
+// Background owns startup downloads so they share queueing, deduplication, and error reporting.
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

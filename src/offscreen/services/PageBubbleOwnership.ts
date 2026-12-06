@@ -126,6 +126,8 @@ export interface PageBubbleOwnershipInput {
   popupState: PopupState | undefined;
   /** Resolves per-engine GPU preference and other tier options. */
   resolveOptions?: (popupState: PopupState | undefined) => BubbleEngineOptions;
+  /** Called when the neural engine fails or cannot be acquired. */
+  onUnavailable?: () => Promise<void> | void;
 }
 
 /** Ownership policy handed to the OCR stage plus the projection back onto merged regions. */
@@ -169,23 +171,38 @@ export function createPageBubbleOwnership(input: PageBubbleOwnershipInput): Page
    * @param boxes - Prepared line boxes, in merge input order.
    * @returns Per-line geometry, or undefined when the tier produced none.
    */
-  const detect = async (boxes: BoxRect[]): Promise<BubbleGeometry | undefined> => {
-    const { engine, release } = await input.acquireEngine();
-    try {
-      const active: IBubbleEngine | null = engine;
-      if (!active || !input.canvas) return undefined;
-      const image = resolveImage();
-      if (!image) return undefined;
-      return await active.acquireGeometry(
-        input.canvas,
-        image,
-        boxes,
-        resolveOptions(input.popupState),
-      ) ?? undefined;
-    } finally {
-      release();
-    }
-  };
+    const detect = async (boxes: BoxRect[]): Promise<BubbleGeometry | undefined> => {
+      let lease: BubbleEngineLease;
+      try {
+        lease = await input.acquireEngine();
+      } catch (error) {
+        if (input.bubbleMode !== 'neural') throw error;
+        input.bubbleMode = 'off';
+        await input.onUnavailable?.();
+        console.warn('[PageBubbleOwnership] Neural engine unavailable; using free-text ownership for this run:', error);
+        return undefined;
+      }
+      const { engine, release } = lease;
+      if (!engine) {
+        release();
+        input.bubbleMode = 'off';
+        await input.onUnavailable?.();
+        return undefined;
+      }
+      try {
+        if (!input.canvas) return undefined;
+        const image = resolveImage();
+        if (!image) return undefined;
+        return await engine.acquireGeometry(
+          input.canvas,
+          image,
+          boxes,
+          resolveOptions(input.popupState),
+        ) ?? undefined;
+      } finally {
+        release();
+      }
+    };
 
   return {
     get balloonCount() {
@@ -204,6 +221,10 @@ export function createPageBubbleOwnership(input: PageBubbleOwnershipInput): Page
         lineGeometry = await detect(boxes);
       } catch (err) {
         // A tier that cannot run must degrade to the legacy single-bucket behaviour, never block OCR.
+        if (input.bubbleMode === 'neural') {
+          input.bubbleMode = 'off';
+          await input.onUnavailable?.();
+        }
         console.warn('[PageBubbleOwnership] Balloon detection failed; merging the whole page as free text:', err);
         lineGeometry = undefined;
       }
@@ -230,7 +251,7 @@ export function createPageBubbleOwnership(input: PageBubbleOwnershipInput): Page
      * @returns Region-aligned geometry for the layout resolver, or undefined without a tier run.
      */
     geometryForRegions(groupLineIndices: readonly (readonly number[])[]): BubbleGeometry | undefined {
-      if (!lineGeometry) return undefined;
+      if (!lineGeometry || input.bubbleMode === 'off') return undefined;
       const carriers: (BoxRect | null)[] = [];
       const proposals: (BoxRect | null)[] = [];
       const shapes: BubbleGeometry['shapes'] = [];

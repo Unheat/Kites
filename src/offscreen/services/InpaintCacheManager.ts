@@ -1,3 +1,6 @@
+import { deleteCachedOnnxAsset, downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
+
+/** Cache API lifecycle for inpainting model and external-data assets. */
 export class InpaintCacheManager {
   private static CACHE_NAME = 'kites-inpaint-models-v1';
 
@@ -8,9 +11,8 @@ export class InpaintCacheManager {
    */
   static async isModelCached(modelUrl: string): Promise<boolean> {
     try {
-      const cache = await caches.open(this.CACHE_NAME);
-      const response = await cache.match(modelUrl);
-      return !!response;
+      if (typeof caches === 'undefined') return false;
+      return (await readCachedOnnxAsset(this.CACHE_NAME, modelUrl)) !== null;
     } catch (e) {
       console.warn(`[InpaintCacheManager] Failed to check cache for ${modelUrl}:`, e);
       return false;
@@ -24,23 +26,22 @@ export class InpaintCacheManager {
    * @returns ArrayBuffer of the model.
    */
   static async getModelBuffer(modelUrl: string): Promise<ArrayBuffer> {
-    const cache = await caches.open(this.CACHE_NAME);
-    let response = await cache.match(modelUrl);
+    const cached = await readCachedOnnxAsset(this.CACHE_NAME, modelUrl);
+    if (cached) return cached;
+    await downloadOnnxAsset(this.CACHE_NAME, modelUrl, () => {});
+    const downloaded = await readCachedOnnxAsset(this.CACHE_NAME, modelUrl);
+    if (!downloaded) throw new Error(`Downloaded model missing from cache: ${modelUrl}`);
+    return downloaded;
+  }
 
-    if (response) {
-      console.log(`[InpaintCacheManager] Model loaded from cache: ${modelUrl}`);
-      return await response.arrayBuffer();
-    }
-
-    console.log(`[InpaintCacheManager] Model not cached. Downloading: ${modelUrl}`);
-    response = await fetch(modelUrl);
-    if (!response.ok) {
-      throw new Error(`Failed to download model from ${modelUrl}: ${response.statusText}`);
-    }
-
-    // Cache a clone of the response
-    await cache.put(modelUrl, response.clone());
-    return await response.arrayBuffer();
+  /**
+   * Removes one cached inpainting asset.
+   *
+   * @param modelUrl - Exact URL used as the cache key.
+   * @returns True when an entry was removed.
+   */
+  static async deleteModel(modelUrl: string): Promise<boolean> {
+    return deleteCachedOnnxAsset(this.CACHE_NAME, modelUrl);
   }
 
   /**
@@ -52,52 +53,6 @@ export class InpaintCacheManager {
     modelUrl: string,
     progressCallback: (progress: number) => void
   ): Promise<void> {
-    const cache = await caches.open(this.CACHE_NAME);
-    const cachedResponse = await cache.match(modelUrl);
-
-    if (cachedResponse) {
-      progressCallback(1);
-      return;
-    }
-
-    const response = await fetch(modelUrl);
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-    const contentLength = response.headers.get('content-length');
-    if (!contentLength) {
-      // Cannot track progress
-      await cache.put(modelUrl, response.clone());
-      progressCallback(1);
-      return;
-    }
-
-    const total = parseInt(contentLength, 10);
-    let loaded = 0;
-
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Response body is null');
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            controller.close();
-            break;
-          }
-          loaded += value.length;
-          progressCallback(loaded / total);
-          controller.enqueue(value);
-        }
-      }
-    });
-
-    const newResponse = new Response(stream, {
-      headers: response.headers,
-      status: response.status,
-      statusText: response.statusText
-    });
-
-    await cache.put(modelUrl, newResponse);
+    await downloadOnnxAsset(this.CACHE_NAME, modelUrl, progressCallback);
   }
 }

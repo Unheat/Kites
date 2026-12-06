@@ -77,7 +77,7 @@ describe('normalizePopupState', () => {
     expect(result.state.renderFontPresetId).toBe('comic');
   });
 
-  it('normalizes missing or invalid bubbleMode to off', () => {
+  it('normalizes missing or invalid bubbleMode to neural', () => {
     const legacyState = {
       ...DEFAULT_POPUP_STATE,
       bubbleMode: undefined as any,
@@ -85,7 +85,7 @@ describe('normalizePopupState', () => {
 
     const result = normalizePopupState(legacyState);
     expect(result.changed).toBe(true);
-    expect(result.state.bubbleMode).toBe('off');
+    expect(result.state.bubbleMode).toBe('neural');
 
     const invalidState = {
       ...DEFAULT_POPUP_STATE,
@@ -94,7 +94,13 @@ describe('normalizePopupState', () => {
 
     const invalidResult = normalizePopupState(invalidState);
     expect(invalidResult.changed).toBe(true);
-    expect(invalidResult.state.bubbleMode).toBe('off');
+    expect(invalidResult.state.bubbleMode).toBe('neural');
+  });
+
+  it('preserves an explicitly saved off bubble mode', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, bubbleMode: 'off' });
+    expect(result.changed).toBe(false);
+    expect(result.state.bubbleMode).toBe('off');
   });
 
   it('preserves valid bubbleMode options without flagging changed', () => {
