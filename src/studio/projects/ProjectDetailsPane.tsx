@@ -185,7 +185,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-1 border-t border-[#262a3b]/60 text-[0.7rem]">
+          <div className="flex items-center justify-between pt-1 text-[0.7rem]">
             <span className="flex items-center gap-1 text-slate-500">
               <Calendar className="w-3 h-3" /> Created
             </span>
@@ -202,7 +202,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
       </div>
 
       {/* Bottom CTA Action Buttons */}
-      <div className="flex flex-col gap-2 pt-4 border-t border-[#262a3b]">
+      <div className="flex flex-col gap-2 pt-4">
         <button
           type="button"
           onClick={onOpenStudio}

@@ -13,7 +13,7 @@ export const EraseSettings: React.FC = () => {
 
   return (
     <div className="space-y-4 text-xs text-slate-200">
-      <div className="pb-2 border-b border-[#282d3f]">
+      <div className="pb-2">
         <h3 className="font-semibold text-sm text-slate-100">Restore / Erase Brush</h3>
         <p className="text-[11px] text-slate-400 mt-0.5">
           Restores original artwork or cleaned background using destination-in compositing.

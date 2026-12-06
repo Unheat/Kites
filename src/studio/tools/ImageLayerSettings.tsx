@@ -123,7 +123,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
 
   return (
     <div className="space-y-4 text-xs text-slate-200">
-      <div className="pb-2 border-b border-[#282d3f]">
+      <div className="pb-2">
         <h3 className="font-semibold text-sm text-slate-100">Stickers & Image Layers</h3>
         <p className="text-[11px] text-slate-400 mt-0.5">
           Place sound effect graphics, clean speech bubbles, or custom visual overlays.
@@ -140,7 +140,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
       </div>
 
       {onUploadPage && (
-        <div className="pt-3 border-t border-[#282d3f]">
+        <div className="pt-3">
           <label className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] transition ${isUploadingPage ? 'opacity-70 cursor-wait' : 'hover:border-[#e85c82] hover:bg-[#12141c] cursor-pointer'}`}>
             {isUploadingPage ? (
               <Loader className="w-5 h-5 text-[#e85c82] mb-1 animate-spin" />
@@ -187,7 +187,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
       )}
 
       {selectedLayer ? (
-        <div className="space-y-3 pt-2 border-t border-[#282d3f]">
+        <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-200">Selected Sticker</span>
             <button

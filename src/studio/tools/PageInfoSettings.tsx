@@ -190,7 +190,7 @@ export const PageInfoSettings: React.FC<PageInfoSettingsProps> = ({ jobId, onBac
   return (
     <div className="space-y-3.5 text-xs text-slate-200">
       {/* Header */}
-      <div className="pb-2 border-b border-[#282d3f] flex items-center justify-between">
+      <div className="pb-2 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-[#d23360]/15 text-[#e85c82]">
             <Info className="w-4 h-4" />
@@ -222,7 +222,7 @@ export const PageInfoSettings: React.FC<PageInfoSettingsProps> = ({ jobId, onBac
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#1c1f2e] text-[11px]">
+        <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
           <div>
             <span className="text-slate-400 block text-[10px]">Total Runtime</span>
             <span className="font-mono text-slate-100 font-medium">
