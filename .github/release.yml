@@ -24,6 +24,3 @@ changelog:
     - title: Removed
       labels:
         - removal
-    - title: Other changes
-      labels:
-        - "*"

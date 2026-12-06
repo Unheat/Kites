@@ -19,15 +19,23 @@ npm version X.Y.Z --no-git-tag-version
 
 ## 2. Write the notes from the template
 
-Copy [docs/releases/TEMPLATE.md](../releases/TEMPLATE.md) to `docs/releases/vX.Y.Z.md` and keep only
-the change categories that have real entries. Required sections are `Summary`, `What changed`,
-`Verification`, and `Install`; `Upgrade notes` is recommended when behavior changes.
+Copy [docs/releases/TEMPLATE.md](../releases/TEMPLATE.md) to `docs/releases/vX.Y.Z.md`. Required
+sections are `Highlights`, `What changed`, and `Full changelog`; all five change categories must be
+present, and `Upgrade notes` is added only when users or operators must act. Every merged PR and
+material direct commit since the previous tag must appear in a category with a PR or commit link.
+Install steps belong in the README and test results in CI/PRs, so `Install` and `Verification`
+sections are rejected.
 
 Rules the checker enforces:
 
 - no H1 in the body (the title belongs in GitHub's title field);
 - no placeholders (`TODO`, `TBD`, `vX.Y.Z`, lorem ipsum);
-- at least one of `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, each with bullets;
+- `Highlights` has at least one bullet;
+- all five categories `Added`, `Changed`, `Fixed`, `Removed`, `Security` are present and each has bullets with PR or commit links;
+- every change bullet carries a PR or commit link, and every category has at least one PR link;
+- `Upgrade notes`, when present, has at least one bullet;
+- `Install` and `Verification` sections are rejected;
+- `Full changelog` contains a GitHub compare link ending at the released version;
 - the title is `Kites vX.Y.Z — <headline>`;
 - the checked-in filename matches the version;
 - `package.json` and `manifest.json` match `--version`.
