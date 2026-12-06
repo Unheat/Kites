@@ -216,6 +216,60 @@ describe('SettingsView', () => {
     container.remove();
   });
 
+  it('moves between Settings panes with arrow keys', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+
+    const tab = (name: string) =>
+      Array.from(container.querySelectorAll('[role="tab"]')).find(
+        (element) => element.textContent?.trim() === name
+      ) as HTMLElement | undefined;
+
+    const engines = tab('Engines');
+    expect(engines?.getAttribute('aria-selected')).toBe('true');
+    engines?.focus();
+
+    await act(async () => {
+      engines?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+
+    expect(tab('Reading')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.textContent).toContain('Manual Selection Method');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('gives the queue slider an accessible name and value text', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+
+    await openSettingsTab(container, 'Advanced');
+
+    const slider = container.querySelector<HTMLInputElement>('input[type="range"]');
+    expect(slider?.getAttribute('aria-label')).toBe('Max queue capacity');
+    expect(slider?.getAttribute('aria-valuetext')).toBe(
+      `${DEFAULT_POPUP_STATE.concurrency} of 5`
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
   it('shows the retention default as a plain value', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

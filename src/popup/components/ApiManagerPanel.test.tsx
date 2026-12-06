@@ -128,6 +128,37 @@ describe('ApiManagerPanel editing', () => {
     });
   });
 
+  it('requires confirmation before deleting a saved API', async () => {
+    const updateState = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
+    });
+
+    await act(async () => {
+      (container.querySelector('button[title="Delete API"]') as HTMLButtonElement).click();
+    });
+
+    expect(updateState).not.toHaveBeenCalled();
+    const confirm = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Delete'
+    ) as HTMLButtonElement | undefined;
+    expect(confirm).toBeDefined();
+
+    await act(async () => {
+      confirm?.click();
+    });
+
+    expect(updateState).toHaveBeenCalledTimes(1);
+    expect(updateState).toHaveBeenCalledWith({
+      customApis: [],
+      activeEngineId: 'gg-translate',
+      fallbackChain: [],
+    });
+  });
+
   it('keeps the stored key when the replacement field is left blank', async () => {
     const updateState = vi.fn();
     const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {

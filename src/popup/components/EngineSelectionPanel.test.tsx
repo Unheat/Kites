@@ -261,6 +261,70 @@ describe('WebLLM download control', () => {
     container.remove();
   });
 
+  it('exposes expanded state and controls for all five selectors', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(<EngineSelectionPanel state={DEFAULT_POPUP_STATE} updateState={updateState} />);
+    });
+
+    for (const label of [
+      'Translation engine',
+      'Image cleaning engine',
+      'Manga colorization',
+      'OCR engine',
+      'Layout and Bubble Fit',
+    ]) {
+      const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      expect(trigger, label).not.toBeNull();
+      expect(trigger?.getAttribute('aria-expanded'), label).toBe('false');
+      expect(trigger?.getAttribute('aria-controls'), label).toBeTruthy();
+    }
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('closes the bubble menu on Escape and returns focus to its trigger', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    const state: PopupState = { ...DEFAULT_POPUP_STATE, bubbleMode: 'heuristic' };
+
+    await act(async () => {
+      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Layout and Bubble Fit"]'
+    );
+    expect(trigger).not.toBeNull();
+
+    await act(async () => {
+      trigger?.click();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
   it('derives the bubble trigger label from the option catalog', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
