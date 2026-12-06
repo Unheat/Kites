@@ -90,10 +90,11 @@ re-read against the current code instead of being rebased mechanically:
    rejection reason instead of assuming "queue full", and background crop notifications carry raw
    text so the content script is the only formatter.
 
-8. **Reclaim liveness (audit follow-up)** — `reclaimStaleJobs` treats a current `JOB_PROGRESS`
-   heartbeat as liveness evidence through the same activity map the wait uses. Before this, a
-   healthy job older than the 2-minute window was marked error by the next enqueue, and
-   `processQueue` then dispatched a second pipeline while the first still ran offscreen.
+8. **Reclaim liveness (audit follow-up)** — `reclaimStaleJobs` treats a current activity heartbeat
+   as liveness evidence through the same map the wait uses: the offscreen `JOB_PROGRESS` interval
+   once the pipeline runs, and a background interval while the source image is still being fetched.
+   Before this, a healthy job older than the 2-minute window was marked error by the next enqueue,
+   and `processQueue` then dispatched a second pipeline while the first still ran offscreen.
 
 Not copied from the old patch: the 15-second duplicate window (the current background already owns a
 2-minute no-progress rule), a dashboard-wide terminal refresh, and the old `App.tsx` revision

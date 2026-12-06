@@ -156,7 +156,7 @@ referenced devlog in the same PR, and add a test for the behavior the design pro
 | # | Reported as | Actual status | Evidence |
 | --- | --- | --- | --- |
 | 1 | A 60s per-job timeout is too short | **By design, and no longer a hard budget.** 1.5.4 replaced the fixed 60s job cap with a 60s *silence* window (`JOB_STALL_TIMEOUT_MS`) that extends while the job reports progress, under a 15-minute absolute ceiling (`MAX_JOB_WAIT_MS`). A quiet job fails after a minute; a job that keeps heartbeating is bounded by the ceiling instead. | `src/background/index.ts`, `src/background/jobWaitBudget.ts`; [Devlog 125](../dev-history/devlog/125_phase125_translation_lifecycle_and_rail_freshness.md). |
-| 2 | 2-minute stale reclaimer races live jobs | **By design.** Recovery for dead slots, sized at twice the stall window. Reclaim reads `max(row timestamp, in-memory JOB_PROGRESS activity)`, so a job whose 20s heartbeat is current is not reclaimed even after two minutes; a job with no heartbeat for two minutes is dead. Inference is not cancelled — accepted risk. | [Workarounds §8](workarounds.md), [Devlog 040](../dev-history/devlog/040_phase40_codebase_audit_hotkey_closures_and_inpaint_masking.md), `queueResilience.test.ts`. |
+| 2 | 2-minute stale reclaimer races live jobs | **By design.** Recovery for dead slots, sized at twice the stall window. Reclaim reads `max(row timestamp, in-memory progress activity)`, so a dispatched job whose 20s heartbeat is current is not reclaimed even after two minutes; a dispatched job with no progress signal for two minutes is dead. The heartbeat is the offscreen `JOB_PROGRESS` interval once the pipeline runs, and a background interval during the source-image fetch before that. Inference is not cancelled — accepted risk. | [Workarounds §8](workarounds.md), [Devlog 040](../dev-history/devlog/040_phase40_codebase_audit_hotkey_closures_and_inpaint_masking.md), `queueResilience.test.ts`. |
 | 8 | Same-language translation is pointless / should be blocked | **By design.** A same-language run executes the real pipeline with effectively unchanged text to test typesetting and placement without a translation factor. | Project-owner decision recorded in [Devlog 125](../dev-history/devlog/125_phase125_translation_lifecycle_and_rail_freshness.md) (2026-12-06); no source/target guard in `src/`. |
 | 10 | Home tab exposes too few controls | **By design.** Home is a status/entry surface; controls live with the state they own. | Reader/Studio runtime plan §5.1; [Devlog 048](../dev-history/devlog/048_phase48_reader_studio_runtime_improvements.md). |
 | 13 | Dashboard thumbnails serial / lazy | **Known debt,** deferred optimization (Optimization 7), not a correctness bug. | [Reader/Studio runtime plan](reader-studio-runtime-improvement-plan.md), Optimization 7. |
@@ -172,7 +172,9 @@ silence. The offscreen document emits `JOB_PROGRESS` every 20s while a pipeline 
 failure path is the 60s silence check; the 15-minute ceiling only matters for a job that keeps
 heartbeating without finishing (a wedged download or pipeline) and exists so such a job cannot hold
 the single GPU slot forever. The same heartbeat is liveness evidence for the 2-minute stale
-reclaimer, which reads `max(row timestamp, in-memory activity)`. Configuring a larger constant would
+reclaimer, which reads `max(row timestamp, in-memory activity)`; the background emits its own
+20s activity signal while the source image is still being fetched, before the offscreen pipeline
+starts its heartbeat. Configuring a larger constant would
 not make first-run downloads safer — it would only delay detecting a dead slot. Do not "raise the
 timeout" without a measurement showing a live job being misjudged silent.
 

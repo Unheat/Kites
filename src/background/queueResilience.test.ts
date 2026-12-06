@@ -363,18 +363,28 @@ describe('stale job reclamation', () => {
   });
 
   it('keeps a job whose heartbeat is current even when its row timestamp is stale', async () => {
-    const jobId = await db.translationJobs.add({
-      timestamp: Date.now() - STALE_WINDOW_MS - 1000,
+    const now = Date.now();
+    const processingId = await db.translationJobs.add({
+      timestamp: now - STALE_WINDOW_MS - 1000,
       status: 'processing',
       srcUrl: 'https://cdn.example.com/page_long.webp',
       tabId: 1,
     });
-    // The offscreen JOB_PROGRESS heartbeat only reaches the in-memory activity map.
-    noteJobActivity(jobId!, Date.now());
+    const downloadingId = await db.translationJobs.add({
+      timestamp: now - STALE_WINDOW_MS - 1000,
+      status: 'downloading',
+      srcUrl: 'https://cdn.example.com/page_slow_fetch.webp',
+      tabId: 1,
+    });
+    // The offscreen JOB_PROGRESS heartbeat and the pre-fetch heartbeat only reach the
+    // in-memory activity map, not the row.
+    noteJobActivity(processingId!, now);
+    noteJobActivity(downloadingId!, now);
 
     await reclaimStaleJobs();
 
-    expect((await db.translationJobs.get(jobId))?.status).toBe('processing');
+    expect((await db.translationJobs.get(processingId))?.status).toBe('processing');
+    expect((await db.translationJobs.get(downloadingId))?.status).toBe('downloading');
     expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
   });
 });

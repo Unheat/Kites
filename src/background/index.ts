@@ -1201,6 +1201,14 @@ const announcedJobStatuses = new Map<number, 'completed' | 'error'>();
 const MAX_ANNOUNCED_JOB_STATUSES = 64;
 
 /**
+ * Liveness signal while a job is fetching its source image, before the offscreen heartbeat exists.
+ *
+ * Sized like the offscreen `JOB_PROGRESS` interval (20s): comfortably inside the 2-minute reclaim
+ * window, and it stops as soon as the offscreen document takes ownership of the job.
+ */
+const JOB_FETCH_HEARTBEAT_MS = 20_000;
+
+/**
  * Announces a job's terminal status once, on the runtime channel every extension page receives.
  *
  * The offscreen pipeline already emits `JOB_COMPLETED`/`JOB_ERROR`, and the background relays
@@ -1470,7 +1478,13 @@ async function fetchImageWithReferer(url: string, pageUrl?: string): Promise<Res
  * @throws {Error} Throws an error if the image fetch fails or database write fails.
  */
 async function processImageTranslation(jobId: number, srcUrl: string, tabId?: number) {
+  let fetchHeartbeat: ReturnType<typeof setInterval> | undefined;
   try {
+    // The offscreen JOB_PROGRESS heartbeat only starts when PROCESS_JOB arrives. Until then a
+    // slow CDN fetch is invisible to reclaim, which would mark a healthy `downloading` job error
+    // and let processQueue dispatch a second pipeline. Keep this job's activity current here.
+    noteJobActivity(jobId);
+    fetchHeartbeat = setInterval(() => noteJobActivity(jobId), JOB_FETCH_HEARTBEAT_MS);
     const existingImage = await db.images.where('jobId').equals(jobId).first();
     if (!existingImage) {
       console.log(`[Background] Fetching image for job ${jobId} from URL: ${srcUrl}`);
@@ -1514,6 +1528,12 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
       }
     };
     
+    // The offscreen document's own heartbeat owns liveness from here.
+    if (fetchHeartbeat) {
+      clearInterval(fetchHeartbeat);
+      fetchHeartbeat = undefined;
+    }
+
     console.log(`[Background] Routing task ${jobId} to Offscreen Document...`);
     const offscreenResponse = await sendMessageToOffscreen(
       message,
@@ -1619,5 +1639,9 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     // Trigger queue again so the next queued image can be processed immediately
     processQueue();
     throw error;
+  } finally {
+    if (fetchHeartbeat) clearInterval(fetchHeartbeat);
+    // Covers a failure before the offscreen wait (its own finally normally clears this).
+    forgetJobActivity(jobId);
   }
 }
