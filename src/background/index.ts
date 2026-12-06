@@ -23,6 +23,7 @@ import {
   type QueueAdmission,
 } from './queueAdmission';
 import { buildRefererRule } from './dnrRefererRule';
+import { formatCropTranslationError } from '../shared/translationErrors';
 
 registerReadingCommands();
 
@@ -1165,7 +1166,7 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
     const requestId = job.srcUrl.replace('kites-capture:', '');
     chrome.tabs.sendMessage(job.tabId, {
       type: 'CAPTURE_TRANSLATION_ERROR',
-      payload: { requestId, error },
+      payload: { requestId, error: formatCropTranslationError(error) },
     }).catch(() => {});
     return;
   }
@@ -1522,7 +1523,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
           type: 'CAPTURE_TRANSLATION_ERROR',
           payload: {
             requestId,
-            error: errorStr
+            error: formatCropTranslationError(errorStr)
           }
         }).catch(() => {});
       } else {
