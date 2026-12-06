@@ -122,6 +122,11 @@ We follow **Conventional Commits**:
 
 *Note: Never use force flags (`git push -f`, `git add -f`) on public branches.*
 
+AI attribution trailers and generated-with footers are rejected by the tracked
+[`.githooks/commit-msg`](.githooks/commit-msg) hook. It is installed by `npm install` / `npm run
+hooks:install`; do not add `Co-Authored-By`, sign-off, or generation lines for Codebuff, Claude, or
+other AI tools.
+
 ---
 
 ## 🚀 Pull Request Process
