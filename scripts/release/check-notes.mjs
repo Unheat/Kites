@@ -85,6 +85,12 @@ function sectionBody(markdown, heading) {
   return (next ? rest.slice(0, next.index) : rest).trim();
 }
 
+/** Count exact `## Heading` occurrences. */
+function headingCount(markdown, heading) {
+  const expression = new RegExp(`^## ${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'gm');
+  return [...markdown.matchAll(expression)].length;
+}
+
 /** Strip HTML comments before checking whether a section has content. */
 function visibleText(body) {
   return body.replace(/<!--[\s\S]*?-->/g, '').trim();
@@ -112,6 +118,9 @@ for (const file of files) {
       errors.push(`${label}: missing "## ${heading}"`);
       continue;
     }
+    if (headingCount(markdown, heading) > 1) {
+      errors.push(`${label}: duplicate "## ${heading}" heading`);
+    }
     if (!visibleText(body)) errors.push(`${label}: "## ${heading}" is empty`);
     const index = markdown.indexOf(`## ${heading}`);
     if (index < lastIndex) errors.push(`${label}: "## ${heading}" is out of template order`);
@@ -120,6 +129,11 @@ for (const file of files) {
 
   const changeBody = sectionBody(markdown, 'What changed') ?? '';
   const categories = [...changeBody.matchAll(/^### (.+)$/gm)].map((match) => match[1].trim());
+  const seenCategories = new Set();
+  for (const category of categories) {
+    if (seenCategories.has(category)) errors.push(`${label}: duplicate "### ${category}" category`);
+    seenCategories.add(category);
+  }
   if (categories.length === 0) {
     errors.push(`${label}: "## What changed" needs at least one "### Added/Changed/Fixed/..." category`);
   }

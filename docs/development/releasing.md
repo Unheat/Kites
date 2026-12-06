@@ -49,6 +49,7 @@ npm run build
 npm run e2e:all        # or npm run e2e for a docs/test-only release
 npm run docs:check
 npm run release:check -- --version X.Y.Z
+npm run release:test   # validator edge cases
 npm run package        # kites-vX.Y.Z.zip
 ```
 
@@ -57,20 +58,22 @@ Commit the version bump and notes, open a PR, and merge it. Do not tag a commit 
 
 ## 4. Publish
 
-Title convention: `Kites vX.Y.Z — <short, concrete headline>`. Use the notes file verbatim:
+Title convention: `Kites vX.Y.Z — <short, concrete headline>`, stored as the note's
+`release-title` metadata. Publish through the validated wrapper rather than calling `gh` directly:
 
 ```bash
 git tag -a vX.Y.Z -m "Kites vX.Y.Z"
 git push origin vX.Y.Z
-gh release create vX.Y.Z \
-  --title "Kites vX.Y.Z — <headline>" \
-  --notes-file docs/releases/vX.Y.Z.md \
-  --latest \
-  kites-vX.Y.Z.zip
+npm run release:publish -- --version X.Y.Z
 ```
 
-The published body is re-validated by `.github/workflows/release-notes.yml`. If that workflow fails,
-edit the release notes and publish again; the release stays visible but the check records the defect.
+`release:publish` re-runs the note validator, requires the tag on the current history, requires
+`kites-vX.Y.Z.zip`, and only then calls `gh release create` with the metadata title and note file
+verbatim. Use `--dry-run` to inspect the command.
+
+The published body is re-validated by `.github/workflows/release-notes.yml` using the validator on
+`main`, so older tags are held to the current contract. If that workflow fails, edit the release
+notes and publish again; the release stays visible but the check records the defect.
 
 ## 5. After the release
 
