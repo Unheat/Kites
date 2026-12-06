@@ -51,8 +51,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   });
 
   try {
-    // 1. Wait a bit for the Service Worker to boot up
-    console.log('[Puppeteer] Waiting for extension to boot (5s)...');
+    // 1. Wait for the Service Worker to boot up: its execution context detaches if
+    // evaluated too early, so give MV3 a moment before touching chrome.storage.
+    console.log('[Puppeteer] Waiting for the extension to boot (5s)...');
     await wait(5000);
 
     // Force the extension to use the 'simple' inpaint model so it doesn't try to download LaMa
@@ -79,7 +80,6 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
 
-    page.on('console', (msg) => console.log(`[Browser Console] ${msg.type().toUpperCase()} ${msg.text()}`));
     page.on('pageerror', (err) => console.error('[Browser Error]', err));
 
     await page.goto(TEST_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -100,8 +100,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       if (!img) return null;
       img.dataset.kitesE2eTarget = 'true';
       img.scrollIntoView({ block: 'center' });
-      const rect = img.getBoundingClientRect();
-      return { src: img.src, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      return { src: img.src };
     });
 
     if (!target) {
