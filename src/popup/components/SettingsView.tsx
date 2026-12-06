@@ -168,10 +168,7 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               }
             }}
           />
-          <SettingsSection
-            title="AI Engines"
-            description="Translation, cleanup, colorization, OCR and typography."
-          >
+          <SettingsSection>
             <EngineSelectionPanel state={state} updateState={updateState} />
           </SettingsSection>
       </div>

@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 
 export interface SettingsSectionProps {
-  title: string;
+  /** Optional section heading; omitted when the pane already names itself. */
+  title?: string;
+  /** Optional supporting line shown under the heading. */
   description?: string;
   children: ReactNode;
 }
@@ -14,14 +16,16 @@ export interface SettingsSectionProps {
 export function SettingsSection({ title, description, children }: SettingsSectionProps) {
   return (
     <section className="flex flex-col gap-2.5">
-      <div className="flex flex-col gap-0.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-          {title}
-        </h3>
-        {description ? (
-          <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">{description}</p>
-        ) : null}
-      </div>
+      {title ? (
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+            {title}
+          </h3>
+          {description ? (
+            <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">{description}</p>
+          ) : null}
+        </div>
+      ) : null}
       {children}
     </section>
   );
