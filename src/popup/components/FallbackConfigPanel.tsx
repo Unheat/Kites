@@ -127,7 +127,7 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
                 
                 <button 
                   onClick={() => handleRemoveFallback(index)}
-                  className="p-3 text-[var(--color-muted)] hover:text-red-500 hover:bg-[var(--color-vellum)] rounded-md border border-transparent transition-colors cursor-pointer"
+                  className="p-3 text-[var(--color-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-vellum)] rounded-md border border-transparent transition-colors cursor-pointer"
                   title="Remove Fallback"
                 >
                   <X size={16} />
