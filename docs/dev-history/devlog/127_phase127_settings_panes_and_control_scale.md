@@ -31,6 +31,8 @@ trigger in place.
    Integrations and Queue.
 4. New `SettingsSection` / `SettingsRow` shell; selects and integration rows share one 32px scale
    (`h-8`), with `SETTINGS_SELECT_CLASS` and `SETTINGS_ROW_BUTTON_CLASS` exported from the shell.
+   The engine triggers keep their full-width block treatment and were tightened from 44px to 36px
+   in phase 5, so the pane now reads as 32 / 34 / 36 rather than three unrelated scales.
 5. The five integration panels now render inside the Advanced pane under a `← Advanced` back row;
    five booleans became one `openPanel` union.
 

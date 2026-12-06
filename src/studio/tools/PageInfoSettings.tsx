@@ -104,7 +104,7 @@ function resolveBubbleLabel(mode?: string): string {
       return 'Heuristic Geometry';
     case 'off':
     default:
-      return 'Disabled (Cotrans Box)';
+      return 'Off (Cotrans Box)';
   }
 }
 

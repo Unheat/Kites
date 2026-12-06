@@ -51,7 +51,7 @@ describe('SettingsView', () => {
       root.render(<SettingsView state={state} updateState={updateState} />);
     });
 
-    const headings = Array.from(container.querySelectorAll('h2'));
+    const headings = Array.from(container.querySelectorAll('h3'));
     const ocrHeading = headings.find((heading) => heading.textContent === 'OCR Engine');
     const renderFontHeading = headings.find((heading) => heading.textContent === 'Render Font');
     expect(ocrHeading).toBeDefined();
@@ -195,15 +195,17 @@ describe('SettingsView', () => {
     expect(tab('Reading')).toBeDefined();
     expect(tab('Advanced')).toBeDefined();
 
-    const headings = () => Array.from(container.querySelectorAll('h2')).map((heading) => heading.textContent);
-    expect(headings()).toContain('OCR Engine');
-    expect(container.textContent).not.toContain('Manual Selection Method');
+    const panel = (id: string) =>
+      container.querySelector(`#settings-panel-${id}`) as HTMLElement;
+
+    expect(panel('engines').hidden).toBe(false);
+    expect(panel('reading').hidden).toBe(true);
 
     await act(async () => {
       tab('Reading')?.click();
     });
-    expect(container.textContent).toContain('Manual Selection Method');
-    expect(headings()).not.toContain('OCR Engine');
+    expect(panel('engines').hidden).toBe(true);
+    expect(panel('reading').hidden).toBe(false);
 
     await act(async () => {
       tab('Advanced')?.click();
@@ -263,6 +265,88 @@ describe('SettingsView', () => {
     expect(slider?.getAttribute('aria-valuetext')).toBe(
       `${DEFAULT_POPUP_STATE.concurrency} of 5`
     );
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('keeps an integration draft while switching panes', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+    await openSettingsTab(container, 'Advanced');
+
+    const promptButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Custom Prompt')
+    ) as HTMLButtonElement | undefined;
+    expect(promptButton).toBeDefined();
+    await act(async () => {
+      promptButton?.click();
+    });
+
+    const area = container.querySelector('textarea') as HTMLTextAreaElement;
+    expect(area).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area,
+      'draft prompt'
+    );
+    await act(async () => {
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const tab = (name: string) =>
+      Array.from(container.querySelectorAll('[role="tab"]')).find(
+        (element) => element.textContent?.trim() === name
+      ) as HTMLElement | undefined;
+    await act(async () => {
+      tab('Reading')?.click();
+    });
+    await act(async () => {
+      tab('Advanced')?.click();
+    });
+
+    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe('draft prompt');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('writes sound and queue changes through updateState', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const sfx = container.querySelector('#sfx-policy') as HTMLSelectElement;
+    const nextSfx = Array.from(sfx.options)
+      .map((option) => option.value)
+      .find((value) => value !== sfx.value)!;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(sfx, nextSfx);
+    await act(async () => {
+      sfx.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ sfxPolicy: nextSfx });
+
+    await openSettingsTab(container, 'Advanced');
+    const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '3');
+    await act(async () => {
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ concurrency: 3 });
 
     await act(async () => {
       root.unmount();

@@ -76,6 +76,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
                   onClick={() => {
                     setIsAdding(false);
                     setEditingId(api.id);
+                    setDeletingId(null);
                   }}
                   className="text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer p-1"
                   title="Edit API"
@@ -97,6 +98,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
             {deletingId === api.id ? (
               <div
                 id={`delete-api-${api.id}`}
+                role="alert"
                 className="flex flex-col gap-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-xs"
               >
                 <span>
@@ -114,6 +116,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
                   <button
                     type="button"
                     onClick={() => setDeletingId(null)}
+                    autoFocus
                     className="px-2 py-1 rounded border border-[var(--color-dust)] cursor-pointer"
                   >
                     Cancel

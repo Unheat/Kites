@@ -281,7 +281,19 @@ describe('WebLLM download control', () => {
       const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
       expect(trigger, label).not.toBeNull();
       expect(trigger?.getAttribute('aria-expanded'), label).toBe('false');
-      expect(trigger?.getAttribute('aria-controls'), label).toBeTruthy();
+      const controls = trigger?.getAttribute('aria-controls');
+      expect(controls, label).toBeTruthy();
+
+      await act(async () => {
+        trigger?.click();
+      });
+      expect(trigger?.getAttribute('aria-expanded'), label).toBe('true');
+      expect(document.getElementById(controls ?? ''), label).not.toBeNull();
+
+      await act(async () => {
+        trigger?.click();
+      });
+      expect(trigger?.getAttribute('aria-expanded'), label).toBe('false');
     }
 
     await act(async () => {
@@ -440,7 +452,7 @@ describe('WebLLM download control', () => {
       root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
     });
 
-    const colorHeading = Array.from(container.querySelectorAll('h2')).find(h => h.textContent === 'Manga Colorization');
+    const colorHeading = Array.from(container.querySelectorAll('h3')).find(h => h.textContent === 'Manga Colorization');
     expect(colorHeading).toBeDefined();
 
     const colorContainer = colorHeading?.closest('.flex.flex-col');

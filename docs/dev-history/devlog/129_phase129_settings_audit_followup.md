@@ -1,0 +1,40 @@
+# Devlog 129: Settings audit follow-up
+
+**Date:** 2026-12-06
+
+## Objective
+
+Close the gaps the first independent audit of the Plan B stack found in phases 2, 4 and 5. Every
+item was a visible contradiction inside the Settings tab, not new scope.
+
+## What changed
+
+1. **Finished the Off sweep.** `GpuAccelerationPanel` still labeled the bubble and colorization
+   rows "Disabled • 0 MB" and the inpaint tier "None • 0 MB"; `PageInfoSettings` returned
+   "Disabled (Cotrans Box)". All now say **Off**, matching the selectors above them.
+2. **Heading order.** The six selector headings in `EngineSelectionPanel` were `h2`, the same rank
+   as the Settings page title and above their own section title. They are now `h3`; the popup has
+   one `h2` ("Settings") and every section and selector is an `h3`.
+3. **One menu at a time.** Opening a second selector now closes the first. Escape therefore has one
+   open menu to close, and focus returns to that menu's trigger rather than a fixed priority.
+4. **Control scale.** The five triggers were 44px while the rows and selects around them were
+   32/34px. They are now 36px (`px-3 py-2`), so the pane reads as one family.
+5. **No draft loss.** The three tabpanels stay mounted and use `hidden` instead of unmounting, and
+   switching tabs no longer resets `openPanel`. Typing a Custom Prompt and visiting Reading before
+   returning leaves the draft intact. This also makes each tab's `aria-controls` resolve.
+6. **Announced delete.** The API confirmation has `role="alert"` and moves focus to Cancel, not to
+   the destructive button; switching that row to Edit clears the pending confirmation.
+
+## Tests and evidence
+
+- New contracts: `aria-controls` must resolve while its menu is open; SFX and queue changes must
+  reach `updateState`; an integration draft must survive a pane round-trip.
+- Focused: 24/24 across the three Settings files. Full suite: 1,701 passed. `tsc -b` 0; lint 0
+  errors (54 warnings); build 0; docs:check 880 / +0.
+- Built `dist/` at 320px: trigger heights `[36,36,36,36,36]`; headings `h2 = ["Settings"]` and
+  `h3` for every section; opening Translation then Image Cleaning leaves Translation collapsed and
+  Image Cleaning expanded; a typed Custom Prompt survives Advanced → Reading → Advanced; zero page
+  errors.
+- Still not pixel-verified: `page.screenshot()` hangs in this session. `SettingsView.tsx` remains
+  one 435-line file; splitting it into pane modules is left as a follow-up because it is a pure
+  move with no behavior change.

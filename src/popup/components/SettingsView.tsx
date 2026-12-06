@@ -113,7 +113,6 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
           const index = SETTINGS_PANES.findIndex((item) => item.id === pane);
           const step = event.key === 'ArrowRight' ? 1 : -1;
           const next = SETTINGS_PANES[(index + step + SETTINGS_PANES.length) % SETTINGS_PANES.length];
-          setOpenPanel(null);
           setPane(next.id);
           document.getElementById(`settings-tab-${next.id}`)?.focus();
         }}
@@ -130,7 +129,6 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               aria-controls={`settings-panel-${item.id}`}
               tabIndex={isActive ? 0 : -1}
               onClick={() => {
-                setOpenPanel(null);
                 setPane(item.id);
               }}
               className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
@@ -145,13 +143,13 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
         })}
       </div>
 
-      {pane === 'engines' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-engines"
-          aria-labelledby="settings-tab-engines"
-          className="flex flex-col gap-3.5"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-engines"
+        aria-labelledby="settings-tab-engines"
+        hidden={pane !== 'engines'}
+        className="flex flex-col gap-3.5"
+      >
           <AccountCard
             userAccount={state.userAccount}
             onAccountChange={(account) => {
@@ -174,16 +172,15 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
           >
             <EngineSelectionPanel state={state} updateState={updateState} />
           </SettingsSection>
-        </div>
-      ) : null}
+      </div>
 
-      {pane === 'reading' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-reading"
-          aria-labelledby="settings-tab-reading"
-          className="flex flex-col gap-4"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-reading"
+        aria-labelledby="settings-tab-reading"
+        hidden={pane !== 'reading'}
+        className="flex flex-col gap-4"
+      >
           <SettingsSection title="Selection">
             <div className="flex flex-col gap-2">
               <span className="font-medium block text-sm px-0.5">Manual Selection Method</span>
@@ -281,16 +278,15 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
           <SettingsSection title="Shortcuts">
             <ReadingShortcutsHelp />
           </SettingsSection>
-        </div>
-      ) : null}
+      </div>
 
-      {pane === 'advanced' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-advanced"
-          aria-labelledby="settings-tab-advanced"
-          className="flex flex-col gap-4"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-advanced"
+        aria-labelledby="settings-tab-advanced"
+        hidden={pane !== 'advanced'}
+        className="flex flex-col gap-4"
+      >
           {openPanel ? (
             <div className="flex flex-col gap-2.5">
               <button
@@ -428,8 +424,7 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               </SettingsSection>
             </>
           )}
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }
