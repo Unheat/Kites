@@ -24,7 +24,7 @@ jobs:
       - name: Use current validator
         # Validate older tags with the contract currently on main, not the validator they shipped with.
         run: |
-          git fetch --no-tags origin main
+          git fetch --no-tags origin main:refs/remotes/origin/main
           git show origin/main:scripts/release/check-notes.mjs > scripts/release/check-notes.mjs
 
       - name: Validate release body
