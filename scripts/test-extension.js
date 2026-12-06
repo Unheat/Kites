@@ -6,16 +6,28 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Path to the unpacked extension (where vite builds to)
 const extensionPath = path.join(__dirname, '..', 'dist');
+const TEST_URL = 'https://en.wikipedia.org/wiki/Manga';
+const TRANSLATE_TIMEOUT_MS = 120_000;
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Drives the built extension the way a user does: open the page, scroll the target
+ * image into the viewport, hover it with a real mouse move, click the overlay button
+ * and wait for the baked image URL. Fails with a non-zero exit when any step breaks.
+ */
 (async () => {
   console.log('[Puppeteer] Launching Chrome with Kites extension...');
   const browser = await puppeteer.launch({
     headless: false, // Must be false to load extensions
+    // The Node-side poll below keeps every CDP call short; this only needs to cover
+    // one evaluate + one navigation, not the whole translation.
+    protocolTimeout: TRANSLATE_TIMEOUT_MS + 60_000,
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`,
-      '--no-sandbox'
-    ]
+      '--no-sandbox',
+    ],
   });
 
   // Attach console listeners to ALL targets (background worker, offscreen, popup, etc.)
@@ -25,8 +37,8 @@ const extensionPath = path.join(__dirname, '..', 'dist');
       if (type === 'service_worker' || type === 'background_page' || type === 'page' || type === 'other') {
         const client = await target.createCDPSession();
         await client.send('Runtime.enable');
-        client.on('Runtime.consoleAPICalled', e => {
-          const args = e.args.map(a => a.value !== undefined ? a.value : a.description).join(' ');
+        client.on('Runtime.consoleAPICalled', (e) => {
+          const args = e.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' ');
           console.log(`[${type.toUpperCase()}] ${args}`);
         });
       }
@@ -38,12 +50,13 @@ const extensionPath = path.join(__dirname, '..', 'dist');
   try {
     // 1. Wait a bit for the Service Worker to boot up
     console.log('[Puppeteer] Waiting for extension to boot (5s)...');
-    await new Promise(resolve => setTimeout(resolve, 5000));
+    await wait(5000);
 
     // Force the extension to use the 'simple' inpaint model so it doesn't try to download LaMa
     console.log('[Puppeteer] Forcing extension to use Simple inpaint tier...');
-    const workerTarget = await browser.waitForTarget(target => 
-      target.type() === 'service_worker' || target.type() === 'background_page'
+    const workerTarget = await browser.waitForTarget(
+      (target) => target.type() === 'service_worker' || target.type() === 'background_page',
+      { timeout: 15_000 }
     );
     const worker = await workerTarget.worker();
     await worker.evaluate(() => {
@@ -53,99 +66,89 @@ const extensionPath = path.join(__dirname, '..', 'dist');
           activeInpaintId: 'simple',
           sourceLang: 'auto',
           targetLang: 'en',
-          concurrency: 3
-        }
+          concurrency: 3,
+        },
       });
     });
 
     // 2. Open a test page that has images (e.g., Wikipedia)
     console.log('[Puppeteer] Navigating to test page...');
     const page = await browser.newPage();
-    
-    // Pipe page console to terminal
-    page.on('console', msg => console.log(`[Browser Console] ${msg.type().toUpperCase()} ${msg.text()}`));
-    page.on('pageerror', err => console.error('[Browser Error]', err));
-    
-    await page.goto('https://en.wikipedia.org/wiki/Manga', { waitUntil: 'networkidle0' });
+    await page.setViewport({ width: 1280, height: 800 });
 
-    // 3. Find the first valid image
+    page.on('console', (msg) => console.log(`[Browser Console] ${msg.type().toUpperCase()} ${msg.text()}`));
+    page.on('pageerror', (err) => console.error('[Browser Error]', err));
+
+    await page.goto(TEST_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+
+    // 3. Find an image and bring it into the viewport. The content script only attaches
+    // its hover control to images the user can actually point at, so an image below the
+    // fold would never render a button.
     console.log('[Puppeteer] Looking for images...');
-    const imageSelectors = await page.evaluate(() => {
+    const target = await page.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
-      // Find an image large enough that the content script would have attached a button to
-      const validImg = imgs.find(img => img.getBoundingClientRect().width > 150);
-      return validImg ? validImg.src : null;
+      const img = imgs.find((candidate) => candidate.getBoundingClientRect().width > 150);
+      if (!img) return null;
+      img.dataset.kitesE2eTarget = 'true';
+      img.scrollIntoView({ block: 'center' });
+      const rect = img.getBoundingClientRect();
+      return { src: img.src, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     });
 
-    if (!imageSelectors) {
-      console.error('[Puppeteer] Could not find a large enough image to test on this page.');
-      process.exit(1);
+    if (!target) {
+      throw new Error('Could not find a large enough image to test on this page.');
     }
-    
-    console.log(`[Puppeteer] Found target image: ${imageSelectors}`);
+    console.log(`[Puppeteer] Found target image: ${target.src}`);
 
-    // Wait for the hover button to attach (the content script uses a MutationObserver)
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    
-    // Inject a script into the page context to programmatically click the kites button
-    // because hovering via puppeteer on CSS Anchors can sometimes be tricky
-    console.log('[Puppeteer] Simulating hover and click on translation button...');
-    const success = await page.evaluate((targetSrc) => {
-      const imgs = Array.from(document.querySelectorAll('img'));
-      const img = imgs.find(i => i.src === targetSrc);
-      if (img) {
-        // Trigger hover event manually so global overlay registers it
-        img.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-        return true;
-      }
-      return false;
-    }, imageSelectors);
+    // Wait for the hover control to attach (the content script uses a MutationObserver)
+    await wait(600);
 
-    if (!success) {
-      console.error('[Puppeteer] Failed to trigger image hover.');
-      process.exit(1);
-    }
+    console.log('[Puppeteer] Hovering the image with a real pointer move...');
+    await page.mouse.move(target.x, target.y, { steps: 10 });
 
-    // Wait for the React component to render the button
-    await new Promise(resolve => setTimeout(resolve, 500));
+    console.log('[Puppeteer] Waiting for the Kites translate button...');
+    await page.waitForSelector('#kites-translate-btn', { visible: true, timeout: 10_000 });
 
-    // Click the actual translation button
+    console.log('[Puppeteer] Clicking translate...');
     await page.evaluate(() => {
-      // @ts-ignore
       const btn = document.querySelector('#kites-translate-btn');
-      if (btn) {
-        btn.click();
-      }
+      if (!btn) throw new Error('Kites translate button disappeared before the click.');
+      btn.click();
     });
 
-    console.log('[Puppeteer] Clicked translate! Waiting for translation to finish (180s limit)...');
-    
-    // Check if the image SRC changes to a base64 string
-    const finalSrc = await page.evaluate(async (targetSrc) => {
-      const imgs = Array.from(document.querySelectorAll('img'));
-      const img = imgs.find(i => i.src === targetSrc || i.src.startsWith('data:image'));
-      
-      // Poll every 500ms for up to 180 seconds (360 iterations)
-      for (let i = 0; i < 360; i++) {
-        if (img && img.src.startsWith('data:image/png;base64')) {
-          return img.src.substring(0, 50) + '...';
-        }
-        await new Promise(resolve => setTimeout(resolve, 500));
+    // 4. Poll from Node so no single CDP call outlives the protocol timeout.
+    console.log(`[Puppeteer] Waiting for translation to finish (${TRANSLATE_TIMEOUT_MS / 1000}s limit)...`);
+    const deadline = Date.now() + TRANSLATE_TIMEOUT_MS;
+    let finalSrc = null;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate(() => {
+        const img = document.querySelector('[data-kites-e2e-target="true"]');
+        const btn = document.querySelector('#kites-translate-btn');
+        return {
+          src: img ? img.src : null,
+          failed: btn ? (btn.getAttribute('aria-label') || '').toLowerCase().includes('fail') : false,
+        };
+      });
+      if (state.failed) {
+        throw new Error('The extension reported a translation failure (red overlay button).');
       }
-      return null;
-    }, imageSelectors);
-
-    if (finalSrc) {
-      console.log(`[Puppeteer] ✅ SUCCESS! Image translated successfully. New Src: ${finalSrc}`);
-    } else {
-      console.error('[Puppeteer] ❌ FAILED! Image translation timed out or threw an error.');
+      if (state.src && (state.src.startsWith('blob:') || state.src.startsWith('data:image/png'))) {
+        finalSrc = state.src.slice(0, 60) + '...';
+        break;
+      }
+      await wait(1000);
     }
 
+    if (!finalSrc) {
+      throw new Error('Image translation timed out before the baked image appeared.');
+    }
+    console.log(`[Puppeteer] ✅ SUCCESS! Image translated successfully. New Src: ${finalSrc}`);
   } catch (err) {
-    console.error('[Puppeteer] Test failed with error:', err);
+    console.error('[Puppeteer] ❌ FAILED:', err instanceof Error ? err.message : err);
+    process.exitCode = 1;
   } finally {
     console.log('[Puppeteer] Closing browser in 2 seconds...');
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    await wait(2000);
     await browser.close();
   }
 })();
