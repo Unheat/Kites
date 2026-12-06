@@ -13,6 +13,7 @@
  * @e2e
  */
 import {
+  assertEngineRan,
   attachExtensionConsole,
   clickTranslate,
   hoverTranslateButton,
@@ -59,6 +60,7 @@ runE2E('reader-paginated', async () => {
     await hoverTranslateButton(page);
     await clickTranslate(page);
     await waitForBakedImage(page, { originalSrc, timeoutMs: 90_000 });
+    assertEngineRan(logs, 'gg-translate');
 
     const state = await page.evaluate(() => {
       const image = document.querySelector('#image-container img');

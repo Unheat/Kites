@@ -28,7 +28,6 @@ import {
   launchExtension,
   MODEL_PROFILE_DIR,
   releaseProfileLock,
-  resetExtensionDatabase,
   resetKitesDatabase,
   REPO_ROOT,
   runE2E,
