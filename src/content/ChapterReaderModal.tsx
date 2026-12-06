@@ -198,8 +198,8 @@ export default function ChapterReaderModal({
       style={{
         position: 'fixed',
         inset: 0,
-        width: '100vw',
-        height: '100vh',
+        width: '100%',
+        height: '100dvh',
         zIndex: 1000000,
         backgroundColor: 'rgba(10, 10, 10, 0.98)',
         color: '#ffffff',
@@ -581,7 +581,7 @@ export default function ChapterReaderModal({
           alignItems: 'center',
           backgroundColor: '#050505',
           width: '100%',
-          height: 'calc(100vh - 48px)',
+          height: 'calc(100dvh - 48px)',
           scrollBehavior: 'smooth',
         }}
       >
@@ -733,7 +733,7 @@ export default function ChapterReaderModal({
                   alt={`Page ${currentIndex + 1}`}
                   className="kites-reader-single-img"
                   style={{
-                    maxHeight: 'calc(100vh - 80px)',
+                    maxHeight: 'calc(100dvh - 80px)',
                     maxWidth: '100%',
                     objectFit: 'contain',
                     boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -842,7 +842,7 @@ export default function ChapterReaderModal({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '4px',
-                maxHeight: 'calc(100vh - 80px)',
+                maxHeight: 'calc(100dvh - 80px)',
                 maxWidth: '100%',
                 flexDirection: isRtl ? 'row-reverse' : 'row',
               }}
@@ -858,7 +858,7 @@ export default function ChapterReaderModal({
                     alt={`Page ${currentIndex + 1}`}
                     className="kites-reader-double-img"
                     style={{
-                      maxHeight: 'calc(100vh - 80px)',
+                      maxHeight: 'calc(100dvh - 80px)',
                       maxWidth: 'calc(50vw - 24px)',
                       objectFit: 'contain',
                       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -902,7 +902,7 @@ export default function ChapterReaderModal({
                     alt={`Page ${currentIndex + 2}`}
                     className="kites-reader-double-img"
                     style={{
-                      maxHeight: 'calc(100vh - 80px)',
+                      maxHeight: 'calc(100dvh - 80px)',
                       maxWidth: 'calc(50vw - 24px)',
                       objectFit: 'contain',
                       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',

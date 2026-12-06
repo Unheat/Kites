@@ -278,7 +278,7 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-[#1e2333] overflow-hidden">
                         <div
-                          className="h-full bg-gradient-to-r from-[#d23360] to-[#f0819e] transition-all duration-200"
+                          className="h-full bg-gradient-to-r from-[#d23360] to-[#f0819e] transition duration-200"
                           style={{ width: `${Math.round(downloadInfo.progress * 100)}%` }}
                         />
                       </div>

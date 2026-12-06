@@ -405,7 +405,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090a0f] text-slate-100 flex">
+    <div className="dark relative w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 flex">
       <input
         type="file"
         ref={fileInputRef}
@@ -485,7 +485,7 @@ export default function App() {
                   {uploadProgress && uploadProgress.total > 1 && (
                     <div className="w-full bg-[#1c1f2e] h-1 rounded-full overflow-hidden">
                       <div
-                        className="bg-[#e85c82] h-full rounded-full transition-all duration-300 ease-out"
+                        className="bg-[#e85c82] h-full rounded-full transition duration-300 ease-out"
                         style={{
                           width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%`,
                         }}

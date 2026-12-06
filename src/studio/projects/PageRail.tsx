@@ -179,17 +179,17 @@ export const PageRail: React.FC<PageRailProps> = ({
                   ) : isError ? (
                     <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                   ) : (
-                    <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-[var(--color-studio-muted)] shrink-0" />
                   )}
                 </div>
-                <span className="text-[0.65rem] text-slate-500 truncate mt-0.5">#{job.id}</span>
+                <span className="text-[0.65rem] text-[var(--color-studio-muted)] truncate mt-0.5">#{job.id}</span>
               </div>
             </div>
           );
         })}
 
         {pages.length === 0 && (
-          <div className="h-full flex flex-col items-center justify-center text-center p-4 text-xs text-slate-500">
+          <div className="h-full flex flex-col items-center justify-center text-center p-4 text-xs text-[var(--color-studio-muted)]">
             <Layers className="w-6 h-6 mb-1 opacity-40 text-slate-600" />
             <span>No pages in this project.</span>
             <button

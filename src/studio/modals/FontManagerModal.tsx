@@ -65,7 +65,7 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
           <label className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] hover:border-[#e85c82]/60 hover:bg-[#12141c] cursor-pointer transition">
             <Upload className="w-6 h-6 text-[#e85c82] mb-1" />
             <span className="text-xs font-medium text-slate-200">Upload Font (.ttf, .otf, .woff2)</span>
-            <span className="text-[11px] text-slate-500 mt-0.5">Loads directly into canvas typography engine</span>
+            <span className="text-[11px] text-[var(--color-studio-muted)] mt-0.5">Loads directly into canvas typography engine</span>
             <input
               type="file"
               accept=".ttf,.otf,.woff,.woff2"
@@ -96,7 +96,7 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
                   <div className="font-medium text-slate-200" style={{ fontFamily: f.family }}>
                     {f.name}
                   </div>
-                  <div className="text-[11px] text-slate-500">{f.fileName}</div>
+                  <div className="text-[11px] text-[var(--color-studio-muted)]">{f.fileName}</div>
                 </div>
                 <span className="px-2 py-0.5 rounded text-[10px] bg-[#1c1f2e] text-slate-400">
                   {f.family}

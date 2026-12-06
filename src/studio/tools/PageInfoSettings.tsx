@@ -342,7 +342,7 @@ export const PageInfoSettings: React.FC<PageInfoSettingsProps> = ({ jobId, onBac
           <p className="text-[11px] text-slate-300 break-all font-mono line-clamp-2">
             {job.srcUrl}
           </p>
-          <div className="pt-1 text-[10px] text-slate-500">
+          <div className="pt-1 text-[10px] text-[var(--color-studio-muted)]">
             Stored locally in browser IndexedDB
           </div>
         </div>

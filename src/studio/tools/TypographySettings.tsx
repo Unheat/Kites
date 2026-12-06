@@ -480,7 +480,7 @@ export const TypographySettings: React.FC = () => {
       {!selectedObj && !globalEditMode ? (
         <div className="p-4 text-center text-xs text-slate-400 space-y-2.5 rounded-xl border border-[#262a3b] bg-[#090a0f]/50">
           <p className="font-medium text-slate-300">No text bubble selected</p>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
+          <p className="text-[11px] text-[var(--color-studio-muted)] leading-relaxed">
             Click any bubble on the canvas to edit its dialogue and style, or enable <strong>Global Edit Mode</strong> to style all bubbles at once.
           </p>
           <button
@@ -608,7 +608,7 @@ export const TypographySettings: React.FC = () => {
             onChange={(e) => handleUpdateOriginalText(e.target.value)}
             placeholder="Edit original raw text (e.g. Japanese, Korean)..."
             rows={2}
-            className="w-full rounded-lg border border-[#e85c82]/60 bg-[#12141c] p-2 text-xs text-slate-200 focus:outline-hidden resize-none font-sans"
+            className="w-full rounded-lg border border-[#e85c82]/60 bg-[#12141c] p-2 text-xs text-slate-200 resize-none font-sans"
           />
         ) : (
           <div className="p-2 rounded-lg bg-[#12141c]/70 border border-[#262a3b]/60 text-xs text-slate-300 max-h-24 overflow-y-auto select-text leading-relaxed font-sans">
@@ -617,7 +617,7 @@ export const TypographySettings: React.FC = () => {
             ) : (
               <div className="flex items-center justify-between text-slate-400 text-[11px]">
                 <span className="italic">None (Manual text box)</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1c1f2e] text-slate-500 font-mono">
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1c1f2e] text-[var(--color-studio-muted)] font-mono">
                   No source OCR
                 </span>
               </div>
@@ -692,7 +692,7 @@ export const TypographySettings: React.FC = () => {
           }}
           placeholder="Type translation dialogue here..."
           rows={3}
-          className="w-full rounded-lg border border-[#262a3b] bg-[#12141c] p-2.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#e85c82] focus:outline-hidden transition resize-y min-h-[64px] max-h-48 leading-relaxed font-sans"
+          className="w-full rounded-lg border border-[#262a3b] bg-[#12141c] p-2.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#e85c82] transition resize-y min-h-[64px] max-h-48 leading-relaxed font-sans"
         />
 
         {isSelectionActive && (
@@ -711,11 +711,11 @@ export const TypographySettings: React.FC = () => {
           </div>
         )}
 
-        <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
+        <div className="flex items-center justify-between text-[10px] text-[var(--color-studio-muted)] pt-0.5">
           <span>
             {(obj.text || '').length} chars • {(obj.text || '').split('\n').filter(Boolean).length || 1} lines
           </span>
-          <span className="text-slate-500 text-[10px]">Updates canvas live</span>
+          <span className="text-[var(--color-studio-muted)] text-[10px]">Updates canvas live</span>
         </div>
       </div>
 
@@ -727,7 +727,7 @@ export const TypographySettings: React.FC = () => {
       <div>
         <div className="flex items-center justify-between mb-1">
           <label className="block text-slate-400 font-medium">Typesetting Engine</label>
-          <span className="text-[10px] text-slate-500 font-mono">
+          <span className="text-[10px] text-[var(--color-studio-muted)] font-mono">
             {globalEditMode ? 'Global (All Bubbles)' : 'Local (Selected)'}
           </span>
         </div>
@@ -736,7 +736,7 @@ export const TypographySettings: React.FC = () => {
             type="button"
             onClick={() => handleToggleTypesetMode('contour')}
             disabled={!contourModeSelectable}
-            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition-all flex items-center justify-center gap-1 text-[11px] ${
+            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition flex items-center justify-center gap-1 text-[11px] ${
               !contourModeSelectable
                 ? 'text-slate-600 cursor-not-allowed opacity-50'
                 : effectiveTypesetMode === 'contour'
@@ -753,7 +753,7 @@ export const TypographySettings: React.FC = () => {
           <button
             type="button"
             onClick={() => handleToggleTypesetMode('balloon')}
-            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
+            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
               effectiveTypesetMode === 'balloon'
                 ? 'bg-[#1c1f2e] text-[#e85c82] shadow-xs'
                 : 'text-slate-400 hover:text-white'
@@ -766,7 +766,7 @@ export const TypographySettings: React.FC = () => {
           <button
             type="button"
             onClick={() => handleToggleTypesetMode('simple')}
-            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
+            className={`flex-1 py-1.5 px-1.5 rounded-md font-semibold transition flex items-center justify-center gap-1 cursor-pointer text-[11px] ${
               effectiveTypesetMode === 'simple'
                 ? 'bg-[#1c1f2e] text-[#e85c82] shadow-xs'
                 : 'text-slate-400 hover:text-white'
@@ -789,14 +789,14 @@ export const TypographySettings: React.FC = () => {
                 contourPoints: [...selectedObj.originalContourPoints],
               });
             }}
-            className="mt-2 w-full py-1 px-2 rounded-md border border-[#282d3f] bg-[#12151f] hover:bg-[#1a1e2d] text-slate-300 hover:text-white transition-all flex items-center justify-center gap-1.5 text-[11px] cursor-pointer"
+            className="mt-2 w-full py-1 px-2 rounded-md border border-[#282d3f] bg-[#12151f] hover:bg-[#1a1e2d] text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5 text-[11px] cursor-pointer"
             title="Reset frame dimensions and contour back to the detected bubble (Koharu Reset)"
           >
             <RotateCcw size={12} className="text-[#38bdf8]" />
             <span>Reset to Bubble Frame</span>
           </button>
         )}
-        <p className="mt-1 text-[10px] text-slate-500">
+        <p className="mt-1 text-[10px] text-[var(--color-studio-muted)]">
           Applies when you edit text or typography. Existing layout stays unchanged until then.
         </p>
       </div>
@@ -875,7 +875,7 @@ export const TypographySettings: React.FC = () => {
         </div>
       </div>
       {!lineSpacingEffective && (
-        <p className="text-[11px] text-slate-500 -mt-1">
+        <p className="text-[11px] text-[var(--color-studio-muted)] -mt-1">
           Line spacing is fixed while Contour typesetting fits text to the bubble outline.
         </p>
       )}
@@ -966,7 +966,7 @@ export const TypographySettings: React.FC = () => {
       <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
         <div>
           <span className="font-medium text-slate-200">CJK Vertical Layout</span>
-          <p className="text-[11px] text-slate-500">Top-to-bottom right-to-left columns</p>
+          <p className="text-[11px] text-[var(--color-studio-muted)]">Top-to-bottom right-to-left columns</p>
         </div>
         <input
           type="checkbox"

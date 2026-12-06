@@ -56,7 +56,7 @@ export const InpaintSettings: React.FC = () => {
             Original Artwork
           </button>
         </div>
-        <p className="text-[10px] text-slate-500 mt-1">
+        <p className="text-[10px] text-[var(--color-studio-muted)] mt-1">
           {inpaint.source === 'background'
             ? 'Crops current background canvas to retouch speech bubbles and artifacts.'
             : 'Crops untouched original artwork to cleanly erase original dialogue/SFX.'}

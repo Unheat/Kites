@@ -80,11 +80,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   if (!project) {
     return (
       <aside className="w-80 bg-[#12141c] border-l border-[#262a3b] flex flex-col items-center justify-center p-6 text-center select-none shrink-0">
-        <div className="w-12 h-12 rounded-2xl bg-[#161924] border border-[#262a3b] flex items-center justify-center text-slate-500 mb-3 shadow-inner">
+        <div className="w-12 h-12 rounded-2xl bg-[#161924] border border-[#262a3b] flex items-center justify-center text-[var(--color-studio-muted)] mb-3 shadow-inner">
           <Layers className="w-6 h-6 text-[#e85c82]/40" />
         </div>
         <h4 className="text-sm font-semibold text-slate-300">No project selected</h4>
-        <p className="text-xs text-slate-500 mt-1 max-w-[200px] leading-relaxed">
+        <p className="text-xs text-[var(--color-studio-muted)] mt-1 max-w-[200px] leading-relaxed">
           Select a project to inspect its translation progress, chapters, and export packages.
         </p>
       </aside>
@@ -111,7 +111,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
           {coverUrl ? (
             <img src={coverUrl} alt="Cover" className="w-full h-full object-cover" />
           ) : (
-            <div className="flex flex-col items-center text-slate-500 text-xs gap-1">
+            <div className="flex flex-col items-center text-[var(--color-studio-muted)] text-xs gap-1">
               <Layers className="w-8 h-8 opacity-40 text-slate-600" />
               <span>No cover page</span>
             </div>
@@ -138,10 +138,10 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
           </div>
 
           <div className="w-full h-2 bg-[#262a3b] rounded-full overflow-hidden flex">
-            <div className="h-full bg-emerald-500 transition-all" style={{ width: `${progressPercent}%` }} />
+            <div className="h-full bg-emerald-500 transition" style={{ width: `${progressPercent}%` }} />
             {stats && stats.errorCount > 0 && (
               <div
-                className="h-full bg-red-500 transition-all"
+                className="h-full bg-red-500 transition"
                 style={{ width: `${Math.round((stats.errorCount / totalPages) * 100)}%` }}
               />
             )}
@@ -152,7 +152,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               {translated} Translated
             </span>
-            <span className="flex items-center gap-1 text-slate-500">
+            <span className="flex items-center gap-1 text-[var(--color-studio-muted)]">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
               {stats?.pendingCount || 0} Pending
             </span>
@@ -186,14 +186,14 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
           )}
 
           <div className="flex items-center justify-between pt-1 text-[0.7rem]">
-            <span className="flex items-center gap-1 text-slate-500">
+            <span className="flex items-center gap-1 text-[var(--color-studio-muted)]">
               <Calendar className="w-3 h-3" /> Created
             </span>
             <span className="text-slate-400">{createdDate}</span>
           </div>
 
           <div className="flex items-center justify-between text-[0.7rem]">
-            <span className="flex items-center gap-1 text-slate-500">
+            <span className="flex items-center gap-1 text-[var(--color-studio-muted)]">
               <Clock className="w-3 h-3" /> Modified
             </span>
             <span className="text-slate-400">{updatedDate}</span>

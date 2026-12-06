@@ -71,7 +71,7 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
             <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)]" />
             <span>Kites Cloud Pass</span>
           </div>
-          <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+          <span className="flex items-center gap-1 text-[10px] font-medium text-[var(--color-success)] bg-emerald-500/10 px-1.5 py-0.5 rounded">
             <CheckCircle2 className="w-3 h-3" />
             Active
           </span>
@@ -140,7 +140,7 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
         type="button"
         onClick={handleSignIn}
         disabled={isLoading}
-        className="w-full bg-[var(--color-paper)] text-[var(--color-ink)] border border-[var(--color-dust)] hover:border-[var(--color-editorial)] transition-all font-medium py-1.5 px-3 rounded text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] disabled:opacity-60"
+        className="w-full bg-[var(--color-paper)] text-[var(--color-ink)] border border-[var(--color-dust)] hover:border-[var(--color-editorial)] transition font-medium py-1.5 px-3 rounded text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] disabled:opacity-60"
       >
         {/* Google G Multi-color SVG */}
         <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24">

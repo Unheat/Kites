@@ -37,7 +37,7 @@ export const WarpSettings: React.FC = () => {
     return (
       <div className="p-5 text-center text-xs text-slate-400">
         <p>No text bubble selected.</p>
-        <p className="mt-1 text-[11px] text-slate-500">
+        <p className="mt-1 text-[11px] text-[var(--color-studio-muted)]">
           Select a text bubble to apply 4-point perspective warp or parametric distortion.
         </p>
       </div>

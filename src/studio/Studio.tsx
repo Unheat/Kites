@@ -742,7 +742,7 @@ export const Studio: React.FC<StudioProps> = ({
   };
 
   return (
-    <div className="flex flex-row gap-3 p-3 w-screen h-screen overflow-hidden bg-[#090a0f] text-slate-100 select-none">
+    <div className="dark flex flex-row gap-3 p-3 w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 select-none">
       {/* 0. MULTI-PAGE CHAPTER RAIL (When viewing within an active Project) */}
       {projectId && onSelectPage && (
         <PageRail
@@ -757,7 +757,7 @@ export const Studio: React.FC<StudioProps> = ({
       {/* ======================================================== */}
       {/* 1. LEFT SIDE PANEL: DUAL CARD TOOL ARCHITECTURE          */}
       {/* ======================================================== */}
-      <aside className="flex flex-col h-full gap-3 w-88 max-w-[calc(100vw-1.5rem)] shrink-0 z-30">
+      <aside className="flex flex-col h-full gap-3 w-88 max-w-[calc(100%-1.5rem)] shrink-0 z-30">
         {/* CARD 1: Tool Selector & Tool Settings */}
         <div className="relative flex-1 min-h-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3.5 flex flex-col overflow-hidden">
           {/* Top Bar of Card 1: Title & Utilities */}
@@ -1000,7 +1000,7 @@ export const Studio: React.FC<StudioProps> = ({
               disabled={viewMode !== 'translated'}
               className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition whitespace-nowrap ${
                 viewMode !== 'translated'
-                  ? 'opacity-40 cursor-not-allowed border-[#262a3b] bg-[#090a0f] text-slate-500'
+                  ? 'opacity-40 cursor-not-allowed border-[#262a3b] bg-[#090a0f] text-[var(--color-studio-muted)]'
                   : hideBoxes
                   ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82] cursor-pointer'
                   : 'border-[#262a3b] bg-[#090a0f] text-slate-300 hover:bg-[#1c1f2e] cursor-pointer'
@@ -1014,7 +1014,7 @@ export const Studio: React.FC<StudioProps> = ({
           <span className="flex-1 min-w-0 px-2 font-medium text-slate-400 truncate text-center">{jobTitle}</span>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono text-slate-500 text-[11px] hidden 2xl:inline">
+            <span className="font-mono text-[var(--color-studio-muted)] text-[11px] hidden 2xl:inline">
               Canvas: {imageWidth} × {imageHeight}
             </span>
 

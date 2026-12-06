@@ -71,7 +71,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
           <span className="px-2.5 py-1 rounded-md bg-[#d23360]/15 text-[#e85c82] font-bold text-xs uppercase tracking-wider border border-[#e85c82]/30">
             Projects
           </span>
-          <span className="text-xs text-slate-500 font-medium">
+          <span className="text-xs text-[var(--color-studio-muted)] font-medium">
             ({sortedProjects.length} {sortedProjects.length === 1 ? 'project' : 'projects'})
           </span>
         </div>
@@ -80,23 +80,23 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
         <div className="flex items-center gap-3">
           {/* Search Bar */}
           <div className="relative w-48 sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[var(--color-studio-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search projects..."
-              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#161924] border border-[#262a3b] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-[#e85c82] transition"
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#161924] border border-[#262a3b] text-slate-200 placeholder:text-[var(--color-studio-muted)] focus:border-[#e85c82] transition"
             />
           </div>
 
           {/* Sort Menu */}
           <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--color-studio-muted)]" />
             <select
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as ProjectSortKey)}
-              className="h-8 px-2 rounded-lg bg-[#161924] border border-[#262a3b] text-slate-300 text-xs focus:outline-none focus:border-[#e85c82] transition cursor-pointer"
+              className="h-8 px-2 rounded-lg bg-[#161924] border border-[#262a3b] text-slate-300 text-xs focus:border-[#e85c82] transition cursor-pointer"
             >
               <option value="modified">Date modified</option>
               <option value="created">Date created</option>
@@ -146,7 +146,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
               <FolderPlus className="w-8 h-8 text-[#e85c82]/60" />
             </div>
             <h3 className="text-base font-semibold text-slate-200">No manga projects found</h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-sm leading-relaxed">
+            <p className="text-xs text-[var(--color-studio-muted)] mt-1 max-w-sm leading-relaxed">
               {searchQuery ? 'No projects match your search query.' : 'Create your first project or bundle translated pages together.'}
             </p>
             <button
@@ -166,7 +166,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
         {/* Left: Tile Scale Slider. The zoom glyphs alone read as canvas zoom,
             which is a different control, so it is labelled as thumbnail size. */}
         <div className="flex items-center gap-2">
-          <ZoomOut className="w-3.5 h-3.5 text-slate-500" />
+          <ZoomOut className="w-3.5 h-3.5 text-[var(--color-studio-muted)]" />
           <input
             type="range"
             min={MIN_TILE_SIZE_REM}
@@ -178,7 +178,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
             aria-label="Thumbnail size"
             className="w-28 sm:w-44 h-1.5 bg-[#262a3b] rounded-lg appearance-none cursor-pointer accent-[#e85c82]"
           />
-          <ZoomIn className="w-3.5 h-3.5 text-slate-500" />
+          <ZoomIn className="w-3.5 h-3.5 text-[var(--color-studio-muted)]" />
         </div>
 
         {/* Right: + New Project Button */}

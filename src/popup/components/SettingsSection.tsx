@@ -59,7 +59,7 @@ export function SettingsRow({ label, htmlFor, hint, control }: SettingsRowProps)
 
 /** Shared 32px select styling for the Settings tab. */
 export const SETTINGS_SELECT_CLASS =
-  'h-8 px-2.5 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md font-medium text-[var(--color-ink)] cursor-pointer focus:outline-none focus:border-[var(--color-editorial)]';
+  'h-8 px-2.5 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md font-medium text-[var(--color-ink)] cursor-pointer focus:border-[var(--color-editorial)]';
 
 /** Shared 32px integration-row styling for the Settings tab. */
 export const SETTINGS_ROW_BUTTON_CLASS =

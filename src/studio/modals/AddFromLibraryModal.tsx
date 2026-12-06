@@ -111,7 +111,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#e85c82]" />
             <h3 className="text-sm font-semibold text-slate-100">Add Pages from Library</h3>
-            <span className="text-xs text-slate-500 font-medium">({filtered.length} available)</span>
+            <span className="text-xs text-[var(--color-studio-muted)] font-medium">({filtered.length} available)</span>
           </div>
           <button
             type="button"
@@ -125,13 +125,13 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
         {/* Filter bar */}
         <div className="p-3 border-b border-[#262a3b] bg-[#181a26]/70 flex items-center justify-between gap-3">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[var(--color-studio-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by URL, site, or job ID..."
-              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#090a0f] border border-[#262a3b] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-[#e85c82]"
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#090a0f] border border-[#262a3b] text-slate-200 placeholder:text-[var(--color-studio-muted)] focus:border-[#e85c82]"
             />
           </div>
 
@@ -197,7 +197,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
                     {/* Metadata Footer */}
                     <div className="p-2 text-[0.7rem] text-slate-400 flex items-center justify-between bg-[#12141c]">
                       <span className="truncate max-w-[80px]">#{job.id}</span>
-                      <span className="text-[0.65rem] text-slate-500">
+                      <span className="text-[0.65rem] text-[var(--color-studio-muted)]">
                         {new Date(job.timestamp).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}
                       </span>
                     </div>
@@ -206,7 +206,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               })}
             </div>
           ) : (
-            <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-slate-500">
+            <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-[var(--color-studio-muted)]">
               <Layers className="w-8 h-8 mb-2 opacity-40 text-slate-600" />
               <span>No available pages in library matching filters.</span>
             </div>

@@ -50,10 +50,10 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
         ) : (
           <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#090a0f] border border-[#262a3b] text-slate-300">
             <div className="flex items-center gap-2">
-              <CircleDashed className="w-4 h-4 text-slate-500 shrink-0" />
+              <CircleDashed className="w-4 h-4 text-[var(--color-studio-muted)] shrink-0" />
               <span className="font-medium text-xs">Black & White Scan</span>
             </div>
-            <span className="text-[10px] text-slate-500">Uncolored</span>
+            <span className="text-[10px] text-[var(--color-studio-muted)]">Uncolored</span>
           </div>
         )}
       </div>

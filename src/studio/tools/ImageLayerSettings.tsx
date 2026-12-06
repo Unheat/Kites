@@ -134,7 +134,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
         <label className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] hover:border-[#e85c82]/60 hover:bg-[#12141c] cursor-pointer transition">
           <Upload className="w-5 h-5 text-[#e85c82] mb-1" />
           <span className="font-medium text-slate-200">Upload Sticker Image</span>
-          <span className="text-[11px] text-slate-500">PNG with transparency, WebP, JPEG</span>
+          <span className="text-[11px] text-[var(--color-studio-muted)]">PNG with transparency, WebP, JPEG</span>
           <input type="file" accept={STUDIO_IMAGE_INPUT_ACCEPT} onChange={handleFileUpload} className="hidden" />
         </label>
       </div>
@@ -158,7 +158,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
               <div className="w-full mt-2 space-y-1">
                 <div className="w-full bg-[#1c1f2e] h-1.5 rounded-full overflow-hidden">
                   <div
-                    className="bg-[#e85c82] h-full rounded-full transition-all duration-300 ease-out"
+                    className="bg-[#e85c82] h-full rounded-full transition duration-300 ease-out"
                     style={{
                       width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%`,
                     }}
@@ -169,7 +169,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
                 </p>
               </div>
             ) : (
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-[var(--color-studio-muted)]">
                 {isUploadingPage ? 'Full translation pipeline' : 'PNG, JPG, WebP, AVIF · single or batch'}
               </span>
             )}
@@ -241,7 +241,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
           </div>
         </div>
       ) : (
-        <div className="p-3 text-center text-[11px] text-slate-500">
+        <div className="p-3 text-center text-[11px] text-[var(--color-studio-muted)]">
           {imageLayers.length > 0
             ? 'Click any sticker on the canvas to inspect its layer.'
             : 'No stickers placed yet.'}

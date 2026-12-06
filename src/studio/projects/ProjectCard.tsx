@@ -102,7 +102,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
     <div
       onClick={onSelect}
       onDoubleClick={onOpen}
-      className={`group relative flex flex-col justify-between p-4 rounded-xl border transition-all cursor-pointer select-none ${
+      className={`group relative flex flex-col justify-between p-4 rounded-xl border transition cursor-pointer select-none ${
         isSelected
           ? 'bg-[#18121a] border-[#e85c82] shadow-lg shadow-[rgba(210, 51, 96,0.18)] ring-1 ring-[#e85c82]/40'
           : 'bg-[#12141c] hover:bg-[#161924] border-[#262a3b] hover:border-slate-500'
@@ -121,7 +121,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
               <span>{pageCount} {pageCount === 1 ? 'page' : 'pages'}</span>
               <span>•</span>
-              <span className="text-slate-500">{formatTimeAgo(lastActiveTime)}</span>
+              <span className="text-[var(--color-studio-muted)]">{formatTimeAgo(lastActiveTime)}</span>
             </div>
           </div>
         </div>
@@ -204,7 +204,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 src={url}
                 alt=""
                 style={{ width: `${thumbW}px`, height: `${thumbH}px` }}
-                className="object-cover rounded-md border border-[#262a3b] shrink-0 shadow-sm transition-all duration-150"
+                className="object-cover rounded-md border border-[#262a3b] shrink-0 shadow-sm transition duration-150"
               />
             ))}
             {pageCount > MAX_PREVIEW_THUMBNAILS && (
@@ -219,7 +219,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
         ) : (
           <div
             style={{ height: `${thumbH}px` }}
-            className="rounded-lg border border-dashed border-[#262a3b] flex flex-col items-center justify-center text-xs text-slate-500 px-3 text-center transition-all duration-150"
+            className="rounded-lg border border-dashed border-[#262a3b] flex flex-col items-center justify-center text-xs text-[var(--color-studio-muted)] px-3 text-center transition duration-150"
           >
             <Layers className="w-5 h-5 mb-1.5 text-slate-600 opacity-60" />
             <span className="leading-snug">No images yet. Drop files or add from library.</span>

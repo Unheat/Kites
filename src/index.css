@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* The `.dark` class is owned by the popup's theme switch. Tailwind's default
+   `dark:` variant follows the OS, which made the studio ignore that switch. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @font-face {
   font-family: 'CC Wild Words';
   src: url('/fonts/cc-wild-words.ttf') format('truetype');
@@ -94,8 +98,27 @@
   --color-accent-fill: #B82A52;
   /* Borders, dividers and the switch track. Never body text. */
   --color-dust: #A19F9A;
-  /* Muted body/helper text. 4.6:1 on paper. */
+  /* Muted body/helper text. 4.51:1 on paper. */
   --color-muted: #5F646F;
+  /* Status ink. Values are chosen for AA on the paper surface. */
+  --color-danger: #B91C1C;   /* 5.4:1 on paper */
+  --color-warn: #92400E;     /* 5.9:1 on paper */
+  --color-success: #166534;  /* 6.0:1 on paper */
+  /* Focus ring, one per surface. */
+  --color-focus: #B82A52;
+  /* Studio ramp. The values are the shipped palette; naming them stops the
+     studio repeating raw hexes and gives the contrast work one home. */
+  --color-studio-bg: #090A0F;
+  --color-studio-panel: #12141C;
+  --color-studio-raised: #161924;
+  --color-studio-hover: #1C1F2E;
+  --color-studio-border: #282D3F;
+  --color-studio-border-soft: #262A3B;
+  --color-studio-accent: #E85C82;
+  --color-studio-accent-fill: #D23360;
+  --color-studio-accent-fill-hover: #BB2952;
+  /* Studio metadata. slate-400 measures 7.3:1 on the studio panel. */
+  --color-studio-muted: #94A3B8;
 
   /* No display/body webfonts are bundled, so name the platform stack the
      marketing site already uses instead of falling through to bare sans-serif. */
@@ -114,6 +137,27 @@
   --color-accent-fill: #D23360;
   --color-dust: #464C5B;
   --color-muted: #8B90A0;
+  --color-danger: #FCA5A5;
+  --color-warn: #FCD34D;
+  --color-success: #6EE7B7;
+  --color-focus: #E85C82;
+}
+
+/* One ring for every interactive element on the extension's own pages. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 html.kites-extension-page, body.kites-extension-page {
@@ -122,7 +166,7 @@ html.kites-extension-page, body.kites-extension-page {
   color: var(--color-ink);
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
   scrollbar-width: thin;
   scrollbar-color: var(--color-dust) var(--color-paper);
 }
@@ -144,7 +188,7 @@ html.kites-extension-page, body.kites-extension-page {
 
 /* Reusable Switch Components */
 .kites-switch {
-  @apply relative inline-flex items-center rounded-full transition-colors focus:outline-none cursor-pointer;
+  @apply relative inline-flex items-center rounded-full transition-colors cursor-pointer;
   background-color: var(--color-dust);
 }
 .kites-switch[data-state="checked"] {

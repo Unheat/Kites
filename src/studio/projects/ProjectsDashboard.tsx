@@ -107,7 +107,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090a0f] text-slate-100 flex">
+    <div className="dark relative w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 flex">
       {/* Non-blocking export failure: the dashboard stays usable and the message can be dismissed. */}
       {exportError && (
         <div
@@ -176,7 +176,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               autoFocus
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-[#090a0f] border border-[#262a3b] text-xs text-slate-100 focus:outline-none focus:border-[#e85c82]"
+              className="w-full h-9 px-3 rounded-lg bg-[#090a0f] border border-[#262a3b] text-xs text-slate-100 focus:border-[#e85c82]"
             />
             <div className="flex items-center justify-end gap-2 pt-2">
               <button

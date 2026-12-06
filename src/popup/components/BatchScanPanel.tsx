@@ -502,7 +502,7 @@ export default function BatchScanPanel() {
         <button
           type="button"
           onClick={() => setActiveSource('page')}
-          className={`flex-1 py-1 px-1.5 rounded-md font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap text-[11px] ${
+          className={`flex-1 py-1 px-1.5 rounded-md font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap text-[11px] ${
             activeSource === 'page'
               ? 'bg-[var(--color-vellum)] text-[var(--color-ink)] shadow-sm'
               : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
@@ -518,7 +518,7 @@ export default function BatchScanPanel() {
             setActiveSource('history');
             void loadHistoryItems();
           }}
-          className={`flex-1 py-1 px-1.5 rounded-md font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap text-[11px] ${
+          className={`flex-1 py-1 px-1.5 rounded-md font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap text-[11px] ${
             activeSource === 'history'
               ? 'bg-[var(--color-vellum)] text-[var(--color-ink)] shadow-sm'
               : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
@@ -565,13 +565,13 @@ export default function BatchScanPanel() {
               <button
                 onClick={handleFastScan}
                 disabled={isFastScanning || isScanning}
-                className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition-all flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
+                className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
                 title="Auto-scroll reader page to mount all lazy-loaded comic panels"
               >
                 {isFastScanning ? (
                   <Loader size={12} className="animate-spin" />
                 ) : (
-                  <Zap size={12} className="text-amber-500" />
+                  <Zap size={12} className="text-[var(--color-warn)]" />
                 )}
                 <span>{isFastScanning ? 'Scanning…' : 'Fast Scan'}</span>
               </button>
@@ -580,7 +580,7 @@ export default function BatchScanPanel() {
             <button
               onClick={loadHistoryItems}
               disabled={isLoadingHistory}
-              className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition-all flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
+              className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
               title="Refresh saved translation history"
             >
               <RotateCcw size={12} className={isLoadingHistory ? 'animate-spin' : ''} />
@@ -592,9 +592,9 @@ export default function BatchScanPanel() {
 
       {/* Tab Reload Needed Prompt */}
       {needsTabReload && activeSource === 'page' && (
-        <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex flex-col gap-2">
+        <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-[var(--color-warn)] flex flex-col gap-2">
           <div className="flex items-start gap-2">
-            <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-500" />
+            <AlertCircle size={15} className="shrink-0 mt-0.5 text-[var(--color-warn)]" />
             <div className="text-[11px] leading-snug">
               <p className="font-semibold text-[var(--color-ink)]">Extension Updated</p>
               <p className="opacity-80 mt-0.5">Please reload this tab to connect the updated extension.</p>
@@ -655,7 +655,7 @@ export default function BatchScanPanel() {
                 <div
                   key={item.id}
                   onClick={() => toggleItemSelection(item)}
-                  className={`group relative rounded-lg border overflow-hidden cursor-pointer transition-all select-none ${
+                  className={`group relative rounded-lg border overflow-hidden cursor-pointer transition select-none ${
                     isSelected
                       ? 'border-[var(--color-editorial)] shadow-md ring-1 ring-[var(--color-editorial)] ring-opacity-50'
                       : 'border-[var(--color-dust)] border-opacity-30 hover:border-opacity-60 bg-[var(--color-paper)]'
@@ -732,9 +732,9 @@ export default function BatchScanPanel() {
                         : '...'}
                     </span>
                     {item.isTranslated ? (
-                      <span className="text-emerald-500 font-bold">Translated</span>
+                      <span className="text-[var(--color-success)] font-bold">Translated</span>
                     ) : item.status === 'error' ? (
-                      <span className="text-rose-400 font-bold">Failed</span>
+                      <span className="text-[var(--color-danger)] font-bold">Failed</span>
                     ) : null}
                   </div>
                 </div>

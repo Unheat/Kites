@@ -86,7 +86,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
                 <button
                   type="button"
                   onClick={() => setDeletingId(api.id)}
-                  className="text-[var(--color-muted)] hover:text-red-500 transition-colors cursor-pointer p-1"
+                  className="text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer p-1"
                   title="Delete API"
                   aria-expanded={deletingId === api.id}
                   aria-controls={deletingId === api.id ? `delete-api-${api.id}` : undefined}
