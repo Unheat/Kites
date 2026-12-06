@@ -52,3 +52,12 @@ item was a visible contradiction inside the Settings tab, not new scope.
   files, so a revert can no longer pass.
 - The 32/34/36 scale is described as such in the plan and PR body instead of claiming one 32px
   scale for every control.
+
+## Audit pass 3
+
+- The API delete toggle now emits `aria-controls` only while its confirmation exists, and the test
+  covers collapsed, expanded and cancelled states.
+- Text Rendering Options joined the exclusive-menu model: opening it closes any selector, opening a
+  selector closes it, and Escape returns focus to it.
+- Home/End now move to the first and last Settings tab alongside the arrow keys.
+- Devlog 127's objective no longer claims a single 32px scale.

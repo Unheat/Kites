@@ -261,7 +261,7 @@ describe('WebLLM download control', () => {
     container.remove();
   });
 
-  it('exposes expanded state and controls for all five selectors', async () => {
+  it('exposes expanded state and controls for every selector trigger', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -298,6 +298,27 @@ describe('WebLLM download control', () => {
       expect(trigger?.getAttribute('aria-expanded'), label).toBe('false');
       expect(trigger?.getAttribute('aria-controls'), label).toBeNull();
     }
+
+    const translation = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Translation engine"]'
+    );
+    const fontOptions = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Text Rendering Options"]'
+    );
+    await act(async () => {
+      translation?.click();
+    });
+    await act(async () => {
+      fontOptions?.click();
+    });
+    expect(translation?.getAttribute('aria-expanded')).toBe('false');
+    expect(fontOptions?.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(fontOptions?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(fontOptions);
 
     await act(async () => {
       root.unmount();

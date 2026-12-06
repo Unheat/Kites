@@ -108,11 +108,18 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
         aria-label="Settings sections"
         className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md"
         onKeyDown={(event) => {
-          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
           const index = SETTINGS_PANES.findIndex((item) => item.id === pane);
-          const step = event.key === 'ArrowRight' ? 1 : -1;
-          const next = SETTINGS_PANES[(index + step + SETTINGS_PANES.length) % SETTINGS_PANES.length];
+          const next =
+            event.key === 'Home'
+              ? SETTINGS_PANES[0]
+              : event.key === 'End'
+                ? SETTINGS_PANES[SETTINGS_PANES.length - 1]
+                : SETTINGS_PANES[
+                    (index + (event.key === 'ArrowRight' ? 1 : -1) + SETTINGS_PANES.length) %
+                      SETTINGS_PANES.length
+                  ];
           setPane(next.id);
           document.getElementById(`settings-tab-${next.id}`)?.focus();
         }}

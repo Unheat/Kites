@@ -135,6 +135,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     setIsOpenColor(false);
     setIsOpenOcr(false);
     setIsOpenBubbleMode(false);
+    setIsOpenFontOptions(false);
   };
 
   const anyMenuOpen =
@@ -1282,7 +1283,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             aria-label="Text Rendering Options"
             aria-expanded={isOpenFontOptions}
             aria-controls={isOpenFontOptions ? 'text-rendering-options' : undefined}
-            onClick={() => setIsOpenFontOptions(!isOpenFontOptions)}
+            onClick={() => {
+              const next = !isOpenFontOptions;
+              closeAllMenus();
+              setIsOpenFontOptions(next);
+            }}
             className="flex items-center gap-1.5 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer py-1 self-start"
           >
             <ChevronRight

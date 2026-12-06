@@ -244,6 +244,16 @@ describe('SettingsView', () => {
     expect(container.textContent).toContain('Manual Selection Method');
 
     await act(async () => {
+      engines?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    expect(tab('Advanced')?.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
+      engines?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    expect(tab('Engines')?.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
       root.unmount();
     });
     container.remove();

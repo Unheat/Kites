@@ -89,7 +89,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
                   className="text-[var(--color-muted)] hover:text-red-500 transition-colors cursor-pointer p-1"
                   title="Delete API"
                   aria-expanded={deletingId === api.id}
-                  aria-controls={`delete-api-${api.id}`}
+                  aria-controls={deletingId === api.id ? `delete-api-${api.id}` : undefined}
                 >
                   <Trash2 size={16} />
                 </button>

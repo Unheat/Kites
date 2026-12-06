@@ -137,11 +137,29 @@ describe('ApiManagerPanel editing', () => {
       root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
     });
 
+    const trash = container.querySelector('button[title="Delete API"]') as HTMLButtonElement;
+    expect(trash.getAttribute('aria-controls')).toBeNull();
+
     await act(async () => {
-      (container.querySelector('button[title="Delete API"]') as HTMLButtonElement).click();
+      trash.click();
     });
 
     expect(updateState).not.toHaveBeenCalled();
+    expect(trash.getAttribute('aria-controls')).toBe('delete-api-api_saved');
+    expect(document.getElementById('delete-api-api_saved')).not.toBeNull();
+
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      cancel?.click();
+    });
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trash.getAttribute('aria-controls')).toBeNull();
+
+    await act(async () => {
+      trash.click();
+    });
     const confirm = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Delete'
     ) as HTMLButtonElement | undefined;

@@ -5,9 +5,9 @@
 ## Objective
 
 Make the popup Settings tab navigable and consistent without changing the product's palette or
-type: a visible "Settings" title, three panes (Engines, Reading, Advanced), one 32px control scale,
-and integration panels that open in a titled pane with a back row instead of replacing their own
-trigger in place.
+type: a visible "Settings" title, three panes (Engines, Reading, Advanced), one control scale
+(32px rows and selects, 36px engine triggers), and integration panels that open in a titled pane
+with a back row instead of replacing their own trigger in place.
 
 ## Root causes
 
