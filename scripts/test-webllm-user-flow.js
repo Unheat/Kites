@@ -221,8 +221,6 @@ async function main() {
       webgpuOverrides: { llm: true, inpaint: true, ocr: true },
     };
 
-    // Settings are written after the popup page closes: a live popup re-normalizes and
-    // writes its own state, which would clobber this selection before the job starts.
 
     // Start every run from an empty job queue. The persistent profile keeps IndexedDB between
     // runs, so a job left in 'processing' by an earlier crashed run would still occupy the
@@ -258,6 +256,8 @@ async function main() {
 
     await settingsPage.close();
 
+    // Written after the popup closed: a live popup re-normalizes and writes its own
+    // state, which would clobber this selection before the job starts.
     const worker = await swTarget.worker();
     await worker.evaluate(
       (state) => new Promise((resolve) => chrome.storage.local.set({ popupState: state }, resolve)),
@@ -338,6 +338,17 @@ async function main() {
     }
 
     if (resultSrc) {
+      const engineMarker =
+        ACTIVE_ENGINE_ID === 'gg-translate'
+          ? /\[GoogleTranslateEngine\] Translating \d+ text blocks/
+          : new RegExp(
+              `Successfully initialized model: ${ACTIVE_ENGINE_ID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
+            );
+      if (!consoleBuffer.some((line) => engineMarker.test(line))) {
+        throw new Error(
+          `Translation rendered but ${ACTIVE_ENGINE_ID} never ran: no engine marker in the captured logs.`
+        );
+      }
       console.log(`\n[E2E] SUCCESS. Translated image rendered: ${resultSrc}`);
       console.log('\n[E2E] ===== TIMING BREAKDOWN =====');
       consoleBuffer

@@ -30,6 +30,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     ],
   });
 
+  const consoleLines = [];
   // Attach console listeners to ALL targets (background worker, offscreen, popup, etc.)
   browser.on('targetcreated', async (target) => {
     try {
@@ -39,7 +40,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         await client.send('Runtime.enable');
         client.on('Runtime.consoleAPICalled', (e) => {
           const args = e.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' ');
-          console.log(`[${type.toUpperCase()}] ${args}`);
+          const line = `[${type.toUpperCase()}] ${args}`;
+          consoleLines.push(line);
+          console.log(line);
         });
       }
     } catch (e) {
@@ -84,6 +87,12 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     // 3. Find an image and bring it into the viewport. The content script only attaches
     // its hover control to images the user can actually point at, so an image below the
     // fold would never render a button.
+    // The overlay root is created before the content script registers its document
+    // listeners; hovering earlier makes the pointer invisible to the extension.
+    console.log('[Puppeteer] Waiting for the content script overlay...');
+    await page.waitForSelector('#kites-global-overlay', { timeout: 20_000 });
+    await wait(500);
+
     console.log('[Puppeteer] Looking for images...');
     const target = await page.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
@@ -104,10 +113,31 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await wait(600);
 
     console.log('[Puppeteer] Hovering the image with a real pointer move...');
-    await page.mouse.move(target.x, target.y, { steps: 10 });
-
-    console.log('[Puppeteer] Waiting for the Kites translate button...');
-    await page.waitForSelector('#kites-translate-btn', { visible: true, timeout: 10_000 });
+    let buttonReady = false;
+    for (let attempt = 1; attempt <= 3 && !buttonReady; attempt += 1) {
+      // Re-read the box each attempt: Wikipedia reflows as lazy images resolve.
+      const box = await page.evaluate(() => {
+        const img = document.querySelector('[data-kites-e2e-target="true"]');
+        if (!img) return null;
+        img.scrollIntoView({ block: 'center' });
+        const rect = img.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      });
+      if (!box) throw new Error('The tagged image left the document before it could be hovered.');
+      await page.mouse.move(4, 4);
+      await wait(150);
+      await page.mouse.move(box.x, box.y, { steps: 10 });
+      try {
+        await page.waitForSelector('#kites-translate-btn', { visible: true, timeout: 8000 });
+        buttonReady = true;
+      } catch {
+        console.log(`[Puppeteer] Button not visible after hover (attempt ${attempt}/3), retrying...`);
+        await wait(800);
+      }
+    }
+    if (!buttonReady) {
+      throw new Error('The Kites translate button never appeared after hovering the image.');
+    }
 
     console.log('[Puppeteer] Clicking translate...');
     await page.evaluate(() => {
@@ -126,13 +156,17 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const btn = document.querySelector('#kites-translate-btn');
         return {
           src: img ? img.src : null,
-          failed: btn ? (btn.getAttribute('aria-label') || '').toLowerCase().includes('fail') : false,
+          failed: btn ? btn.getAttribute('data-kites-translate-failed') === 'true' : false,
         };
       });
       if (state.failed) {
         throw new Error('The extension reported a translation failure (red overlay button).');
       }
-      if (state.src && (state.src.startsWith('blob:') || state.src.startsWith('data:image/png'))) {
+      if (
+        state.src &&
+        state.src !== target.src &&
+        (state.src.startsWith('blob:') || state.src.startsWith('data:image/png'))
+      ) {
         finalSrc = state.src.slice(0, 60) + '...';
         break;
       }
@@ -141,6 +175,14 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
     if (!finalSrc) {
       throw new Error('Image translation timed out before the baked image appeared.');
+    }
+    const engineRan = consoleLines.some(
+      (line) => line.includes('GoogleTranslateEngine') && /Translating \d+ text blocks/.test(line)
+    );
+    if (!engineRan) {
+      throw new Error(
+        'Translation finished but GoogleTranslate never logged a translation; the selected engine may have been ignored.'
+      );
     }
     console.log(`[Puppeteer] ✅ SUCCESS! Image translated successfully. New Src: ${finalSrc}`);
   } catch (err) {
