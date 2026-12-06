@@ -26,11 +26,12 @@ Job `worker-tests` separately installs `worker/` dependencies, runs the worker u
 Job `test-and-build` runs, in order:
 
 1. **Lint** — `npm run lint` (Oxlint).
-2. **Unit tests** — `npm run test` (Vitest, `src/` only; visual tests are NOT part of this gate).
-3. **Documentation gate** — `npm run docs:check` (undocumented-symbol ratchet, then TSDoc shape).
-4. **API reference** — `npm run docs:api` (TypeDoc; must generate without validation warnings).
-5. **Build** — `npm run build` (`copy-wasm` → `tsc -b` → `vite build`). TypeScript project checks fail the build.
-6. **Artifact** — `dist/` uploaded as `kites-extension-build`, 7-day retention.
+2. **E2E conventions** — `npm run e2e:check` (registry coverage, non-zero failure paths, no silent clicks; [rulebook](e2e-testing.md)). The browser suites themselves run locally and in the pre-push hook, because hosted runners have no real window or WebGPU.
+3. **Unit tests** — `npm run test` (Vitest, `src/` only; visual tests are NOT part of this gate).
+4. **Documentation gate** — `npm run docs:check` (undocumented-symbol ratchet, then TSDoc shape).
+5. **API reference** — `npm run docs:api` (TypeDoc; must generate without validation warnings).
+6. **Build** — `npm run build` (`copy-wasm` → `tsc -b` → `vite build`). TypeScript project checks fail the build.
+7. **Artifact** — `dist/` uploaded as `kites-extension-build`, 7-day retention.
 
 PRs to `main` must pass this workflow before merge.
 

@@ -146,6 +146,8 @@ try {
 
   const outPath = path.resolve(__dirname, '..', 'src/test/result/e2e_chrome_baked_wildwords.png');
   const buffer = Buffer.from(bakedBase64.split(',')[1], 'base64');
+  // src/test/result is gitignored, so a clean checkout has no directory to write into.
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, buffer);
   console.log('[E2E] Saved baked image to:', outPath);
 
@@ -169,6 +171,15 @@ try {
     console.log(`[#${b.id}] (${Math.round(b.posX)},${Math.round(b.posY)}) ${Math.round(b.width)}x${Math.round(b.height)} font=${b.fontSize} mode=${b.typesetMode} cp=${cpCount} pl=${plCount} orig="${b.originalText}" trans="${b.translatedText}"`);
     if (b.lines) console.log('    lines:', JSON.stringify(b.lines));
     if (b.id === 17) console.log('    cp points:', JSON.stringify(b.contourPoints));
+  }
+
+  // Without these, a pipeline that wrote no translated text still printed "Success". The harness
+  // is a visual capture, not an image-diff gate, but it must at least prove the bake happened.
+  if (blocks.length === 0) {
+    throw new Error('The bake pipeline wrote no text blocks, so nothing was translated.');
+  }
+  if (!blocks.some((block) => typeof block.translatedText === 'string' && block.translatedText.trim())) {
+    throw new Error('Every baked text block has an empty translatedText; translation did not run.');
   }
 
   await browser.close();

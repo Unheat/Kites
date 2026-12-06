@@ -93,11 +93,15 @@ Documentation is part of the gate, not a follow-up: any exported symbol you add 
 [architecture page](docs/architecture/) update in the same commit. See the
 [documentation guide](docs/doc_guide.md).
 
-To run end-to-end browser tests:
+To run browser end-to-end tests:
 ```bash
-# Launches Chromium and verifies translation on live web panels
-npm run test:e2e
+# Core suite: smoke load + Google Translate flow + settings matrix (no credentials)
+npm run e2e
+# Everything, including WebLLM (needs cached model weights / real GPU)
+npm run e2e:all
 ```
+The registry, suites and the convention every browser test follows are in
+[docs/development/e2e-testing.md](docs/development/e2e-testing.md).
 
 ---
 
