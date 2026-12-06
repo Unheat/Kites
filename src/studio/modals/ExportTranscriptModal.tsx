@@ -162,12 +162,12 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
           <textarea
             readOnly
             value={transcript}
-            className="w-full h-full min-h-[160px] max-h-[300px] rounded-lg border border-[#282d3f] bg-[#090a0f] p-3 text-xs font-mono text-slate-200 resize-none focus:outline-hidden"
+            className="w-full h-full min-h-[160px] max-h-[300px] rounded-lg border border-[#282d3f] bg-[#090a0f] p-3 text-xs font-mono text-slate-200 resize-none"
           />
         </div>
 
         <div className="mt-4 flex items-center justify-between pt-3 border-t border-[#282d3f]">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-[var(--color-studio-muted)]">
             {textObjects.length} {textObjects.length === 1 ? 'bubble' : 'bubbles'} total
           </span>
           <div className="flex items-center gap-2">

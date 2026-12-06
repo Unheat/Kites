@@ -29,6 +29,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [totalImages, setTotalImages] = useState(0);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Re-read whenever pages move in or out of a project, including additions made from the
   // library modal that this dashboard does not own.
@@ -40,8 +42,12 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       const count = await db.translationJobs.count();
       setProjects(allProjects);
       setTotalImages(count);
+      setLoadError(null);
     } catch (err) {
-      console.warn('[ProjectsDashboard] Failed loading projects:', err);
+      console.error('[ProjectsDashboard] Failed loading projects:', err);
+      setLoadError(err instanceof Error ? err.message : 'The project library could not be read.');
+    } finally {
+      setHasLoaded(true);
     }
   }, []);
 
@@ -107,7 +113,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090a0f] text-slate-100 flex">
+    <div className="dark relative w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 flex">
       {/* Non-blocking export failure: the dashboard stays usable and the message can be dismissed. */}
       {exportError && (
         <div
@@ -140,7 +146,36 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         onBackToEditor={onBackToEditor}
       />
 
-      {/* Center Projects Grid */}
+      {/* Center Projects Grid. Skeleton until IndexedDB answers, so an empty
+          library is never shown before the first read completes. */}
+      {!hasLoaded ? (
+        <main className="flex-1 flex flex-col min-w-0 bg-[#090a0f]">
+          <div className="h-14 border-b border-[#262a3b] bg-[#12141c]/70" />
+          <div className="flex-1 p-6 grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={index}
+                className="h-56 rounded-xl border border-[#262a3b] bg-[#12141c] animate-pulse"
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+          <span className="sr-only" role="status">Loading projects…</span>
+        </main>
+      ) : loadError && projects.length === 0 ? (
+        <main className="flex-1 flex flex-col items-center justify-center gap-3 bg-[#090a0f] p-8 text-center">
+          <AlertCircle className="w-6 h-6 text-[#fca5a5]" />
+          <p className="text-sm font-semibold text-slate-100">The project library could not be read.</p>
+          <p className="text-xs text-[var(--color-studio-muted)] max-w-sm">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => { setHasLoaded(false); void refreshProjects(); }}
+            className="px-3 py-1.5 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-xs font-semibold text-white"
+          >
+            Try again
+          </button>
+        </main>
+      ) : (
       <ProjectsGrid
         projects={projects}
         selectedProjectId={selectedProjectId}
@@ -154,6 +189,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         }}
         onCreateProject={handleCreateProject}
       />
+      )}
 
       {/* Right Details Sidebar */}
       <ProjectDetailsPane
@@ -165,7 +201,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
       {/* Rename Modal */}
       {renameTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <form
             onSubmit={handleConfirmRename}
             className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4"
@@ -176,7 +212,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               autoFocus
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-[#090a0f] border border-[#262a3b] text-xs text-slate-100 focus:outline-none focus:border-[#e85c82]"
+              className="w-full h-9 px-3 rounded-lg bg-[#090a0f] border border-[#262a3b] text-xs text-slate-100 focus:border-[#e85c82]"
             />
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -199,7 +235,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4">
             <h3 className="text-sm font-semibold text-red-400">Delete Project</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
@@ -234,7 +270,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
       {/* Export In-Flight Overlay */}
       {isExporting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <div className="w-full max-w-xs rounded-xl bg-[#161924] border border-[#262a3b] p-6 shadow-2xl flex flex-col items-center gap-3 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-[#e85c82] border-t-transparent animate-spin" />
             <h4 className="text-sm font-semibold text-slate-100">Exporting Manga Archive</h4>

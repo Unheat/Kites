@@ -72,7 +72,7 @@ export const OcrSettings: React.FC = () => {
             Translated
           </button>
         </div>
-        <p className="text-[10px] text-slate-500 mt-1">
+        <p className="text-[10px] text-[var(--color-studio-muted)] mt-1">
           {ocr.scanSource === 'original'
             ? 'Scans untouched original artwork to detect original dialogue/SFX.'
             : ocr.scanSource === 'background'
@@ -100,7 +100,7 @@ export const OcrSettings: React.FC = () => {
             ? 'OCR only: adds editable source text. No translation request or background changes.'
             : `${ocr.translate ? 'Adds translated text' : 'Adds source text'}${ocr.inpaint ? ' and cleans detected lettering using the selected inpaint tier.' : '. The background stays unchanged.'}`}
         </p>
-        <p className="text-[10px] text-slate-500">These steps apply only in Studio, independently of Global Sync.</p>
+        <p className="text-[10px] text-[var(--color-studio-muted)]">These steps apply only in Studio, independently of Global Sync.</p>
       </fieldset>
 
       <div>

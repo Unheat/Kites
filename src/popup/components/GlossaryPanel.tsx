@@ -127,7 +127,7 @@ export default function GlossaryPanel({
               </span>
               <button
                 onClick={() => handleRemove(index)}
-                className="p-0.5 hover:bg-red-100 dark:hover:bg-red-900 rounded cursor-pointer text-[var(--color-muted)] hover:text-red-500 transition-colors"
+                className="p-0.5 hover:bg-red-100 dark:hover:bg-red-900 rounded cursor-pointer text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors"
                 title="Remove entry"
               >
                 <Trash2 size={12} />
@@ -148,7 +148,7 @@ export default function GlossaryPanel({
             onChange={(e) => setDraftSource(e.target.value)}
             placeholder="e.g. 先輩"
             maxLength={MAX_GLOSSARY_TERM_LENGTH}
-            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
+            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
           />
         </div>
         <div className="flex-1">
@@ -160,7 +160,7 @@ export default function GlossaryPanel({
             onChange={(e) => setDraftTarget(e.target.value)}
             placeholder="e.g. Senpai"
             maxLength={MAX_GLOSSARY_TERM_LENGTH}
-            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
+            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
           />
         </div>
         <button

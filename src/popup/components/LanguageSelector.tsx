@@ -14,7 +14,7 @@ export default function LanguageSelector({ state, updateState }: LanguageSelecto
         <select 
           value={state.sourceLang} 
           onChange={(e) => updateState({ sourceLang: e.target.value })}
-          className="w-full p-2 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md focus:outline-none focus:border-[var(--color-ink)] transition-colors cursor-pointer"
+          className="w-full p-2 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md focus:border-[var(--color-ink)] transition-colors cursor-pointer"
         >
           {LANGUAGES.map(lang => (
             <option key={`src-${lang.id}`} value={lang.id}>{lang.name}</option>
@@ -26,7 +26,7 @@ export default function LanguageSelector({ state, updateState }: LanguageSelecto
         <select 
           value={state.targetLang} 
           onChange={(e) => updateState({ targetLang: e.target.value })}
-          className="w-full p-2 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md focus:outline-none focus:border-[var(--color-ink)] transition-colors cursor-pointer"
+          className="w-full p-2 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md focus:border-[var(--color-ink)] transition-colors cursor-pointer"
         >
           {LANGUAGES.filter(l => l.id !== 'auto').map(lang => (
             <option key={`tgt-${lang.id}`} value={lang.id}>{lang.name}</option>

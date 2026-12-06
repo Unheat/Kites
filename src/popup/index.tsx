@@ -198,7 +198,7 @@ function PopupApp() {
           {!state.isExtensionEnabled ? (
             <span className="text-xs font-normal text-[var(--color-muted)] px-2 py-0.5 border border-[var(--color-dust)] rounded-full">OFF</span>
           ) : isCurrentDomainDisabled ? (
-            <span className="text-xs font-normal text-amber-500 px-2 py-0.5 border border-amber-500/40 rounded-full">PAUSED</span>
+            <span className="text-xs font-normal text-[var(--color-warn)] px-2 py-0.5 border border-[var(--color-warn)]/40 rounded-full">PAUSED</span>
           ) : null}
         </h1>
         <div className="flex gap-1.5 items-center">
@@ -245,7 +245,7 @@ function PopupApp() {
       {currentDomain && state.isExtensionEnabled && (
         <div className="mx-3.5 mb-2.5 px-2.5 py-1.5 rounded bg-[var(--color-vellum)] border border-[var(--color-dust)] border-opacity-30 flex items-center justify-between text-xs">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Globe size={13} className={isCurrentDomainDisabled ? 'text-amber-500 shrink-0' : 'text-[var(--color-muted)] shrink-0'} />
+            <Globe size={13} className={isCurrentDomainDisabled ? 'text-[var(--color-warn)] shrink-0' : 'text-[var(--color-muted)] shrink-0'} />
             <span className="font-mono text-[11px] truncate text-[var(--color-ink)]" title={currentDomain}>
               {currentDomain}
             </span>

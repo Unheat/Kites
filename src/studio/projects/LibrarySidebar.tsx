@@ -127,7 +127,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
           {/* Progress bar */}
           <div className="w-full h-1.5 bg-[#262a3b] rounded-full overflow-hidden mt-1">
             <div
-              className={`h-full rounded-full transition-all ${
+              className={`h-full rounded-full transition ${
                 quota && quota.usagePercent > HIGH_STORAGE_WARNING_THRESHOLD_PERCENT
                   ? 'bg-amber-500'
                   : 'bg-[#d23360]'
@@ -154,7 +154,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
       <div className="flex flex-col gap-2 pt-4">
         <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
           <span className="uppercase text-[0.65rem] tracking-wider font-bold">Actions</span>
-          <span className="text-[0.65rem] truncate text-slate-500">
+          <span className="text-[0.65rem] truncate text-[var(--color-studio-muted)]">
             {isSelected ? selectedProject.title : 'Select a project'}
           </span>
         </div>
@@ -164,7 +164,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             type="button"
             disabled={!isSelected}
             onClick={onOpenSelected}
-            className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:bg-[#1c1f2e] disabled:text-slate-500 disabled:shadow-none disabled:pointer-events-none text-white transition shadow-md shadow-[rgba(210, 51, 96,0.25)] cursor-pointer"
+            className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:bg-[#1c1f2e] disabled:text-[var(--color-studio-muted)] disabled:shadow-none disabled:pointer-events-none text-white transition shadow-md shadow-[rgba(210, 51, 96,0.25)] cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5" />
             <span>Open</span>

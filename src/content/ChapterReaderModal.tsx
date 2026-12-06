@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useFocusTrap } from './useFocusTrap';
 import {
   X,
   ChevronLeft,
@@ -71,7 +72,30 @@ export default function ChapterReaderModal({
   const [activeScrollPage, setActiveScrollPage] = useState(1);
   const [isExporting, setIsExporting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<'info' | 'error'>('info');
   const containerRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useFocusTrap(modalRef, isOpen);
+
+  /**
+   * Shows a transient message. Errors stay until dismissed or replaced; ordinary
+   * confirmations clear after 3.5s. The timer is cleared before a new message.
+   */
+  const showToast = (message: string, kind: 'info' | 'error' = 'info', persistent = false) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToastMessage(message);
+    setToastKind(kind);
+    toastTimerRef.current = persistent
+      ? null
+      : window.setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
 
   const totalPages = pages.length;
   const untranslatedUrls = pages.filter((p) => !p.isTranslated).map((p) => p.url);
@@ -80,19 +104,16 @@ export default function ChapterReaderModal({
 
   const handleZipClick = async () => {
     if (translatedCount === 0) {
-      setToastMessage('⚠️ Translate pages in this reader before downloading ZIP.');
-      setTimeout(() => setToastMessage(null), 3500);
+      showToast('⚠️ Translate pages in this reader before downloading ZIP.', 'error');
       return;
     }
     if (!onExportZip || isExporting) return;
     setIsExporting(true);
     try {
       await onExportZip();
-      setToastMessage(`✓ Download started (${translatedCount} pages)`);
-      setTimeout(() => setToastMessage(null), 3500);
+      showToast(`✓ Download started (${translatedCount} pages)`);
     } catch {
-      setToastMessage('ZIP Export failed. Try again.');
-      setTimeout(() => setToastMessage(null), 3500);
+      showToast('ZIP Export failed. Try again.', 'error', true);
     } finally {
       setIsExporting(false);
     }
@@ -191,6 +212,7 @@ export default function ChapterReaderModal({
 
   return (
     <div
+      ref={modalRef}
       role="dialog"
       aria-modal="true"
       aria-label="Distraction-Free Chapter Reader"
@@ -198,8 +220,8 @@ export default function ChapterReaderModal({
       style={{
         position: 'fixed',
         inset: 0,
-        width: '100vw',
-        height: '100vh',
+        width: '100%',
+        height: '100dvh',
         zIndex: 1000000,
         backgroundColor: 'rgba(10, 10, 10, 0.98)',
         color: '#ffffff',
@@ -539,8 +561,8 @@ export default function ChapterReaderModal({
       {/* Floating Status / Error Feedback Toast */}
       {toastMessage && (
         <div
-          role="status"
-          aria-live="polite"
+          role={toastKind === 'error' ? 'alert' : 'status'}
+          aria-live={toastKind === 'error' ? 'assertive' : 'polite'}
           style={{
             position: 'fixed',
             top: '56px',
@@ -581,7 +603,7 @@ export default function ChapterReaderModal({
           alignItems: 'center',
           backgroundColor: '#050505',
           width: '100%',
-          height: 'calc(100vh - 48px)',
+          height: 'calc(100dvh - 48px)',
           scrollBehavior: 'smooth',
         }}
       >
@@ -733,7 +755,7 @@ export default function ChapterReaderModal({
                   alt={`Page ${currentIndex + 1}`}
                   className="kites-reader-single-img"
                   style={{
-                    maxHeight: 'calc(100vh - 80px)',
+                    maxHeight: 'calc(100dvh - 80px)',
                     maxWidth: '100%',
                     objectFit: 'contain',
                     boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -842,7 +864,7 @@ export default function ChapterReaderModal({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '4px',
-                maxHeight: 'calc(100vh - 80px)',
+                maxHeight: 'calc(100dvh - 80px)',
                 maxWidth: '100%',
                 flexDirection: isRtl ? 'row-reverse' : 'row',
               }}
@@ -858,7 +880,7 @@ export default function ChapterReaderModal({
                     alt={`Page ${currentIndex + 1}`}
                     className="kites-reader-double-img"
                     style={{
-                      maxHeight: 'calc(100vh - 80px)',
+                      maxHeight: 'calc(100dvh - 80px)',
                       maxWidth: 'calc(50vw - 24px)',
                       objectFit: 'contain',
                       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -902,7 +924,7 @@ export default function ChapterReaderModal({
                     alt={`Page ${currentIndex + 2}`}
                     className="kites-reader-double-img"
                     style={{
-                      maxHeight: 'calc(100vh - 80px)',
+                      maxHeight: 'calc(100dvh - 80px)',
                       maxWidth: 'calc(50vw - 24px)',
                       objectFit: 'contain',
                       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',

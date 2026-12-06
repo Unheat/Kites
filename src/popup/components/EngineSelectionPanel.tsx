@@ -502,6 +502,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     return ms;
   }, [allEngines]);
 
+  const totalMatches = useMemo(() => {
+    if (!searchQuery.trim() || !miniSearch) return allEngines.length;
+    return miniSearch.search(searchQuery).length;
+  }, [searchQuery, miniSearch, allEngines]);
+
   const displayedEngines = useMemo(() => {
     if (!searchQuery.trim() || !miniSearch) {
       return allEngines.slice(0, 100);
@@ -566,9 +571,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
-                    className="h-full bg-[var(--color-accent-fill)] transition-all duration-300 ease-out" 
+                    className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
                   />
                 </div>
@@ -588,12 +593,17 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         placeholder="Search models..." 
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-2 py-1.5 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors"
+                        className="w-full pl-8 pr-2 py-1.5 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors"
                         autoFocus
                       />
                     </div>
                   </div>
                   <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+                    {totalMatches > displayedEngines.length && (
+                      <p className="px-2 py-1 text-[11px] text-[var(--color-muted)]" role="status">
+                        Showing {displayedEngines.length} of {totalMatches} — refine your search.
+                      </p>
+                    )}
                     {displayedEngines.length > 0 ? displayedEngines.map((engine) => {
                       const isGpuDisabledForModel = engine.hardware === 'WebGPU' && !isLlmGpuAvailable(state);
                       const isUninstalledLocal = engine.type === 'local' && !engine.isDownloaded;
@@ -636,7 +646,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                   [Sign In Required]
                                 </span>
                               ) : engine.hardware ? (
-                                <span className={`text-[10px] font-bold uppercase tracking-wider ${isGpuDisabledForModel ? 'text-amber-500/80' : ''}`}>
+                                <span className={`text-[10px] font-bold uppercase tracking-wider ${isGpuDisabledForModel ? 'text-[var(--color-warn)]/80' : ''}`}>
                                   {/* The estimate replaces the redundant `Local` word: the section already
                                       says it, and how big the model is is the thing being compared here. */}
                                   [{engine.hardware}{isGpuDisabledForModel ? ' · GPU OFF' : ''}]{' '}
@@ -816,9 +826,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
-                    className="h-full bg-[var(--color-accent-fill)] transition-all duration-300 ease-out" 
+                    className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
                   />
                 </div>
@@ -925,9 +935,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
-                    className="h-full bg-[var(--color-accent-fill)] transition-all duration-300 ease-out" 
+                    className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
                   />
                 </div>
@@ -1040,9 +1050,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
-                    className="h-full bg-[var(--color-accent-fill)] transition-all duration-300 ease-out" 
+                    className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
                   />
                 </div>
@@ -1166,9 +1176,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         {Math.round(dl.progress * 100)}%
                       </span>
                     </div>
-                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                       <div 
-                        className="h-full bg-[var(--color-accent-fill)] transition-all duration-300 ease-out" 
+                        className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                         style={{ width: `${dl.progress * 100}%` }}
                       />
                     </div>
@@ -1304,7 +1314,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   aria-label="Toggle Bold Font"
                   title={state.renderFontBold ? 'Bold text enabled (Click to use regular)' : 'Bold text disabled (Click to enable bold)'}
                   onClick={() => updateState({ renderFontBold: !state.renderFontBold })}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border ${
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontBold
                       ? 'bg-[var(--color-paper)] border-[var(--color-editorial)] text-[var(--color-editorial)] shadow-xs'
                       : 'bg-transparent border-[var(--color-dust)] text-[var(--color-muted)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)]'
@@ -1319,7 +1329,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   aria-label="Toggle Italic Font"
                   title={state.renderFontItalic ? 'Italic text enabled' : 'Italic text disabled'}
                   onClick={() => updateState({ renderFontItalic: !state.renderFontItalic })}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border ${
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontItalic
                       ? 'bg-[var(--color-paper)] border-[var(--color-editorial)] text-[var(--color-editorial)] shadow-xs'
                       : 'bg-transparent border-[var(--color-dust)] text-[var(--color-muted)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)]'
@@ -1334,7 +1344,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   aria-label="Toggle Text Stroke"
                   title={state.renderFontStrokeDisabled ? 'Outline stroke disabled' : 'Outline stroke enabled'}
                   onClick={() => updateState({ renderFontStrokeDisabled: !state.renderFontStrokeDisabled })}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border ${
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontStrokeDisabled
                       ? 'bg-[var(--color-paper)] border-[var(--color-editorial)] text-[var(--color-editorial)] shadow-xs'
                       : 'bg-transparent border-[var(--color-dust)] text-[var(--color-muted)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)]'

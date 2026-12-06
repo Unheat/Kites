@@ -128,7 +128,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             setValidationError('');
           }}
           disabled={isValidating}
-          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors cursor-pointer"
+          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors cursor-pointer"
         >
           <option value="openai">OpenAI</option>
           <option value="openai-compatible">OpenAI Compatible (e.g. OpenRouter)</option>
@@ -146,7 +146,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           value={newModelName}
           onChange={(e) => setNewModelName(e.target.value)}
           disabled={isValidating}
-          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
         />
       </div>
 
@@ -159,7 +159,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             value={newBaseUrl}
             onChange={(e) => setNewBaseUrl(e.target.value)}
             disabled={isValidating}
-            className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+            className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
           />
         </div>
       )}
@@ -222,7 +222,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           value={newApiKey}
           onChange={(e) => setNewApiKey(e.target.value)}
           disabled={isValidating}
-          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+          className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
         />
       </div>
 
@@ -243,7 +243,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
               onChange={(e) => setCustomPrompt(e.target.value.slice(0, 4000))}
               disabled={isValidating}
               rows={3}
-              className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)] resize-none"
+              className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)] resize-none"
             />
             <div className="flex justify-between items-center text-[11px] text-[var(--color-muted)]">
               <span>Overrides global Custom Prompt for this API.</span>
@@ -253,7 +253,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
         )}
       </div>
       
-      {validationError && <p className="text-xs text-red-600 leading-tight" role="alert">{validationError}</p>}
+      {validationError && <p className="text-xs text-[var(--color-danger)] leading-tight" role="alert">{validationError}</p>}
 
       <div className="flex gap-2 mt-2">
         <button 

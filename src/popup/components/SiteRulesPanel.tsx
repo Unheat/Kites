@@ -135,7 +135,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleAddDisabledDomain();
               }}
-              className="flex-1 px-2.5 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-editorial)]"
+              className="flex-1 px-2.5 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)]"
             />
             <button
               onClick={handleAddDisabledDomain}
@@ -158,7 +158,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                   <span className="font-mono text-[11px] truncate">{domain}</span>
                   <button
                     onClick={() => handleRemoveDisabledDomain(domain)}
-                    className="p-0.5 hover:text-red-500 text-[var(--color-muted)] transition-colors cursor-pointer"
+                    className="p-0.5 hover:text-[var(--color-danger)] text-[var(--color-muted)] transition-colors cursor-pointer"
                     title="Re-enable domain"
                   >
                     <Trash2 size={12} />
@@ -188,7 +188,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
               placeholder="Domain (e.g. mangadex.org)"
               value={newRuleDomain}
               onChange={(e) => setNewRuleDomain(e.target.value)}
-              className="px-2 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-editorial)] font-mono text-[11px]"
+              className="px-2 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] font-mono text-[11px]"
             />
             <div className="flex gap-1.5">
               <input
@@ -199,7 +199,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleAddSiteRule();
                 }}
-                className="flex-1 px-2 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:outline-none focus:border-[var(--color-editorial)] font-mono text-[11px]"
+                className="flex-1 px-2 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] font-mono text-[11px]"
               />
               <button
                 onClick={handleAddSiteRule}
@@ -236,7 +236,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                   </div>
                   <button
                     onClick={() => handleRemoveSiteRule(idx)}
-                    className="p-0.5 hover:text-red-500 text-[var(--color-muted)] transition-colors cursor-pointer shrink-0"
+                    className="p-0.5 hover:text-[var(--color-danger)] text-[var(--color-muted)] transition-colors cursor-pointer shrink-0"
                     title="Delete rule"
                   >
                     <Trash2 size={12} />

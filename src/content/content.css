@@ -71,7 +71,8 @@
   min-height: 28px;
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease, transform 0.15s ease;
   padding: 0;
 }
 
@@ -336,8 +337,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kites-crop-toolbar-btn {
-    transition: none;
+  .kites-crop-toolbar-btn,
+  .kites-action-btn,
+  .kites-reader-btn,
+  .kites-reader-nav-prev,
+  .kites-reader-nav-next,
+  .kites-reader-pill,
+  .kites-reader-pill-btn,
+  .kites-reader-pill-close {
+    transition: none !important;
+    animation: none !important;
   }
 }
 
@@ -352,8 +361,8 @@
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
+  width: 100% !important;
+  height: 100dvh !important;
   z-index: 1000000 !important;
   background-color: rgba(10, 10, 10, 0.98) !important;
   color: #ffffff !important;
@@ -369,13 +378,15 @@
 }
 
 .kites-reader-header {
-  height: 48px !important;
+  height: auto !important;
   min-height: 48px !important;
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
   background-color: rgba(18, 18, 18, 0.95) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-  padding: 0 16px !important;
+  padding: 6px 16px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
@@ -392,6 +403,27 @@
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+
+/* Under 720px the mode group drops to its own row instead of squeezing the
+   title and the close control into one unreadable line. */
+@media (max-width: 720px) {
+  .kites-reader-title {
+    max-width: 120px !important;
+  }
+
+  .kites-reader-header-center {
+    order: 3 !important;
+    width: 100% !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+
+  .kites-reader-header-right {
+    margin-left: auto !important;
+  }
 }
 
 .kites-reader-header-left {
@@ -438,10 +470,18 @@
   background-color: transparent !important;
   color: rgba(255, 255, 255, 0.7) !important;
   cursor: pointer !important;
-  transition: all 0.15s ease !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
   line-height: 1 !important;
-  outline: none !important;
   text-decoration: none !important;
+}
+
+.kites-reader-btn:focus-visible,
+.kites-reader-pill-btn:focus-visible,
+.kites-reader-pill-close:focus-visible,
+.kites-reader-nav-prev:focus-visible,
+.kites-reader-nav-next:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 2px !important;
 }
 
 .kites-reader-btn:hover {
@@ -488,7 +528,7 @@
   align-items: center !important;
   background-color: #050505 !important;
   width: 100% !important;
-  height: calc(100vh - 48px) !important;
+  min-height: 0 !important;
   scroll-behavior: smooth !important;
 }
 
@@ -565,7 +605,7 @@
 
 .kites-reader-single-img {
   max-width: 100% !important;
-  max-height: calc(100vh - 80px) !important;
+  max-height: calc(100dvh - 80px) !important;
   object-fit: contain !important;
   display: block !important;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6) !important;
@@ -577,12 +617,12 @@
   justify-content: center !important;
   gap: 4px !important;
   max-width: 100% !important;
-  max-height: calc(100vh - 80px) !important;
+  max-height: calc(100dvh - 80px) !important;
 }
 
 .kites-reader-double-img {
   max-width: calc(50vw - 24px) !important;
-  max-height: calc(100vh - 80px) !important;
+  max-height: calc(100dvh - 80px) !important;
   object-fit: contain !important;
   display: block !important;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6) !important;
@@ -603,7 +643,7 @@
   border: 1px solid rgba(255, 255, 255, 0.15) !important;
   border-radius: 8px !important;
   cursor: pointer !important;
-  transition: all 0.2s ease !important;
+  transition: background-color 0.2s ease, opacity 0.2s ease !important;
   z-index: 1000002 !important;
 }
 

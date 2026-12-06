@@ -18,7 +18,7 @@ export default function EngineDropdown({ state, updateState }: EngineDropdownPro
     <div className="flex flex-col gap-3">
       {/* Reactive Warning Banner when active translation model requires GPU but GPU is disabled */}
       {showGpuWarning && (
-        <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-md flex flex-col gap-2 text-xs text-amber-600 dark:text-amber-400 animate-in fade-in duration-200">
+        <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-md flex flex-col gap-2 text-xs text-[var(--color-warn)] animate-in fade-in duration-200">
           <div className="flex items-center gap-1.5 font-semibold">
             <span>⚠️</span>
             <span>GPU Acceleration is off for active model</span>

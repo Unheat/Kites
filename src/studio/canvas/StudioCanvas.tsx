@@ -1959,7 +1959,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           className="fixed z-50 w-52 rounded-xl border border-[#282d3f] bg-[#12141c]/95 backdrop-blur-md p-1.5 shadow-2xl text-xs text-slate-200 select-none animate-in fade-in duration-100"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="px-2 py-1 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+          <div className="px-2 py-1 text-[10px] uppercase font-bold text-[var(--color-studio-muted)] tracking-wider">
             Image Export
           </div>
           <button
@@ -1983,7 +1983,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
           {contextMenu.targetObj ? (
             <>
-              <div className="px-2 py-1 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+              <div className="px-2 py-1 text-[10px] uppercase font-bold text-[var(--color-studio-muted)] tracking-wider">
                 Dialogue Bubble
               </div>
               <button

@@ -291,7 +291,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search fonts…"
-              className={`w-full bg-transparent text-sm focus:outline-hidden ${variant === 'studio' ? 'text-slate-200 placeholder:text-slate-600' : ''}`}
+              className={`w-full bg-transparent text-sm ${variant === 'studio' ? 'text-slate-200 placeholder:text-slate-600' : ''}`}
             />
           </div>
 

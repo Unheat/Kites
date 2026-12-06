@@ -247,7 +247,7 @@ export default function HelpTooltip({
         }}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        className={`peer rounded-full border border-[var(--color-dust)] flex items-center justify-center font-normal text-[var(--color-muted)] cursor-help hover:bg-[var(--color-dust)] hover:text-[var(--color-paper)] focus:outline-none focus:ring-1 focus:ring-[var(--color-editorial)] transition-colors flex-shrink-0 select-none bg-transparent ${triggerSizeClass}`}
+        className={`peer rounded-full border border-[var(--color-dust)] flex items-center justify-center font-normal text-[var(--color-muted)] cursor-help hover:bg-[var(--color-dust)] hover:text-[var(--color-paper)] focus:ring-1 focus:ring-[var(--color-editorial)] transition-colors flex-shrink-0 select-none bg-transparent ${triggerSizeClass}`}
       >
         ?
       </span>
@@ -258,7 +258,7 @@ export default function HelpTooltip({
         id={id}
         style={{
           width: `${defaultWidth}px`,
-          maxWidth: `calc(100vw - ${VIEWPORT_PADDING_PX * 2}px)`,
+          maxWidth: `calc(100% - ${VIEWPORT_PADDING_PX * 2}px)`,
         }}
         className={`absolute z-[100] pointer-events-none transition-opacity duration-150 ${
           isVisible ? 'opacity-100' : 'opacity-0'

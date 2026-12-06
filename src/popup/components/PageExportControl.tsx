@@ -115,7 +115,7 @@ export default function PageExportControl() {
       </button>
       {status?.message && (phase !== 'idle') && (
         <p className={`text-xs px-1 leading-relaxed ${
-          phase === 'error' ? 'text-red-500 dark:text-red-400' : 'text-[var(--color-muted)]'
+          phase === 'error' ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted)]'
         }`}>
           {status.message}
         </p>

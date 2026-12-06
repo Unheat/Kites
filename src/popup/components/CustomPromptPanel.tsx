@@ -100,18 +100,18 @@ export default function CustomPromptPanel({
           maxLength={MAX_GLOBAL_CUSTOM_PROMPT_LENGTH}
           rows={3}
           placeholder="e.g. Natural casual dialogue, keep -san/-kun honorifics, pirate slang..."
-          className="w-full p-2 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] placeholder-[var(--color-muted)]/70 focus:outline-none focus:border-[var(--color-editorial)] transition-colors resize-none leading-relaxed"
+          className="w-full p-2 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:border-[var(--color-editorial)] transition-colors resize-none leading-relaxed"
         />
       </div>
 
       {/* Footer Indicators & Controls */}
       <div className="flex justify-between items-center text-xs">
         <div className="flex items-center gap-1.5">
-          <span className={`font-mono ${isNearLimit ? 'text-amber-500 font-semibold' : 'text-[var(--color-muted)]'}`}>
+          <span className={`font-mono ${isNearLimit ? 'text-[var(--color-warn)] font-semibold' : 'text-[var(--color-muted)]'}`}>
             {charCount}/{MAX_GLOBAL_CUSTOM_PROMPT_LENGTH}
           </span>
           <span className="text-[var(--color-muted)]">·</span>
-          <span className={isNearLimit ? 'text-amber-500 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium'}>
+          <span className={isNearLimit ? 'text-[var(--color-warn)] font-medium' : 'text-[var(--color-success)] font-medium'}>
             {isNearLimit ? '▲ High WebLLM usage' : '● WebLLM & Cloud compatible'}
           </span>
         </div>
@@ -120,7 +120,7 @@ export default function CustomPromptPanel({
           <button
             type="button"
             onClick={handleClear}
-            className="text-[var(--color-muted)] hover:text-red-500 transition-colors cursor-pointer"
+            className="text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer"
           >
             Clear
           </button>
