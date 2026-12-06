@@ -1,17 +1,19 @@
 <!-- release-title: Kites vX.Y.Z — <headline> -->
 
-## Summary
+## Highlights
 
-One paragraph in user-facing language: what this release changes and why it matters.
+- Three to five user-visible outcomes, most important first.
+- Say what changed and why it matters; leave implementation detail for the categories below.
 
 ## What changed
 
-Keep only the categories that have entries. Use short, concrete bullets; name the affected
-subsystem when it helps.
+Group every merged PR since the previous tag under one of the five categories. Link every entry to
+its PR (or the direct commit when no PR exists). Keep the sections in this order, even when one has
+a single entry.
 
 ### Added
 
-- New capability or file users/maintainers can rely on.
+- New capability users or operators can rely on.
 
 ### Changed
 
@@ -19,30 +21,20 @@ subsystem when it helps.
 
 ### Fixed
 
-- Bug or false-green verification path that is now correct.
+- Bug or regression that is now correct.
 
 ### Removed
 
-- Removed surface, script, or dependency.
+- Surface, route, script, or dependency that is gone.
 
 ### Security
 
-- Vulnerability or hardening change.
-
-## Verification
-
-- `npm test`: X files / Y tests passing.
-- `npm run lint`: 0 errors (state warnings if non-zero).
-- `npm run build`: pass.
-- `npm run e2e`: core suite result (or `npm run e2e:all` when extended coverage ran).
-- `npm run docs:check`: delta.
+- Vulnerability fix or hardening change.
 
 ## Upgrade notes
 
-- None. Existing settings, storage, and saved jobs remain compatible.
-- Otherwise list each action a user must take.
+Delete this section when there is nothing to do. When users or operators must act, list each action.
 
-## Install
+## Full changelog
 
-Download `kites-vX.Y.Z.zip` from this release, unzip it, and load the folder via
-`chrome://extensions` → Developer mode → Load unpacked.
+https://github.com/Unheat/Kites/compare/vPREVIOUS...vX.Y.Z

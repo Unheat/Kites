@@ -2,9 +2,11 @@
  * Validates Kites release notes against the repository template.
  *
  * A release is public copy, so it has to stay consistent even when a future agent writes it under
- * time pressure. The checker requires the template's H2 sections, at least one change category with
- * real bullets, and no placeholder text. It runs in CI for checked-in notes and in the
- * `release: published` workflow for the body that is actually visible on GitHub.
+ * time pressure. The checker requires the product-release shape: Highlights, all five change
+ * categories with linked entries, an optional Upgrade notes section, and a compare link for the
+ * released version. Install and Verification are rejected because they belong in the README and
+ * CI respectively. It runs in CI for checked-in notes and in the `release: published` workflow for
+ * the body that is actually visible on GitHub.
  *
  * Usage:
  *   node scripts/release/check-notes.mjs
@@ -17,8 +19,12 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RELEASES_DIR = path.join(REPO_ROOT, 'docs', 'releases');
-const REQUIRED_SECTIONS = ['Summary', 'What changed', 'Verification', 'Install'];
-const CHANGE_CATEGORIES = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+const REQUIRED_SECTIONS = ['Highlights', 'What changed', 'Full changelog'];
+const CHANGE_CATEGORIES = ['Added', 'Changed', 'Fixed', 'Removed', 'Security'];
+const ALLOWED_SECTIONS = ['Highlights', 'What changed', 'Upgrade notes', 'Full changelog'];
+const FORBIDDEN_SECTIONS = ['Install', 'Verification'];
+const PR_LINK = /https:\/\/github\.com\/Unheat\/Kites\/pull\/\d+/;
+const ENTRY_LINK = /https:\/\/github\.com\/Unheat\/Kites\/(?:pull|commit)\/[\w-]+/;
 const PLACEHOLDER = /\b(TODO|TBD|FIXME|lorem ipsum|vX\.Y\.Z)\b/i;
 
 const argv = process.argv.slice(2);
@@ -111,6 +117,15 @@ for (const file of files) {
     errors.push(`${label}: put the release title in GitHub's title field, not an H1 in the body`);
   }
 
+  const headings = [...markdown.matchAll(/^## (.+)$/gm)].map((match) => match[1].trim());
+  for (const heading of headings) {
+    if (FORBIDDEN_SECTIONS.includes(heading)) {
+      errors.push(`${label}: remove "## ${heading}" — install steps belong in the README and test results belong in CI`);
+    } else if (!ALLOWED_SECTIONS.includes(heading)) {
+      errors.push(`${label}: unexpected section "## ${heading}"`);
+    }
+  }
+
   let lastIndex = -1;
   for (const heading of REQUIRED_SECTIONS) {
     const body = sectionBody(markdown, heading);
@@ -127,6 +142,24 @@ for (const file of files) {
     lastIndex = index;
   }
 
+  const highlights = sectionBody(markdown, 'Highlights');
+  if (highlights !== null && !/^-\s+\S/m.test(visibleText(highlights))) {
+    errors.push(`${label}: "## Highlights" needs at least one bullet`);
+  }
+
+  const upgrade = sectionBody(markdown, 'Upgrade notes');
+  if (upgrade !== null && !/^-\s+\S/m.test(visibleText(upgrade))) {
+    errors.push(`${label}: "## Upgrade notes" needs at least one bullet`);
+  }
+
+  const changelog = sectionBody(markdown, 'Full changelog') ?? '';
+  if (changelog && !/https:\/\/github\.com\/Unheat\/Kites\/compare\//.test(changelog)) {
+    errors.push(`${label}: "## Full changelog" needs a GitHub compare link`);
+  }
+  if (version && changelog && !changelog.includes(`v${version}`)) {
+    errors.push(`${label}: "## Full changelog" must end at v${version}`);
+  }
+
   const changeBody = sectionBody(markdown, 'What changed') ?? '';
   const categories = [...changeBody.matchAll(/^### (.+)$/gm)].map((match) => match[1].trim());
   const seenCategories = new Set();
@@ -134,8 +167,8 @@ for (const file of files) {
     if (seenCategories.has(category)) errors.push(`${label}: duplicate "### ${category}" category`);
     seenCategories.add(category);
   }
-  if (categories.length === 0) {
-    errors.push(`${label}: "## What changed" needs at least one "### Added/Changed/Fixed/..." category`);
+  for (const category of CHANGE_CATEGORIES) {
+    if (!seenCategories.has(category)) errors.push(`${label}: missing "### ${category}" category`);
   }
   for (const category of categories) {
     if (!CHANGE_CATEGORIES.includes(category)) {
@@ -146,6 +179,11 @@ for (const file of files) {
     const next = changeBody.indexOf('\n### ', start + 1);
     const body = visibleText(changeBody.slice(start, next === -1 ? undefined : next));
     if (!/^-\s+\S/m.test(body)) errors.push(`${label}: "### ${category}" has no bullet entries`);
+    if (!PR_LINK.test(body)) errors.push(`${label}: "### ${category}" needs at least one PR link`);
+    const entries = body.replace(/^### .+\n?/, '').trim();
+    for (const entry of entries.split(/\n(?=-\s)/).filter((entry) => /^-\s/.test(entry))) {
+      if (!ENTRY_LINK.test(entry)) errors.push(`${label}: "### ${category}" has an entry without a PR or commit link`);
+    }
   }
 
   // The title is part of the note contract so CI can enforce it before publication, not only
