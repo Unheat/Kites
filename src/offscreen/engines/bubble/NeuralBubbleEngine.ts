@@ -32,7 +32,8 @@ export class NeuralBubbleEngine implements IBubbleEngine {
    * @param options - Execution options (preferGpu).
    */
   async init(options?: BubbleEngineOptions): Promise<void> {
-    await NeuralBubbleDetector.ensureSession(options);
+    const initialized = await NeuralBubbleDetector.ensureSession(options);
+    if (!initialized) throw new Error('YOLO bubble model is not cached');
   }
 
   /**

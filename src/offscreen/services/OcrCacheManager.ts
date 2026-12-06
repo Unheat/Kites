@@ -1,4 +1,5 @@
 import { ocrRegistry, resolveOcrTier } from '../engines/ocr/ocrRegistry';
+import { deleteCachedOnnxAsset, downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
 
 /**
  * Cache and download manager for OCR models and character dictionaries.
@@ -17,9 +18,7 @@ export class OcrCacheManager {
   static async isUrlCached(url: string): Promise<boolean> {
     try {
       if (typeof caches === 'undefined') return false;
-      const cache = await caches.open(this.CACHE_NAME);
-      const response = await cache.match(url);
-      return !!response;
+      return (await readCachedOnnxAsset(this.CACHE_NAME, url)) !== null;
     } catch (e) {
       console.warn(`[OcrCacheManager] Failed to check cache for ${url}:`, e);
       return false;
@@ -40,14 +39,9 @@ export class OcrCacheManager {
       const entry = ocrRegistry[canonicalId];
       if (!entry) return false;
 
-      const cache = await caches.open(this.CACHE_NAME);
-      const [detMatch, recMatch, dictMatch] = await Promise.all([
-        cache.match(entry.detectionUrl),
-        cache.match(entry.recognitionUrl),
-        cache.match(entry.charactersDictionaryUrl)
-      ]);
-
-      return !!(detMatch && recMatch && dictMatch);
+      const urls = [entry.detectionUrl, entry.recognitionUrl, entry.charactersDictionaryUrl];
+      const matches = await Promise.all(urls.map((url) => this.isUrlCached(url)));
+      return matches.every(Boolean);
     } catch (e) {
       console.warn(`[OcrCacheManager] Failed to check model cache for ${modelId}:`, e);
       return false;
@@ -67,23 +61,12 @@ export class OcrCacheManager {
       if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
       return await response.arrayBuffer();
     }
-
-    const cache = await caches.open(this.CACHE_NAME);
-    let response = await cache.match(url);
-
-    if (response) {
-      console.log(`[OcrCacheManager] Loaded from cache: ${url}`);
-      return await response.arrayBuffer();
-    }
-
-    console.log(`[OcrCacheManager] Not cached. Downloading: ${url}`);
-    response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to download resource from ${url}: ${response.statusText}`);
-    }
-
-    await cache.put(url, response.clone());
-    return await response.arrayBuffer();
+    const cached = await readCachedOnnxAsset(this.CACHE_NAME, url);
+    if (cached) return cached;
+    await downloadOnnxAsset(this.CACHE_NAME, url, () => {});
+    const downloaded = await readCachedOnnxAsset(this.CACHE_NAME, url);
+    if (!downloaded) throw new Error(`Downloaded model missing from cache: ${url}`);
+    return downloaded;
   }
 
   /**
@@ -100,57 +83,22 @@ export class OcrCacheManager {
       progressCallback(1);
       return;
     }
+    await downloadOnnxAsset(this.CACHE_NAME, url, progressCallback);
+  }
 
-    const cache = await caches.open(this.CACHE_NAME);
-    const cachedResponse = await cache.match(url);
-    if (cachedResponse) {
-      progressCallback(1);
-      return;
-    }
-
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to download ${url}: HTTP ${response.status}`);
-    }
-
-    const contentLength = response.headers.get('content-length');
-    if (!contentLength) {
-      await cache.put(url, response.clone());
-      progressCallback(1);
-      return;
-    }
-
-    const totalBytes = parseInt(contentLength, 10);
-    let loadedBytes = 0;
-    const reader = response.body?.getReader();
-    if (!reader) {
-      await cache.put(url, response.clone());
-      progressCallback(1);
-      return;
-    }
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            controller.close();
-            break;
-          }
-          loadedBytes += value.length;
-          progressCallback(loadedBytes / totalBytes);
-          controller.enqueue(value);
-        }
-      }
-    });
-
-    const clonedResponse = new Response(stream, {
-      headers: response.headers,
-      status: response.status,
-      statusText: response.statusText
-    });
-
-    await cache.put(url, clonedResponse);
+  /**
+   * Removes every cached file belonging to an OCR tier.
+   *
+   * @param modelId - OCR tier ID whose files should be removed.
+   * @returns Number of cache entries removed.
+   */
+  static async deleteModel(modelId: string): Promise<number> {
+    if (typeof caches === 'undefined') return 0;
+    const entry = ocrRegistry[resolveOcrTier(modelId)];
+    if (!entry) throw new Error(`Unknown OCR model: ${modelId}`);
+    const urls = [entry.detectionUrl, entry.recognitionUrl, entry.charactersDictionaryUrl];
+    return (await Promise.all(urls.map((url) => deleteCachedOnnxAsset(this.CACHE_NAME, url))))
+      .filter(Boolean).length;
   }
 
   /**

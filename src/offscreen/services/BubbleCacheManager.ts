@@ -1,3 +1,5 @@
+import { deleteCachedOnnxAsset, downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
+
 /**
  * Cache manager for neural speech bubble detector ONNX models using the browser Cache API.
  */
@@ -13,9 +15,7 @@ export class BubbleCacheManager {
   static async isModelCached(modelUrl: string): Promise<boolean> {
     try {
       if (typeof caches === 'undefined') return false;
-      const cache = await caches.open(this.CACHE_NAME);
-      const response = await cache.match(modelUrl);
-      return Boolean(response);
+      return (await readCachedOnnxAsset(this.CACHE_NAME, modelUrl)) !== null;
     } catch (error) {
       console.warn(`[BubbleCacheManager] Failed to check cache for ${modelUrl}:`, error);
       return false;
@@ -29,22 +29,22 @@ export class BubbleCacheManager {
    * @returns An ArrayBuffer holding the model weights.
    */
   static async getModelBuffer(modelUrl: string): Promise<ArrayBuffer> {
-    const cache = await caches.open(this.CACHE_NAME);
-    let response = await cache.match(modelUrl);
+    const cached = await readCachedOnnxAsset(this.CACHE_NAME, modelUrl);
+    if (cached) return cached;
+    await downloadOnnxAsset(this.CACHE_NAME, modelUrl, () => {});
+    const downloaded = await readCachedOnnxAsset(this.CACHE_NAME, modelUrl);
+    if (!downloaded) throw new Error(`Downloaded model missing from cache: ${modelUrl}`);
+    return downloaded;
+  }
 
-    if (response) {
-      console.log(`[BubbleCacheManager] Model loaded from cache: ${modelUrl}`);
-      return await response.arrayBuffer();
-    }
-
-    console.log(`[BubbleCacheManager] Model not cached. Downloading: ${modelUrl}`);
-    response = await fetch(modelUrl);
-    if (!response.ok) {
-      throw new Error(`Failed to download bubble detector model from ${modelUrl}: ${response.statusText}`);
-    }
-
-    await cache.put(modelUrl, response.clone());
-    return await response.arrayBuffer();
+  /**
+   * Removes a model asset from the bubble cache.
+   *
+   * @param modelUrl - The exact URL used as the cache key.
+   * @returns True when a cached entry was removed.
+   */
+  static async deleteModel(modelUrl: string): Promise<boolean> {
+    return deleteCachedOnnxAsset(this.CACHE_NAME, modelUrl);
   }
 
   /**
@@ -57,53 +57,6 @@ export class BubbleCacheManager {
     modelUrl: string,
     progressCallback: (progress: number) => void
   ): Promise<void> {
-    const cache = await caches.open(this.CACHE_NAME);
-    const cachedResponse = await cache.match(modelUrl);
-
-    if (cachedResponse) {
-      progressCallback(1);
-      return;
-    }
-
-    const response = await fetch(modelUrl);
-    if (!response.ok) {
-      throw new Error(`HTTP error downloading bubble detector! status: ${response.status}`);
-    }
-
-    const contentLength = response.headers.get('content-length');
-    if (!contentLength) {
-      await cache.put(modelUrl, response.clone());
-      progressCallback(1);
-      return;
-    }
-
-    const total = parseInt(contentLength, 10);
-    let loaded = 0;
-
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Response body is null');
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            controller.close();
-            break;
-          }
-          loaded += value.length;
-          progressCallback(loaded / total);
-          controller.enqueue(value);
-        }
-      }
-    });
-
-    const newResponse = new Response(stream, {
-      headers: response.headers,
-      status: response.status,
-      statusText: response.statusText
-    });
-
-    await cache.put(modelUrl, newResponse);
+    await downloadOnnxAsset(this.CACHE_NAME, modelUrl, progressCallback);
   }
 }

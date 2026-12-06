@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Download, ChevronDown, ChevronRight, Plus, Search, Check, Bold, Italic, AlignLeft, AlignCenter, AlignRight, Trash2 } from 'lucide-react';
 import type { PopupState, BubbleDetectionMode } from '../../shared/types';
+import { BUBBLE_MODE_CATALOG, DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
 import AddApiForm from './AddApiForm';
 import MiniSearch from 'minisearch';
 import { formatVramEstimate } from '../../shared/utils/formatVramEstimate';
@@ -20,31 +21,8 @@ import HelpTooltip from './HelpTooltip';
 
 export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
 
-export interface BubbleModeOption {
-  id: BubbleDetectionMode;
-  name: string;
-  tooltip: string;
-  isModel?: boolean;
-}
-
-export const BUBBLE_MODE_OPTIONS: BubbleModeOption[] = [
-  {
-    id: 'off',
-    name: 'Off',
-    tooltip: 'Tightly hugs source text lines without bubble expansion (Cotrans MST).',
-  },
-  {
-    id: 'heuristic',
-    name: 'Heuristic',
-    tooltip: 'Expands into white bubble whitespace with tail severing. Fast (<1ms), zero download.',
-  },
-  {
-    id: 'neural',
-    name: 'YOLO (AI)',
-    tooltip: 'Neural segmentation mask with morphological tail severing on AI contours (~11 MB).',
-    isModel: true,
-  },
-];
+export type BubbleModeOption = (typeof BUBBLE_MODE_CATALOG)[number];
+export const BUBBLE_MODE_OPTIONS = BUBBLE_MODE_CATALOG;
 
 /**
  * Resolves the user-facing label for a bubble-detection mode from the catalog.
@@ -219,12 +197,15 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
    * @param alsoRemoved - Registry ids that lost the same files and are therefore gone too.
    * @returns Nothing.
    */
-  const markModelsDeleted = (modelId: string, alsoRemoved: readonly string[]): void => {
+  const markModelsDeleted = (modelId: string, alsoRemoved: readonly string[], category: 'translation' | 'ocr' | 'color' = 'translation'): void => {
     const deletedIds = new Set([modelId, ...alsoRemoved]);
     readyModelIds.current.forEach((id) => {
       if (deletedIds.has(id)) readyModelIds.current.delete(id);
     });
-    setBaseEngines(prev => prev.map(engine => deletedIds.has(engine.id) ? { ...engine, isDownloaded: false } : engine));
+    const updateModels = (items: Engine[]) => items.map(engine => deletedIds.has(engine.id) ? { ...engine, isDownloaded: false } : engine);
+    if (category === 'translation') setBaseEngines(updateModels);
+    if (category === 'ocr') setOcrBaseEngines(updateModels);
+    if (category === 'color') setColorBaseEngines(updateModels);
     setDownloads(prev => {
       const next = { ...prev };
       deletedIds.forEach((id) => delete next[id]);
@@ -238,12 +219,14 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     // A deleted model must not stay selected: the background preloads the active engine on the
     // next browser start, which would silently download the gigabytes the user just freed.
     const current = stateRef.current;
-    if (current.activeEngineId && deletedIds.has(current.activeEngineId)) {
-      updateStateRef.current({
-        activeEngineId: 'gg-translate',
-        fallbackChain: (current.fallbackChain || []).filter((id) => !deletedIds.has(id)),
-      });
+    const repairs: Partial<PopupState> = {};
+    if (category === 'translation' && current.activeEngineId && deletedIds.has(current.activeEngineId)) {
+      repairs.activeEngineId = 'gg-translate';
+      repairs.fallbackChain = (current.fallbackChain || []).filter((id) => !deletedIds.has(id));
     }
+    if (category === 'ocr' && deletedIds.has(current.activeOcrId)) repairs.activeOcrId = DEFAULT_OCR_TIER_ID;
+    if (category === 'color' && current.activeColorId && deletedIds.has(current.activeColorId)) repairs.activeColorId = 'none';
+    if (Object.keys(repairs).length > 0) updateStateRef.current(repairs);
   };
 
   /**
@@ -252,7 +235,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
    * @param engine - Engine row the user confirmed.
    * @returns A promise resolved after the deletion settles.
    */
-  const requestModelDelete = async (engine: Engine): Promise<void> => {
+  const requestModelDelete = async (engine: Engine, category: 'translation' | 'ocr' | 'color' = 'translation'): Promise<void> => {
     setDeletingEngineId(null);
     setDeletionNotice(null);
     try {
@@ -261,13 +244,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         target: 'background',
         source: 'popup',
         request: true,
-        payload: { modelId: engine.id },
+        payload: { modelId: engine.id, category },
       }) as DeleteAcknowledgement | undefined;
       if (!response || response.status !== 'success') {
         throw new Error(response?.error || 'Delete request was not acknowledged');
       }
       const alsoRemoved = response.alsoRemoved ?? [];
-      markModelsDeleted(engine.id, alsoRemoved);
+      markModelsDeleted(engine.id, alsoRemoved, category);
       setDeletionNotice(
         alsoRemoved.length > 0
           ? `Deleted ${engine.name}. ${alsoRemoved.join(', ')} also lost the same files and must be downloaded again.`
@@ -359,7 +342,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         // Another surface (a second popup, or the deletion that this one just requested) removed
         // the files; the row must stop claiming the model is installed.
         const alsoRemoved: string[] = message.payload.alsoRemoved ?? [];
-        markModelsDeleted(message.payload.modelId, alsoRemoved);
+        markModelsDeleted(message.payload.modelId, alsoRemoved, message.payload.category ?? 'translation');
       }
     };
     chrome.runtime.onMessage.addListener(listener);
@@ -465,14 +448,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         const colorUnavailable = Boolean(selectedColor && !selectedColor.isDownloaded);
         const selectedOcr = hydratedOcr.find((engine) => engine.id === (currentState.activeOcrId || DEFAULT_OCR_TIER_ID));
         const ocrUnavailable = Boolean(selectedOcr && !selectedOcr.isDownloaded);
-        const isNeuralActive = currentState.bubbleMode === 'neural';
-        const bubbleUnavailable = isNeuralActive && !isBubbleYoloReady;
         const repairs: Partial<PopupState> = {};
         if (translationUnavailable && currentState.activeEngineId !== 'gg-translate') repairs.activeEngineId = 'gg-translate';
         if (inpaintUnavailable && currentState.activeInpaintId !== 'simple') repairs.activeInpaintId = 'simple';
         if (colorUnavailable && currentState.activeColorId !== 'none') repairs.activeColorId = 'none';
         if (ocrUnavailable && currentState.activeOcrId && currentState.activeOcrId !== DEFAULT_OCR_TIER_ID) repairs.activeOcrId = DEFAULT_OCR_TIER_ID;
-        if (bubbleUnavailable && currentState.bubbleMode !== 'off') repairs.bubbleMode = 'off';
         if (Object.keys(repairs).length > 0) {
           console.warn('[EngineSelectionPanel] Resetting unavailable local model selections.', repairs);
           updateStateRef.current(repairs);
@@ -880,12 +860,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                           <div 
                             onClick={(e) => {
                               e.stopPropagation();
-                              // Only trigger the download here. The model becomes selectable
-                              // once MODEL_DOWNLOAD_PROGRESS confirms it's actually ready —
-                              // the user then clicks the row itself to select it.
                               void requestDownload(engine.id, 'inpaint');
                             }}
-                            className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)] opacity-100"
+                            className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer text-[var(--color-ink)]"
                             title="Download model"
                           >
                             <Download size={14} />
@@ -965,8 +942,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeColorId || 'none') === engine.id && !isUninstalled;
                   return (
-                    <button
+                    <div
                       key={engine.id}
+                      role="button"
+                      tabIndex={isUninstalled ? -1 : 0}
                       onClick={() => {
                         if (isUninstalled) return;
                         updateState({ activeColorId: engine.id });
@@ -984,23 +963,28 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       <div className="flex flex-col overflow-hidden">
                         <span className="truncate pr-2 text-sm">{engine.name}</span>
                       </div>
-                      <div className="flex-shrink-0 ml-2">
-                        {isActive ? (
-                          <Check size={14} className="text-[var(--color-editorial)]" />
-                        ) : isUninstalled ? (
-                          <div 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void requestDownload(engine.id, 'color');
-                            }}
-                            className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)] opacity-100"
-                            title="Download model"
-                          >
-                            <Download size={14} />
+                          <div className="flex-shrink-0 ml-2 flex items-center gap-1">
+                            {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
+                            {isUninstalled ? (
+                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'color'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Download model" aria-label={`Download ${engine.name}`}>
+                                <Download size={14} />
+                              </div>
+                            ) : engine.id !== 'none' ? (
+                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Delete downloaded model" aria-label={`Delete ${engine.name}`}>
+                                <Trash2 size={14} />
+                              </div>
+                            ) : null}
                           </div>
-                        ) : null}
-                      </div>
-                    </button>
+                          {deletingEngineId === engine.id ? (
+                            <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
+                              <span>Delete <strong>{engine.name}</strong>? Download again to use it.</span>
+                              <div className="flex gap-2">
+                                <button type="button" onClick={() => void requestModelDelete(engine, 'color')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">Delete</button>
+                                <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">Cancel</button>
+                              </div>
+                            </div>
+                          ) : null}
+                    </div>
                   );
                 })}
               </div>
@@ -1073,8 +1057,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeOcrId || DEFAULT_OCR_TIER_ID) === engine.id && !isUninstalled;
                   return (
-                    <button
+                    <div
                       key={engine.id}
+                      role="button"
+                      tabIndex={isUninstalled ? -1 : 0}
                       onClick={() => {
                         if (isUninstalled) return;
                         updateState({ activeOcrId: engine.id as any });
@@ -1098,23 +1084,30 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                           </span>
                         )}
                       </div>
-                      <div className="flex-shrink-0 ml-2">
-                        {isActive ? (
-                          <Check size={14} className="text-[var(--color-editorial)]" />
-                        ) : isUninstalled ? (
-                          <div 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void requestDownload(engine.id, 'ocr');
-                            }}
-                            className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)] opacity-100"
-                            title="Download model"
-                          >
+                      <div className="flex-shrink-0 ml-2 flex items-center gap-1">
+                        {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
+                        {isUninstalled ? (
+                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'ocr'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Download model" aria-label={`Download ${engine.name}`}>
                             <Download size={14} />
+                          </div>
+                        ) : engine.id !== DEFAULT_OCR_TIER_ID ? (
+                          // The default tier is re-downloaded at every startup and is the fallback
+                          // selection after any deletion, so removing its files is a trap, not a choice.
+                          <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Delete downloaded model" aria-label={`Delete ${engine.name}`}>
+                            <Trash2 size={14} />
                           </div>
                         ) : null}
                       </div>
-                    </button>
+                      {deletingEngineId === engine.id ? (
+                        <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
+                          <span>Delete <strong>{engine.name}</strong>? Download again to use it.</span>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => void requestModelDelete(engine, 'ocr')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">Delete</button>
+                            <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">Cancel</button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>
@@ -1125,7 +1118,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
       {/* Layout & Bubble Fit Selector */}
       {(() => {
-        const activeBubbleMode = state.bubbleMode ?? 'off';
+        const activeBubbleMode = state.bubbleMode ?? DEFAULT_BUBBLE_MODE;
 
         return (
           <div className="flex flex-col gap-1.5">

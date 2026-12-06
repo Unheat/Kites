@@ -16,6 +16,7 @@ import { resolveRenderFontFamily } from '../../shared/renderFontPresets';
 import { isBubbleGpuAvailable, isColorGpuAvailable } from '../../shared/utils/hardwareUtils';
 import { BubbleManager, bubbleManager as defaultBubbleManager } from './BubbleManager';
 import { createPageBubbleOwnership } from './PageBubbleOwnership';
+import { DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
 import { analyzePageText } from './PageTextAnalysis';
 import { resolveBubbleLayoutsDetailed, type BubbleGeometry } from './BubbleLayoutService';
 import { loadHyphenationLanguage } from '../utils/hyphenation';
@@ -82,10 +83,15 @@ export class PipelineOrchestrator {
     return this.services.colorManager;
   }
 
+  public get bubbleManager(): BubbleManager {
+    return this.services.bubbleManager;
+  }
+
   public getInpaintManager(): InpaintManager {
     return this.services.inpaintManager;
   }
 
+  /** Returns the OCR lifecycle manager used by the pipeline. */
   public getOcrManager(): OcrManager {
     return this.services.ocrManager;
   }
@@ -94,10 +100,12 @@ export class PipelineOrchestrator {
     return this.services.translationManager;
   }
 
+  /** Returns the bubble lifecycle manager used by the pipeline. */
   public getBubbleManager(): BubbleManager {
     return this.services.bubbleManager;
   }
 
+  /** Returns the color lifecycle manager used by the pipeline. */
   public getColorManager(): ColorManager {
     return this.services.colorManager;
   }
@@ -268,7 +276,7 @@ export class PipelineOrchestrator {
 
       // 2.6 Balloon ownership is resolved inside the OCR stage, per raw line, before any merging.
       // The disabled tier supplies no partitioner, so it keeps the legacy single-bucket merge.
-      const bubbleMode = popupState?.bubbleMode ?? 'heuristic';
+      const bubbleMode = popupState?.bubbleMode ?? DEFAULT_BUBBLE_MODE;
       if (bubbleMode === 'off') {
         void this.services.bubbleManager.destroy();
       }
@@ -276,7 +284,15 @@ export class PipelineOrchestrator {
       const supportsBubbleLayout = (LANGUAGE_ORIENTATION_PRESETS[targetLang.toLowerCase().trim()] ?? 'h') === 'h';
       const ownership = bubbleMode !== 'off' && supportsBubbleLayout && rawCanvas && rawCtx
         ? createPageBubbleOwnership({
-            acquireEngine: () => this.services.bubbleManager.acquireEngine(bubbleMode, popupState, makeLifecycle('bubble', bubbleMode)),
+            acquireEngine: async () => {
+              try {
+                return await this.services.bubbleManager.acquireEngine(bubbleMode, popupState, makeLifecycle('bubble', bubbleMode));
+              } catch (error) {
+                if (bubbleMode !== 'neural') throw error;
+                console.warn('[PipelineOrchestrator] YOLO unavailable; using off bubble mode for this run.', error);
+                return { engine: null, release: () => {} };
+              }
+            },
             canvas: rawCanvas,
             // Supplied lazily: pages with at most one raw line never run the
             // bubble tier, and an eager copy retains a full-page ImageData for nothing.
@@ -286,6 +302,17 @@ export class PipelineOrchestrator {
             bubbleMode,
             popupState,
             resolveOptions: (state) => ({ preferGpu: state ? isBubbleGpuAvailable(state) : false }),
+            onUnavailable: async () => {
+              await this.services.bubbleManager.resetNeural();
+              try {
+                chrome.runtime.sendMessage({
+                  type: 'MODEL_DOWNLOAD_ERROR',
+                  payload: { modelId: 'bubble-yolo', error: 'YOLO initialization failed; bubble detection disabled for this session.' },
+                }).catch(() => {});
+              } catch (error) {
+                console.warn('[PipelineOrchestrator] Could not notify UI about YOLO initialization failure:', error);
+              }
+            },
           })
         : undefined;
       console.log(`[PipelineOrchestrator] Bubble check: mode=${bubbleMode}, supports=${supportsBubbleLayout}, ownership=${Boolean(ownership)}`);

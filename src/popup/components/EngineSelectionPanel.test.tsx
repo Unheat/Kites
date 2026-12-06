@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
+import { DEFAULT_OCR_TIER_ID } from '../../shared/ocrTiers';
 import EngineSelectionPanel, { BUBBLE_MODE_OPTIONS, orderChangedCatalog, type Engine } from './EngineSelectionPanel';
 
 const WEB_LLM_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
@@ -210,7 +211,7 @@ describe('WebLLM download control', () => {
       target: 'background',
       source: 'popup',
       request: true,
-      payload: { modelId: WEB_LLM_MODEL_ID },
+      payload: { modelId: WEB_LLM_MODEL_ID, category: 'translation' },
     });
     // A deleted model must not stay selected, or the next browser start would download it again.
     expect(updateState).toHaveBeenCalledWith({ activeEngineId: 'gg-translate', fallbackChain: ['gg-translate'] });
@@ -246,7 +247,8 @@ describe('WebLLM download control', () => {
     });
 
     const bubbleDropdown = bubbleButton?.closest('.relative');
-    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes('Off'));
+    const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
+    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes(offName ?? 'Disabled'));
     expect(offButton).toBeDefined();
 
     await act(async () => {
@@ -378,8 +380,8 @@ describe('WebLLM download control', () => {
 
     const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
     const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Layout and Bubble Fit"]');
-    expect(offName).toBe('Off');
-    expect(trigger?.textContent).toContain(offName ?? 'Off');
+    expect(offName).toBe('Disabled');
+    expect(trigger?.textContent).toContain(offName ?? 'Disabled');
 
     await act(async () => {
       root.unmount();
@@ -489,12 +491,11 @@ describe('WebLLM download control', () => {
     });
 
     const menu = colorContainer?.querySelector('.shadow-sm');
-    const colorButtons = Array.from(menu?.querySelectorAll('button') || []);
+    const colorButtons = Array.from(menu?.querySelectorAll('[role="button"]') || []);
     const neuralColorBtn = colorButtons.find((b) => b.textContent?.includes('Manga Colorizer (AI)'));
     expect(neuralColorBtn).toBeDefined();
 
-    const downloadIcon = neuralColorBtn?.querySelector('svg');
-    const downloadButton = downloadIcon?.closest('div');
+    const downloadButton = neuralColorBtn?.querySelector('[aria-label="Download Manga Colorizer (AI)"]');
     expect(downloadButton).not.toBeNull();
 
     await act(async () => {
@@ -505,6 +506,51 @@ describe('WebLLM download control', () => {
     expect(downloadCalls.some(([message]: [any]) =>
       message.payload?.modelId === 'manga-colorization-v2' && message.payload?.category === 'color'
     )).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('never offers delete for the default OCR tier, but does for other installed tiers', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_ACTIVE_DOWNLOADS') {
+        callback?.({ status: 'success', downloads: {} });
+        return undefined;
+      }
+      if (message.type === 'GET_MODEL_STATUSES') {
+        callback?.({ status: 'success', statuses: { 'v6-small': true, 'v6-medium': true }, downloads: {} });
+        return undefined;
+      }
+      return undefined;
+    });
+
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      activeOcrId: DEFAULT_OCR_TIER_ID,
+    };
+
+    await act(async () => {
+      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
+    });
+
+    const ocrHeading = Array.from(container.querySelectorAll('h4')).find(h => h.textContent === 'OCR Engine');
+    expect(ocrHeading).toBeDefined();
+    const ocrContainer = ocrHeading?.closest('.flex.flex-col');
+    await act(async () => {
+      ocrContainer?.querySelector<HTMLButtonElement>('button')?.click();
+    });
+
+    // The default tier is re-downloaded at every startup and is the deletion fallback selection:
+    // removing its files would be silently undone, so the control must not exist at all.
+    expect(container.querySelector('[aria-label="Delete PaddleOCR v6 Small (Default)"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Download PaddleOCR v6 Small (Default)"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Delete PaddleOCR v6 Medium"]')).not.toBeNull();
 
     await act(async () => {
       root.unmount();

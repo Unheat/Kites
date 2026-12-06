@@ -221,6 +221,25 @@ describe('PipelineOrchestrator', () => {
     blobSpy.mockRestore();
   });
 
+  it('falls back to off bubble ownership when YOLO initialization fails', async () => {
+    const mockImageRecord = { id: 18, jobId: 1800, rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }) };
+    ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback({ activeInpaintId: 'simple', activeOcrId: 'v6-small', targetLang: 'en', bubbleMode: 'neural' });
+    });
+    withOwnership({ texts: ['こんにちは'], boxes: [{ x: 10, y: 10, w: 20, h: 20 }], polygons: [[{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }]] });
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
+    const acquireSpy = vi.spyOn(pipelineOrchestrator.bubbleManager, 'acquireEngine').mockRejectedValue(new Error('missing YOLO weights'));
+
+    await expect(pipelineOrchestrator.runPipeline(1800)).resolves.toBeDefined();
+    expect(db.translationJobs.update).toHaveBeenCalledWith(1800, expect.objectContaining({ status: 'completed' }));
+    expect(acquireSpy).toHaveBeenCalled();
+
+    acquireSpy.mockRestore();
+    await pipelineOrchestrator.bubbleManager.destroy();
+    blobSpy.mockRestore();
+  });
+
   it('runs OCR on the configured tier or defaults gracefully to v6-small', async () => {
     const mockImageRecord = { id: 1, jobId: 100, rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }) };
     ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
@@ -260,6 +279,24 @@ describe('PipelineOrchestrator', () => {
       undefined,
       expect.any(Function),
     );
+    blobSpy.mockRestore();
+  });
+
+  it('falls back to off bubble ownership when YOLO initialization fails', async () => {
+    const mockImageRecord = { id: 18, jobId: 1800, rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }) };
+    ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback({ activeInpaintId: 'simple', renderFontPresetId: 'comic', targetLang: 'en', bubbleMode: 'neural' });
+    });
+    const bubbleManager = (pipelineOrchestrator as any).bubbleManager;
+    const acquire = vi.spyOn(bubbleManager, 'acquireEngine').mockRejectedValue(new Error('missing YOLO weights'));
+    withOwnership({ texts: ['こんにちは'], boxes: [{ x: 10, y: 10, w: 20, h: 20 }], polygons: [[{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }]] });
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
+
+    await expect(pipelineOrchestrator.runPipeline(1800)).resolves.toBeDefined();
+    expect(db.translationJobs.update).toHaveBeenCalledWith(1800, expect.objectContaining({ status: 'completed' }));
+
+    acquire.mockRestore();
     blobSpy.mockRestore();
   });
 

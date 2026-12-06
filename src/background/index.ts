@@ -3,6 +3,7 @@ import { respectsFinishedJob } from './finishedJobRecovery';
 import { buildJobWaitBudget } from './jobWaitBudget';
 import type { ProcessJobMessage, PopupState, PreloadActiveEngineMessage, BubbleDetectionMode, HistoryRetentionPeriod } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
+import { BUBBLE_MODE_IDS, DEFAULT_BUBBLE_MODE } from '../shared/bubbleTiers';
 import { CLOUDFLARE_QUOTA_DEFAULT_ENDPOINT, STORAGE_KEYS } from '../shared/constants';
 import modelsRegistryData from '../shared/models-registry.json';
 import { normalizeCustomApiConfig } from '../shared/customApi';
@@ -216,13 +217,11 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
   const activeOcrId = resolveOcrTier(completedState.activeOcrId);
   const renderFontPresetId = normalizeRenderFontPresetId(completedState.renderFontPresetId);
   const bubbleMode: BubbleDetectionMode =
-    completedState.bubbleMode === 'heuristic' || completedState.bubbleMode === 'neural'
+    BUBBLE_MODE_IDS.has(completedState.bubbleMode)
       ? completedState.bubbleMode
-      : // Legacy 'neural-mask' selections behave identically to 'neural' since the YOLO
-        // tier unification; normalize at the storage boundary like other legacy values.
-        (completedState.bubbleMode as string) === 'neural-mask'
+      : (completedState.bubbleMode as string) === 'neural-mask'
         ? 'neural'
-        : 'off';
+        : DEFAULT_BUBBLE_MODE;
   const sfxPolicy: SfxPolicyId = isSfxPolicyId(completedState.sfxPolicy)
     ? completedState.sfxPolicy
     : DEFAULT_SFX_POLICY;
@@ -744,11 +743,11 @@ chrome.runtime.onStartup.addListener(async () => {
   await resetOrphanedInFlightJobs();
   await cleanupOldJobs();
   try {
-    await sendMessageToOffscreen({ type: 'PRELOAD_ACTIVE_ENGINE' } as PreloadActiveEngineMessage);
-    await sendMessageToOffscreen({
-      type: 'START_MODEL_DOWNLOAD',
-      payload: { modelId: 'v6-small', category: 'ocr' }
-    });
+      await Promise.all([
+        sendMessageToOffscreen({ type: 'START_MODEL_DOWNLOAD', payload: { modelId: 'v6-small', category: 'ocr' } }),
+        sendMessageToOffscreen({ type: 'START_MODEL_DOWNLOAD', payload: { modelId: 'bubble-yolo', category: 'bubble' } }),
+      ]);
+      await sendMessageToOffscreen({ type: 'PRELOAD_ACTIVE_ENGINE' } as PreloadActiveEngineMessage);
   } catch (error) {
     console.warn('[Background] Startup preload/download warning:', error);
   }
@@ -760,11 +759,11 @@ chrome.runtime.onInstalled.addListener(async () => {
   await resetOrphanedInFlightJobs();
   await cleanupOldJobs();
   try {
-    await sendMessageToOffscreen({
-      type: 'START_MODEL_DOWNLOAD',
-      payload: { modelId: 'v6-small', category: 'ocr' }
-    });
-    await sendMessageToOffscreen({ type: 'PRELOAD_ACTIVE_ENGINE' } as PreloadActiveEngineMessage);
+      await Promise.all([
+        sendMessageToOffscreen({ type: 'START_MODEL_DOWNLOAD', payload: { modelId: 'v6-small', category: 'ocr' } }),
+        sendMessageToOffscreen({ type: 'START_MODEL_DOWNLOAD', payload: { modelId: 'bubble-yolo', category: 'bubble' } }),
+      ]);
+      await sendMessageToOffscreen({ type: 'PRELOAD_ACTIVE_ENGINE' } as PreloadActiveEngineMessage);
   } catch (error) {
     console.warn('[Background] Install preload/download warning:', error);
   }
