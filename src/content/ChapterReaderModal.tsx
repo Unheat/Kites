@@ -104,7 +104,7 @@ export default function ChapterReaderModal({
 
   const handleZipClick = async () => {
     if (translatedCount === 0) {
-      showToast('⚠️ Translate pages in this reader before downloading ZIP.', 'error');
+      showToast('⚠️ Translate pages in this reader before downloading ZIP.', 'error', true);
       return;
     }
     if (!onExportZip || isExporting) return;
