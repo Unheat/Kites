@@ -128,6 +128,7 @@ export const Studio: React.FC<StudioProps> = ({
   const [isColorizing, setIsColorizing] = useState(false);
   const [isPageColorized, setIsPageColorized] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [confirmRetranslate, setConfirmRetranslate] = useState(false);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [copiedImageToast, setCopiedImageToast] = useState(false);
   const [pageRefreshToken, setPageRefreshToken] = useState(0);
@@ -432,11 +433,10 @@ export const Studio: React.FC<StudioProps> = ({
       const filename = `kites-${getCleanBaseFilename()}-layers.psd`;
       triggerBrowserDownload(psdBlob, filename);
       setToastMessage('Exported Layered PSD successfully!');
+      setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
       console.error('[Studio] PSD export failed:', err);
       setToastMessage(err instanceof Error ? err.message : 'Failed to export PSD');
-    } finally {
-      setTimeout(() => setToastMessage(null), 3000);
     }
   };
 
@@ -458,6 +458,7 @@ export const Studio: React.FC<StudioProps> = ({
       setTimeout(() => setCopiedImageToast(false), 2000);
     } else {
       setToastMessage('Could not copy image to clipboard');
+      return;
     }
     setTimeout(() => setToastMessage(null), 3000);
   };
@@ -594,7 +595,6 @@ export const Studio: React.FC<StudioProps> = ({
     } catch (err: any) {
       console.error('[Studio] Colorization failed:', err);
       setToastMessage(`Colorization failed: ${err?.message || 'Inference error'}`);
-      setTimeout(() => setToastMessage(null), 4000);
     } finally {
       setIsColorizing(false);
     }
@@ -742,7 +742,7 @@ export const Studio: React.FC<StudioProps> = ({
   };
 
   return (
-    <div className="dark flex flex-row gap-3 p-3 w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 select-none">
+    <div className="dark flex flex-row gap-3 p-3 w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100">
       {/* 0. MULTI-PAGE CHAPTER RAIL (When viewing within an active Project) */}
       {projectId && onSelectPage && (
         <PageRail
@@ -757,7 +757,7 @@ export const Studio: React.FC<StudioProps> = ({
       {/* ======================================================== */}
       {/* 1. LEFT SIDE PANEL: DUAL CARD TOOL ARCHITECTURE          */}
       {/* ======================================================== */}
-      <aside className="flex flex-col h-full gap-3 w-88 max-w-[calc(100%-1.5rem)] shrink-0 z-30">
+      <aside className="flex flex-col h-full gap-3 w-88 max-w-[calc(100%-1.5rem)] shrink-0 z-30 select-none">
         {/* CARD 1: Tool Selector & Tool Settings */}
         <div className="relative flex-1 min-h-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3.5 flex flex-col overflow-hidden">
           {/* Top Bar of Card 1: Title & Utilities */}
@@ -902,7 +902,13 @@ export const Studio: React.FC<StudioProps> = ({
               <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save to DB'}
             </button>
             <button
-              onClick={handleRetranslatePage}
+              onClick={() => {
+                if (studioStore.getState().textObjects.length > 0) {
+                  setConfirmRetranslate(true);
+                  return;
+                }
+                void handleRetranslatePage();
+              }}
               disabled={isRetranslating || !originalImage}
               title="Re-run full OCR detection, inpainting, and translation on the original page"
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] hover:text-[#e85c82] hover:border-[#e85c82]/40 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer"
@@ -1149,7 +1155,7 @@ export const Studio: React.FC<StudioProps> = ({
         </div>
 
         {/* Canvas Body Container */}
-        <div className="relative flex flex-1 min-h-0 w-full h-full overflow-hidden">
+        <div className="relative flex flex-1 min-h-0 w-full h-full overflow-hidden select-none">
           <StudioCanvas originalImage={originalImage} cleanedImage={cleanedImage} jobId={jobId} />
         </div>
       </main>
@@ -1173,11 +1179,68 @@ export const Studio: React.FC<StudioProps> = ({
         <AppearanceSettingsModal onClose={() => studioStore.setState({ activeModal: null })} />
       )}
 
+      {/* Retranslate rewrites every text block, so confirm only when one exists. */}
+      {confirmRetranslate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setConfirmRetranslate(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="retranslate-confirm-title"
+            className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4"
+          >
+            <h3 id="retranslate-confirm-title" className="text-sm font-semibold text-slate-100">
+              Retranslate this page?
+            </h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              This re-runs OCR, inpainting and translation, and replaces the current text blocks.
+              Ctrl+Z undoes it.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmRetranslate(false)}
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmRetranslate(false);
+                  void handleRetranslatePage();
+                }}
+                className="px-4 py-1.5 text-xs font-semibold bg-[#d23360] hover:bg-[#bb2952] text-white rounded-lg transition cursor-pointer"
+              >
+                Retranslate
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating Toast Feedback for Retranslate / Actions */}
       {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 py-2 px-4 rounded-lg bg-[#141724] border border-[#e85c82]/40 shadow-xl shadow-black/60 text-xs font-medium text-slate-200 flex items-center gap-2 animate-fadeIn pointer-events-none">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 py-2 px-4 rounded-lg bg-[#141724] border border-[#e85c82]/40 shadow-xl shadow-black/60 text-xs font-medium text-slate-200 flex items-center gap-2 animate-fadeIn select-text"
+        >
           <Sparkles className="w-4 h-4 text-[#e85c82] shrink-0" />
           <span>{toastMessage}</span>
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={() => setToastMessage(null)}
+            className="ml-1 p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
       )}
     </div>

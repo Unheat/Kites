@@ -58,6 +58,12 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
     };
   }, [isOpen]);
 
+  // A selection made under one filter must not survive into another: adding the
+  // invisible rows would put pages in the project that the user never saw.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [searchQuery, showUnassignedOnly]);
+
   if (!isOpen || !projectId) return null;
 
   // Filter items
@@ -72,6 +78,9 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
     return urlMatch || idMatch;
   });
 
+  const allFilteredSelected = filtered.length > 0
+    && filtered.every(({ job }) => job.id !== undefined && selectedIds.has(job.id));
+
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -82,7 +91,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
   };
 
   const handleSelectAll = () => {
-    if (selectedIds.size === filtered.length) {
+    if (allFilteredSelected) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(filtered.map(({ job }) => job.id!).filter(Boolean)));
@@ -90,10 +99,15 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
   };
 
   const handleConfirmAdd = async () => {
-    if (selectedIds.size === 0) return;
+    // Only rows the user can currently see are eligible, even if a selection
+    // survived a filter change.
+    const visibleIds = Array.from(selectedIds).filter((id) =>
+      filtered.some(({ job }) => job.id === id),
+    );
+    if (visibleIds.length === 0) return;
     setIsSubmitting(true);
     try {
-      await addJobsToProject(projectId, Array.from(selectedIds));
+      await addJobsToProject(projectId, visibleIds);
       if (onJobsAdded) onJobsAdded();
       onClose();
     } catch (err) {
@@ -104,7 +118,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
       <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-[#12141c] border border-[#262a3b] shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="h-14 px-5 border-b border-[#262a3b] bg-[#141724] flex items-center justify-between shrink-0">
@@ -153,7 +167,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               onClick={handleSelectAll}
               className="px-2.5 py-1 text-xs font-medium rounded-lg bg-[#090a0f] hover:bg-[#1c1f2e] border border-[#262a3b] text-slate-300 transition cursor-pointer"
             >
-              {selectedIds.size === filtered.length && filtered.length > 0 ? 'Deselect All' : 'Select All'}
+              {allFilteredSelected ? 'Deselect All' : 'Select All'}
             </button>
           </div>
         </div>
@@ -167,7 +181,16 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
                 return (
                   <div
                     key={job.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    aria-label={`Select page ${job.id}`}
                     onClick={() => job.id && toggleSelect(job.id)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return;
+                      event.preventDefault();
+                      if (job.id) toggleSelect(job.id);
+                    }}
                     className={`group relative flex flex-col rounded-xl overflow-hidden border cursor-pointer transition select-none ${
                       isSelected
                         ? 'border-[#e85c82] bg-[#d23360]/10 ring-2 ring-[#e85c82]/30'

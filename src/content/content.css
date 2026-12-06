@@ -378,13 +378,15 @@
 }
 
 .kites-reader-header {
-  height: 48px !important;
+  height: auto !important;
   min-height: 48px !important;
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
   background-color: rgba(18, 18, 18, 0.95) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-  padding: 0 16px !important;
+  padding: 6px 16px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
@@ -401,6 +403,27 @@
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+
+/* Under 720px the mode group drops to its own row instead of squeezing the
+   title and the close control into one unreadable line. */
+@media (max-width: 720px) {
+  .kites-reader-title {
+    max-width: 120px !important;
+  }
+
+  .kites-reader-header-center {
+    order: 3 !important;
+    width: 100% !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+
+  .kites-reader-header-right {
+    margin-left: auto !important;
+  }
 }
 
 .kites-reader-header-left {
@@ -497,7 +520,7 @@
   align-items: center !important;
   background-color: #050505 !important;
   width: 100% !important;
-  height: calc(100dvh - 48px) !important;
+  min-height: 0 !important;
   scroll-behavior: smooth !important;
 }
 

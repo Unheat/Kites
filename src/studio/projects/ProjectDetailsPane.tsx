@@ -137,7 +137,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             <span className="text-[#e85c82] tabular-nums font-bold">{progressPercent}%</span>
           </div>
 
-          <div className="w-full h-2 bg-[#262a3b] rounded-full overflow-hidden flex">
+          <div className="w-full h-2 bg-[#262a3b] rounded-full overflow-hidden flex" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-label="Project progress">
             <div className="h-full bg-emerald-500 transition" style={{ width: `${progressPercent}%` }} />
             {stats && stats.errorCount > 0 && (
               <div

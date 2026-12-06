@@ -502,6 +502,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     return ms;
   }, [allEngines]);
 
+  const totalMatches = useMemo(() => {
+    if (!searchQuery.trim() || !miniSearch) return allEngines.length;
+    return miniSearch.search(searchQuery).length;
+  }, [searchQuery, miniSearch, allEngines]);
+
   const displayedEngines = useMemo(() => {
     if (!searchQuery.trim() || !miniSearch) {
       return allEngines.slice(0, 100);
@@ -566,7 +571,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -594,6 +599,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     </div>
                   </div>
                   <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+                    {totalMatches > displayedEngines.length && (
+                      <p className="px-2 py-1 text-[11px] text-[var(--color-muted)]" role="status">
+                        Showing {displayedEngines.length} of {totalMatches} — refine your search.
+                      </p>
+                    )}
                     {displayedEngines.length > 0 ? displayedEngines.map((engine) => {
                       const isGpuDisabledForModel = engine.hardware === 'WebGPU' && !isLlmGpuAvailable(state);
                       const isUninstalledLocal = engine.type === 'local' && !engine.isDownloaded;
@@ -816,7 +826,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -925,7 +935,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -1040,7 +1050,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -1166,7 +1176,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         {Math.round(dl.progress * 100)}%
                       </span>
                     </div>
-                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
                       <div 
                         className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                         style={{ width: `${dl.progress * 100}%` }}

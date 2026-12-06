@@ -43,6 +43,7 @@ export const PageRail: React.FC<PageRailProps> = ({
   refreshToken = 0,
 }) => {
   const [pages, setPages] = useState<PageItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   // The rail is mounted for the whole editing session, so it must re-read after pages are added
@@ -55,6 +56,7 @@ export const PageRail: React.FC<PageRailProps> = ({
     let isCancelled = false;
 
     const loadPages = async () => {
+      setIsLoading(true);
       const jobs = await db.translationJobs
         .where('folderId')
         .equals(projectId)
@@ -74,6 +76,7 @@ export const PageRail: React.FC<PageRailProps> = ({
 
       if (!isCancelled) {
         setPages(items);
+        setIsLoading(false);
       }
     };
 
@@ -146,7 +149,15 @@ export const PageRail: React.FC<PageRailProps> = ({
 
       {/* Pages List */}
       <div className="flex-1 overflow-y-auto p-2.5 flex flex-col gap-2">
-        {pages.map(({ job, thumbUrl }, index) => {
+        {isLoading && (
+          <div className="flex flex-col gap-2" aria-hidden="true">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="h-16 rounded-lg border border-[#262a3b] bg-[#161924] animate-pulse" />
+            ))}
+          </div>
+        )}
+        {isLoading && <span className="sr-only" role="status">Loading pages…</span>}
+        {!isLoading && pages.map(({ job, thumbUrl }, index) => {
           const isActive = job.id === activeJobId;
           const isDone = job.status === 'completed';
           const isError = job.status === 'error';
@@ -154,7 +165,16 @@ export const PageRail: React.FC<PageRailProps> = ({
           return (
             <div
               key={job.id}
+              role="button"
+              tabIndex={0}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={`Page ${job.pageName || index + 1}`}
               onClick={() => job.id && onSelectPage(job.id)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                if (job.id) onSelectPage(job.id);
+              }}
               className={`group relative flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer transition ${
                 isActive
                   ? 'bg-[#d23360]/15 border-[#e85c82] ring-1 ring-[#e85c82]/30 shadow-sm'
@@ -188,7 +208,7 @@ export const PageRail: React.FC<PageRailProps> = ({
           );
         })}
 
-        {pages.length === 0 && (
+        {!isLoading && pages.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center text-center p-4 text-xs text-[var(--color-studio-muted)]">
             <Layers className="w-6 h-6 mb-1 opacity-40 text-slate-600" />
             <span>No pages in this project.</span>

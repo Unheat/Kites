@@ -49,6 +49,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 }) => {
   const [memberJobs, setMemberJobs] = useState<TranslationJob[]>([]);
   const [thumbUrls, setThumbUrls] = useState<string[]>([]);
+  const [thumbsLoading, setThumbsLoading] = useState(true);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   // The card's own page list is a snapshot; a library write must re-read it even though the
@@ -85,6 +86,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
       if (!isCancelled) {
         setThumbUrls(urls);
+        setThumbsLoading(false);
       }
     };
 
@@ -100,8 +102,17 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelected}
+      aria-label={`Project ${project.title}`}
       onClick={onSelect}
       onDoubleClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onSelect();
+      }}
       className={`group relative flex flex-col justify-between p-4 rounded-xl border transition cursor-pointer select-none ${
         isSelected
           ? 'bg-[#18121a] border-[#e85c82] shadow-lg shadow-[rgba(210, 51, 96,0.18)] ring-1 ring-[#e85c82]/40'
@@ -196,7 +207,13 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
       {/* Center Dynamic Scalable Preview Strip */}
       <div className="mt-3 min-w-0" style={{ minHeight: `${thumbH}px` }}>
-        {thumbUrls.length > 0 ? (
+        {thumbsLoading ? (
+          <div
+            style={{ height: `${thumbH}px` }}
+            className="rounded-lg border border-[#262a3b] bg-[#161924] animate-pulse"
+            aria-hidden="true"
+          />
+        ) : thumbUrls.length > 0 ? (
           <div className="flex items-center gap-2 overflow-hidden py-1" style={{ height: `${thumbH + 8}px` }}>
             {thumbUrls.map((url, i) => (
               <img
