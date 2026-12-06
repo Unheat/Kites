@@ -37,6 +37,10 @@ import {
   type MediaTarget,
 } from './mediaTargets';
 import {
+  createAutoTranslateRetryScheduler,
+  shouldQueueAutoTranslateTarget,
+} from './autoTranslateState';
+import {
   activeObjectUrls,
   createSafeBlobUrlFromData,
   IMAGE_DISPLAY_CHANGED_EVENT,
@@ -1862,6 +1866,7 @@ function GlobalOverlay() {
 
     const queuedUrls = new Set<string>();
     const translatedSources = new WeakSet<Element>();
+    const retryScheduler = createAutoTranslateRetryScheduler();
     const observedSurfaces = new WeakSet<HTMLElement>();
     const targetsBySurface = new WeakMap<HTMLElement, MediaTarget>();
     const observedMutationRoots = new WeakSet<Node>();
@@ -1872,32 +1877,66 @@ function GlobalOverlay() {
     const pendingAddedRoots = new Set<Element>();
     const pendingStyleTargets = new Set<Element>();
 
-    const queueVisibleImage = (target: MediaTarget) => {
-      const { sourceElement, srcUrl } = target;
-      if (translatedSources.has(sourceElement) || queuedUrls.has(srcUrl)) return;
-      registerMediaTarget(target);
-      // Lock queue-time position before auto-translate fires; the reader may navigate before completion.
-      rememberChapterRequest(srcUrl, target);
-      queuedUrls.add(srcUrl);
+    /**
+     * Sends one auto-translate request and owns its retry policy.
+     *
+     * Queue-capacity rejections are retried on a bounded backoff while the URL stays locked,
+     * so a full queue cannot turn into a scroll-driven retry storm. Every other failure
+     * releases the URL and stops: the hover control already shows a retry affordance, and
+     * auto mode must not launch a second paid inference on its own.
+     *
+     * @param target - Media target being translated.
+     * @param srcUrl - Image URL, already locked in `queuedUrls`.
+     * @returns Nothing.
+     */
+    const dispatchAutoTranslate = (target: MediaTarget, srcUrl: string): void => {
       // Auto-translate uses the same per-image pending controls as a manual click. Without
       // this, scrolling queued pages had no visible spinner and looked ignored.
       rememberPendingImage(srcUrl, target);
       setTranslatingUrls((current) => new Set(current).add(srcUrl));
-      console.log('[Content Script] Auto-Translating visible image:', srcUrl);
       chrome.runtime.sendMessage({ type: 'TRANSLATE_IMAGE', url: srcUrl }, (response) => {
-        if (chrome.runtime.lastError || response?.status === 'error') {
-          translatedRegistry.forget(srcUrl);
-          queuedUrls.delete(srcUrl);
-          setTranslatingUrls((current) => {
-            if (!current.has(srcUrl)) return current;
-            const next = new Set(current);
-            next.delete(srcUrl);
-            return next;
-          });
-          forgetPendingImage(srcUrl);
-          console.error('[Content Script] Auto-Translate message failed:', chrome.runtime.lastError?.message || response?.error);
+        const failure = chrome.runtime.lastError?.message
+          || (response?.status === 'error' ? response.error : undefined);
+        if (!failure) {
+          retryScheduler.settle(srcUrl);
+          return;
         }
+
+        translatedRegistry.forget(srcUrl);
+        setTranslatingUrls((current) => {
+          if (!current.has(srcUrl)) return current;
+          const next = new Set(current);
+          next.delete(srcUrl);
+          return next;
+        });
+
+        if (isQueueFullError(failure)
+          && retryScheduler.schedule(srcUrl, () => dispatchAutoTranslate(target, srcUrl))) {
+          // Keep the URL locked through the backoff: another observer event must not start
+          // a second request while one retry is already pending.
+          console.log('[Content Script] Auto-Translate retry scheduled after queue rejection:', srcUrl);
+          return;
+        }
+
+        queuedUrls.delete(srcUrl);
+        forgetPendingImage(srcUrl);
+        console.error('[Content Script] Auto-Translate message failed:', failure);
       });
+    };
+
+    const queueVisibleImage = (target: MediaTarget) => {
+      const { srcUrl } = target;
+      if (!shouldQueueAutoTranslateTarget(target, {
+        translatedElements: translatedSources,
+        queuedUrls,
+        retryPending: retryScheduler.hasPending(srcUrl),
+      })) return;
+      registerMediaTarget(target);
+      // Lock queue-time position before auto-translate fires; the reader may navigate before completion.
+      rememberChapterRequest(srcUrl, target);
+      queuedUrls.add(srcUrl);
+      console.log('[Content Script] Auto-Translating visible image:', srcUrl);
+      dispatchAutoTranslate(target, srcUrl);
     };
 
     const intersectionObserver = new IntersectionObserver((entries) => {
@@ -2023,6 +2062,7 @@ function GlobalOverlay() {
     return () => {
       mutationObserver.disconnect();
       intersectionObserver.disconnect();
+      retryScheduler.dispose();
       window.removeEventListener('resize', scheduleObserve);
       if (rescanTimeoutId !== null) window.clearTimeout(rescanTimeoutId);
       if (flushTimeoutId !== null) window.clearTimeout(flushTimeoutId);
