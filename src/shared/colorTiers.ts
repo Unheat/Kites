@@ -18,7 +18,7 @@ export interface ColorTierDescriptor {
 }
 
 export const COLOR_TIER_CATALOG: readonly ColorTierDescriptor[] = [
-  { id: 'none', name: 'Disabled', tag: 'Original B&W', isBuiltin: true, vramEstimate: '0 MB' },
+  { id: 'none', name: 'Off', tag: 'Original B&W', isBuiltin: true, vramEstimate: '0 MB' },
   { id: 'manga-colorization-v2', name: 'Manga Colorizer (AI)', tag: 'SEResNeXt U-Net', isModel: true, sizeEstimate: '~61 MB', vramEstimate: '~150 MB' },
 ] as const;
 

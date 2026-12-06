@@ -39,7 +39,7 @@ export const InpaintSettings: React.FC = () => {
                 ? 'bg-[#d23360] text-white shadow-xs'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c1f2e]/50'
             }`}
-            title="Inpaint current working background canvas to remove residual artifacts (Default)"
+            title="Inpaint current working background canvas to remove residual artifacts"
           >
             Inpainted BG
           </button>

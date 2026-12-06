@@ -12,7 +12,7 @@ const DICT_BASE_URL = 'https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/
 
 export const ocrRegistry: Record<string, OcrModelRegistryEntry> = {
   'v6-small': {
-    name: 'PaddleOCR v6 Small (Default)',
+    name: 'PaddleOCR v6 Small',
     description: 'Fast, balanced text detection and recognition. Best for most manga and web use.',
     detectionUrl: `${MODEL_BASE_URL}/detection/PP-OCRv6_small_det.onnx`,
     recognitionUrl: `${MODEL_BASE_URL}/recognition/PP-OCRv6_small_rec.onnx`,

@@ -44,7 +44,7 @@ function resolveOcrLabel(id?: string): string {
  */
 function resolveColorLabel(id?: string): string {
   if (!id || id === 'none') {
-    return 'Disabled (Original B&W)';
+    return 'Off (Original B&W)';
   }
   const found = COLOR_TIER_CATALOG.find((t) => t.id === id);
   return found ? found.name : id;
@@ -69,7 +69,7 @@ function resolveInpaintLabel(id?: string): string {
     case 'simple':
       return 'Simple Inpaint (Color Fill)';
     case 'none':
-      return 'Disabled (No Inpaint)';
+      return 'Off (No Inpaint)';
     default:
       return id || 'LaMa Manga';
   }

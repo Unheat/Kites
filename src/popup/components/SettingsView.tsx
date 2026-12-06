@@ -120,7 +120,7 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
             className="px-2.5 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded font-medium text-[var(--color-ink)] cursor-pointer focus:outline-none focus:border-[var(--color-editorial)]"
           >
             <option value="1day">1 day</option>
-            <option value="1week">1 week (Default)</option>
+            <option value="1week">1 week</option>
             <option value="1month">1 month</option>
             <option value="never">Never</option>
           </select>
