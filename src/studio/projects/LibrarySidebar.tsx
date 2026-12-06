@@ -151,7 +151,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
       </div>
 
       {/* Bottom Section: Actions on Selected Project */}
-      <div className="flex flex-col gap-2 pt-4 border-t border-[#262a3b]">
+      <div className="flex flex-col gap-2 pt-4">
         <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
           <span className="uppercase text-[0.65rem] tracking-wider font-bold">Actions</span>
           <span className="text-[0.65rem] truncate text-slate-500">

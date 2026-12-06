@@ -54,7 +54,6 @@ export default function EngineDropdown({ state, updateState }: EngineDropdownPro
       {/* 1. Language Selection (Source & Target) on top */}
       <LanguageSelector state={state} updateState={updateState} />
 
-      <hr className="border-[var(--color-dust)] opacity-50" />
 
       {/* 2. Auto-Translate & Manual Mode Controls below */}
       <AutoTranslateControl state={state} updateState={updateState} />

@@ -492,7 +492,7 @@ export const TypographySettings: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-between pb-2 border-b border-[#282d3f]">
+          <div className="flex items-center justify-between pb-2">
             <h3 className="font-semibold text-sm text-slate-100">Typography</h3>
             <label className="flex items-center gap-1.5 text-[11px] text-[#e85c82] font-medium cursor-pointer">
               <input
@@ -1086,7 +1086,7 @@ export const TypographySettings: React.FC = () => {
       </div>
 
       {/* Stroke Outline & Drop Shadow Angle Dial */}
-      <div className="space-y-2 pt-2 border-t border-[#282d3f]">
+      <div className="space-y-2 pt-2">
         <div className="flex justify-between text-slate-400">
           <span className="font-medium">Outline Stroke</span>
           <span className="font-mono text-slate-200">{effectiveStrokeWidth}px</span>
@@ -1142,7 +1142,7 @@ export const TypographySettings: React.FC = () => {
       </div>
 
       {/* Bubble Background Fill Box */}
-      <div className="space-y-2 pt-2 border-t border-[#282d3f]">
+      <div className="space-y-2 pt-2">
         <label className="block text-slate-400 font-medium">Bubble Background Box</label>
         <div className="flex items-center gap-2">
           <input

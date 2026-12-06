@@ -128,7 +128,7 @@ export default function CustomPromptPanel({
       </div>
 
       {/* Microcopy Callout */}
-      <div className="mt-2.5 pt-2 border-t border-[var(--color-dust)]/30 text-[11px] text-[var(--color-muted)] leading-relaxed">
+      <div className="mt-2.5 pt-2 text-[11px] text-[var(--color-muted)] leading-relaxed">
         ℹ️ Kept brief so local WebLLM won&apos;t exceed WebGPU memory. Need longer guidelines? Configure per API in <strong className="text-[var(--color-ink)]">Manage Custom APIs</strong>.
       </div>
     </div>

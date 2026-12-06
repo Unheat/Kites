@@ -273,7 +273,7 @@ function PopupApp() {
             <div className="flex flex-col gap-3">
               <EngineDropdown state={state} updateState={updateState} />
 
-              <div className="flex flex-col gap-2 pt-2 border-t border-[var(--color-dust)] border-opacity-30">
+              <div className="flex flex-col gap-2 pt-2">
                 <button
                   onClick={async () => {
                     try {

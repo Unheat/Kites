@@ -80,7 +80,7 @@ export const WarpSettings: React.FC = () => {
 
   return (
     <div className="space-y-4 text-xs text-slate-200">
-      <div className="pb-2 border-b border-[#282d3f]">
+      <div className="pb-2">
         <div className="flex items-center gap-2">
           <Maximize2 className="w-4 h-4 text-[#e85c82]" />
           <h3 className="font-semibold text-sm text-slate-100">Warp & Quad Perspective</h3>

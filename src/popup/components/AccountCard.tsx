@@ -101,7 +101,7 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
           </div>
         </div>
 
-        <div className="pt-1 border-t border-[var(--color-dust)]/20 flex items-center justify-between">
+        <div className="pt-1 flex items-center justify-between">
           <span className="text-[10px] text-[var(--color-muted)] font-medium">
             {userAccount.quotaRemaining !== undefined ? userAccount.quotaRemaining : 100} / 100 translations left
           </span>
