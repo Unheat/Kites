@@ -24,6 +24,7 @@ const PLACEHOLDER = /\b(TODO|TBD|FIXME|lorem ipsum|vX\.Y\.Z)\b/i;
 const argv = process.argv.slice(2);
 let version = null;
 let title = null;
+let current = false;
 const files = [];
 for (let index = 0; index < argv.length; index += 1) {
   if (argv[index] === '--version') {
@@ -32,12 +33,23 @@ for (let index = 0; index < argv.length; index += 1) {
   } else if (argv[index] === '--title') {
     title = argv[index + 1] ?? '';
     index += 1;
+  } else if (argv[index] === '--current') {
+    current = true;
   } else if (argv[index].startsWith('--')) {
     console.error(`[release:check] unknown option ${argv[index]}`);
     process.exit(2);
   } else {
     files.push(path.resolve(REPO_ROOT, argv[index]));
   }
+}
+
+if (current) {
+  const packageVersion = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
+  if (version && version !== packageVersion) {
+    console.error(`[release:check] --current (${packageVersion}) conflicts with --version ${version}`);
+    process.exit(2);
+  }
+  version = packageVersion;
 }
 
 if (version && !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -122,12 +134,22 @@ for (const file of files) {
     if (!/^-\s+\S/m.test(body)) errors.push(`${label}: "### ${category}" has no bullet entries`);
   }
 
-  if (title) {
+  // The title is part of the note contract so CI can enforce it before publication, not only
+  // after the release-event workflow sees the live title.
+  const metadataTitle = /<!--\s*release-title:\s*(.+?)\s*-->/.exec(markdown)?.[1] ?? null;
+  if (!metadataTitle) {
+    errors.push(`${label}: missing "<!-- release-title: Kites vX.Y.Z — <headline> -->"`);
+  }
+  if (title && metadataTitle && title !== metadataTitle) {
+    errors.push(`${label}: GitHub title does not match the release-title metadata`);
+  }
+  const effectiveTitle = title ?? metadataTitle;
+  if (effectiveTitle) {
     const expectedTitle = version
       ? new RegExp(`^Kites v${version.replace(/\./g, '\\.')} [—-] \\S`)
       : /^Kites v\d+\.\d+\.\d+ [—-] \S/;
-    if (!expectedTitle.test(title)) {
-      errors.push(`${label}: title must be "Kites vX.Y.Z — <headline>" (got "${title}")`);
+    if (!expectedTitle.test(effectiveTitle)) {
+      errors.push(`${label}: title must be "Kites vX.Y.Z — <headline>" (got "${effectiveTitle}")`);
     }
   }
 

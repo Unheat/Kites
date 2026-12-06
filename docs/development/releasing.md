@@ -36,7 +36,7 @@ Rules the checker enforces:
 npm run release:check -- --version X.Y.Z
 ```
 
-The same check runs in CI and again whenever a GitHub release is published or edited.
+CI runs `npm run release:check -- --current`, so a version bump without matching notes fails before merge. The same check runs again whenever a GitHub release is published or edited.
 
 ## 3. Verify before tagging
 
@@ -75,5 +75,5 @@ edit the release notes and publish again; the release stays visible but the chec
 ## 5. After the release
 
 Upload `kites-vX.Y.Z.zip` in the Chrome Web Store dashboard (the store version may trail the GitHub
-tag). The README and `docs/development/ci-cd.md` link here; no additional checklist lives in
+tag). `docs/README.md` and `docs/development/ci-cd.md` link here; no additional checklist lives in
 `AGENTS.md`.

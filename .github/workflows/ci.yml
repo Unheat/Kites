@@ -59,7 +59,7 @@ jobs:
 
       # Release notes are public copy: enforce the template on every release-note change.
       - name: Release Notes Check
-        run: npm run release:check
+        run: npm run release:check -- --current
 
       # Run your Vitest automated unit tests (like TranslationManager.test.ts)
       - name: Run Unit Tests
