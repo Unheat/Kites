@@ -40,6 +40,7 @@ import {
   createAutoTranslateRetryScheduler,
   shouldQueueAutoTranslateTarget,
 } from './autoTranslateState';
+import { formatCropTranslationError, isQueueFullError } from '../shared/translationErrors';
 import {
   activeObjectUrls,
   createSafeBlobUrlFromData,
@@ -1579,9 +1580,10 @@ function GlobalOverlay() {
           );
         });
       } catch (error) {
-        console.error('[Content Script] Crop translation failed:', error);
+        const raw = error instanceof Error ? error.message : String(error);
+        console.error('[Content Script] Crop translation failed:', raw);
         setCrops((prev) => prev.map((candidate) => candidate.id === id
-          ? { ...candidate, status: 'failed', error: error instanceof Error ? error.message : String(error) }
+          ? { ...candidate, status: 'failed', error: formatCropTranslationError(raw) }
           : candidate));
       }
     });
@@ -1779,10 +1781,11 @@ function GlobalOverlay() {
 
       if (message.type === 'CAPTURE_TRANSLATION_ERROR' && message.payload) {
         const { requestId, error } = message.payload;
+        if (error) console.error('[Content Script] Crop translation failed:', error);
         setCrops((prev) =>
           prev.map((c) =>
             c.id === requestId
-              ? { ...c, status: 'failed', error: error || 'Translation failed' }
+              ? { ...c, status: 'failed', error: formatCropTranslationError(error) }
               : c
           )
         );

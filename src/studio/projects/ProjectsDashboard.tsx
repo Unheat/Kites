@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { db, type ProjectFolder } from '../../db';
 import { createProject, deleteProject, renameProject } from '../state/projectStore';
 import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
@@ -24,6 +25,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<ProjectFolder | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgressText, setExportProgressText] = useState('');
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [totalImages, setTotalImages] = useState(0);
@@ -89,6 +91,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
     if (!selectedProjectId) return;
     setIsExporting(true);
     setExportProgressText('Preparing export bundle...');
+    setExportError(null);
     try {
       const { exportProjectBundle } = await import('../export/batchExport');
       await exportProjectBundle(selectedProjectId, format, (_cur: number, _tot: number, status: string) => {
@@ -96,7 +99,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       });
     } catch (err) {
       console.error('[Dashboard] Export failed:', err);
-      alert(err instanceof Error ? err.message : 'Export failed');
+      setExportError(err instanceof Error ? err.message : 'Export failed');
     } finally {
       setIsExporting(false);
       setExportProgressText('');
@@ -105,6 +108,25 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#090a0f] text-slate-100 flex">
+      {/* Non-blocking export failure: the dashboard stays usable and the message can be dismissed. */}
+      {exportError && (
+        <div
+          role="alert"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-red-500/40 bg-[#2a1218] px-3 py-2 shadow-xl"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          <span className="text-xs text-red-200 max-w-md">{exportError}</span>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="text-xs font-semibold text-red-300 hover:text-white cursor-pointer"
+            aria-label="Dismiss export error"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Left Library Sidebar */}
       <LibrarySidebar
         totalProjects={projects.length}
