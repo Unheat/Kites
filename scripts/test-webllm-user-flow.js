@@ -281,12 +281,14 @@ async function main() {
     const testPageUrl = `http://localhost:${testServerPort}/`;
     console.log(`[E2E] Navigating to ${testPageUrl} (image6.jpg)...`);
     const page = await browser.newPage();
-    page.on('console', (msg) => console.log(`[PAGE ${msg.type().toUpperCase()}] ${msg.text()}`));
     page.on('pageerror', (err) => console.error('[PAGE ERROR]', err));
     // 'load' rather than 'networkidle0': the page is a single local image, and networkidle0
     // can hang waiting for a 500ms window with zero connections that never arrives.
     await page.goto(testPageUrl, { waitUntil: 'load' });
-    await wait(500); // let the content script's MutationObserver attach to the image
+    // The overlay root exists before the content script registers its document
+    // listeners; hovering earlier makes the pointer invisible to the extension.
+    await page.waitForSelector('#kites-global-overlay', { timeout: 20000 });
+    await wait(500);
 
     const imageSrc = await page.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
@@ -302,18 +304,32 @@ async function main() {
     console.log(`[E2E] Target image: ${imageSrc}`);
 
     // --- Step 3: Hover + click, exactly like a real user ---
-    await wait(1000); // let the content script's MutationObserver attach the hover button
     console.log('[E2E] Hovering image to reveal the Kites translate button...');
-    const hovered = await page.evaluate((targetSrc) => {
-      const imgs = Array.from(document.querySelectorAll('img'));
-      const img = imgs.find((i) => i.src === targetSrc);
-      if (!img) return false;
-      img.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      return true;
-    }, imageSrc);
-    if (!hovered) throw new Error('Failed to dispatch hover event on target image.');
+    let buttonReady = false;
+    for (let attempt = 1; attempt <= 3 && !buttonReady; attempt += 1) {
+      const box = await page.evaluate(() => {
+        const img = document.querySelector('[data-kites-e2e-target="true"]');
+        if (!img) return null;
+        img.scrollIntoView({ block: 'center' });
+        const rect = img.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      });
+      if (!box) throw new Error('The tagged image left the document before it could be hovered.');
+      await page.mouse.move(4, 4);
+      await wait(150);
+      await page.mouse.move(box.x, box.y, { steps: 10 });
+      try {
+        await page.waitForSelector('#kites-translate-btn', { visible: true, timeout: 8000 });
+        buttonReady = true;
+      } catch {
+        console.log(`[E2E] Button not visible after hover (attempt ${attempt}/3), retrying...`);
+        await wait(800);
+      }
+    }
+    if (!buttonReady) {
+      throw new Error('The Kites translate button never appeared after hovering the image.');
+    }
 
-    await wait(500);
     const clicked = await page.evaluate(() => {
       const btn = document.querySelector('#kites-translate-btn');
       if (!btn) return false;
