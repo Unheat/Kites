@@ -77,11 +77,14 @@ Worker secrets are write-only, so the only proof a provider key is alive is lett
 
 ## 5. Release Process (Extension)
 
-1. Verify `npm test` and `npm run build` pass locally on `main`.
+Full runbook: [releasing.md](releasing.md). Short form:
+
+1. Verify the gates listed there (`npm test`, `lint`, `build`, e2e, docs) pass locally.
 2. Bump the version in **both** `package.json` and `manifest.json` (single-source rule: they must match).
-3. Package: `npm run package` → builds and zips `dist/` as `kites-vX.Y.Z.zip`.
-4. Tag `vX.Y.Z` on the release commit and create the GitHub Release with the zip attached. Convention: title `vX.Y.Z - short description`, no emoji icons in release assets.
-5. Upload the zip to the Chrome Web Store dashboard (store version trails the GitHub tag).
+3. Write `docs/releases/vX.Y.Z.md` from [the template](../releases/TEMPLATE.md); `npm run release:check -- --version X.Y.Z` must pass. CI and the release-event workflow re-check the published body.
+4. Package: `npm run package` → `kites-vX.Y.Z.zip`.
+5. Tag `vX.Y.Z` on the merged release commit and create the GitHub Release with the zip attached. Convention: title `Kites vX.Y.Z — short description`, no emoji icons in release assets.
+6. Upload the zip to the Chrome Web Store dashboard (store version trails the GitHub tag).
 
 Historical note: re-pointing an existing tag makes its release a draft — republish with `gh release edit --draft=false --latest`.
 

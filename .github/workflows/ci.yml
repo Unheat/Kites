@@ -57,6 +57,10 @@ jobs:
       - name: E2E Convention Check
         run: npm run e2e:check
 
+      # Release notes are public copy: enforce the template on every release-note change.
+      - name: Release Notes Check
+        run: npm run release:check
+
       # Run your Vitest automated unit tests (like TranslationManager.test.ts)
       - name: Run Unit Tests
         run: npm run test
