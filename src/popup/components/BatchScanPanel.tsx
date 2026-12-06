@@ -333,12 +333,17 @@ export default function BatchScanPanel() {
         // every selected page as queued while only some of them own a job.
         const acceptedUrls: string[] = res.queuedUrls ?? urlsToQueue;
         const accepted = new Set(acceptedUrls);
-        const rejectedUrls = new Set<string>(
-          (res.rejected ?? []).map((entry: { url: string }) => entry.url)
-        );
+        const rejected = (res.rejected ?? []) as Array<{ url: string; error?: string }>;
+        const rejectedUrls = new Set<string>(rejected.map((entry) => entry.url));
+        // The background reports why each URL was refused. Show the shared reason verbatim
+        // (queue full, database failure); mixed reasons stay generic instead of guessing.
+        const sharedReason = rejected.every((entry) => entry.error === rejected[0]?.error)
+          ? rejected[0]?.error
+          : undefined;
+        const rejectedSuffix = sharedReason ? `: ${sharedReason}` : '.';
         setStatusMessage(
           rejectedUrls.size > 0
-            ? `Queued ${accepted.size} of ${urlsToQueue.length} pages. ${rejectedUrls.size} could not be queued because the queue is full.`
+            ? `Queued ${accepted.size} of ${urlsToQueue.length} pages. ${rejectedUrls.size} could not be queued${rejectedSuffix}`
             : `Queued ${accepted.size} pages. Starting sequential translation.`
         );
 

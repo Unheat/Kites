@@ -227,10 +227,13 @@ export const Studio: React.FC<StudioProps> = ({
   // Pages queued from the reader finish in the background while the editor is open. Those
   // writes are not library writes either, so refresh the rail when a job reaches a terminal
   // state instead of leaving a stale status icon and preview until the project is reopened.
+  // The tab-scoped TRANSLATE_* messages never reach this extension page. The background relays
+  // the offscreen pipeline's completion into one JOB_STATUS_CHANGED per job, and emits the same
+  // event for the terminal rows it writes itself.
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
     const handleTerminalJobMessage = (message: { type?: string; payload?: { jobId?: number } }) => {
-      if (message?.type !== 'IMAGE_TRANSLATED' && message?.type !== 'TRANSLATION_ERROR') return;
+      if (message?.type !== 'JOB_STATUS_CHANGED') return;
       refreshPagePreview(message.payload?.jobId);
     };
     chrome.runtime.onMessage.addListener(handleTerminalJobMessage);

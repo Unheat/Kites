@@ -76,11 +76,25 @@ re-read against the current code instead of being rebased mechanically:
    the parsed URL and returns `null` when there is no host; `fetchImageWithReferer` then fetches
    without a rule, and a failed `addRules` also falls back to a plain fetch.
 5. **Failure surfaces** — the crop catch and `CAPTURE_TRANSLATION_ERROR` use
-   `formatCropTranslationError`; background notifications format crop failures at the source; the
-   dashboard uses a dismissible `role="alert"` banner instead of `alert()`.
+   `formatCropTranslationError`; the dashboard uses a dismissible `role="alert"` banner instead of
+   `alert()`.
 6. **Docs** — [Translation Lifecycle & By-Design Registry](../../development/translation-lifecycle-and-design-registry.md)
    with the five contracts, the audited non-defect table, and the verification map; `docs/README.md`
    and `docs/development/testing.md` point at it.
+
+7. **Terminal broadcast and ack mapping (audit follow-up)** — `toTranslationAck` centralizes the
+   handler ack and is unit-tested. The background broadcasts `JOB_STATUS_CHANGED` after its own
+   terminal writes (restart reset, stale reclamation, failed response, completed delivery) and
+   relays the offscreen pipeline's `JOB_COMPLETED` / `JOB_ERROR` into the same event, deduplicated
+   per job. Studio listens only to `JOB_STATUS_CHANGED`. The batch panel shows the per-URL
+   rejection reason instead of assuming "queue full", and background crop notifications carry raw
+   text so the content script is the only formatter.
+
+8. **Reclaim liveness (audit follow-up)** — `reclaimStaleJobs` treats a current activity heartbeat
+   as liveness evidence through the same map the wait uses: the offscreen `JOB_PROGRESS` interval
+   once the pipeline runs, and a background interval while the source image is still being fetched.
+   Before this, a healthy job older than the 2-minute window was marked error by the next enqueue,
+   and `processQueue` then dispatched a second pipeline while the first still ran offscreen.
 
 Not copied from the old patch: the 15-second duplicate window (the current background already owns a
 2-minute no-progress rule), a dashboard-wide terminal refresh, and the old `App.tsx` revision
@@ -88,9 +102,10 @@ plumbing that now duplicates `libraryRevision`.
 
 ## Evidence
 
-- Focused suites: `queueAdmission`, `queueResilience`, `autoTranslateState`, `PageRail`,
-  `thumbnailRenderer`, `dnrRefererRule`, `translationErrors` — all green.
-- `npm test` on the final branch: **1,718 tests / 151 files, 1,714 passed, 4 failed**. The four
+- Focused suites: `queueAdmission` (including the handler ack mapping), `queueResilience`,
+  `autoTranslateState`, `PageRail`, `thumbnailRenderer`, `dnrRefererRule`, `translationErrors` —
+  all green.
+- `npm test` on the final branch: **1,721 tests / 151 files, 1,717 passed, 4 failed**. The four
   failures are `cotransDefaultRenderer` (2) and `studioTypeset` (2); a worktree at the base commit
   `03d992e` fails the same four tests (68 passed / 4 failed in those two files), so they predate this
   work.

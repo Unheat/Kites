@@ -20,10 +20,10 @@ import {
   classifyQueueAdmission,
   resolveQueueCapacity,
   runBatchQueue,
+  toTranslationAck,
   type QueueAdmission,
 } from './queueAdmission';
 import { buildRefererRule } from './dnrRefererRule';
-import { formatCropTranslationError } from '../shared/translationErrors';
 
 registerReadingCommands();
 
@@ -338,6 +338,17 @@ chrome.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnCli
 
 // Forward messages from content script or offscreen to popup
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  // The offscreen pipeline announces its terminal state on the runtime channel. Relay it into
+  // the one event the editor and dashboard listen to; announceJobStatus dedupes the duplicate
+  // report the background makes when it also writes the terminal row.
+  if (message?.type === 'JOB_COMPLETED' || message?.type === 'JOB_ERROR') {
+    const finishedJobId = message.payload?.jobId;
+    if (typeof finishedJobId === 'number') {
+      announceJobStatus(finishedJobId, message.type === 'JOB_COMPLETED' ? 'completed' : 'error');
+    }
+    return false;
+  }
+
   // Model download and initialization events are the only liveness signal a first-run job has:
   // they keep its wait alive instead of failing it for taking longer than a normal page.
   if (message?.source === 'offscreen') {
@@ -446,11 +457,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         console.log('[Background] Received TRANSLATE_IMAGE from content script. URL:', srcUrl);
         queueTranslation(srcUrl, _sender.tab?.id)
-          .then((admission) => sendResponse(
-            admission.status === 'rejected'
-              ? { status: 'error', error: admission.reason }
-              : { status: 'queued' }
-          ))
+          .then((admission) => sendResponse(toTranslationAck(admission)))
           .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
       }).catch((err) => {
         sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -545,11 +552,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       console.log('[Background] Received TRANSLATE_CAPTURED_IMAGE from content script. Request ID:', requestId);
       queueCapturedTranslation(requestId, dataUrl, _sender.tab?.id)
-        .then((admission) => sendResponse(
-          admission.status === 'rejected'
-            ? { status: 'error', error: admission.reason }
-            : { status: 'queued' }
-        ))
+        .then((admission) => sendResponse(toTranslationAck(admission)))
         .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
     }).catch((err) => {
       sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -725,6 +728,7 @@ export async function resetOrphanedInFlightJobs(): Promise<void> {
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the extension restarted.');
+      announceJobStatus(job.id!, 'error');
     }
   } catch (err) {
     console.error('[Background] Failed to reset orphaned in-flight jobs:', err);
@@ -1166,7 +1170,7 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
     const requestId = job.srcUrl.replace('kites-capture:', '');
     chrome.tabs.sendMessage(job.tabId, {
       type: 'CAPTURE_TRANSLATION_ERROR',
-      payload: { requestId, error: formatCropTranslationError(error) },
+      payload: { requestId, error },
     }).catch(() => {});
     return;
   }
@@ -1174,6 +1178,62 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
     type: 'TRANSLATION_ERROR',
     payload: { originalUrl: job.srcUrl, error },
   }).catch(() => {});
+}
+
+/**
+ * Announces a job's terminal status to every extension page.
+ *
+ * `chrome.tabs.sendMessage` only reaches content scripts in one tab, so it cannot keep an open
+ * Studio tab (an extension page) in sync with a job that finished elsewhere. Studio listens on
+ * the runtime channel to drop the cached thumbnail and repaint the rail's status icon; the
+ * offscreen pipeline announces its completions on the same channel as `JOB_COMPLETED`/
+ * `JOB_ERROR`, while the background owns the writes it makes itself (restart reset, stale-slot
+ * reclamation, and a failed pipeline response).
+ *
+ * @param jobId - Translation job whose status changed.
+ * @param status - New terminal status.
+ * @returns Nothing.
+ */
+/** Terminal statuses already announced, so one job transition emits one event. */
+const announcedJobStatuses = new Map<number, 'completed' | 'error'>();
+
+/** Upper bound for the dedupe map; terminal statuses are never revisited. */
+const MAX_ANNOUNCED_JOB_STATUSES = 64;
+
+/**
+ * Liveness signal while a job is fetching its source image, before the offscreen heartbeat exists.
+ *
+ * Sized like the offscreen `JOB_PROGRESS` interval (20s): comfortably inside the 2-minute reclaim
+ * window, and it stops as soon as the offscreen document takes ownership of the job.
+ */
+const JOB_FETCH_HEARTBEAT_MS = 20_000;
+
+/**
+ * Announces a job's terminal status once, on the runtime channel every extension page receives.
+ *
+ * The offscreen pipeline already emits `JOB_COMPLETED`/`JOB_ERROR`, and the background relays
+ * those into this event; its own terminal writes call it directly. Offscreen and background can
+ * report the same transition back-to-back, so the map keeps the editor's refresh to one per job.
+ *
+ * @param jobId - Translation job whose status changed.
+ * @param status - New terminal status.
+ * @returns Nothing.
+ */
+function announceJobStatus(jobId: number, status: 'completed' | 'error'): void {
+  if (announcedJobStatuses.get(jobId) === status) return;
+  announcedJobStatuses.set(jobId, status);
+  if (announcedJobStatuses.size > MAX_ANNOUNCED_JOB_STATUSES) {
+    const oldest = announcedJobStatuses.keys().next().value;
+    if (oldest !== undefined) announcedJobStatuses.delete(oldest);
+  }
+  try {
+    chrome.runtime.sendMessage({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId, status },
+    }).catch(() => {});
+  } catch {
+    // Extension contexts may be gone during teardown; the database already has the status.
+  }
 }
 
 /**
@@ -1198,14 +1258,23 @@ export async function reclaimStaleJobs(): Promise<void> {
       .anyOf(['processing', 'downloading'])
       .toArray();
 
-    const dead = inFlight.filter((job) => job.timestamp < cutoff);
+    const dead = inFlight.filter((job) => {
+      // A JOB_PROGRESS heartbeat is liveness evidence the row does not carry: only the in-memory
+      // activity map sees it, while `timestamp` moves on status transitions and model-init events.
+      // Without this, a healthy pipeline past the 2-minute window was reclaimed by the next
+      // enqueue, and processQueue then dispatched a second pipeline while the first still ran.
+      const lastSeenAt = Math.max(job.timestamp, jobActivityAtFor(job.id!));
+      return lastSeenAt < cutoff;
+    });
     for (const job of dead) {
       console.warn(
         `[Background] Reclaiming stale job ${job.id} (status '${job.status}', last touched ` +
-        `${Math.round((Date.now() - job.timestamp) / 1000)}s ago). Its owner is gone; freeing the slot.`
+        `${Math.round((Date.now() - Math.max(job.timestamp, jobActivityAtFor(job.id!))) / 1000)}s ago). ` +
+        `Its owner is gone; freeing the slot.`
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the processing context was lost.');
+      announceJobStatus(job.id!, 'error');
     }
   } catch (err) {
     // Never let queue maintenance block actual work.
@@ -1409,7 +1478,13 @@ async function fetchImageWithReferer(url: string, pageUrl?: string): Promise<Res
  * @throws {Error} Throws an error if the image fetch fails or database write fails.
  */
 async function processImageTranslation(jobId: number, srcUrl: string, tabId?: number) {
+  let fetchHeartbeat: ReturnType<typeof setInterval> | undefined;
   try {
+    // The offscreen JOB_PROGRESS heartbeat only starts when PROCESS_JOB arrives. Until then a
+    // slow CDN fetch is invisible to reclaim, which would mark a healthy `downloading` job error
+    // and let processQueue dispatch a second pipeline. Keep this job's activity current here.
+    noteJobActivity(jobId);
+    fetchHeartbeat = setInterval(() => noteJobActivity(jobId), JOB_FETCH_HEARTBEAT_MS);
     const existingImage = await db.images.where('jobId').equals(jobId).first();
     if (!existingImage) {
       console.log(`[Background] Fetching image for job ${jobId} from URL: ${srcUrl}`);
@@ -1453,6 +1528,12 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
       }
     };
     
+    // The offscreen document's own heartbeat owns liveness from here.
+    if (fetchHeartbeat) {
+      clearInterval(fetchHeartbeat);
+      fetchHeartbeat = undefined;
+    }
+
     console.log(`[Background] Routing task ${jobId} to Offscreen Document...`);
     const offscreenResponse = await sendMessageToOffscreen(
       message,
@@ -1464,6 +1545,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     
     if (offscreenResponse?.status === 'success' && offscreenResponse?.bakedBase64) {
       await db.translationJobs.update(jobId, { status: 'completed' });
+      announceJobStatus(jobId, 'completed');
       if (tabId) {
         if (srcUrl.startsWith('kites-capture:')) {
           const requestId = srcUrl.replace('kites-capture:', '');
@@ -1514,6 +1596,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
 
     console.error(`[Background] Failed to process image for job ${jobId}:`, error);
     await db.translationJobs.update(jobId, { status: 'error' });
+    announceJobStatus(jobId, 'error');
 
     // Notify tab immediately so the user interface spinner unfreezes without delay
     if (tabId) {
@@ -1523,7 +1606,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
           type: 'CAPTURE_TRANSLATION_ERROR',
           payload: {
             requestId,
-            error: formatCropTranslationError(errorStr)
+            error: errorStr
           }
         }).catch(() => {});
       } else {
@@ -1556,5 +1639,9 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     // Trigger queue again so the next queued image can be processed immediately
     processQueue();
     throw error;
+  } finally {
+    if (fetchHeartbeat) clearInterval(fetchHeartbeat);
+    // Covers a failure before the offscreen wait (its own finally normally clears this).
+    forgetJobActivity(jobId);
   }
 }

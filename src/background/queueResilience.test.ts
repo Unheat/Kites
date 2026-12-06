@@ -68,7 +68,10 @@ const offscreenState = vi.hoisted(() => {
       onInstalled: stubListener,
       sendMessage: vi.fn((message: any, callback?: (response: any) => void) => {
         const isPing = message?.type === 'OFFSCREEN_PING';
-        if (!isPing) state.jobMessageCount += 1;
+        // JOB_STATUS_CHANGED is a runtime broadcast to extension pages, not a dispatch to the
+        // offscreen pipeline; counting it would corrupt the crash-recovery retry bookkeeping.
+        const isStatusBroadcast = message?.type === 'JOB_STATUS_CHANGED';
+        if (!isPing && !isStatusBroadcast) state.jobMessageCount += 1;
         const behavior = isPing ? state.pingBehavior : state.sendMessageBehavior;
         const respond = (response: any): void => {
           if (!callback) return;
@@ -171,6 +174,11 @@ describe('Studio upload queue routing', () => {
     await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image']) as unknown as Blob });
     await enqueueStudioJob(jobId!);
     expect(await waitForJobTerminalStatus(jobId!)).toBe('completed');
+    // The editor listens for this event to drop its cached thumbnail; pin its payload.
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId, status: 'completed' },
+    });
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'PROCESS_JOB', target: 'offscreen', source: 'background', request: true,
       payload: { jobId, debugPipelineAudit: false },
@@ -352,6 +360,32 @@ describe('stale job reclamation', () => {
       type: 'CAPTURE_TRANSLATION_ERROR',
       payload: { requestId: 'abc123', error: expect.any(String) },
     });
+  });
+
+  it('keeps a job whose heartbeat is current even when its row timestamp is stale', async () => {
+    const now = Date.now();
+    const processingId = await db.translationJobs.add({
+      timestamp: now - STALE_WINDOW_MS - 1000,
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/page_long.webp',
+      tabId: 1,
+    });
+    const downloadingId = await db.translationJobs.add({
+      timestamp: now - STALE_WINDOW_MS - 1000,
+      status: 'downloading',
+      srcUrl: 'https://cdn.example.com/page_slow_fetch.webp',
+      tabId: 1,
+    });
+    // The offscreen JOB_PROGRESS heartbeat and the pre-fetch heartbeat only reach the
+    // in-memory activity map, not the row.
+    noteJobActivity(processingId!, now);
+    noteJobActivity(downloadingId!, now);
+
+    await reclaimStaleJobs();
+
+    expect((await db.translationJobs.get(processingId))?.status).toBe('processing');
+    expect((await db.translationJobs.get(downloadingId))?.status).toBe('downloading');
+    expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
   });
 });
 
