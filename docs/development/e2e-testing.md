@@ -25,10 +25,16 @@ cannot reintroduce a silent pass.
 The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.config.ts` or
 `package.json`. Pass `--no-build` only when you deliberately want to test an existing build.
 
+**Fresh clone prerequisites.** Run `npm install` and `npx playwright install chromium` once;
+`playwright-core` does not download a browser by itself. The first run of a test that needs model
+weights (OCR, WebLLM, neural bubble detector) downloads them into `test/model/.chrome-profile`,
+which is gitignored and survives later runs. After that, only the Google Translate engine itself
+uses the network.
+
 ## The rules
 
 1. **Register every browser script.** Add it to `scripts/e2e/manifest.mjs` with an id, title, suite,
-   script path and timeout. `e2e:check` fails on an unregistered `scripts/e2e/*.mjs` file or a
+   script path and timeout. `e2e:check` fails on an unregistered script under `scripts/e2e/` or a
    manifest entry whose script is gone.
 2. **Import the shared harness.** `scripts/e2e/harness.mjs` owns Chromium arguments, console
    capture, service-worker readiness, popup-state seeding, overlay waits, real-pointer hover,
@@ -43,19 +49,19 @@ The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.
    `[BaseLlmTranslationEngine] Translating`) and, for WebLLM, `Successfully initialized model: <id>`.
    `assertEngineRan()` implements both.
 5. **Fail loudly.** Every registered script ends with `runE2E(...)` or sets `process.exitCode = 1`
-   on failure. Never `if (control) control.click()`; a missing control is a failure. `e2e:check`
-   rejects both patterns and any `SUCCESS` print without a failure path. The only exception is an
-   optional overlay unrelated to the flow (an ad skip), marked inline with
-   `// e2e:allow-silent-click — <reason>`.
+   on failure. Never `if (control) control.click()` or `control?.click()`; a missing control is a
+   failure. `e2e:check` rejects multi-line `if` clicks, optional-chained clicks and non-zero exit
+   paths that do not actually exit. The only exception is an optional overlay unrelated to the flow
+   (an ad skip), marked inline with `// e2e:allow-silent-click — <reason>`.
 6. **No `networkidle0`.** Pages that hold a connection open never reach it. Use
    `waitUntil: 'load'`/`'domcontentloaded'` plus an explicit selector.
 7. **Poll from Node, not inside one CDP call.** Keep each `page.evaluate` short so a slow pipeline
    cannot hit `protocolTimeout` (the old 180 s in-page wait equalled it exactly).
-8. **Choose the profile deliberately.** Local deterministic pages get a throwaway profile. Use
-   `test/model/.chrome-profile` only when a test needs cached weights (WebLLM and OCR); the WebLLM
-   model is downloaded on first run and cached there (about 1.4 GB), not shipped in the repository.
-   Call `releaseProfileLock()` first, and reset `KitesDatabase` when stale jobs could occupy the
-   concurrency slot.
+8. **Choose the profile deliberately.** Tests that need cached weights (Google Translate's OCR,
+   WebLLM, the neural bubble detector) share `test/model/.chrome-profile`; the models download on
+   first use and are not shipped in the repository. Call `releaseProfileLock()` first and
+   `resetExtensionDatabase()` before seeding. Throwaway profiles remain fine for flows that need
+   neither weights nor a clean extension database.
 9. **No credentials, no live third-party sites.** Cloudflare-pool and custom-API tiers need keys the
    repository does not have, so they stay out. Reader regressions run against the local fixtures in
    `scripts/e2e/fixtures/`; never point a gating test at a live reader, which can answer with a bot

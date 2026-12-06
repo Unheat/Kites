@@ -359,11 +359,30 @@ export async function assertHardwareWebGpu(browser) {
  * @param userDataDir Persistent profile directory.
  */
 export function releaseProfileLock(userDataDir) {
-  for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
-    const lockPath = path.join(userDataDir, name);
+  const lockPath = path.join(userDataDir, 'SingletonLock');
+  const stat = fs.lstatSync(lockPath, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) {
     try {
-      if (fs.existsSync(lockPath) || fs.lstatSync(lockPath, { throwIfNoEntry: false })) {
-        fs.rmSync(lockPath, { force: true, recursive: true });
+      // Chromium's macOS singleton is a symlink to "<hostname>-<pid>". Never delete a lock whose
+      // process is alive: two concurrent suites would corrupt the shared profile.
+      const owner = Number(fs.readlinkSync(lockPath).split('-').pop());
+      if (Number.isInteger(owner) && owner > 0) {
+        try {
+          process.kill(owner, 0);
+          throw new Error(`profile ${userDataDir} is in use by live PID ${owner}; run suites sequentially`);
+        } catch (error) {
+          if (error?.code !== 'ESRCH') throw error;
+        }
+      }
+    } catch (error) {
+      if (error?.code !== 'EINVAL') throw error;
+    }
+  }
+  for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    const stale = path.join(userDataDir, name);
+    try {
+      if (fs.lstatSync(stale, { throwIfNoEntry: false })) {
+        fs.rmSync(stale, { force: true, recursive: true });
         console.log(`[e2e] Removed stale profile lock: ${name}`);
       }
     } catch {
@@ -378,13 +397,40 @@ export function releaseProfileLock(userDataDir) {
  * @param extensionPage A page on the extension origin (for example popup.html).
  */
 export async function resetKitesDatabase(extensionPage) {
-  await extensionPage.evaluate(() => {
+  const result = await extensionPage.evaluate(() => {
     return new Promise((resolve) => {
       const request = indexedDB.deleteDatabase('KitesDatabase');
-      request.onsuccess = request.onerror = request.onblocked = () => resolve(true);
+      request.onsuccess = () => resolve('deleted');
+      request.onerror = () => resolve('error');
+      // A service worker can hold the connection open indefinitely. Report that instead of
+      // pretending the queue was cleared; the caller can still proceed with completed jobs.
+      request.onblocked = () => setTimeout(() => resolve('blocked'), 2_000);
     });
   });
+  if (result !== 'deleted') {
+    console.warn(`[e2e] KitesDatabase reset reported "${result}"; an extension worker still holds it.`);
+  }
   await wait(250);
+}
+
+/**
+ * Clears the extension database without leaving an extension page attached to it.
+ *
+ * Deleting IndexedDB is blocked while the service worker or another extension page holds a
+ * connection; opening and closing a popup page leaves the delete queued and the next job sees an
+ * occupied concurrency slot. Callers should seed settings only after this resolves.
+ *
+ * @param browser - Playwright browser context with the extension loaded.
+ * @param extensionId - Extension id from `waitForServiceWorker`.
+ */
+export async function resetExtensionDatabase(browser, extensionId) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: 'load' });
+    await resetKitesDatabase(page);
+  } finally {
+    await page.close();
+  }
 }
 
 /**

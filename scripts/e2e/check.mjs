@@ -2,12 +2,15 @@
  * Convention checker for Kites browser end-to-end tests.
  *
  * Rules (see docs/development/e2e-testing.md):
- *  1. Every script in `scripts/e2e/` (except this policy infrastructure) is registered in
- *     `scripts/e2e/manifest.mjs`, and every manifest entry points at a file that exists.
- *  2. Every registered script fails with a non-zero exit code when its flow fails
- *     (`runE2E(...)`, `process.exitCode = 1`, or `process.exit(1)`).
+ *  1. Every script under `scripts/e2e/` (except fixtures and this policy infrastructure) is
+ *     registered in `scripts/e2e/manifest.mjs`, and every entry points at an existing file.
+ *  2. Every registered script has a real failure exit (`runE2E(...)`, a non-zero
+ *     `process.exitCode`, or `process.exit(1)`).
  *  3. No registered script waits on `networkidle0`; it hangs on pages that keep a connection open.
- *  4. No silent click: `if (x) x.click()` degrades a missing control into a passing test.
+ *  4. No silent click: `if (x) x.click()`, `if (x) { ...click() }`, and `x?.click()` all turn a
+ *     missing control into a pass. The only escape hatch is an inline annotation.
+ *  5. Any browser-launching script under `scripts/` is registered or annotated
+ *     `// e2e:not-a-test` so new tests cannot hide outside the manifest.
  *
  * Run with `npm run e2e:check`; CI and the pre-push hook run it before any browser test.
  *
@@ -73,13 +76,21 @@ function walk(dir) {
 }
 walk(path.join(REPO_ROOT, 'scripts'));
 
-// 2. Every e2e-owned script is registered (except policy/infrastructure files).
+// 2. Every e2e-owned script is registered (except policy/infrastructure files and fixtures).
 const registered = new Set(E2E_TESTS.map((test) => test.script));
-for (const name of fs.readdirSync(E2E_DIR)) {
-  if (!name.endsWith('.mjs') || POLICY_FILES.has(name)) continue;
-  const relative = `scripts/e2e/${name}`;
-  if (!registered.has(relative)) violations.push(`${relative}: not registered in scripts/e2e/manifest.mjs`);
+function walkE2E(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'fixtures') walkE2E(full);
+      continue;
+    }
+    if (!entry.name.endsWith('.mjs') || POLICY_FILES.has(entry.name)) continue;
+    const relative = path.relative(REPO_ROOT, full).split(path.sep).join('/');
+    if (!registered.has(relative)) violations.push(`${relative}: not registered in scripts/e2e/manifest.mjs`);
+  }
 }
+walkE2E(E2E_DIR);
 
 // 3–5. Per-script rules.
 for (const test of E2E_TESTS) {
@@ -88,7 +99,7 @@ for (const test of E2E_TESTS) {
   const source = read(test.script);
   const label = test.script;
 
-  if (!/runE2E\s*\(|process\.exitCode\s*=|process\.exit\s*\(/.test(source)) {
+  if (!/runE2E\s*\(|process\.exitCode\s*=\s*(?!0\b)|process\.exit\s*\(\s*(?!0\s*\))/.test(source)) {
     violations.push(`${label}: sets no non-zero exit path (use runE2E from scripts/e2e/harness.mjs)`);
   }
   if (source.includes('networkidle0')) {
@@ -99,8 +110,27 @@ for (const test of E2E_TESTS) {
   const lines = source.split('\n');
   for (let index = 0; index < lines.length; index += 1) {
     if (lines[index].includes('e2e:allow-silent-click')) continue;
+    if (/\.\?\.\s*click\s*\(/.test(lines[index])) {
+      violations.push(`${label}:${index + 1}: optional-chained click — assert the control exists instead`);
+      break;
+    }
     if (!/\bif\s*\(/.test(lines[index])) continue;
-    const guarded = lines.slice(index, index + 3).join('\n');
+    // Only the guard's own body counts: an unrelated click later in the file must not be blamed.
+    let guarded = lines[index];
+    if (lines[index].includes('{')) {
+      let depth = 0;
+      let opened = false;
+      for (let cursor = index; cursor < Math.min(lines.length, index + 25); cursor += 1) {
+        if (cursor > index) guarded += `\n${lines[cursor]}`;
+        for (const character of lines[cursor]) {
+          if (character === '{') { depth += 1; opened = true; }
+          if (character === '}') depth -= 1;
+        }
+        if (opened && depth === 0) break;
+      }
+    } else {
+      guarded += `\n${lines[index + 1] ?? ''}`;
+    }
     if (/\.click\s*\(/.test(guarded)) {
       violations.push(`${label}:${index + 1}: silent click guarded by "if" — a missing control must fail the test`);
       break;

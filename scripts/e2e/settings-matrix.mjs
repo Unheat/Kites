@@ -10,8 +10,9 @@
  *   bubble neural     + Simple Fill   (YOLO11 speech-bubble detector)
  *   bubble off        + Telea inpaint
  *
- * Each combo asserts a baked image appeared, the Google Translate engine ran, and the neural
- * detector only ran when it was selected. A fresh throwaway profile keeps runs independent.
+ * Each combo asserts a baked image appeared, the pipeline logged the selected bubble mode and
+ * inpaint tier, the Google Translate engine ran, and the neural detector only ran when selected.
+ * The cached model profile keeps the bubble weights between runs; the first run downloads them.
  *
  * Usage: npm run e2e -- --only=settings-matrix
  *
@@ -27,8 +28,9 @@ import {
   launchExtension,
   MODEL_PROFILE_DIR,
   releaseProfileLock,
-  REPO_ROOT,
+  resetExtensionDatabase,
   resetKitesDatabase,
+  REPO_ROOT,
   runE2E,
   seedPopupState,
   startLocalImageServer,
@@ -41,6 +43,45 @@ import {
 
 const TEST_IMAGE = path.join(REPO_ROOT, 'src', 'test', 'test-img', 'image6.jpg');
 const TRANSLATE_TIMEOUT_MS = 180_000;
+
+/** Registry URL and cache name the extension uses for the neural bubble detector. */
+const BUBBLE_MODEL_URL =
+  'https://huggingface.co/mednasserallah/manga109-segmentation-bubble-onnx/resolve/main/manga109_segmentation_bubble_1024.onnx';
+const BUBBLE_CACHE = 'kites-bubble-models-v1';
+
+/**
+ * Caches the YOLO bubble weights in the extension origin before the neural combo runs.
+ *
+ * `NeuralBubbleDetector` never downloads on its own; without this it logs "Model not cached on
+ * disk. Skipping neural detection." and the combo used to pass anyway. The model persists in the
+ * cached profile, so only the first run needs the network.
+ */
+async function ensureBubbleModel(extensionPage) {
+  const cached = await extensionPage.evaluate(
+    async ({ url, cacheName }) => Boolean(await (await caches.open(cacheName)).match(url)),
+    { url: BUBBLE_MODEL_URL, cacheName: BUBBLE_CACHE }
+  );
+  if (cached) return;
+
+  console.log('[matrix] Caching the neural bubble model (first run only)...');
+  const result = await extensionPage.evaluate(
+    async ({ url, cacheName }) => {
+      const response = await fetch(url);
+      if (!response.ok) return `HTTP ${response.status}`;
+      const buffer = await response.arrayBuffer();
+      await (await caches.open(cacheName)).put(url, new Response(buffer));
+      return `ok:${buffer.byteLength}`;
+    },
+    { url: BUBBLE_MODEL_URL, cacheName: BUBBLE_CACHE }
+  );
+  if (!result.startsWith('ok:')) {
+    throw new Error(
+      `Could not cache the bubble model (${result}). The neural combo needs one successful download; ` +
+        `check the network or pre-seed ${BUBBLE_CACHE} in ${MODEL_PROFILE_DIR}.`
+    );
+  }
+  console.log(`[matrix] Bubble model cached (${result.slice(3)} bytes).`);
+}
 
 /**
  * Settings under test. `expectNeural` ties each row to the log evidence that the tier was used,
@@ -65,6 +106,7 @@ runE2E('settings-matrix', async () => {
     const settingsPage = await browser.newPage();
     await settingsPage.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: 'load' });
     await resetKitesDatabase(settingsPage);
+    await ensureBubbleModel(settingsPage);
     await settingsPage.close();
     const worker = await target.worker();
 
@@ -104,13 +146,24 @@ runE2E('settings-matrix', async () => {
       await hoverTranslateButton(page);
       await clickTranslate(page);
       await waitForBakedImage(page, { originalSrc, timeoutMs: TRANSLATE_TIMEOUT_MS });
-      assertEngineRan(logs, 'gg-translate');
 
       const comboLogs = logs.slice(logStart);
-      const neuralRan = comboLogs.some((line) => line.includes('[NeuralBubbleDetector]'));
+      assertEngineRan(comboLogs, 'gg-translate');
+
+      const bubbleCheck = comboLogs.find((line) => line.includes('Bubble check: mode='));
+      if (!bubbleCheck || !bubbleCheck.includes(`mode=${combo.bubbleMode},`)) {
+        throw new Error(`The pipeline never logged bubble mode ${combo.bubbleMode}: ${bubbleCheck ?? 'no bubble check line'}`);
+      }
+      if (!comboLogs.some((line) => line.includes(`Executing inpainting using tier: ${combo.activeInpaintId}`))) {
+        throw new Error(`The pipeline never used the ${combo.activeInpaintId} inpaint tier.`);
+      }
+
+      const neuralRan = comboLogs.some(
+        (line) => line.includes('[NeuralBubbleDetector] Detected') || line.includes('Loading model session')
+      );
       if (combo.expectNeural && !neuralRan) {
         throw new Error(
-          'The neural bubble tier was selected but [NeuralBubbleDetector] never ran; the setting was ignored or the model was unavailable.'
+          'The neural bubble tier was selected but the detector never loaded; the setting was ignored or the model was unavailable.'
         );
       }
       if (!combo.expectNeural && neuralRan) {

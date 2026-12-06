@@ -16,6 +16,9 @@ import {
   clickTranslate,
   hoverTranslateButton,
   launchExtension,
+  MODEL_PROFILE_DIR,
+  releaseProfileLock,
+  resetExtensionDatabase,
   runE2E,
   seedPopupState,
   wait,
@@ -30,12 +33,14 @@ const PAGE_COUNT = 2;
 
 runE2E('reader-lazy', async () => {
   const { server, lazyUrl } = await startReaderServer();
-  const browser = await launchExtension();
+  releaseProfileLock(MODEL_PROFILE_DIR);
+  const browser = await launchExtension({ userDataDir: MODEL_PROFILE_DIR });
   const logs = attachExtensionConsole(browser);
 
   try {
     await wait(5_000);
-    const { target } = await waitForServiceWorker(browser);
+    const { target, extensionId } = await waitForServiceWorker(browser);
+    await resetExtensionDatabase(browser, extensionId);
     const worker = await target.worker();
     await seedPopupState(worker, {
       activeEngineId: 'gg-translate',

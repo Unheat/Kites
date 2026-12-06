@@ -3,7 +3,7 @@
  *
  * Usage:
  *   npm run e2e                 # core suite (smoke + Google Translate flow + settings matrix)
- *   npm run e2e:all             # core + extended (live reader sites stay opt-in)
+ *   npm run e2e:all             # core + extended (local fixtures, no live sites)
  *   npm run e2e -- --suite=extended
  *   npm run e2e -- --only=gg-translate
  *   npm run e2e -- --list
