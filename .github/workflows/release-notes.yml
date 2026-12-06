@@ -1,0 +1,30 @@
+name: Release Notes Check
+
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate published release notes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Validate release body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-body.md
+          TITLE=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name --jq .name)
+          node scripts/release/check-notes.mjs release-body.md --version "${TAG#v}" --title "$TITLE"

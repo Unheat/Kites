@@ -81,6 +81,7 @@ is superseded by a newer ADR rather than edited to match the outcome.
 | [Browser e2e](development/e2e-testing.md) | Registry, core/extended/sites suites, shared harness, engine assertions, pre-push and CI policy |
 | [Translation lifecycle & by-design registry](development/translation-lifecycle-and-design-registry.md) | Queue admission, auto-translate retries, rail freshness, Referer scope, failure copy, audited non-defects |
 | [CI/CD](development/ci-cd.md) | Workflows (lint, unit, docs gate, build, smoke, registry, key health), release, worker ladder |
+| [Releasing](development/releasing.md) | Version bump, template-validated release notes, tag, package, GitHub release |
 | [Coding standards](development/coding-standards.md) | Docstrings, named constants, WebGPU lifecycle, defensive boundaries |
 | [Workarounds](development/workarounds.md) | Vite 8/CRXJS, runtime messaging, SPA replacement, inpainting patches, font syntax |
 | [Known limitations](development/known-limitations.md) | Measured edges: short-line failure, truncation, escalation floor, detector coverage, storage |
