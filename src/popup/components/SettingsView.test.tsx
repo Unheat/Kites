@@ -51,7 +51,7 @@ describe('SettingsView', () => {
       root.render(<SettingsView state={state} updateState={updateState} />);
     });
 
-    const headings = Array.from(container.querySelectorAll('h3'));
+    const headings = Array.from(container.querySelectorAll('h4'));
     const ocrHeading = headings.find((heading) => heading.textContent === 'OCR Engine');
     const renderFontHeading = headings.find((heading) => heading.textContent === 'Render Font');
     expect(ocrHeading).toBeDefined();

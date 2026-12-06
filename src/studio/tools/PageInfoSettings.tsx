@@ -96,7 +96,7 @@ function resolveTranslationLabel(id?: string): string {
  * @param mode - Bubble detection mode identifier.
  * @returns Formatted label.
  */
-function resolveBubbleLabel(mode?: string): string {
+export function resolveBubbleLabel(mode?: string): string {
   switch (mode) {
     case 'neural':
       return 'Neural Balloon (YOLO)';

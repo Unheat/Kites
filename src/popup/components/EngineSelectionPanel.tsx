@@ -127,6 +127,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
   const colorTriggerRef = useRef<HTMLButtonElement>(null);
   const ocrTriggerRef = useRef<HTMLButtonElement>(null);
   const bubbleTriggerRef = useRef<HTMLButtonElement>(null);
+  const fontOptionsTriggerRef = useRef<HTMLButtonElement>(null);
 
   const closeAllMenus = () => {
     setIsOpen(false);
@@ -152,7 +153,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             ? colorTriggerRef.current
             : isOpenOcr
               ? ocrTriggerRef.current
-              : bubbleTriggerRef.current;
+              : isOpenFontOptions
+                ? fontOptionsTriggerRef.current
+                : bubbleTriggerRef.current;
       setIsOpen(false);
       setIsOpenInpaint(false);
       setIsOpenColor(false);
@@ -537,7 +540,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Translation Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h3 className="text-sm font-medium">Translation Engine</h3>
+          <h4 className="text-sm font-medium">Translation Engine</h4>
           <HelpTooltip
             size="md"
             content={
@@ -555,7 +558,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             type="button"
             aria-label="Translation engine"
             aria-expanded={isOpen}
-            aria-controls="translation-engine-options"
+            aria-controls={isOpen ? 'translation-engine-options' : undefined}
             onClick={() => {
               const next = !isOpen;
               closeAllMenus();
@@ -788,7 +791,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Image Cleaning Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h3 className="text-sm font-medium">Image Cleaning Engine</h3>
+          <h4 className="text-sm font-medium">Image Cleaning Engine</h4>
           <HelpTooltip
             size="md"
             content="Select inpainting engine for text removal. Higher tiers like LaMa & AOT-GAN provide seamless results."
@@ -801,7 +804,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             type="button"
             aria-label="Image cleaning engine"
             aria-expanded={isOpenInpaint}
-            aria-controls="image-cleaning-engine-options"
+            aria-controls={isOpenInpaint ? 'image-cleaning-engine-options' : undefined}
             onClick={() => {
               const next = !isOpenInpaint;
               closeAllMenus();
@@ -900,7 +903,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Manga Colorization Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h3 className="text-sm font-medium">Manga Colorization</h3>
+          <h4 className="text-sm font-medium">Manga Colorization</h4>
           <HelpTooltip
             size="md"
             content="Colorizes black-and-white manga pages using neural SEResNeXt U-Net with CIELAB line preservation."
@@ -913,7 +916,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             type="button"
             aria-label="Manga colorization"
             aria-expanded={isOpenColor}
-            aria-controls="manga-colorization-options"
+            aria-controls={isOpenColor ? 'manga-colorization-options' : undefined}
             onClick={() => {
               const next = !isOpenColor;
               closeAllMenus();
@@ -1008,7 +1011,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* OCR Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h3 className="text-sm font-medium">OCR Engine</h3>
+          <h4 className="text-sm font-medium">OCR Engine</h4>
               <HelpTooltip
                 size="md"
                 content={`Select PaddleOCR text detection and recognition model tier. ${DEFAULT_OCR_TIER_ID} is the default balanced tier. Higher tiers provide enhanced precision for specialized scripts.`}
@@ -1021,7 +1024,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             type="button"
             aria-label="OCR engine"
             aria-expanded={isOpenOcr}
-            aria-controls="ocr-engine-options"
+            aria-controls={isOpenOcr ? 'ocr-engine-options' : undefined}
             onClick={() => {
               const next = !isOpenOcr;
               closeAllMenus();
@@ -1126,7 +1129,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         return (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 mb-1">
-              <h3 className="text-sm font-medium">Layout & Bubble Fit</h3>
+              <h4 className="text-sm font-medium">Layout & Bubble Fit</h4>
               <HelpTooltip
                 size="md"
                 content="Speech bubbles expand horizontal layout space and center translated text inside the balloon chamber, preventing tiny 6px fonts."
@@ -1139,7 +1142,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 type="button"
                 aria-label="Layout and Bubble Fit"
                 aria-expanded={isOpenBubbleMode}
-                aria-controls="bubble-mode-options"
+                aria-controls={isOpenBubbleMode ? 'bubble-mode-options' : undefined}
                 onClick={() => {
               const next = !isOpenBubbleMode;
               closeAllMenus();
@@ -1249,7 +1252,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Render Font Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h3 className="text-sm font-medium">Render Font</h3>
+          <h4 className="text-sm font-medium">Render Font</h4>
           <HelpTooltip
             size="sm"
             content="Typography used when rendering translated text back onto comic speech bubbles and artwork."
@@ -1274,7 +1277,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         {/* Advanced Text Rendering Options */}
         <div className="flex flex-col mt-0.5">
           <button
+            ref={fontOptionsTriggerRef}
             type="button"
+            aria-label="Text Rendering Options"
+            aria-expanded={isOpenFontOptions}
+            aria-controls={isOpenFontOptions ? 'text-rendering-options' : undefined}
             onClick={() => setIsOpenFontOptions(!isOpenFontOptions)}
             className="flex items-center gap-1.5 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer py-1 self-start"
           >
@@ -1291,7 +1298,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           </button>
 
           {isOpenFontOptions && (
-            <div className="mt-1.5 p-3 rounded-md bg-[var(--color-vellum)]/60 border border-[var(--color-dust)]/50 space-y-3">
+            <div id="text-rendering-options" className="mt-1.5 p-3 rounded-md bg-[var(--color-vellum)]/60 border border-[var(--color-dust)]/50 space-y-3">
               {/* Row 1: Style Pills (Bold, Italic, Disable Stroke) */}
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button

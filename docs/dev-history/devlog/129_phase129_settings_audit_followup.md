@@ -38,3 +38,17 @@ item was a visible contradiction inside the Settings tab, not new scope.
 - Still not pixel-verified: `page.screenshot()` hangs in this session. `SettingsView.tsx` remains
   one 435-line file; splitting it into pane modules is left as a follow-up because it is a pure
   move with no behavior change.
+
+## Audit pass 2
+
+- **Text Rendering Options** is now part of the Escape contract: the disclosure has its own
+  `aria-expanded`/`aria-controls`, and Escape closes it and returns focus to it instead of falling
+  through to the bubble trigger.
+- Selector headings moved from `h3` to `h4`, so Settings (`h2`) → section (`h3`) → selector (`h4`)
+  is a real hierarchy.
+- `aria-controls` is emitted only while the controlled menu exists, so a closed trigger no longer
+  points at a missing id. The test now asserts both the absent and the resolvable state.
+- The GPU "Off • 0 MB" rows and `resolveBubbleLabel` are pinned by assertions in their existing test
+  files, so a revert can no longer pass.
+- The 32/34/36 scale is described as such in the plan and PR body instead of claiming one 32px
+  scale for every control.
