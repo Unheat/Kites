@@ -67,9 +67,10 @@ git push origin vX.Y.Z
 npm run release:publish -- --version X.Y.Z
 ```
 
-`release:publish` re-runs the note validator, requires the tag on the current history, requires
-`kites-vX.Y.Z.zip`, and only then calls `gh release create` with the metadata title and note file
-verbatim. Use `--dry-run` to inspect the command.
+`release:publish` re-runs the note validator, requires `HEAD` to equal the tag, a clean working tree,
+and a `kites-vX.Y.Z.zip` whose `manifest.json` version matches, and only then calls
+`gh release create` with the metadata title and note file verbatim. Use `--dry-run` to inspect the
+command.
 
 The published body is re-validated by `.github/workflows/release-notes.yml` using the validator on
 `main`, so older tags are held to the current contract. If that workflow fails, edit the release
