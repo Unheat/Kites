@@ -96,17 +96,28 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
 
   return (
     <div className="flex flex-col gap-3.5">
-      <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold tracking-tight text-[var(--color-ink)]">Settings</h2>
-        <p className="text-xs text-[var(--color-muted)]">
-          Engines, reading behaviour and integrations.
-        </p>
-      </header>
+      <h2 className="sr-only">Settings</h2>
 
       <div
         role="tablist"
         aria-label="Settings sections"
         className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md"
+        onKeyDown={(event) => {
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const index = SETTINGS_PANES.findIndex((item) => item.id === pane);
+          const next =
+            event.key === 'Home'
+              ? SETTINGS_PANES[0]
+              : event.key === 'End'
+                ? SETTINGS_PANES[SETTINGS_PANES.length - 1]
+                : SETTINGS_PANES[
+                    (index + (event.key === 'ArrowRight' ? 1 : -1) + SETTINGS_PANES.length) %
+                      SETTINGS_PANES.length
+                  ];
+          setPane(next.id);
+          document.getElementById(`settings-tab-${next.id}`)?.focus();
+        }}
       >
         {SETTINGS_PANES.map((item) => {
           const isActive = pane === item.id;
@@ -120,7 +131,6 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               aria-controls={`settings-panel-${item.id}`}
               tabIndex={isActive ? 0 : -1}
               onClick={() => {
-                setOpenPanel(null);
                 setPane(item.id);
               }}
               className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
@@ -135,13 +145,13 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
         })}
       </div>
 
-      {pane === 'engines' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-engines"
-          aria-labelledby="settings-tab-engines"
-          className="flex flex-col gap-3.5"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-engines"
+        aria-labelledby="settings-tab-engines"
+        hidden={pane !== 'engines'}
+        className="flex flex-col gap-3.5"
+      >
           <AccountCard
             userAccount={state.userAccount}
             onAccountChange={(account) => {
@@ -158,22 +168,18 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               }
             }}
           />
-          <SettingsSection
-            title="AI Engines"
-            description="Translation, cleanup, colorization, OCR and typography."
-          >
+          <SettingsSection>
             <EngineSelectionPanel state={state} updateState={updateState} />
           </SettingsSection>
-        </div>
-      ) : null}
+      </div>
 
-      {pane === 'reading' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-reading"
-          aria-labelledby="settings-tab-reading"
-          className="flex flex-col gap-4"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-reading"
+        aria-labelledby="settings-tab-reading"
+        hidden={pane !== 'reading'}
+        className="flex flex-col gap-4"
+      >
           <SettingsSection title="Selection">
             <div className="flex flex-col gap-2">
               <span className="font-medium block text-sm px-0.5">Manual Selection Method</span>
@@ -271,16 +277,15 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
           <SettingsSection title="Shortcuts">
             <ReadingShortcutsHelp />
           </SettingsSection>
-        </div>
-      ) : null}
+      </div>
 
-      {pane === 'advanced' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-advanced"
-          aria-labelledby="settings-tab-advanced"
-          className="flex flex-col gap-4"
-        >
+      <div
+        role="tabpanel"
+        id="settings-panel-advanced"
+        aria-labelledby="settings-tab-advanced"
+        hidden={pane !== 'advanced'}
+        className="flex flex-col gap-4"
+      >
           {openPanel ? (
             <div className="flex flex-col gap-2.5">
               <button
@@ -387,7 +392,9 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-sm">Max Queue Capacity</span>
+                      <label htmlFor="max-queue-capacity" className="font-medium text-sm">
+                        Max Queue Capacity
+                      </label>
                       <FieldHint>
                         Maximum images allowed in translation queue. Processed sequentially for GPU
                         stability.
@@ -398,7 +405,10 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
                     </span>
                   </div>
                   <input
+                    id="max-queue-capacity"
                     type="range"
+                    aria-label="Max queue capacity"
+                    aria-valuetext={`${concurrency} of 5`}
                     min="1"
                     max="5"
                     value={concurrency}
@@ -413,8 +423,7 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
               </SettingsSection>
             </>
           )}
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }

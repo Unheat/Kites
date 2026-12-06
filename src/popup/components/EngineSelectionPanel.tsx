@@ -122,6 +122,52 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
   const stateRef = useRef(state);
   const updateStateRef = useRef(updateState);
   updateStateRef.current = updateState;
+  const translationTriggerRef = useRef<HTMLButtonElement>(null);
+  const inpaintTriggerRef = useRef<HTMLButtonElement>(null);
+  const colorTriggerRef = useRef<HTMLButtonElement>(null);
+  const ocrTriggerRef = useRef<HTMLButtonElement>(null);
+  const bubbleTriggerRef = useRef<HTMLButtonElement>(null);
+  const fontOptionsTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeAllMenus = () => {
+    setIsOpen(false);
+    setIsOpenInpaint(false);
+    setIsOpenColor(false);
+    setIsOpenOcr(false);
+    setIsOpenBubbleMode(false);
+    setIsOpenFontOptions(false);
+  };
+
+  const anyMenuOpen =
+    isOpen || isOpenInpaint || isOpenColor || isOpenOcr || isOpenFontOptions || isOpenBubbleMode;
+
+  // Escape closes whichever selector is open and returns focus to the button that opened it.
+  useEffect(() => {
+    if (!anyMenuOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const trigger = isOpen
+        ? translationTriggerRef.current
+        : isOpenInpaint
+          ? inpaintTriggerRef.current
+          : isOpenColor
+            ? colorTriggerRef.current
+            : isOpenOcr
+              ? ocrTriggerRef.current
+              : isOpenFontOptions
+                ? fontOptionsTriggerRef.current
+                : bubbleTriggerRef.current;
+      setIsOpen(false);
+      setIsOpenInpaint(false);
+      setIsOpenColor(false);
+      setIsOpenOcr(false);
+      setIsOpenFontOptions(false);
+      setIsOpenBubbleMode(false);
+      trigger?.focus();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [anyMenuOpen, isOpen, isOpenInpaint, isOpenColor, isOpenOcr, isOpenFontOptions, isOpenBubbleMode]);
 
   const [deletingEngineId, setDeletingEngineId] = useState<string | null>(null);
   const [deletionNotice, setDeletionNotice] = useState<string | null>(null);
@@ -495,7 +541,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Translation Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-sm font-medium">Translation Engine</h2>
+          <h4 className="text-sm font-medium">Translation Engine</h4>
           <HelpTooltip
             size="md"
             content={
@@ -508,9 +554,18 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
-            onClick={() => setIsOpen(!isOpen)}
-            className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
+          <button
+            ref={translationTriggerRef}
+            type="button"
+            aria-label="Translation engine"
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? 'translation-engine-options' : undefined}
+            onClick={() => {
+              const next = !isOpen;
+              closeAllMenus();
+              setIsOpen(next);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">{activeEngine.name}</span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -542,7 +597,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpen && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="translation-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               {!showAddApi ? (
                 <>
                   <div className="p-2 border-b border-[var(--color-dust)]">
@@ -580,6 +635,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                               updateState({ activeEngineId: engine.id });
                               setIsOpen(false);
                               setSearchQuery('');
+                              translationTriggerRef.current?.focus();
                             }}
                             className={`min-w-0 flex-1 flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                               isActive
@@ -736,7 +792,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Image Cleaning Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-sm font-medium">Image Cleaning Engine</h2>
+          <h4 className="text-sm font-medium">Image Cleaning Engine</h4>
           <HelpTooltip
             size="md"
             content="Select inpainting engine for text removal. Higher tiers like LaMa & AOT-GAN provide seamless results."
@@ -744,9 +800,18 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
-            onClick={() => setIsOpenInpaint(!isOpenInpaint)}
-            className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
+          <button
+            ref={inpaintTriggerRef}
+            type="button"
+            aria-label="Image cleaning engine"
+            aria-expanded={isOpenInpaint}
+            aria-controls={isOpenInpaint ? 'image-cleaning-engine-options' : undefined}
+            onClick={() => {
+              const next = !isOpenInpaint;
+              closeAllMenus();
+              setIsOpenInpaint(next);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
               {inpaintBaseEngines.find((engine) => engine.id === state.activeInpaintId && engine.isDownloaded)?.name
@@ -782,7 +847,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenInpaint && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="image-cleaning-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {inpaintBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -795,6 +860,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeInpaintId: engine.id });
                         setIsOpenInpaint(false);
+                        inpaintTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive
@@ -838,7 +904,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Manga Colorization Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-sm font-medium">Manga Colorization</h2>
+          <h4 className="text-sm font-medium">Manga Colorization</h4>
           <HelpTooltip
             size="md"
             content="Colorizes black-and-white manga pages using neural SEResNeXt U-Net with CIELAB line preservation."
@@ -846,9 +912,18 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
-            onClick={() => setIsOpenColor(!isOpenColor)}
-            className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
+          <button
+            ref={colorTriggerRef}
+            type="button"
+            aria-label="Manga colorization"
+            aria-expanded={isOpenColor}
+            aria-controls={isOpenColor ? 'manga-colorization-options' : undefined}
+            onClick={() => {
+              const next = !isOpenColor;
+              closeAllMenus();
+              setIsOpenColor(next);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
               {colorBaseEngines.find((engine) => engine.id === (state.activeColorId || 'none') && engine.isDownloaded)?.name
@@ -884,7 +959,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenColor && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="manga-colorization-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {colorBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -896,6 +971,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeColorId: engine.id });
                         setIsOpenColor(false);
+                        colorTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive
@@ -936,7 +1012,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* OCR Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-sm font-medium">OCR Engine</h2>
+          <h4 className="text-sm font-medium">OCR Engine</h4>
               <HelpTooltip
                 size="md"
                 content={`Select PaddleOCR text detection and recognition model tier. ${DEFAULT_OCR_TIER_ID} is the default balanced tier. Higher tiers provide enhanced precision for specialized scripts.`}
@@ -944,9 +1020,18 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
-            onClick={() => setIsOpenOcr(!isOpenOcr)}
-            className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
+          <button
+            ref={ocrTriggerRef}
+            type="button"
+            aria-label="OCR engine"
+            aria-expanded={isOpenOcr}
+            aria-controls={isOpenOcr ? 'ocr-engine-options' : undefined}
+            onClick={() => {
+              const next = !isOpenOcr;
+              closeAllMenus();
+              setIsOpenOcr(next);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
               {ocrBaseEngines.find((engine) => engine.id === (state.activeOcrId || DEFAULT_OCR_TIER_ID) && engine.isDownloaded)?.name
@@ -982,7 +1067,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenOcr && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="ocr-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {ocrBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -994,6 +1079,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeOcrId: engine.id as any });
                         setIsOpenOcr(false);
+                        ocrTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive 
@@ -1044,7 +1130,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         return (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 mb-1">
-              <h2 className="text-sm font-medium">Layout & Bubble Fit</h2>
+              <h4 className="text-sm font-medium">Layout & Bubble Fit</h4>
               <HelpTooltip
                 size="md"
                 content="Speech bubbles expand horizontal layout space and center translated text inside the balloon chamber, preventing tiny 6px fonts."
@@ -1053,10 +1139,17 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
             <div className="relative flex flex-col">
               <button
+                ref={bubbleTriggerRef}
+                type="button"
                 aria-label="Layout and Bubble Fit"
                 aria-expanded={isOpenBubbleMode}
-                onClick={() => setIsOpenBubbleMode(!isOpenBubbleMode)}
-                className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
+                aria-controls={isOpenBubbleMode ? 'bubble-mode-options' : undefined}
+                onClick={() => {
+              const next = !isOpenBubbleMode;
+              closeAllMenus();
+              setIsOpenBubbleMode(next);
+            }}
+                className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
               >
                 <span className="font-medium truncate pr-2">
                   {bubbleModeLabel(
@@ -1091,7 +1184,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               })()}
 
               {isOpenBubbleMode && (
-                <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm flex flex-col z-50">
+                <div id="bubble-mode-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm flex flex-col z-50">
                   <div className="p-1">
                     {BUBBLE_MODE_OPTIONS.map((opt) => {
                       const isUninstalled = opt.isModel && !isNeuralDownloaded;
@@ -1105,6 +1198,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             if (isUninstalled) return;
                             updateState({ bubbleMode: opt.id });
                             setIsOpenBubbleMode(false);
+                            bubbleTriggerRef.current?.focus();
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-sm transition-colors text-left bg-transparent border-none ${
                             isActive
@@ -1159,7 +1253,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Render Font Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-sm font-medium">Render Font</h2>
+          <h4 className="text-sm font-medium">Render Font</h4>
           <HelpTooltip
             size="sm"
             content="Typography used when rendering translated text back onto comic speech bubbles and artwork."
@@ -1184,8 +1278,16 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         {/* Advanced Text Rendering Options */}
         <div className="flex flex-col mt-0.5">
           <button
+            ref={fontOptionsTriggerRef}
             type="button"
-            onClick={() => setIsOpenFontOptions(!isOpenFontOptions)}
+            aria-label="Text Rendering Options"
+            aria-expanded={isOpenFontOptions}
+            aria-controls={isOpenFontOptions ? 'text-rendering-options' : undefined}
+            onClick={() => {
+              const next = !isOpenFontOptions;
+              closeAllMenus();
+              setIsOpenFontOptions(next);
+            }}
             className="flex items-center gap-1.5 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer py-1 self-start"
           >
             <ChevronRight
@@ -1201,7 +1303,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           </button>
 
           {isOpenFontOptions && (
-            <div className="mt-1.5 p-3 rounded-md bg-[var(--color-vellum)]/60 border border-[var(--color-dust)]/50 space-y-3">
+            <div id="text-rendering-options" className="mt-1.5 p-3 rounded-md bg-[var(--color-vellum)]/60 border border-[var(--color-dust)]/50 space-y-3">
               {/* Row 1: Style Pills (Bold, Italic, Disable Stroke) */}
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button

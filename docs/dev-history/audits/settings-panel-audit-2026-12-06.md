@@ -76,9 +76,10 @@ and the scroll position shifts. Five panels behave this way (`ApiManagerPanel`,
 
 Five selectors are hand-rolled in `EngineSelectionPanel.tsx` (translation, inpaint, color, OCR,
 bubble). Across the file there is exactly **one** `aria-expanded` (the bubble trigger, `:1040`) and
-**zero** `aria-controls`. The other four triggers are plain buttons with a chevron, and several
-option rows are `div role="button"` wrappers rather than native buttons (`:960-1010` region for OCR,
-`:850-890` for color).
+**zero** `aria-controls`. The other four triggers are plain buttons with a chevron, so their open
+state is invisible to assistive tech. The option rows themselves are native `<button>`s at
+`03d992e` (`git grep 'role="button"'` finds none); the defect is on the triggers and the missing
+menu ids.
 
 ### S7 — The bubble trigger ignores its own catalog
 

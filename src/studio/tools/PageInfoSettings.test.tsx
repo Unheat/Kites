@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COLOR_TIER_CATALOG } from '../../shared/colorTiers';
+import { resolveBubbleLabel } from './PageInfoSettings';
 
 describe('PageInfoSettings Color Label Resolution', () => {
   function resolveColorLabel(id?: string): string {
@@ -22,5 +23,17 @@ describe('PageInfoSettings Color Label Resolution', () => {
 
   it('falls back to raw id when unknown tier is passed', () => {
     expect(resolveColorLabel('custom-color-v3')).toBe('custom-color-v3');
+  });
+});
+
+describe('PageInfoSettings Bubble Label Resolution', () => {
+  it('labels the off tier as Off', () => {
+    expect(resolveBubbleLabel('off')).toBe('Off (Cotrans Box)');
+    expect(resolveBubbleLabel(undefined)).toBe('Off (Cotrans Box)');
+  });
+
+  it('keeps the named bubble strategies', () => {
+    expect(resolveBubbleLabel('neural')).toBe('Neural Balloon (YOLO)');
+    expect(resolveBubbleLabel('heuristic')).toBe('Heuristic Geometry');
   });
 });

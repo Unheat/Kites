@@ -128,7 +128,7 @@ layout maths are added.
 | 1 | `ui-plan-b/01-audit` | This plan and the settings audit. Docs only. | `npm run docs:check` |
 | 2 | `ui-plan-b/02-terminology` | Section 4 terms; bubble trigger reads its catalog; tests. | F2P + full suite + build |
 | 3 | `ui-plan-b/03-dividers` | Section 5 removals; spacing only. | build + 320px screenshots |
-| 4 | `ui-plan-b/04-settings-structure` | Settings title, Engines/Reading/Advanced sub-nav, shared section/row shell, one 32px control scale, titled panes with a back row. | F2P navigation + full suite |
+| 4 | `ui-plan-b/04-settings-structure` | Settings title, Engines/Reading/Advanced sub-nav, shared section/row shell, 32px rows/selects with 36px engine triggers, titled panes with a back row. | F2P navigation + full suite |
 | 5 | `ui-plan-b/05-settings-a11y` | `aria-expanded`/`aria-controls`, native option buttons, Escape + focus return, slider label, API-key delete confirm. | F2P tests + full suite |
 
 Verification for every PR: focused Vitest, full `npm test`, `npx tsc -b`, `npm run lint`,

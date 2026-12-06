@@ -19,6 +19,38 @@ describe('GpuAccelerationPanel', () => {
     vi.clearAllMocks();
   });
 
+  it('labels disabled tiers as Off in every VRAM row', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      webgpuSupported: true,
+      webgpuMaster: true,
+      bubbleMode: 'off',
+      activeInpaintId: 'none',
+      activeColorId: 'none',
+    };
+
+    await act(async () => {
+      root.render(<GpuAccelerationPanel state={state} updateState={vi.fn()} />);
+    });
+
+    const masterBox = container.querySelector<HTMLDivElement>('.w-full.flex.items-center.justify-between.p-2\\.5');
+    await act(async () => {
+      masterBox?.click();
+    });
+
+    const offLabels = container.textContent?.match(/Off • 0 MB/g) ?? [];
+    expect(offLabels.length).toBeGreaterThanOrEqual(3);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
   it('renders Bubble Detection entry and toggles webgpuOverrides.bubble', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

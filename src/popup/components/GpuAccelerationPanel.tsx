@@ -11,7 +11,7 @@ interface GpuAccelerationPanelProps {
 }
 
 const INPAINT_VRAM_MAP: Record<string, string> = {
-  none: 'None • 0 MB',
+  none: 'Off • 0 MB',
   simple: 'Simple Fill • 0 MB',
   telea: 'Telea Diffusion • 0 MB',
   aotgan: 'AOT-GAN • ~50 MB',
@@ -19,7 +19,7 @@ const INPAINT_VRAM_MAP: Record<string, string> = {
 };
 
 const BUBBLE_VRAM_MAP: Record<string, string> = {
-  off: 'Disabled • 0 MB',
+  off: 'Off • 0 MB',
   heuristic: 'Heuristic • 0 MB',
   neural: 'YOLO Bubble • ~15 MB',
 };
@@ -37,7 +37,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
     ? `${activeEngine.name} • ${activeEngine.vramEstimate || '0 MB'}` 
     : 'Google Translate • 0 MB';
   const inpaintVramText = INPAINT_VRAM_MAP[state.activeInpaintId] || 'Inpaint Engine • ~50 MB';
-  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? 'off'] || 'Disabled • 0 MB';
+  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? 'off'] || 'Off • 0 MB';
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -204,7 +204,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
               <div className="flex flex-col text-left">
                 <span className="font-medium text-sm text-[var(--color-ink)]">Colorization</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
-                  {state.activeColorId === 'manga-colorization-v2' ? 'Manga Colorizer • ~150 MB' : 'Disabled • 0 MB'}
+                  {state.activeColorId === 'manga-colorization-v2' ? 'Manga Colorizer • ~150 MB' : 'Off • 0 MB'}
                 </span>
               </div>
               <button 

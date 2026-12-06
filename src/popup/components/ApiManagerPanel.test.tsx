@@ -128,6 +128,55 @@ describe('ApiManagerPanel editing', () => {
     });
   });
 
+  it('requires confirmation before deleting a saved API', async () => {
+    const updateState = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
+    });
+
+    const trash = container.querySelector('button[title="Delete API"]') as HTMLButtonElement;
+    expect(trash.getAttribute('aria-controls')).toBeNull();
+
+    await act(async () => {
+      trash.click();
+    });
+
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trash.getAttribute('aria-controls')).toBe('delete-api-api_saved');
+    expect(document.getElementById('delete-api-api_saved')).not.toBeNull();
+
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      cancel?.click();
+    });
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trash.getAttribute('aria-controls')).toBeNull();
+
+    await act(async () => {
+      trash.click();
+    });
+    const confirm = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Delete'
+    ) as HTMLButtonElement | undefined;
+    expect(confirm).toBeDefined();
+
+    await act(async () => {
+      confirm?.click();
+    });
+
+    expect(updateState).toHaveBeenCalledTimes(1);
+    expect(updateState).toHaveBeenCalledWith({
+      customApis: [],
+      activeEngineId: 'gg-translate',
+      fallbackChain: [],
+    });
+  });
+
   it('keeps the stored key when the replacement field is left blank', async () => {
     const updateState = vi.fn();
     const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
