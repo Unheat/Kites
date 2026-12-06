@@ -472,8 +472,16 @@
   cursor: pointer !important;
   transition: background-color 0.15s ease, color 0.15s ease !important;
   line-height: 1 !important;
-  outline: none !important;
   text-decoration: none !important;
+}
+
+.kites-reader-btn:focus-visible,
+.kites-reader-pill-btn:focus-visible,
+.kites-reader-pill-close:focus-visible,
+.kites-reader-nav-prev:focus-visible,
+.kites-reader-nav-next:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 2px !important;
 }
 
 .kites-reader-btn:hover {
