@@ -1,0 +1,7 @@
+# Release notes
+
+Every release gets a checked-in note at `docs/releases/vX.Y.Z.md`, written from
+[TEMPLATE.md](TEMPLATE.md) and validated by `npm run release:check -- --current`. The same file is
+used verbatim as the GitHub release body.
+
+- [v1.5.5](v1.5.5.md) — consolidated browser e2e suite and validated release notes.

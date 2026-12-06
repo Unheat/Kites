@@ -1,3 +1,5 @@
+<!-- release-title: Kites vX.Y.Z — <headline> -->
+
 ## Summary
 
 One paragraph in user-facing language: what this release changes and why it matters.

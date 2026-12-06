@@ -1,6 +1,6 @@
 # CI/CD & Release Pipeline
 
-**Status:** Current as of v1.5.0 (2026-11-19)
+**Status:** Current as of v1.5.5 (2026-12-06)
 **Scope:** GitHub Actions workflows, release packaging, Cloudflare Worker deployment, and Chrome Web Store distribution.
 
 ---
@@ -13,6 +13,7 @@
 | **Pipeline Integration Smoke Test** | [`.github/workflows/pipeline-smoke.yml`](../../.github/workflows/pipeline-smoke.yml) | push/PR touching `src/offscreen/**`, `src/shared/**`, `src/test/**`; manual dispatch | CPU-tier full-pipeline smoke matrix + visual pipeline suite |
 | **Translation Gate** | [`.github/workflows/translation-gate.yml`](../../.github/workflows/translation-gate.yml) | push/PR touching `src/offscreen/**`, `src/shared/**`, the gate receipt or script; manual dispatch | Fails a pipeline change that ships without a fresh real-browser measurement, or that regresses past tolerance ([guide](translation-gate.md)) |
 | **Validate Model Registry URLs** | [`.github/workflows/validate-model-registry.yml`](../../.github/workflows/validate-model-registry.yml) | push/PR, weekly (Sun 00:00 UTC) | Headless check that every external model URL in the OCR/inpaint/bubble/color registries resolves |
+| **Release Notes Check** | [`.github/workflows/release-notes.yml`](../../.github/workflows/release-notes.yml) | release published/edited | Re-validates the published title and body against the release-note template and version |
 | **Worker Provider Key Health** | [`.github/workflows/worker-key-health.yml`](../../.github/workflows/worker-key-health.yml) | push to `main` touching the provider catalog/probe/workflow, weekly (Mon 03:00 UTC), manual dispatch | Probes every production provider credential through the live Worker and fails when one is rejected |
 
 All workflows install pinned Node (`.nvmrc`, currently 22.14) with `npm ci`.
@@ -28,6 +29,7 @@ Job `test-and-build` runs, in order:
 1. **Lint** — `npm run lint` (Oxlint).
 2. **E2E conventions** — `npm run e2e:check` (registry coverage, non-zero failure paths, no silent clicks; [rulebook](e2e-testing.md)). The browser suites themselves run locally and in the pre-push hook, because hosted runners have no real window or WebGPU.
 3. **Unit tests** — `npm run test` (Vitest, `src/` only; visual tests are NOT part of this gate).
+   The Release Notes Check step before it runs `npm run release:check -- --current`, so a version bump must ship matching notes.
 4. **Documentation gate** — `npm run docs:check` (undocumented-symbol ratchet, then TSDoc shape).
 5. **API reference** — `npm run docs:api` (TypeDoc; must generate without validation warnings).
 6. **Build** — `npm run build` (`copy-wasm` → `tsc -b` → `vite build`). TypeScript project checks fail the build.
