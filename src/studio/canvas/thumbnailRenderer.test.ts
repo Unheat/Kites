@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { db } from '../../db';
 import {
   getTranslatedPageThumbnailUrl,
@@ -20,6 +20,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   clearThumbnailCache();
+  vi.useRealTimers();
   await clearDatabase();
 });
 
@@ -49,5 +50,20 @@ describe('thumbnailRenderer', () => {
     // After invalidation, calling again generates a fresh URL
     const url2 = await getTranslatedPageThumbnailUrl(2);
     expect(url2).toBeDefined();
+  });
+
+  it('defers revoking an invalidated URL so mounted consumers can swap first', async () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
+    const fakeBlob = new Blob(['data'], { type: 'image/png' });
+    await db.images.add({ jobId: 3, rawImageBlob: fakeBlob });
+    const url = await getTranslatedPageThumbnailUrl(3);
+
+    vi.useFakeTimers();
+    invalidateJobThumbnail(3);
+    expect(revokeSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(revokeSpy).toHaveBeenCalledWith(url);
+    revokeSpy.mockRestore();
   });
 });

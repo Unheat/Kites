@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db';
 import { ensureFontsRegistered } from '../shared/fontLibrary';
+import { invalidateJobThumbnail } from './canvas/thumbnailRenderer';
 import { studioStore, useStudioStore } from './state/studioStore';
 import { resolveStudioOperationOverrides } from './state/studioRouteSettings';
 import { studioUndoStack } from './state/undoStack';
@@ -129,6 +130,7 @@ export const Studio: React.FC<StudioProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [copiedImageToast, setCopiedImageToast] = useState(false);
+  const [pageRefreshToken, setPageRefreshToken] = useState(0);
 
   const exportDropdownRef = useRef<HTMLDivElement | null>(null);
   const zoomDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -207,6 +209,33 @@ export const Studio: React.FC<StudioProps> = ({
   useEffect(() => {
     jobIdRef.current = jobId;
   }, [jobId]);
+
+  /**
+   * Drops the cached preview for one page and asks the rail to re-read.
+   *
+   * Studio edits rewrite the composited preview (saved raster, re-typeset blocks) but are
+   * not project-library writes, so the shared library revision never moves for them.
+   *
+   * @param targetJobId - Page whose thumbnail changed, when known.
+   * @returns Nothing.
+   */
+  const refreshPagePreview = (targetJobId?: number): void => {
+    if (targetJobId) invalidateJobThumbnail(targetJobId);
+    setPageRefreshToken((token) => token + 1);
+  };
+
+  // Pages queued from the reader finish in the background while the editor is open. Those
+  // writes are not library writes either, so refresh the rail when a job reaches a terminal
+  // state instead of leaving a stale status icon and preview until the project is reopened.
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
+    const handleTerminalJobMessage = (message: { type?: string; payload?: { jobId?: number } }) => {
+      if (message?.type !== 'IMAGE_TRANSLATED' && message?.type !== 'TRANSLATION_ERROR') return;
+      refreshPagePreview(message.payload?.jobId);
+    };
+    chrome.runtime.onMessage.addListener(handleTerminalJobMessage);
+    return () => chrome.runtime.onMessage.removeListener(handleTerminalJobMessage);
+  }, []);
 
   // Hydrate initial colorized status from database record
   useEffect(() => {
@@ -465,6 +494,8 @@ export const Studio: React.FC<StudioProps> = ({
               console.warn('[Studio] Failed to update colorTier on save:', err);
             }
           }
+          // The saved raster is what the rail and dashboard preview composite from.
+          refreshPagePreview(jobId);
         }
         setIsSaving(false);
         setToastMessage('Saved changes to library!');
@@ -691,6 +722,9 @@ export const Studio: React.FC<StudioProps> = ({
         }
       }
 
+      // Re-typeset blocks are persisted above, so the cached preview is stale.
+      refreshPagePreview(jobId);
+
       setToastMessage('Page retranslated · Press Ctrl+Z to undo');
       setTimeout(() => {
         setToastMessage((curr) => (curr?.includes('retranslated') ? null : curr));
@@ -711,6 +745,7 @@ export const Studio: React.FC<StudioProps> = ({
         <PageRail
           projectId={projectId}
           activeJobId={jobId}
+          refreshToken={pageRefreshToken}
           onSelectPage={onSelectPage}
           onOpenAddFromLibrary={onOpenAddFromLibrary || (() => {})}
         />

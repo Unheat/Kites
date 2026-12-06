@@ -22,6 +22,12 @@ export interface PageRailProps {
   activeJobId?: number;
   onSelectPage: (jobId: number) => void;
   onOpenAddFromLibrary: () => void;
+  /**
+   * Bumped after a write that changes a page's preview (edited, retranslated) or its
+   * terminal status. Those writes are not project-library writes, so the shared library
+   * revision never moves for them and the rail would keep its cached thumbnail.
+   */
+  refreshToken?: number;
 }
 
 interface PageItem {
@@ -34,6 +40,7 @@ export const PageRail: React.FC<PageRailProps> = ({
   activeJobId,
   onSelectPage,
   onOpenAddFromLibrary,
+  refreshToken = 0,
 }) => {
   const [pages, setPages] = useState<PageItem[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -75,7 +82,7 @@ export const PageRail: React.FC<PageRailProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [projectId, libraryRevision]);
+  }, [projectId, libraryRevision, refreshToken]);
 
   const handleExport = async (format: BatchExportFormat) => {
     setExportMenuOpen(false);

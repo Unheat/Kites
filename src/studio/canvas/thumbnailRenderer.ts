@@ -6,6 +6,14 @@ import { restoreTextObject } from '../state/persistedTextObjects';
 const compositedThumbnailCache = new Map<number, string>();
 
 /**
+ * Grace period before an invalidated preview URL is revoked.
+ *
+ * The cache entry is dropped immediately so the next read regenerates, but a rail tile or
+ * project card already rendering the old URL needs one paint to swap to the new one.
+ */
+const REVOKED_URL_GRACE_MS = 2_000;
+
+/**
  * Ensures an object deserialized from IndexedDB is a valid native Blob.
  */
 function toSafeBlob(blob: unknown): Blob {
@@ -142,10 +150,9 @@ export async function getTranslatedPageThumbnailUrl(
  */
 export function invalidateJobThumbnail(jobId: number): void {
   const existing = compositedThumbnailCache.get(jobId);
-  if (existing) {
-    URL.revokeObjectURL(existing);
-    compositedThumbnailCache.delete(jobId);
-  }
+  if (!existing) return;
+  compositedThumbnailCache.delete(jobId);
+  setTimeout(() => URL.revokeObjectURL(existing), REVOKED_URL_GRACE_MS);
 }
 
 /**
