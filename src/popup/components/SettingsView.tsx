@@ -96,12 +96,7 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
 
   return (
     <div className="flex flex-col gap-3.5">
-      <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold tracking-tight text-[var(--color-ink)]">Settings</h2>
-        <p className="text-xs text-[var(--color-muted)]">
-          Engines, reading behaviour and integrations.
-        </p>
-      </header>
+      <h2 className="sr-only">Settings</h2>
 
       <div
         role="tablist"
