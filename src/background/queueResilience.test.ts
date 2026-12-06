@@ -361,6 +361,22 @@ describe('stale job reclamation', () => {
       payload: { requestId: 'abc123', error: expect.any(String) },
     });
   });
+
+  it('keeps a job whose heartbeat is current even when its row timestamp is stale', async () => {
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now() - STALE_WINDOW_MS - 1000,
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/page_long.webp',
+      tabId: 1,
+    });
+    // The offscreen JOB_PROGRESS heartbeat only reaches the in-memory activity map.
+    noteJobActivity(jobId!, Date.now());
+
+    await reclaimStaleJobs();
+
+    expect((await db.translationJobs.get(jobId))?.status).toBe('processing');
+    expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
+  });
 });
 
 describe('orphaned in-flight job reset', () => {

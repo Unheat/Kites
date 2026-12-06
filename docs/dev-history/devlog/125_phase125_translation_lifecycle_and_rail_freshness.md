@@ -90,6 +90,11 @@ re-read against the current code instead of being rebased mechanically:
    rejection reason instead of assuming "queue full", and background crop notifications carry raw
    text so the content script is the only formatter.
 
+8. **Reclaim liveness (audit follow-up)** — `reclaimStaleJobs` treats a current `JOB_PROGRESS`
+   heartbeat as liveness evidence through the same activity map the wait uses. Before this, a
+   healthy job older than the 2-minute window was marked error by the next enqueue, and
+   `processQueue` then dispatched a second pipeline while the first still ran offscreen.
+
 Not copied from the old patch: the 15-second duplicate window (the current background already owns a
 2-minute no-progress rule), a dashboard-wide terminal refresh, and the old `App.tsx` revision
 plumbing that now duplicates `libraryRevision`.
@@ -99,7 +104,7 @@ plumbing that now duplicates `libraryRevision`.
 - Focused suites: `queueAdmission` (including the handler ack mapping), `queueResilience`,
   `autoTranslateState`, `PageRail`, `thumbnailRenderer`, `dnrRefererRule`, `translationErrors` —
   all green.
-- `npm test` on the final branch: **1,720 tests / 151 files, 1,716 passed, 4 failed**. The four
+- `npm test` on the final branch: **1,721 tests / 151 files, 1,717 passed, 4 failed**. The four
   failures are `cotransDefaultRenderer` (2) and `studioTypeset` (2); a worktree at the base commit
   `03d992e` fails the same four tests (68 passed / 4 failed in those two files), so they predate this
   work.

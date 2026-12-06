@@ -1250,11 +1250,19 @@ export async function reclaimStaleJobs(): Promise<void> {
       .anyOf(['processing', 'downloading'])
       .toArray();
 
-    const dead = inFlight.filter((job) => job.timestamp < cutoff);
+    const dead = inFlight.filter((job) => {
+      // A JOB_PROGRESS heartbeat is liveness evidence the row does not carry: only the in-memory
+      // activity map sees it, while `timestamp` moves on status transitions and model-init events.
+      // Without this, a healthy pipeline past the 2-minute window was reclaimed by the next
+      // enqueue, and processQueue then dispatched a second pipeline while the first still ran.
+      const lastSeenAt = Math.max(job.timestamp, jobActivityAtFor(job.id!));
+      return lastSeenAt < cutoff;
+    });
     for (const job of dead) {
       console.warn(
         `[Background] Reclaiming stale job ${job.id} (status '${job.status}', last touched ` +
-        `${Math.round((Date.now() - job.timestamp) / 1000)}s ago). Its owner is gone; freeing the slot.`
+        `${Math.round((Date.now() - Math.max(job.timestamp, jobActivityAtFor(job.id!))) / 1000)}s ago). ` +
+        `Its owner is gone; freeing the slot.`
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the processing context was lost.');
