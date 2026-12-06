@@ -57,6 +57,10 @@ The `utils/contour/` suites test pinned donor search/policy, profiled/uniform DP
 
 `npm run test:visual:koharu` remains separate. It renders `src/test/result/pipeline_bubble_neural/image6_koharu_exact.png` and writes a JSON sidecar with source/font hashes and each block's actual strategy and output. The transcription uses `UNDERSTOOD!` without pre-inserted hyphens. Several regions can still fall back to Auto Balloon after geometry rejection; inspect the sidecar before attributing every visible hyphen to contour DP. A clean runner exit is not full-page visual parity, and original ink/inpainting artifacts are outside the pure solver proof.
 
+### Translation lifecycle contracts
+
+The queue admission, auto-translate retry, page-rail freshness, Referer scope, and failure-copy contracts have focused suites: `queueAdmission.test.ts` and `queueResilience.test.ts`, `autoTranslateState.test.ts`, `PageRail.test.tsx` and `thumbnailRenderer.test.ts`, `dnrRefererRule.test.ts`, and `translationErrors.test.ts`. They pin the behavior described in [Translation Lifecycle & By-Design Registry](translation-lifecycle-and-design-registry.md); change a contract there and the matching suite in the same PR. These are unit-level checks — they do not open a Chrome tab, so the crop overlay, batch panel, rail repaint, and DNR fetch still need a manual pass.
+
 Use the supported `npm test` command. Bare `npx vitest run` also discovers archived engines under `archive/`; those preserved tests refer to removed dependencies and old import paths and are not part of the active source suite.
 
 ---

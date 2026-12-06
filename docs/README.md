@@ -78,6 +78,7 @@ is superseded by a newer ADR rather than edited to match the outcome.
 | --- | --- |
 | [Setup](development/setup.md) | Node 22.14 (`.nvmrc`), `npm ci`, build, Chrome flags, optional worker |
 | [Testing](development/testing.md) | Vitest tier, Puppeteer E2E, real-model visual runs, what a green run does not prove |
+| [Translation lifecycle & by-design registry](development/translation-lifecycle-and-design-registry.md) | Queue admission, auto-translate retries, rail freshness, Referer scope, failure copy, audited non-defects |
 | [CI/CD](development/ci-cd.md) | Workflows (lint, unit, docs gate, build, smoke, registry, key health), release, worker ladder |
 | [Coding standards](development/coding-standards.md) | Docstrings, named constants, WebGPU lifecycle, defensive boundaries |
 | [Workarounds](development/workarounds.md) | Vite 8/CRXJS, runtime messaging, SPA replacement, inpainting patches, font syntax |
