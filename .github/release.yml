@@ -6,24 +6,24 @@ changelog:
       - dependabot
       - renovate
   categories:
-    - title: Breaking changes
+    - title: Security
       labels:
-        - breaking-change
+        - security
     - title: Added
       labels:
         - enhancement
         - feature
+    - title: Changed
+      labels:
+        - change
+        - breaking-change
     - title: Fixed
       labels:
         - bug
         - fix
-    - title: Documentation
+    - title: Removed
       labels:
-        - documentation
-    - title: Testing and tooling
-      labels:
-        - test
-        - tooling
+        - removal
     - title: Other changes
       labels:
         - "*"

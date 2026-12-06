@@ -61,6 +61,9 @@ jobs:
       - name: Release Notes Check
         run: npm run release:check -- --current
 
+      - name: Release Notes Validator Tests
+        run: npm run release:test
+
       # Run your Vitest automated unit tests (like TranslationManager.test.ts)
       - name: Run Unit Tests
         run: npm run test
