@@ -25,7 +25,10 @@ import {
   DEFAULT_VIEWPORT,
   hoverTranslateButton,
   launchExtension,
+  MODEL_PROFILE_DIR,
+  releaseProfileLock,
   REPO_ROOT,
+  resetKitesDatabase,
   runE2E,
   seedPopupState,
   startLocalImageServer,
@@ -52,12 +55,17 @@ const COMBOS = [
 
 runE2E('settings-matrix', async () => {
   const { server, url } = await startLocalImageServer(TEST_IMAGE);
-  const browser = await launchExtension();
+  releaseProfileLock(MODEL_PROFILE_DIR);
+  const browser = await launchExtension({ userDataDir: MODEL_PROFILE_DIR });
   const logs = attachExtensionConsole(browser);
 
   try {
     await wait(5_000);
-    const { target } = await waitForServiceWorker(browser);
+    const { target, extensionId } = await waitForServiceWorker(browser);
+    const settingsPage = await browser.newPage();
+    await settingsPage.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: 'load' });
+    await resetKitesDatabase(settingsPage);
+    await settingsPage.close();
     const worker = await target.worker();
 
     const page = await browser.newPage();

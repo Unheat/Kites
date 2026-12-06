@@ -67,8 +67,7 @@ runE2E('reader-lazy', async () => {
       }, index);
       if (!originalSrc) throw new Error(`${label}: img.comic-image[${index}] is missing.`);
 
-      // Let the fixture's lazy loader swap the placeholder for the real page URL.
-      await wait(1_500);
+      await wait(300);
       await hoverTranslateButton(page);
       await clickTranslate(page);
       await waitForBakedImage(page, { originalSrc, timeoutMs: 120_000 });

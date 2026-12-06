@@ -4,7 +4,7 @@
  * Usage:
  *   npm run e2e                 # core suite (smoke + Google Translate flow + settings matrix)
  *   npm run e2e:all             # core + extended (live reader sites stay opt-in)
- *   npm run e2e -- --suite=sites
+ *   npm run e2e -- --suite=extended
  *   npm run e2e -- --only=gg-translate
  *   npm run e2e -- --list
  *   npm run e2e -- --no-build   # never rebuild dist/, even if it looks stale
@@ -42,6 +42,10 @@ function newestMtime(target) {
     const child = path.join(target, entry.name);
     if (entry.isDirectory()) {
       if (['node_modules', 'dist', '.git'].includes(entry.name)) continue;
+      // Generated test output and downloaded model weights live under src/ but are not build
+      // inputs; counting them made every run after a visual test rebuild dist/.
+      const relative = path.relative(REPO_ROOT, child).split(path.sep).join('/');
+      if (relative === 'src/test/result' || relative === 'src/test/models') continue;
       newest = Math.max(newest, newestMtime(child));
     } else {
       newest = Math.max(newest, fs.statSync(child, { throwIfNoEntry: false })?.mtimeMs ?? 0);

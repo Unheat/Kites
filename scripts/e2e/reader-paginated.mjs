@@ -88,6 +88,17 @@ runE2E('reader-paginated', async () => {
     if (!reapplied.startsWith('blob:')) {
       throw new Error(`Eye toggle did not restore the blob src: ${reapplied}`);
     }
+
+    // The Edit button opens the Studio tab with this job selected; a visible button alone does
+    // not prove the handoff works.
+    console.log('[reader-paginated] Opening Studio from the Edit button...');
+    const studioTarget = browser.waitForTarget(
+      (target) => target.type() === 'page' && /index\.html\?jobId=\d+/.test(target.url()),
+      { timeout: 20_000 }
+    );
+    await page.click('[data-kites-edit-btn="true"]');
+    const opened = await studioTarget;
+    console.log(`[reader-paginated] Studio opened: ${opened.url()}`);
   } finally {
     await wait(500);
     await browser.close();

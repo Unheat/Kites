@@ -118,17 +118,9 @@ Full rationale and affected modules: **[`docs/development/workarounds.md`](docs/
 *   Naming them creates copyright/DMCA/IP risk when studying public extensions.
 *   Use neutral descriptors: "commercial web extension donor pattern", "standard web reader layout reference", "established scanlation lettering workflows".
 
-## 12. Community Standards & Templates (CodePath Standard)
+## 12. Community Standards & Templates
 
-*   **No AI Slop**: no emoji walls, filler, patronizing disclaimers or robotic checklists.
-*   **Concise HTML comments** (`<!-- ... -->`) as template placeholders rather than prose.
-*   **Issue templates**:
-    - Bug: `Describe the Bug`, `To Reproduce`, `Expected Behavior`, `Environment`, `Relevant Files / Modules`, `Acceptance Criteria`.
-    - Feature: `What Should This Feature Do?`, `Why Is It Needed?`, `Relevant Files / Modules`, `Acceptance Criteria`.
-    - Docs: `What Needs Documenting?`, `Current State`, `Relevant Files`, `Acceptance Criteria`.
-*   **PR template** `.github/PULL_REQUEST_TEMPLATE.md`: `## Summary`, `## Issue` (`Closes #`), `## Changes`, `## Testing` (runnable commands: `npm test`, `npm run build`, `npm run lint`, `npm run worker:test`), `## Screenshots / Demo`, `## Notes for Reviewers`.
-*   **`CONTRIBUTING.md`** links `[.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)` and lists the verification gate.
-*   **Security policy**: tabular supported versions, private vulnerability reporting, no decoration.
+Use the repository templates as the single source of truth: [`.github/pull_request_template.md`](.github/pull_request_template.md) and [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Do not copy their sections into this file; edit the template instead.
 
 ## 13. Memory Write-Back (task completion only)
 

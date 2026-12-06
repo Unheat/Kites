@@ -43,7 +43,16 @@ function ensureFixture() {
   lines.forEach((line, index) => drawing.fillText(line, 60, 180 + index * 160));
   writeFileSync(FIXTURE_PATH, canvas.toBuffer('image/png'));
 }
-const exe = join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
+// Prefer Playwright's own resolution; the pinned cache revision below only exists on this host.
+const exe = (() => {
+  try {
+    const executable = chromium.executablePath();
+    if (existsSync(executable)) return executable;
+  } catch {
+    // Fall through to the pinned cache path below.
+  }
+  return join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
+})();
 const ext = join(process.cwd(), 'dist');
 const profile = join(homedir(), '.kites-webllm-profile');
 ensureFixture();

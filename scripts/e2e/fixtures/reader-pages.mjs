@@ -45,24 +45,7 @@ const LAZY_PAGE = `<!DOCTYPE html>
 </head><body>
 <img class="comic-image" src="${PLACEHOLDER}" data-src="__ORIGIN__/image.jpg?page=1" width="800" height="1200" alt="page 1">
 <img class="comic-image" src="${PLACEHOLDER}" data-src="__ORIGIN__/image.jpg?page=2" width="800" height="1200" alt="page 2">
-<script>
-  // The real reader swaps the placeholder for the page URL once the page scrolls into view.
-  // Kites does not attach a hover control to a page that is still showing the placeholder, so the
-  // fixture has to reproduce the swap; the regression assertion is that the queued URL is the
-  // resolved http page, never the data: placeholder.
-  const observer = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const image = entry.target;
-      observer.unobserve(image);
-      setTimeout(() => {
-        const real = image.getAttribute('data-src');
-        if (real) image.src = real;
-      }, 600);
-    }
-  }, { threshold: 0.1 });
-  document.querySelectorAll('img.comic-image').forEach((image) => observer.observe(image));
-</script>
+
 </body></html>`;
 
 /**

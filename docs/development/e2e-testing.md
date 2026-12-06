@@ -32,8 +32,9 @@ The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.
    manifest entry whose script is gone.
 2. **Import the shared harness.** `scripts/e2e/harness.mjs` owns Chromium arguments, console
    capture, service-worker readiness, popup-state seeding, overlay waits, real-pointer hover,
-   baked-image polling and engine assertions. Do not re-implement those in a test; the old copies
-   drifted and one of them hovered with a synthetic `mouseover` that the content script ignores.
+   baked-image polling and engine assertions. Every new browser test must use it; the four legacy
+   members (`smoke-load`, `colorize`, `stall-recovery`, `bake-visual`) still own their launchers and
+   should move onto the harness when they are next touched. Do not add another launcher.
 3. **Drive the user path.** Tag the image, scroll it into view, move the real pointer onto it, wait
    for `#kites-translate-btn` to be visible, then click. A synthetic event or an off-screen image
    proves nothing about the product.
@@ -82,6 +83,8 @@ The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.
 ## CI and pre-push
 
 CI runs `npm run e2e:check` (fast, no browser). GitHub-hosted runners cannot load an unpacked
-extension in a real window or provide WebGPU, so no browser suite runs there. The local pre-push
-hook runs `npm test`, `npm run e2e:check`, and the core `npm run e2e` suite; set `KITES_SKIP_E2E=1`
-for a deliberate hotfix push.
+extension in a real window or provide WebGPU, so no browser suite runs there.
+
+The gate is tracked at [`.githooks/pre-push`](../../.githooks/pre-push) and runs `npm test`,
+`npm run e2e:check`, and the core `npm run e2e` suite. Enable it once per clone with
+`npm run hooks:install` (sets `core.hooksPath`); set `KITES_SKIP_E2E=1` for a deliberate hotfix push.

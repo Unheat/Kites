@@ -1,3 +1,4 @@
+// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
 /**
  * Real-Chrome bubble probe: loads the built extension in Puppeteer Chrome, boots the
  * offscreen document, and drives STUDIO_OCR on a full page so the YOLO bubble stage

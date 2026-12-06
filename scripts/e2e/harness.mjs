@@ -20,6 +20,12 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 /** Unpacked extension directory produced by `npm run build`. */
 export const DIST_PATH = path.join(REPO_ROOT, 'dist');
 
+/**
+ * Persistent profile holding downloaded model weights (WebLLM, PaddleOCR, bubble YOLO). Tests that
+ * need those caches share it; `releaseProfileLock` and `resetKitesDatabase` keep runs independent.
+ */
+export const MODEL_PROFILE_DIR = path.join(REPO_ROOT, 'test', 'model', '.chrome-profile');
+
 /** Chrome refuses to load an extension headless, so every e2e launch uses a real window. */
 export const HEADLESS = false;
 

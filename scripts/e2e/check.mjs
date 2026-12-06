@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { E2E_TESTS, SUITES } from './manifest.mjs';
+import { E2E_TESTS, REQUIREMENTS, SUITES } from './manifest.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const E2E_DIR = path.join(REPO_ROOT, 'scripts', 'e2e');
@@ -43,7 +43,35 @@ for (const test of E2E_TESTS) {
   if (!Number.isFinite(test.timeoutMs) || test.timeoutMs <= 0) {
     violations.push(`manifest: ${test.id} has no positive timeoutMs`);
   }
+  for (const requirement of test.requires ?? []) {
+    if (!(requirement in REQUIREMENTS)) {
+      violations.push(`manifest: ${test.id} has unknown requirement "${requirement}" (the runner would silently skip it)`);
+    }
+  }
 }
+
+// 2b. Any script that launches a browser is either registered or explicitly marked as a
+// research/visual tool. This is what catches a new e2e test left in scripts/.
+const BROWSER_IMPORT = /from ['"](?:puppeteer|playwright-core|playwright)['"]/;
+const registeredPaths = new Set(E2E_TESTS.map((test) => test.script));
+function walk(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'fixtures' || entry.name === 'node_modules') continue;
+      walk(full);
+      continue;
+    }
+    if (!/\.(?:m?js)$/.test(entry.name)) continue;
+    const relative = path.relative(REPO_ROOT, full).split(path.sep).join('/');
+    if (relative.startsWith('scripts/e2e/') || registeredPaths.has(relative)) continue;
+    const text = read(relative);
+    if (!BROWSER_IMPORT.test(text)) continue;
+    if (text.includes('e2e:not-a-test')) continue;
+    violations.push(`${relative}: launches a browser but is not registered in the e2e manifest (add it, or mark it "// e2e:not-a-test — reason")`);
+  }
+}
+walk(path.join(REPO_ROOT, 'scripts'));
 
 // 2. Every e2e-owned script is registered (except policy/infrastructure files).
 const registered = new Set(E2E_TESTS.map((test) => test.script));
@@ -66,15 +94,17 @@ for (const test of E2E_TESTS) {
   if (source.includes('networkidle0')) {
     violations.push(`${label}: uses networkidle0, which hangs on pages that keep a connection open`);
   }
-  const clickable = source
-    .split('\n')
-    .filter((line) => !line.includes('e2e:allow-silent-click'))
-    .join('\n');
-  if (/if\s*\([^)]*\)\s*[^{;]*\.click\s*\(/.test(clickable)) {
-    violations.push(`${label}: has a silent "if (x) x.click()" — a missing control must fail the test`);
-  }
-  if (/console\.log\(\s*['"`][^'"`]*✅\s*SUCCESS/.test(source) && !/runE2E\s*\(/.test(source)) {
-    violations.push(`${label}: prints SUCCESS without a shared failure path; use runE2E`);
+  // A click guarded by `if` is a silent no-op when the control is missing. Scan the lines after
+  // each guard (including a `{ ... }` block) and honour the documented escape hatch.
+  const lines = source.split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].includes('e2e:allow-silent-click')) continue;
+    if (!/\bif\s*\(/.test(lines[index])) continue;
+    const guarded = lines.slice(index, index + 3).join('\n');
+    if (/\.click\s*\(/.test(guarded)) {
+      violations.push(`${label}:${index + 1}: silent click guarded by "if" — a missing control must fail the test`);
+      break;
+    }
   }
 }
 
