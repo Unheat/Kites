@@ -27,6 +27,26 @@ export type QueueAdmission =
   | { status: 'duplicate' }
   | { status: 'rejected'; reason: string };
 
+/** Response body returned to `TRANSLATE_IMAGE` and `TRANSLATE_CAPTURED_IMAGE` senders. */
+export type TranslationAck =
+  | { status: 'queued' }
+  | { status: 'error'; error: string };
+
+/**
+ * Converts an admission result into the ack both image message handlers return.
+ *
+ * The original bug was a blind `{status:'queued'}` for every request, including a rejected
+ * one, which left the caller showing a spinner forever. Keep the mapping in one tested place.
+ *
+ * @param admission - Result returned by `queueTranslation` or `queueCapturedTranslation`.
+ * @returns `queued` for an admitted or already-running URL, `error` for a capacity rejection.
+ */
+export function toTranslationAck(admission: QueueAdmission): TranslationAck {
+  return admission.status === 'rejected'
+    ? { status: 'error', error: admission.reason }
+    : { status: 'queued' };
+}
+
 /** Inputs for one admission decision. */
 export interface QueueAdmissionInput {
   /** Whether an in-flight job already owns this URL. */

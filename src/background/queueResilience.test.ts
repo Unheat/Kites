@@ -68,7 +68,10 @@ const offscreenState = vi.hoisted(() => {
       onInstalled: stubListener,
       sendMessage: vi.fn((message: any, callback?: (response: any) => void) => {
         const isPing = message?.type === 'OFFSCREEN_PING';
-        if (!isPing) state.jobMessageCount += 1;
+        // JOB_STATUS_CHANGED is a runtime broadcast to extension pages, not a dispatch to the
+        // offscreen pipeline; counting it would corrupt the crash-recovery retry bookkeeping.
+        const isStatusBroadcast = message?.type === 'JOB_STATUS_CHANGED';
+        if (!isPing && !isStatusBroadcast) state.jobMessageCount += 1;
         const behavior = isPing ? state.pingBehavior : state.sendMessageBehavior;
         const respond = (response: any): void => {
           if (!callback) return;

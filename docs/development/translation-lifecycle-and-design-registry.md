@@ -84,8 +84,12 @@ Two different revisions cover two different kinds of write; do not collapse them
   `ProjectDetailsPane` re-read on it. Page *status* updates are intentionally not part of this
   contract.
 * **`refreshToken` (a page's preview and terminal status).** Studio bumps it after a save, after a
-  retranslate, and when a background job reports `IMAGE_TRANSLATED` / `TRANSLATION_ERROR`. Those
-  writes are not library writes, so without the token the rail would keep its cached thumbnail.
+  retranslate, and when a job reaches a terminal state on the runtime channel: `JOB_COMPLETED` /
+  `JOB_ERROR` from the offscreen pipeline, and `JOB_STATUS_CHANGED` from the background's own
+  terminal writes (restart reset, stale reclamation, failed pipeline response). Those writes are not
+  library writes, so without the token the rail would keep its cached thumbnail. The tab-scoped
+  `IMAGE_TRANSLATED` / `TRANSLATION_ERROR` messages never reach the editor page; do not listen for
+  them there.
 * `invalidateJobThumbnail(jobId)` must run **before** the token bump that is expected to show the
   new preview. The cache entry is dropped immediately; `URL.revokeObjectURL` is deferred by 2s so a
   mounted rail tile or card can swap its `<img>` first.
@@ -130,6 +134,9 @@ the editor surface. Treat that as a follow-up, not a regression of this contract
 * `formatCropTranslationError` maps raw failures to: queue full (wait, then retry), extension
   unreachable (reload the page), or generic failure with a retry hint. Raw text stays in
   `console.error`; it is never rendered in the crop overlay.
+* The content script owns display copy. Background notifications carry the raw `error` text and the
+  overlay formats it once; formatting at both ends would turn the specific copy back into the
+  generic fallback.
 * The "move the crop fully into view" validation message is set directly and is already actionable.
 * The dashboard reports export failures with an inline `role="alert"` banner. Do not reintroduce
   `alert()`; it blocks the page and bypasses the app's error styling.

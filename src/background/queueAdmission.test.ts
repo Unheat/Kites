@@ -6,6 +6,7 @@ import {
   classifyQueueAdmission,
   resolveQueueCapacity,
   runBatchQueue,
+  toTranslationAck,
 } from './queueAdmission';
 
 describe('classifyQueueAdmission', () => {
@@ -97,5 +98,19 @@ describe('runBatchQueue', () => {
 
     expect(outcome.queuedUrls).toEqual(['later.png']);
     expect(outcome.rejected).toEqual([{ url: 'broken.png', error: 'database unavailable' }]);
+  });
+});
+
+describe('toTranslationAck', () => {
+  it('acks queued and duplicate admissions as queued', () => {
+    expect(toTranslationAck({ status: 'queued' })).toEqual({ status: 'queued' });
+    expect(toTranslationAck({ status: 'duplicate' })).toEqual({ status: 'queued' });
+  });
+
+  it('turns a capacity rejection into an error ack carrying the background reason', () => {
+    expect(toTranslationAck({ status: 'rejected', reason: QUEUE_FULL_REASON })).toEqual({
+      status: 'error',
+      error: QUEUE_FULL_REASON,
+    });
   });
 });

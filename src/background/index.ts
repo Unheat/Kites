@@ -20,10 +20,10 @@ import {
   classifyQueueAdmission,
   resolveQueueCapacity,
   runBatchQueue,
+  toTranslationAck,
   type QueueAdmission,
 } from './queueAdmission';
 import { buildRefererRule } from './dnrRefererRule';
-import { formatCropTranslationError } from '../shared/translationErrors';
 
 registerReadingCommands();
 
@@ -446,11 +446,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         console.log('[Background] Received TRANSLATE_IMAGE from content script. URL:', srcUrl);
         queueTranslation(srcUrl, _sender.tab?.id)
-          .then((admission) => sendResponse(
-            admission.status === 'rejected'
-              ? { status: 'error', error: admission.reason }
-              : { status: 'queued' }
-          ))
+          .then((admission) => sendResponse(toTranslationAck(admission)))
           .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
       }).catch((err) => {
         sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -725,6 +721,7 @@ export async function resetOrphanedInFlightJobs(): Promise<void> {
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the extension restarted.');
+      broadcastJobStatus(job.id!, 'error');
     }
   } catch (err) {
     console.error('[Background] Failed to reset orphaned in-flight jobs:', err);
@@ -1166,7 +1163,7 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
     const requestId = job.srcUrl.replace('kites-capture:', '');
     chrome.tabs.sendMessage(job.tabId, {
       type: 'CAPTURE_TRANSLATION_ERROR',
-      payload: { requestId, error: formatCropTranslationError(error) },
+      payload: { requestId, error },
     }).catch(() => {});
     return;
   }
@@ -1174,6 +1171,31 @@ function notifyTabJobFailed(job: TranslationJob, error: string): void {
     type: 'TRANSLATION_ERROR',
     payload: { originalUrl: job.srcUrl, error },
   }).catch(() => {});
+}
+
+/**
+ * Announces a job's terminal status to every extension page.
+ *
+ * `chrome.tabs.sendMessage` only reaches content scripts in one tab, so it cannot keep an open
+ * Studio tab (an extension page) in sync with a job that finished elsewhere. Studio listens on
+ * the runtime channel to drop the cached thumbnail and repaint the rail's status icon; the
+ * offscreen pipeline announces its completions on the same channel as `JOB_COMPLETED`/
+ * `JOB_ERROR`, while the background owns the writes it makes itself (restart reset, stale-slot
+ * reclamation, and a failed pipeline response).
+ *
+ * @param jobId - Translation job whose status changed.
+ * @param status - New terminal status.
+ * @returns Nothing.
+ */
+function broadcastJobStatus(jobId: number, status: 'completed' | 'error'): void {
+  try {
+    chrome.runtime.sendMessage({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId, status },
+    }).catch(() => {});
+  } catch {
+    // Extension contexts may be gone during teardown; the database already has the status.
+  }
 }
 
 /**
@@ -1206,6 +1228,7 @@ export async function reclaimStaleJobs(): Promise<void> {
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the processing context was lost.');
+      broadcastJobStatus(job.id!, 'error');
     }
   } catch (err) {
     // Never let queue maintenance block actual work.
@@ -1464,6 +1487,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     
     if (offscreenResponse?.status === 'success' && offscreenResponse?.bakedBase64) {
       await db.translationJobs.update(jobId, { status: 'completed' });
+      broadcastJobStatus(jobId, 'completed');
       if (tabId) {
         if (srcUrl.startsWith('kites-capture:')) {
           const requestId = srcUrl.replace('kites-capture:', '');
@@ -1514,6 +1538,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
 
     console.error(`[Background] Failed to process image for job ${jobId}:`, error);
     await db.translationJobs.update(jobId, { status: 'error' });
+    broadcastJobStatus(jobId, 'error');
 
     // Notify tab immediately so the user interface spinner unfreezes without delay
     if (tabId) {
@@ -1523,7 +1548,7 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
           type: 'CAPTURE_TRANSLATION_ERROR',
           payload: {
             requestId,
-            error: formatCropTranslationError(errorStr)
+            error: errorStr
           }
         }).catch(() => {});
       } else {
