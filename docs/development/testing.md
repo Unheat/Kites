@@ -72,7 +72,7 @@ The registry, suites, shared harness and the convention every browser test must 
 
 ```bash
 npm run e2e          # core: smoke load + Google Translate flow + settings matrix (no credentials)
-npm run e2e:all      # core + WebLLM, colorization, stall recovery, bake visual
+npm run e2e:all      # core + WebLLM, colorization, stall recovery, bake visual, reader fixtures
 npm run e2e:list     # registry, including tests that would be skipped and why
 npm run e2e:check    # enforce the convention (also runs in CI and pre-push)
 ```
@@ -176,7 +176,7 @@ node scripts/e2eChromeBakeVisualTest.mjs
 
 The Node runner uses native inference/canvas, manually builds neural evidence, directly registers a reference font, and hardcodes translated text. It can reveal layout regressions but does not cover Chrome CSS parsing, popup hydration, Studio edits, or addressed extension messaging.
 
-The bubble probe drives Studio OCR. Its saved patch is an inpaint/background response, not proof of rendered translated text. The bake harness seeds local YOLO model bytes and directly calls an exposed orchestrator in an extension page. It prints blocks and writes `src/test/result/e2e_chrome_baked_wildwords.png`; it currently has no image-diff assertions and does not exercise the complete content-script or Studio interaction path. Temporary browser profiles do not share IndexedDB across separate launches.
+The bubble probe drives Studio OCR. Its saved patch is an inpaint/background response, not proof of rendered translated text. The bake harness caches the YOLO weights in the extension Cache API, asserts neural detections, and directly calls an exposed orchestrator in an extension page. It prints blocks and writes `src/test/result/e2e_chrome_baked_wildwords.png`; it currently has no image-diff assertions and does not exercise the complete content-script or Studio interaction path. Temporary browser profiles do not share IndexedDB across separate launches.
 
 Before claiming equivalence:
 

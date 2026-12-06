@@ -53,7 +53,7 @@ for (const test of E2E_TESTS) {
   }
 }
 
-// 2b. Any script that launches a browser is either registered or explicitly marked as a
+// 2. Any script that launches a browser is either registered or explicitly marked as a
 // research/visual tool. This is what catches a new e2e test left in scripts/.
 const BROWSER_IMPORT = /from ['"](?:puppeteer|playwright-core|playwright)['"]/;
 const registeredPaths = new Set(E2E_TESTS.map((test) => test.script));
@@ -61,7 +61,7 @@ function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === 'fixtures' || entry.name === 'node_modules') continue;
+      if (entry.name === 'node_modules') continue;
       walk(full);
       continue;
     }
@@ -76,7 +76,7 @@ function walk(dir) {
 }
 walk(path.join(REPO_ROOT, 'scripts'));
 
-// 2. Every e2e-owned script is registered (except policy/infrastructure files and fixtures).
+// 3. Every e2e-owned script is registered (except policy/infrastructure files and fixtures).
 const registered = new Set(E2E_TESTS.map((test) => test.script));
 function walkE2E(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -92,7 +92,7 @@ function walkE2E(dir) {
 }
 walkE2E(E2E_DIR);
 
-// 3–5. Per-script rules.
+// 4–6. Per-script rules.
 for (const test of E2E_TESTS) {
   const absolute = path.join(REPO_ROOT, test.script);
   if (!fs.existsSync(absolute)) continue;

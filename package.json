@@ -44,7 +44,8 @@
     "gate:translation": "node scripts/translation-gate.mjs",
     "test:e2e:reader-paginated": "node scripts/e2e/run.mjs --only=reader-paginated",
     "test:e2e:reader-lazy": "node scripts/e2e/run.mjs --only=reader-lazy",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "node scripts/install-git-hooks.mjs",
+    "prepare": "node scripts/install-git-hooks.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.117",

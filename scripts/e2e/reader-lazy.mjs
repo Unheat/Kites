@@ -91,8 +91,10 @@ runE2E('reader-lazy', async () => {
     if (queued.some((url) => url.startsWith('data:'))) {
       throw new Error('A data: placeholder URL was queued instead of the real page URL.');
     }
-    if (!queued.some((url) => url.includes('/image.jpg?page=1'))) {
-      throw new Error('The first page URL was never queued; the lazy resolver did not read data-src.');
+    for (let pageNumber = 1; pageNumber <= PAGE_COUNT; pageNumber += 1) {
+      if (!queued.some((url) => url.includes(`/image.jpg?page=${pageNumber}`))) {
+        throw new Error(`Page ${pageNumber} was never queued; the lazy resolver missed a data-src URL.`);
+      }
     }
 
     const states = await page.evaluate(() =>

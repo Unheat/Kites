@@ -2,6 +2,7 @@ import puppeteer from 'puppeteer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureBubbleModel, MODEL_PROFILE_DIR, releaseProfileLock } from './e2e/harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '..', 'dist');
@@ -10,7 +11,9 @@ const imagePath = path.resolve(__dirname, '..', 'src/test/test-img/image6.jpg');
 const imageBuffer = fs.readFileSync(imagePath);
 const imageBlob = new Blob([imageBuffer], { type: 'image/jpeg' });
 
+releaseProfileLock(MODEL_PROFILE_DIR);
 const browser = await puppeteer.launch({
+  userDataDir: MODEL_PROFILE_DIR,
   headless: false,
   args: [
     `--disable-extensions-except=${distDir}`,
@@ -40,7 +43,11 @@ try {
   }
 
   const page = await browser.newPage();
-  page.on('console', (msg) => console.log('[Chrome Console]', msg.text()));
+  const pageLogs = [];
+  page.on('console', (msg) => {
+    pageLogs.push(msg.text());
+    console.log('[Chrome Console]', msg.text());
+  });
   await page.goto(`chrome-extension://${extensionId}/src/offscreen/offscreen.html`, { waitUntil: 'load' });
   await new Promise((r) => setTimeout(r, 2000));
 
@@ -66,24 +73,9 @@ try {
   console.log('[E2E] Storage configured with user settings.');
   await new Promise((r) => setTimeout(r, 1000));
 
-  // Pre-seed YOLO bubble model into browser CacheStorage so neural bubble detection runs
-  const modelPath = path.resolve(__dirname, '..', 'models/manga109_yolo11n_seg_1024.onnx');
-  if (fs.existsSync(modelPath)) {
-    console.log('[E2E] Seeding YOLO bubble model into Chrome CacheStorage...');
-    const modelBytes = fs.readFileSync(modelPath);
-    const modelBase64 = modelBytes.toString('base64');
-    await page.evaluate(async (mB64) => {
-      const url = 'https://huggingface.co/mednasserallah/manga109-segmentation-bubble-onnx/resolve/main/manga109_segmentation_bubble_1024.onnx';
-      const cache = await caches.open('kites-bubble-models-v1');
-      const byteChars = atob(mB64);
-      const byteNumbers = new Array(byteChars.length);
-      for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
-      const byteArray = new Uint8Array(byteNumbers);
-      const response = new Response(byteArray, { headers: { 'Content-Type': 'application/octet-stream' } });
-      await cache.put(url, response);
-      console.log('[E2E] Seeded YOLO model into kites-bubble-models-v1 CacheStorage.');
-    }, modelBase64);
-  }
+  // The neural combo is only meaningful with weights cached; this fails loudly instead of
+  // logging "Skipping neural detection" and passing.
+  await ensureBubbleModel(page);
 
   // Insert test job into IndexedDB and trigger PROCESS_JOB
   console.log('[E2E] Inserting translation job into IndexedDB...');
@@ -180,6 +172,9 @@ try {
   }
   if (!blocks.some((block) => typeof block.translatedText === 'string' && block.translatedText.trim())) {
     throw new Error('Every baked text block has an empty translatedText; translation did not run.');
+  }
+  if (!pageLogs.some((line) => /\[NeuralBubbleDetector\] Detected \d+ bubbles/.test(line))) {
+    throw new Error('The bake configured bubbleMode=neural but the detector never reported detections.');
   }
 
   await browser.close();

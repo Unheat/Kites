@@ -433,6 +433,46 @@ export async function resetExtensionDatabase(browser, extensionId) {
   }
 }
 
+/** Registry URL of the neural speech-bubble detector. */
+export const BUBBLE_MODEL_URL =
+  'https://huggingface.co/mednasserallah/manga109-segmentation-bubble-onnx/resolve/main/manga109_segmentation_bubble_1024.onnx';
+
+/** Cache API bucket the extension reads bubble weights from. */
+export const BUBBLE_CACHE = 'kites-bubble-models-v1';
+
+/**
+ * Caches the bubble detector weights in the extension origin.
+ *
+ * `NeuralBubbleDetector` never downloads on its own: without this it logs "Model not cached on
+ * disk. Skipping neural detection." The weights persist in the cached profile, so only the first
+ * run needs the network. Must run on an extension-origin page (popup or offscreen).
+ *
+ * @param extensionPage Page on the extension origin.
+ */
+export async function ensureBubbleModel(extensionPage) {
+  const cached = await extensionPage.evaluate(
+    async ({ url, cacheName }) => Boolean(await (await caches.open(cacheName)).match(url)),
+    { url: BUBBLE_MODEL_URL, cacheName: BUBBLE_CACHE }
+  );
+  if (cached) return;
+
+  console.log('[e2e] Caching the neural bubble model (first run only)...');
+  const result = await extensionPage.evaluate(
+    async ({ url, cacheName }) => {
+      const response = await fetch(url);
+      if (!response.ok) return `HTTP ${response.status}`;
+      const buffer = await response.arrayBuffer();
+      await (await caches.open(cacheName)).put(url, new Response(buffer));
+      return `ok:${buffer.byteLength}`;
+    },
+    { url: BUBBLE_MODEL_URL, cacheName: BUBBLE_CACHE }
+  );
+  if (!result.startsWith('ok:')) {
+    throw new Error(`Could not cache the bubble model (${result}); the neural combo needs one successful download.`);
+  }
+  console.log(`[e2e] Bubble model cached (${result.slice(3)} bytes).`);
+}
+
 /**
  * Serve one local image over http so the content script (http/https only) attaches normally.
  *

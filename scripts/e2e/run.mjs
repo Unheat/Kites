@@ -119,12 +119,16 @@ function runTest(test) {
       stdio: 'inherit',
       env: { ...process.env, KITES_E2E: test.id },
     });
+    let killTimer;
     const timer = setTimeout(() => {
       console.error(`[e2e] ${test.id} exceeded ${Math.round(test.timeoutMs / 1000)}s — terminating.`);
       child.kill('SIGTERM');
+      // A browser that ignores SIGTERM would leave its profile locked for the next run.
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
     }, test.timeoutMs);
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
       resolve({ test, code: signal ? 1 : code ?? 1, seconds, signal });
     });

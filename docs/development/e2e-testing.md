@@ -62,8 +62,9 @@ uses the network.
    first use and are not shipped in the repository. Call `releaseProfileLock()` first and
    `resetExtensionDatabase()` before seeding. Throwaway profiles remain fine for flows that need
    neither weights nor a clean extension database.
-9. **No credentials, no live third-party sites.** Cloudflare-pool and custom-API tiers need keys the
-   repository does not have, so they stay out. Reader regressions run against the local fixtures in
+9. **No credentials, no live reader sites.** Cloudflare-pool and custom-API tiers need keys the
+   repository does not have, so they stay out. The Google Translate flow necessarily calls Google's
+   API; reader regressions run against the local fixtures in
    `scripts/e2e/fixtures/`; never point a gating test at a live reader, which can answer with a bot
    challenge instead of the page under test.
 10. **Budget the timeout.** Set `timeoutMs` on the manifest entry and keep in-script timeouts below
@@ -92,5 +93,6 @@ CI runs `npm run e2e:check` (fast, no browser). GitHub-hosted runners cannot loa
 extension in a real window or provide WebGPU, so no browser suite runs there.
 
 The gate is tracked at [`.githooks/pre-push`](../../.githooks/pre-push) and runs `npm test`,
-`npm run e2e:check`, and the core `npm run e2e` suite. Enable it once per clone with
-`npm run hooks:install` (sets `core.hooksPath`); set `KITES_SKIP_E2E=1` for a deliberate hotfix push.
+`npm run e2e:check`, and the core `npm run e2e` suite. `npm install` activates it automatically
+through the `prepare` script (which sets `core.hooksPath`); run `npm run hooks:install` to re-enable
+it manually. Set `KITES_SKIP_E2E=1` for a deliberate hotfix push.
