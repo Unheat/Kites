@@ -79,9 +79,10 @@ queue is full, or a translation queued after Auto is disabled.
 Two different revisions cover two different kinds of write; do not collapse them:
 
 * **`libraryRevision` (project records + page membership).** `notifyProjectLibraryChanged()` is
-  called by the project store, delete/upload paths, and add-from-library after their transaction
-  commits. `PageRail`, `ProjectsDashboard`, `ProjectCard`, and `ProjectDetailsPane` re-read on it.
-  Page *status* updates are intentionally not part of this contract.
+  bumped by the project store and by the upload/delete transaction paths (`src/shared/studioUpload.ts`,
+  `src/db.ts`), after the write commits. `PageRail`, `ProjectsDashboard`, `ProjectCard`, and
+  `ProjectDetailsPane` re-read on it. Page *status* updates are intentionally not part of this
+  contract.
 * **`refreshToken` (a page's preview and terminal status).** Studio bumps it after a save, after a
   retranslate, and when a background job reports `IMAGE_TRANSLATED` / `TRANSLATION_ERROR`. Those
   writes are not library writes, so without the token the rail would keep its cached thumbnail.
