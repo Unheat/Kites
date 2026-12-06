@@ -291,7 +291,9 @@ async function main() {
     const imageSrc = await page.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
       const validImg = imgs.find((img) => img.getBoundingClientRect().width > 150);
-      return validImg ? validImg.src : null;
+      if (!validImg) return null;
+      validImg.dataset.kitesE2eTarget = 'true';
+      return validImg.src;
     });
 
     if (!imageSrc) {
@@ -326,11 +328,13 @@ async function main() {
     let resultSrc = null;
     while (Date.now() < deadline) {
       resultSrc = await page.evaluate((targetSrc) => {
-        const imgs = Array.from(document.querySelectorAll('img'));
-        const img = imgs.find((i) => i.src === targetSrc || i.src.startsWith('data:image') || i.src.startsWith('blob:'));
+        const img = document.querySelector('[data-kites-e2e-target="true"]');
         // The SPA replacement strategy stores the baked PNG as a same-origin blob URL
         // (srcset cleared) rather than a data: URL, so accept both forms.
-        const isBaked = img && (img.src.startsWith('data:image/png;base64') || img.src.startsWith('blob:'));
+        const isBaked =
+          img &&
+          img.src !== targetSrc &&
+          (img.src.startsWith('data:image/png;base64') || img.src.startsWith('blob:'));
         return isBaked ? img.src.slice(0, 60) + '...' : null;
       }, imageSrc);
       if (resultSrc) break;
@@ -338,16 +342,20 @@ async function main() {
     }
 
     if (resultSrc) {
-      const engineMarker =
+      const jobMarker =
         ACTIVE_ENGINE_ID === 'gg-translate'
           ? /\[GoogleTranslateEngine\] Translating \d+ text blocks/
-          : new RegExp(
-              `Successfully initialized model: ${ACTIVE_ENGINE_ID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
-            );
-      if (!consoleBuffer.some((line) => engineMarker.test(line))) {
+          : /\[BaseLlmTranslationEngine\] Translating/;
+      if (!consoleBuffer.some((line) => jobMarker.test(line))) {
         throw new Error(
-          `Translation rendered but ${ACTIVE_ENGINE_ID} never ran: no engine marker in the captured logs.`
+          `Translation rendered but ${ACTIVE_ENGINE_ID} never ran the job: no job-level engine marker in the logs.`
         );
+      }
+      if (
+        ACTIVE_ENGINE_ID !== 'gg-translate' &&
+        !consoleBuffer.some((line) => line.includes(`Successfully initialized model: ${ACTIVE_ENGINE_ID}`))
+      ) {
+        throw new Error(`The ${ACTIVE_ENGINE_ID} model was never initialized; the job may have fallen back.`);
       }
       console.log(`\n[E2E] SUCCESS. Translated image rendered: ${resultSrc}`);
       console.log('\n[E2E] ===== TIMING BREAKDOWN =====');
