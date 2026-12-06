@@ -156,4 +156,24 @@ describe('SettingsView', () => {
     });
     container.remove();
   });
+
+  it('shows the retention default as a plain value', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+
+    const weekly = Array.from(container.querySelectorAll('option')).find(
+      (option) => option.value === '1week'
+    );
+    expect(weekly?.textContent).toBe('1 week');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });
