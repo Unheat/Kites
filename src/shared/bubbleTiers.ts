@@ -11,7 +11,7 @@ export const BUBBLE_MODE_CATALOG: readonly {
   /** Whether selecting the mode requires a downloaded model. */
   isModel?: boolean;
 }[] = [
-  { id: 'off', name: 'Disabled', tooltip: 'Keeps text within its OCR region without bubble expansion.' },
+  { id: 'off', name: 'Off', tooltip: 'Tightly hugs source text lines without bubble expansion (Cotrans MST).' },
   { id: 'heuristic', name: 'Heuristic', tooltip: 'Expands into white bubble whitespace with tail severing. Fast (<1ms), zero download.' },
   { id: 'neural', name: 'YOLO (AI)', tooltip: 'Neural segmentation mask with morphological tail severing on AI contours (~11 MB).', isModel: true },
 ] as const;

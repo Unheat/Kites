@@ -248,7 +248,7 @@ describe('WebLLM download control', () => {
 
     const bubbleDropdown = bubbleButton?.closest('.relative');
     const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
-    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes(offName ?? 'Disabled'));
+    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes(offName ?? 'Off'));
     expect(offButton).toBeDefined();
 
     await act(async () => {
@@ -380,8 +380,8 @@ describe('WebLLM download control', () => {
 
     const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
     const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Layout and Bubble Fit"]');
-    expect(offName).toBe('Disabled');
-    expect(trigger?.textContent).toContain(offName ?? 'Disabled');
+    expect(offName).toBe('Off');
+    expect(trigger?.textContent).toContain(offName ?? 'Off');
 
     await act(async () => {
       root.unmount();

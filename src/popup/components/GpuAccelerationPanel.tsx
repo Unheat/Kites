@@ -38,7 +38,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
     ? `${activeEngine.name} • ${activeEngine.vramEstimate || '0 MB'}` 
     : 'Google Translate • 0 MB';
   const inpaintVramText = INPAINT_VRAM_MAP[state.activeInpaintId] || 'Inpaint Engine • ~50 MB';
-  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] || 'Disabled • 0 MB';
+  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] || 'Off • 0 MB';
 
   return (
     <div className="flex flex-col gap-1.5">
