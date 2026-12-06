@@ -697,6 +697,7 @@ function TranslateButton({
       <button
         id="kites-translate-btn"
         data-kites-translate-button="true"
+        data-kites-translate-failed={hasFailed ? 'true' : 'false'}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
