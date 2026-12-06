@@ -17,7 +17,7 @@ graph TD
     end
 
     subgraph Tier2["Tier 2: Interactive Browser Testing"]
-        PuppeteerE2E["Puppeteer Chrome E2E<br/>(npm run test:e2e)"]:::e2e
+        PuppeteerE2E["Browser E2E suite<br/>(npm run e2e)"]:::e2e
     end
 
     subgraph Tier3["Tier 3: Visual Model Verification"]
@@ -65,24 +65,28 @@ Use the supported `npm test` command. Bare `npx vitest run` also discovers archi
 
 ---
 
-## Tier 2: Interactive End-to-End Tests (`npm run test:e2e`)
+## Tier 2: Browser End-to-End Tests (`npm run e2e`)
 
-To verify real extension integration in a real Chromium browser instance:
+The registry, suites, shared harness and the convention every browser test must follow are in
+**[e2e-testing.md](e2e-testing.md)**. Do not add another standalone browser script; register it.
 
 ```bash
-# Ensure extension is built first
-npm run build
-
-# Run interactive Puppeteer browser test
-npm run test:e2e
+npm run e2e          # core: smoke load + Google Translate flow + settings matrix (no credentials)
+npm run e2e:all      # core + WebLLM, colorization, stall recovery, bake visual, reader fixtures
+npm run e2e:list     # registry, including tests that would be skipped and why
+npm run e2e:check    # enforce the convention (also runs in CI and pre-push)
 ```
 
-### What this test verifies:
-1. Launches a visible Chromium instance with `dist/` loaded as an unpacked extension.
-2. Visits a test page containing manga images.
-3. Simulates user hover and triggers the translation button.
-4. Verifies message passing between Content Script $\to$ Service Worker $\to$ Offscreen Runtime.
-5. Verifies the original `<img>` is successfully replaced with a translated Blob URL without SPA reversion.
+The core suite opens a visible Chromium with `dist/` loaded, waits for the content-script overlay,
+scrolls a real image into view, hovers it with a real pointer, clicks the translate control, and
+waits for the baked `blob:` image. It then asserts the selected engine ran the job
+(`[GoogleTranslateEngine] Translating N text blocks`, `[BaseLlmTranslationEngine] Translating`,
+plus the WebLLM model-init line), so an engine fallback cannot pass as success. The settings matrix
+repeats the flow for bubble `off`/`heuristic`/`neural` and two inpaint tiers.
+
+The runner rebuilds `dist/` when it is missing or older than `src/`. WebLLM runs use a persistent
+profile at `test/model/.chrome-profile`, where the model weights are cached after the first
+download; they are not shipped in the repository.
 
 ---
 
@@ -172,7 +176,7 @@ node scripts/e2eChromeBakeVisualTest.mjs
 
 The Node runner uses native inference/canvas, manually builds neural evidence, directly registers a reference font, and hardcodes translated text. It can reveal layout regressions but does not cover Chrome CSS parsing, popup hydration, Studio edits, or addressed extension messaging.
 
-The bubble probe drives Studio OCR. Its saved patch is an inpaint/background response, not proof of rendered translated text. The bake harness seeds local YOLO model bytes and directly calls an exposed orchestrator in an extension page. It prints blocks and writes `src/test/result/e2e_chrome_baked_wildwords.png`; it currently has no image-diff assertions and does not exercise the complete content-script or Studio interaction path. Temporary browser profiles do not share IndexedDB across separate launches.
+The bubble probe drives Studio OCR. Its saved patch is an inpaint/background response, not proof of rendered translated text. The bake harness caches the YOLO weights in the extension Cache API, asserts neural detections, and directly calls an exposed orchestrator in an extension page. It prints blocks and writes `src/test/result/e2e_chrome_baked_wildwords.png`; it currently has no image-diff assertions and does not exercise the complete content-script or Studio interaction path. Temporary browser profiles do not share IndexedDB across separate launches.
 
 Before claiming equivalence:
 

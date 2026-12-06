@@ -63,19 +63,19 @@ Pure-code reproductions of donor ML keep the same invariant; thresholds come fro
 
 ## 5. Documentation
 
-Rules live in **[`docs/doc_guide.md`](docs/doc_guide.md)** — read it before writing docs and run its session checklist before ending a session. Do not restate it here.
+Docs start at **[`docs/README.md`](docs/README.md)**; the rulebook is **[`docs/doc_guide.md`](docs/doc_guide.md)**. Read the guide before writing docs and run its session checklist. Do not restate either here — this file points, it does not duplicate.
 
 *   Engine/shared utilities are documented at symbol level (rigid TSDoc; `npm run docs:api`); frontend layers get a brief architecture page only.
-*   Verification gate includes docs: `npm run docs:check` (coverage ratchet + TSDoc shape) and `npm run docs:api` must generate with zero warnings — run both like `npm test`.
+*   Verification gate: `npm run docs:check` and `npm run docs:api` must pass like `npm test`.
 *   `fullplan.md` and similar: never summarize or shorten when updating; keep the plan accurate.
-*   Read `docs/development/` and `docs/dev-history/` before implementing, to avoid repeating past mistakes.
 
 ## 6. Testing Strategy
 
 *   **Backend Over Frontend**: UI components need visual checks, not unit tests, unless the logic is complex.
-*   **Mandatory Backend Tests**: architecture and orchestrators (`TranslationManager` waterfall, fallback chains, parsing) need comprehensive tests proving graceful failure without manual QA.
-*   **Translation changes need real-browser measurement**: touching the translation pipeline (or the OCR that feeds it) requires a recorded benchmark, not just green tests. Run `npm run gate:translation` before committing; the rule, the commands and the tolerance are in **[`docs/development/translation-gate.md`](docs/development/translation-gate.md)**, enforced by `.github/workflows/translation-gate.yml`.
-*   **Measured edges are recorded, not remembered**: before claiming a limitation is "known", check **[`docs/development/known-limitations.md`](docs/development/known-limitations.md)** — it holds the numbers (short-line failure rates, escalation coverage, detector rejections) and is updated when a measurement changes them.
+*   **Mandatory Backend Tests**: architecture and orchestrators (`TranslationManager` waterfall, fallback chains, parsing) need tests proving graceful failure without manual QA.
+*   **Browser e2e follows one convention**: registry, shared harness, real-pointer user path, engine-job assertions — **[`docs/development/e2e-testing.md`](docs/development/e2e-testing.md)**. `npm run e2e` is the core suite and runs before push.
+*   **Translation changes need real-browser measurement**: `npm run gate:translation` ([rule and tolerance](docs/development/translation-gate.md), enforced by `.github/workflows/translation-gate.yml`).
+*   **Measured edges are recorded, not remembered**: check [known-limitations.md](docs/development/known-limitations.md) before calling a limitation "known".
 
 ## 7. Skill Activation
 
@@ -103,11 +103,8 @@ Keep and migrate explanatory docstrings/comments when restructuring; delete them
 *   **Reuse** established workaround patterns when touching the same library/function.
 *   **Document new ones**: inline `# WORKAROUND: [upstream failure] -> [why this works]`, plus root cause and affected modules in `docs/development/workarounds.md` or the devlog.
 
-### Key Invariants (full rationale in `docs/development/workarounds.md`)
-*   **Vite 8 & CRXJS 2.7.1**: keep `build.rollupOptions` (not `rolldownOptions`), explicit `optimizeDeps.entries`, exclude native packages (`ppu-paddle-ocr`, `canvas`, `onnxruntime-node`), mode-aware minification. `docs/development/workarounds.md#1-vite-8--crxjs-271-build-configuration` · `vite.config.ts` · Devlog 013.
-*   **Runtime Messaging & WebGPU**: address offscreen RPCs explicitly (`target: 'background'`, `source`, `request: true`); serialize popup writes and normalize at the background boundary; probe WebGPU only offscreen with high performance. `#2-chrome-extension-runtime-messaging-popup-state-and-webgpu-invariants` · Devlog 015.
-*   **SPA Image Replacement**: clear `srcset` when setting `src`; convert base64 to same-origin blob URLs; reversion shields with `isSelfMutating` against SPA re-renders. `#3-spa--responsive-image-replacement-strategy-xianscan-reference-pattern` · `src/content/index.tsx` · Devlog 014.
-*   **Neural Inpainting**: inpaint localized patches snapped to 64px buckets; never full canvas or 512px squish; expand masks with ≥ 4px round stroke (`UNCLIP_RATIO = 1.8`). `#4-neural-inpainting-architecture-lama--xianscan-dynamic-patch-strategy` · `src/offscreen/engines/inpaint/LamaMangaInpaintEngine.ts` · Devlog 016.
+### Key Invariants
+Full rationale and affected modules: **[`docs/development/workarounds.md`](docs/development/workarounds.md)**. Read it before touching the Vite/CRXJS build config, runtime messaging, SPA image replacement, or neural inpainting. Do not copy those invariants into this file.
 
 ## 10. Cloudflare Worker Pre-Deploy Testing
 
@@ -121,17 +118,9 @@ Keep and migrate explanatory docstrings/comments when restructuring; delete them
 *   Naming them creates copyright/DMCA/IP risk when studying public extensions.
 *   Use neutral descriptors: "commercial web extension donor pattern", "standard web reader layout reference", "established scanlation lettering workflows".
 
-## 12. Community Standards & Templates (CodePath Standard)
+## 12. Community Standards & Templates
 
-*   **No AI Slop**: no emoji walls, filler, patronizing disclaimers or robotic checklists.
-*   **Concise HTML comments** (`<!-- ... -->`) as template placeholders rather than prose.
-*   **Issue templates**:
-    - Bug: `Describe the Bug`, `To Reproduce`, `Expected Behavior`, `Environment`, `Relevant Files / Modules`, `Acceptance Criteria`.
-    - Feature: `What Should This Feature Do?`, `Why Is It Needed?`, `Relevant Files / Modules`, `Acceptance Criteria`.
-    - Docs: `What Needs Documenting?`, `Current State`, `Relevant Files`, `Acceptance Criteria`.
-*   **PR template** `.github/PULL_REQUEST_TEMPLATE.md`: `## Summary`, `## Issue` (`Closes #`), `## Changes`, `## Testing` (runnable commands: `npm test`, `npm run build`, `npm run lint`, `npm run worker:test`), `## Screenshots / Demo`, `## Notes for Reviewers`.
-*   **`CONTRIBUTING.md`** links `[.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)` and lists the verification gate.
-*   **Security policy**: tabular supported versions, private vulnerability reporting, no decoration.
+Use the repository templates as the single source of truth: [`.github/pull_request_template.md`](.github/pull_request_template.md) and [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Do not copy their sections into this file; edit the template instead.
 
 ## 13. Memory Write-Back (task completion only)
 

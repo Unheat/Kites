@@ -51,6 +51,12 @@ jobs:
       - name: Run Linter
         run: npm run lint
 
+      # Browser e2e convention: registry coverage, non-zero failure paths, no silent clicks.
+      # The browser suites themselves cannot run here (no real window/WebGPU); they run locally
+      # and in the pre-push hook. See docs/development/e2e-testing.md.
+      - name: E2E Convention Check
+        run: npm run e2e:check
+
       # Run your Vitest automated unit tests (like TranslationManager.test.ts)
       - name: Run Unit Tests
         run: npm run test

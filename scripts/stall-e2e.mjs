@@ -43,7 +43,16 @@ function ensureFixture() {
   lines.forEach((line, index) => drawing.fillText(line, 60, 180 + index * 160));
   writeFileSync(FIXTURE_PATH, canvas.toBuffer('image/png'));
 }
-const exe = join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
+// Prefer Playwright's own resolution; the pinned cache revision below only exists on this host.
+const exe = (() => {
+  try {
+    const executable = chromium.executablePath();
+    if (existsSync(executable)) return executable;
+  } catch {
+    // Fall through to the pinned cache path below.
+  }
+  return join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
+})();
 const ext = join(process.cwd(), 'dist');
 const profile = join(homedir(), '.kites-webllm-profile');
 ensureFixture();
@@ -135,7 +144,8 @@ try {
   await page.waitForTimeout(500);
 
   console.log('control 1:', JSON.stringify(await clickTranslate(page, '#page')));
-  console.log('job 1:', JSON.stringify(await waitSwapped(page, '#page', 180000)));
+  const job1 = await waitSwapped(page, '#page', 180000);
+  console.log('job 1:', JSON.stringify(job1));
 
   await showJobs('job 1 row:');
   console.log(`idling ${IDLE_MS / 1000}s (stall budget is 60s)...`);
@@ -145,8 +155,10 @@ try {
   await page.waitForTimeout(500);
 
   console.log('control 2:', JSON.stringify(await clickTranslate(page, '#page')));
-  console.log('job 2:', JSON.stringify(await waitSwapped(page, '#page', 180000)));
-  await showJobs('job 2 row:');
+  const job2 = await waitSwapped(page, '#page', 180000);
+  console.log('job 2:', JSON.stringify(job2));
+  const finalRow = await readJobs();
+  console.log('job 2 row:', JSON.stringify(finalRow));
 
   const stalls = logs.filter((line) => /made no progress|stall limit|\bstalled\b|not marking it complete/i.test(line));
   const connectionErrors = logs.filter((line) => /Could not establish connection/i.test(line));
@@ -154,6 +166,26 @@ try {
   console.log('stall lines:', stalls.length, JSON.stringify(stalls.slice(0, 3)));
   console.log('connection errors:', connectionErrors.length);
   console.log('other console errors:', otherErrors.length, JSON.stringify(otherErrors.slice(0, 4)));
+
+  // This harness used to only print these; a broken run still exited 0. Each property the file
+  // exists for is now asserted, so the runner and pre-push can trust its exit code.
+  const checks = [
+    ['first job translated', job1.outcome === 'translated', job1.outcome],
+    ['second job after the idle gap translated', job2.outcome === 'translated', job2.outcome],
+    ['last job row completed', finalRow?.status === 'completed', finalRow?.status],
+    ['no unexpected console errors', otherErrors.length === 0, `${otherErrors.length}`],
+  ];
+  let failures = 0;
+  for (const [label, ok, detail] of checks) {
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${detail ? ` — ${detail}` : ''}`);
+    if (!ok) failures += 1;
+  }
+  if (failures > 0) {
+    console.error(`stall-e2e: ${failures} check(s) failed`);
+    process.exitCode = 1;
+  } else {
+    console.log('stall-e2e: OK');
+  }
 } finally {
   await ctx.close();
   server.close();

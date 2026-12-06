@@ -1,3 +1,4 @@
+// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
 /**
  * Probes which WebGPU adapter Chrome actually hands out under different launch switches.
  *

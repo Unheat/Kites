@@ -1,3 +1,4 @@
+// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
 import puppeteer from 'puppeteer';
 import path from 'path';
 import { fileURLToPath } from 'url';

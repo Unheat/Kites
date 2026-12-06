@@ -25,6 +25,13 @@ const SERVICE_WORKER_TIMEOUT_MS = 30_000;
  * @returns Absolute path of the browser executable.
  */
 function resolveChrome() {
+  try {
+    // Playwright reports the revision its version expects, which may not be installed yet.
+    const executable = chromium.executablePath();
+    if (existsSync(executable)) return executable;
+  } catch {
+    // Fall through to the legacy cache layout below.
+  }
   const candidates = [
     join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'),
     join(homedir(), '.cache/ms-playwright/chromium-1234/chrome-linux/chrome'),

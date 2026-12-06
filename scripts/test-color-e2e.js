@@ -12,9 +12,10 @@ const distPath = path.join(rootDir, 'dist');
 const testImgPath = path.join(rootDir, 'src/test/test-img/image1.jpg');
 const modelFilePath = path.join(rootDir, 'src/test/models/color/manga-colorize-fp16.onnx');
 const resultDir = path.join(rootDir, 'src/test/result');
-const PORT = 8765;
 
 async function runE2eColorTest() {
+  /** Filled once the local fixture server has an OS-assigned port. */
+  let pageUrl = '';
   console.log('--- Starting Playwright Live Browser E2E Colorization Test ---');
 
   if (!fs.existsSync(distPath)) {
@@ -46,8 +47,11 @@ async function runE2eColorTest() {
     }
   });
 
-  await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
-  console.log(`[Server] Local test HTTP server running at http://127.0.0.1:${PORT}/`);
+  // Port 0 lets the OS pick a free port, so a crashed or concurrent run cannot block the next one.
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  pageUrl = `http://127.0.0.1:${port}/`;
+  console.log(`[Server] Local test HTTP server running at ${pageUrl}`);
 
   const chromePath = puppeteer.executablePath();
   const userDataDir = `/tmp/kites-e2e-color-profile-${Date.now()}`;
@@ -68,7 +72,10 @@ async function runE2eColorTest() {
 
   try {
     await new Promise((r) => setTimeout(r, 2000));
-    const extId = 'pcaokchkdgnmfgjkljfpghlfohbdjcmj';
+    // The extension id is derived from the unpacked path, so a different checkout gets a
+    // different id; read it from the service worker instead of hardcoding this machine's.
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+    const extId = new URL(worker.url()).host;
 
     // 2. Open offscreen document to seed model weights into Cache API
     console.log('[E2E] Opening offscreen document to seed color model weights into Cache API...');
@@ -108,9 +115,9 @@ async function runE2eColorTest() {
     });
 
     // 4. Open test manga page
-    console.log(`[E2E] Navigating to http://127.0.0.1:${PORT}/ ...`);
+    console.log(`[E2E] Navigating to ${pageUrl} ...`);
     const testPage = await context.newPage();
-    await testPage.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
+    await testPage.goto(pageUrl, { waitUntil: 'networkidle' });
 
     // 5. Hover over image to show Kites hover control
     console.log('[E2E] Hovering over manga image to trigger content script...');

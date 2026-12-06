@@ -1,3 +1,4 @@
+// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
 /**
  * Runs the real translation pipeline in a real browser with a real local WebLLM model.
  *
