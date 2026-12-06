@@ -65,7 +65,10 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
     let isCancelled = false;
 
     const loadPreviews = async () => {
-      if (!project.id) return;
+      if (!project.id) {
+        setThumbsLoading(false);
+        return;
+      }
       try {
         const jobs = await db.translationJobs
           .where('folderId')

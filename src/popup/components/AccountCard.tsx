@@ -117,7 +117,7 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
         </div>
 
         {error && (
-          <div className="text-[11px] text-red-500 bg-red-500/10 px-2 py-1 rounded">
+          <div className="text-[11px] text-[var(--color-danger)] bg-red-500/10 px-2 py-1 rounded">
             {error}
           </div>
         )}

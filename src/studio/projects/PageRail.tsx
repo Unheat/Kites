@@ -44,7 +44,7 @@ export const PageRail: React.FC<PageRailProps> = ({
 }) => {
   const [pages, setPages] = useState<PageItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const hasLoadedRef = useRef(false);
+  const loadedProjectRef = useRef<number | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   // The rail is mounted for the whole editing session, so it must re-read after pages are added
@@ -59,7 +59,12 @@ export const PageRail: React.FC<PageRailProps> = ({
     const loadPages = async () => {
       // A save or retranslate bumps refreshToken; that must not flash the list
       // back to skeletons, so only the first read (or a project switch) loads.
-      if (!hasLoadedRef.current) setIsLoading(true);
+      // A project switch is a new surface: clear the old pages and show the
+      // skeleton. A save/retranslate on the same project keeps the list.
+      if (loadedProjectRef.current !== projectId) {
+        setPages([]);
+        setIsLoading(true);
+      }
       try {
         const jobs = await db.translationJobs
           .where('folderId')
@@ -84,7 +89,7 @@ export const PageRail: React.FC<PageRailProps> = ({
         console.error('[PageRail] Failed to load pages:', err);
       } finally {
         if (!isCancelled) {
-          hasLoadedRef.current = true;
+          loadedProjectRef.current = projectId;
           setIsLoading(false);
         }
       }
