@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Rejects AI attribution in commit messages.
+#
+# Tracked at .githooks/commit-msg; enable with `npm run hooks:install` (sets core.hooksPath).
+# The contributors sidebar is derived from reachable commits, so an AI co-author trailer permanently
+# adds that account unless history is rewritten. Block it before the commit exists instead.
+set -euo pipefail
+
+msg_file="${1:-}"
+if [[ -z "$msg_file" || ! -f "$msg_file" ]]; then
+  echo "commit-msg: missing commit message file" >&2
+  exit 2
+fi
+
+ai_pattern='(codebuff|claude|anthropic|openai|chatgpt|copilot|cursor|aider|devin|gemini|codex|deepai|antigravity|freebuff)'
+if grep -Eiq "^[[:space:]]*(co-authored-by|co-author|signed-off-by):.*${ai_pattern}" "$msg_file"; then
+  echo "commit-msg: AI attribution trailers are not allowed in this repository." >&2
+  echo "Remove the Codebuff/Claude/other AI co-author or sign-off line and commit again." >&2
+  exit 1
+fi
+
+if grep -Eiq '^[[:space:]]*(🤖[[:space:]]*)?generated with .*(codebuff|claude|anthropic)' "$msg_file"; then
+  echo "commit-msg: AI generation footers are not allowed in this repository." >&2
+  echo "Remove the generated-with footer and commit again." >&2
+  exit 1
+fi
