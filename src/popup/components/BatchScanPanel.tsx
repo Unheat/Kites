@@ -329,20 +329,27 @@ export default function BatchScanPanel() {
       });
 
       if (res?.status === 'success') {
-        const count = res.queuedCount ?? urlsToQueue.length;
-        setStatusMessage(`Queued ${count} pages. Starting sequential translation.`);
-        const queuedUrls = new Set(urlsToQueue);
+        // The background reports what it actually admitted; a full queue must not paint
+        // every selected page as queued while only some of them own a job.
+        const acceptedUrls: string[] = res.queuedUrls ?? urlsToQueue;
+        const accepted = new Set(acceptedUrls);
+        const rejectedUrls = new Set<string>(
+          (res.rejected ?? []).map((entry: { url: string }) => entry.url)
+        );
+        setStatusMessage(
+          rejectedUrls.size > 0
+            ? `Queued ${accepted.size} of ${urlsToQueue.length} pages. ${rejectedUrls.size} could not be queued because the queue is full.`
+            : `Queued ${accepted.size} pages. Starting sequential translation.`
+        );
 
-        setPageItems((prev) =>
-          prev.map((item) =>
-            queuedUrls.has(item.url) ? { ...item, status: 'queued' as const } : item
-          )
-        );
-        setHistoryItems((prev) =>
-          prev.map((item) =>
-            queuedUrls.has(item.url) ? { ...item, status: 'queued' as const } : item
-          )
-        );
+        const markQueued = (item: UnifiedGalleryItem): UnifiedGalleryItem => {
+          if (accepted.has(item.url)) return { ...item, status: 'queued' as const };
+          if (rejectedUrls.has(item.url)) return { ...item, status: 'error' as const };
+          return item;
+        };
+
+        setPageItems((prev) => prev.map(markQueued));
+        setHistoryItems((prev) => prev.map(markQueued));
       } else {
         setStatusMessage(res?.error || 'Failed to queue translations.');
       }
