@@ -19,6 +19,22 @@ import { createRoot } from 'react-dom/client';
 import SettingsView from './SettingsView';
 import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
 
+
+/**
+ * Clicks one Settings pane tab inside React's act queue.
+ * @param container - Rendered SettingsView root.
+ * @param name - Visible tab label.
+ * @returns Nothing.
+ */
+async function openSettingsTab(container: HTMLElement, name: string) {
+  const tab = Array.from(container.querySelectorAll('[role="tab"]')).find(
+    (element) => element.textContent?.trim() === name
+  ) as HTMLElement | undefined;
+  await act(async () => {
+    tab?.click();
+  });
+}
+
 describe('SettingsView', () => {
   it('renders Render Font after OCR and handles preset changes', async () => {
     const container = document.createElement('div');
@@ -91,6 +107,8 @@ describe('SettingsView', () => {
       root.render(<SettingsView state={state} updateState={updateState} />);
     });
 
+    await openSettingsTab(container, 'Reading');
+
     const manualMethodHeader = Array.from(container.querySelectorAll('span')).find(
       (span) => span.textContent === 'Manual Selection Method'
     );
@@ -130,6 +148,8 @@ describe('SettingsView', () => {
       root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
     });
 
+    await openSettingsTab(container, 'Advanced');
+
     const labels = [
       'Manage Custom APIs',
       'Configure Fallback Chain',
@@ -157,6 +177,45 @@ describe('SettingsView', () => {
     container.remove();
   });
 
+  it('switches between Engines, Reading and Advanced panes', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+
+    const tab = (name: string) =>
+      Array.from(container.querySelectorAll('[role="tab"]')).find(
+        (element) => element.textContent?.trim() === name
+      ) as HTMLElement | undefined;
+
+    expect(tab('Engines')).toBeDefined();
+    expect(tab('Reading')).toBeDefined();
+    expect(tab('Advanced')).toBeDefined();
+
+    const headings = () => Array.from(container.querySelectorAll('h2')).map((heading) => heading.textContent);
+    expect(headings()).toContain('OCR Engine');
+    expect(container.textContent).not.toContain('Manual Selection Method');
+
+    await act(async () => {
+      tab('Reading')?.click();
+    });
+    expect(container.textContent).toContain('Manual Selection Method');
+    expect(headings()).not.toContain('OCR Engine');
+
+    await act(async () => {
+      tab('Advanced')?.click();
+    });
+    expect(container.textContent).toContain('Manage Custom APIs');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
   it('shows the retention default as a plain value', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -165,6 +224,8 @@ describe('SettingsView', () => {
     await act(async () => {
       root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
     });
+
+    await openSettingsTab(container, 'Reading');
 
     const weekly = Array.from(container.querySelectorAll('option')).find(
       (option) => option.value === '1week'
