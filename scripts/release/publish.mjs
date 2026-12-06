@@ -44,12 +44,36 @@ if (runGit(['rev-parse', '--verify', `refs/tags/${tag}`]).status !== 0) {
   console.error(`[release:publish] tag ${tag} does not exist; create and push it first.`);
   process.exit(1);
 }
-if (runGit(['merge-base', '--is-ancestor', tag, 'HEAD']).status !== 0) {
-  console.error(`[release:publish] ${tag} is not on the current history; check out the released commit.`);
+const head = runGit(['rev-parse', 'HEAD']).stdout.trim();
+const tagged = runGit(['rev-parse', `${tag}^{commit}`]).stdout.trim();
+if (head !== tagged) {
+  console.error(`[release:publish] ${tag} points at ${tagged.slice(0, 9)}, not HEAD ${head.slice(0, 9)}; check out the released commit.`);
+  process.exit(1);
+}
+if (runGit(['status', '--porcelain']).stdout.trim()) {
+  console.error('[release:publish] working tree is dirty; commit the release changes before publishing.');
   process.exit(1);
 }
 if (!fs.existsSync(asset)) {
   console.error(`[release:publish] missing ${asset}; run npm run package first.`);
+  process.exit(1);
+}
+
+// Prove the asset was built from this release, not left over from an earlier one.
+const readZipManifest = () => {
+  const unzip = spawnSync('unzip', ['-p', asset, 'manifest.json'], { encoding: 'utf8' });
+  if (!unzip.error) return unzip.status === 0 ? unzip.stdout : null;
+  const tar = spawnSync('tar', ['-xOf', asset, 'manifest.json'], { encoding: 'utf8' });
+  return tar.status === 0 ? tar.stdout : null;
+};
+const zipManifest = readZipManifest();
+if (!zipManifest) {
+  console.error(`[release:publish] could not read manifest.json from ${path.basename(asset)}; rebuild with npm run package.`);
+  process.exit(1);
+}
+const zipVersion = JSON.parse(zipManifest).version;
+if (zipVersion !== version) {
+  console.error(`[release:publish] ${path.basename(asset)} contains manifest ${zipVersion}, expected ${version}; rebuild it.`);
   process.exit(1);
 }
 
