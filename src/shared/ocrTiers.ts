@@ -30,7 +30,7 @@ export interface OcrTierDefinition {
 const OCR_TIER_DEFINITIONS = [
   {
     id: 'v6-small',
-    name: 'PaddleOCR v6 Small (Default)',
+    name: 'PaddleOCR v6 Small',
     tag: 'Recommended',
     isModel: true,
     sizeEstimate: '~4 MB',

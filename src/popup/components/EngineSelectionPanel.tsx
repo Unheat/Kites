@@ -30,7 +30,7 @@ export interface BubbleModeOption {
 export const BUBBLE_MODE_OPTIONS: BubbleModeOption[] = [
   {
     id: 'off',
-    name: 'Disabled',
+    name: 'Off',
     tooltip: 'Tightly hugs source text lines without bubble expansion (Cotrans MST).',
   },
   {
@@ -45,6 +45,16 @@ export const BUBBLE_MODE_OPTIONS: BubbleModeOption[] = [
     isModel: true,
   },
 ];
+
+/**
+ * Resolves the user-facing label for a bubble-detection mode from the catalog.
+ * @param mode - Persisted bubble-detection mode.
+ * @returns The catalog name, or the id when the catalog has no entry.
+ */
+function bubbleModeLabel(mode: BubbleDetectionMode): string {
+  const option = BUBBLE_MODE_OPTIONS.find((candidate) => candidate.id === mode);
+  return option ? option.name : mode;
+}
 
 interface DownloadAcknowledgement {
   status?: 'success' | 'error';
@@ -843,7 +853,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             <span className="font-medium truncate pr-2">
               {colorBaseEngines.find((engine) => engine.id === (state.activeColorId || 'none') && engine.isDownloaded)?.name
                 || colorBaseEngines.find((engine) => engine.id === 'none')?.name
-                || 'Disabled'}
+                || 'Off'}
             </span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenColor ? 'rotate-180' : ''}`} />
           </button>
@@ -1049,11 +1059,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
               >
                 <span className="font-medium truncate pr-2">
-                  {activeBubbleMode === 'neural' && isNeuralDownloaded
-                    ? 'YOLO (AI)'
-                    : activeBubbleMode === 'heuristic'
-                      ? 'Heuristic'
-                      : 'Disabled'}
+                  {bubbleModeLabel(
+                    activeBubbleMode === 'neural' && !isNeuralDownloaded ? 'off' : activeBubbleMode
+                  )}
                 </span>
                 <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenBubbleMode ? 'rotate-180' : ''}`} />
               </button>

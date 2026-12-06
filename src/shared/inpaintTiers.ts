@@ -17,7 +17,7 @@ export interface InpaintTierDescriptor {
 }
 
 export const INPAINT_TIER_CATALOG: readonly InpaintTierDescriptor[] = [
-  { id: 'none', name: 'None (Bypass)', tag: 'Raw Canvas', isBuiltin: true },
+  { id: 'none', name: 'Off', tag: 'Raw Canvas', isBuiltin: true },
   { id: 'simple', name: 'Simple Fill', tag: 'Fast Color', isBuiltin: true },
   { id: 'stroke-fill', name: 'Precise Fill', tag: 'Text Stroke', isBuiltin: true },
   { id: 'telea', name: 'Telea Diffusion', tag: 'Fast Diffusion', isBuiltin: true },

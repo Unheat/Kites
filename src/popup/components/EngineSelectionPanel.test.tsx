@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
-import EngineSelectionPanel, { orderChangedCatalog, type Engine } from './EngineSelectionPanel';
+import EngineSelectionPanel, { BUBBLE_MODE_OPTIONS, orderChangedCatalog, type Engine } from './EngineSelectionPanel';
 
 const WEB_LLM_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
 
@@ -87,7 +87,7 @@ describe('orderChangedCatalog', () => {
     const engines: Engine[] = [
       { id: 'lama-manga', name: 'LaMa Manga', type: 'local', isDownloaded: true },
       { id: 'aotgan', name: 'AOT-GAN', type: 'local', isDownloaded: false },
-      { id: 'none', name: 'None (Bypass)', type: 'local', isDownloaded: true },
+      { id: 'none', name: 'Off', type: 'local', isDownloaded: true },
       { id: 'simple', name: 'Simple Fill', type: 'local', isDownloaded: true },
       { id: 'telea', name: 'Telea Diffusion', type: 'local', isDownloaded: true },
     ];
@@ -246,7 +246,7 @@ describe('WebLLM download control', () => {
     });
 
     const bubbleDropdown = bubbleButton?.closest('.relative');
-    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes('Disabled'));
+    const offButton = Array.from(bubbleDropdown?.querySelectorAll('button') || []).find((b) => b.textContent?.includes('Off'));
     expect(offButton).toBeDefined();
 
     await act(async () => {
@@ -254,6 +254,32 @@ describe('WebLLM download control', () => {
     });
 
     expect(updateState).toHaveBeenCalledWith({ bubbleMode: 'off' });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('derives the bubble trigger label from the option catalog', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      bubbleMode: 'off',
+    };
+
+    await act(async () => {
+      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
+    });
+
+    const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Layout and Bubble Fit"]');
+    expect(offName).toBe('Off');
+    expect(trigger?.textContent).toContain(offName ?? 'Off');
 
     await act(async () => {
       root.unmount();
@@ -356,7 +382,7 @@ describe('WebLLM download control', () => {
     const colorContainer = colorHeading?.closest('.flex.flex-col');
     const colorDropdownButton = colorContainer?.querySelector<HTMLButtonElement>('button');
     expect(colorDropdownButton).not.toBeNull();
-    expect(colorDropdownButton?.textContent).toContain('Disabled');
+    expect(colorDropdownButton?.textContent).toContain('Off');
 
     await act(async () => {
       colorDropdownButton?.click();
