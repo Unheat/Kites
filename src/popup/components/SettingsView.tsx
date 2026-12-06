@@ -107,6 +107,16 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
         role="tablist"
         aria-label="Settings sections"
         className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md"
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          event.preventDefault();
+          const index = SETTINGS_PANES.findIndex((item) => item.id === pane);
+          const step = event.key === 'ArrowRight' ? 1 : -1;
+          const next = SETTINGS_PANES[(index + step + SETTINGS_PANES.length) % SETTINGS_PANES.length];
+          setOpenPanel(null);
+          setPane(next.id);
+          document.getElementById(`settings-tab-${next.id}`)?.focus();
+        }}
       >
         {SETTINGS_PANES.map((item) => {
           const isActive = pane === item.id;
@@ -387,7 +397,9 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-sm">Max Queue Capacity</span>
+                      <label htmlFor="max-queue-capacity" className="font-medium text-sm">
+                        Max Queue Capacity
+                      </label>
                       <FieldHint>
                         Maximum images allowed in translation queue. Processed sequentially for GPU
                         stability.
@@ -398,7 +410,10 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
                     </span>
                   </div>
                   <input
+                    id="max-queue-capacity"
                     type="range"
+                    aria-label="Max queue capacity"
+                    aria-valuetext={`${concurrency} of 5`}
                     min="1"
                     max="5"
                     value={concurrency}

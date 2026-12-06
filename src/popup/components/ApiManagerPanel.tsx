@@ -12,6 +12,7 @@ interface ApiManagerPanelProps {
 export default function ApiManagerPanel({ state, updateState, onClose }: ApiManagerPanelProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleDeleteApi = (id: string) => {
     updateState({
@@ -20,6 +21,7 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
       fallbackChain: state.fallbackChain.filter(chainId => chainId !== id)
     });
     if (editingId === id) setEditingId(null);
+    if (deletingId === id) setDeletingId(null);
   };
 
   return (
@@ -61,7 +63,8 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
               onCancel={() => setEditingId(null)}
             />
           ) : (
-            <div key={api.id} className="flex items-center justify-between p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-sm">
+            <div key={api.id} className="flex flex-col gap-2">
+            <div className="flex items-center justify-between p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-sm">
               <div className="flex flex-col">
                 <span className="font-semibold text-xs uppercase text-[var(--color-muted)]">{api.provider}</span>
                 <span className="font-mono text-[var(--color-ink)] truncate max-w-[200px]" title={api.modelName}>
@@ -79,14 +82,45 @@ export default function ApiManagerPanel({ state, updateState, onClose }: ApiMana
                 >
                   <Pencil size={16} />
                 </button>
-                <button 
-                  onClick={() => handleDeleteApi(api.id)}
+                <button
+                  type="button"
+                  onClick={() => setDeletingId(api.id)}
                   className="text-[var(--color-muted)] hover:text-red-500 transition-colors cursor-pointer p-1"
                   title="Delete API"
+                  aria-expanded={deletingId === api.id}
+                  aria-controls={`delete-api-${api.id}`}
                 >
                   <Trash2 size={16} />
                 </button>
               </div>
+            </div>
+            {deletingId === api.id ? (
+              <div
+                id={`delete-api-${api.id}`}
+                className="flex flex-col gap-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-xs"
+              >
+                <span>
+                  Delete <strong>{api.provider}</strong>? It is also removed from the active engine
+                  and fallback chain.
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteApi(api.id)}
+                    className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)] font-medium cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingId(null)}
+                    className="px-2 py-1 rounded border border-[var(--color-dust)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
             </div>
           )
         ))}

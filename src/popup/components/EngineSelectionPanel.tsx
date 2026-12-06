@@ -122,6 +122,40 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
   const stateRef = useRef(state);
   const updateStateRef = useRef(updateState);
   updateStateRef.current = updateState;
+  const translationTriggerRef = useRef<HTMLButtonElement>(null);
+  const inpaintTriggerRef = useRef<HTMLButtonElement>(null);
+  const colorTriggerRef = useRef<HTMLButtonElement>(null);
+  const ocrTriggerRef = useRef<HTMLButtonElement>(null);
+  const bubbleTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const anyMenuOpen =
+    isOpen || isOpenInpaint || isOpenColor || isOpenOcr || isOpenFontOptions || isOpenBubbleMode;
+
+  // Escape closes whichever selector is open and returns focus to the button that opened it.
+  useEffect(() => {
+    if (!anyMenuOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const trigger = isOpen
+        ? translationTriggerRef.current
+        : isOpenInpaint
+          ? inpaintTriggerRef.current
+          : isOpenColor
+            ? colorTriggerRef.current
+            : isOpenOcr
+              ? ocrTriggerRef.current
+              : bubbleTriggerRef.current;
+      setIsOpen(false);
+      setIsOpenInpaint(false);
+      setIsOpenColor(false);
+      setIsOpenOcr(false);
+      setIsOpenFontOptions(false);
+      setIsOpenBubbleMode(false);
+      trigger?.focus();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [anyMenuOpen, isOpen, isOpenInpaint, isOpenColor, isOpenOcr, isOpenFontOptions, isOpenBubbleMode]);
 
   const [deletingEngineId, setDeletingEngineId] = useState<string | null>(null);
   const [deletionNotice, setDeletionNotice] = useState<string | null>(null);
@@ -508,7 +542,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
+          <button
+            ref={translationTriggerRef}
+            type="button"
+            aria-label="Translation engine"
+            aria-expanded={isOpen}
+            aria-controls="translation-engine-options"
             onClick={() => setIsOpen(!isOpen)}
             className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
@@ -542,7 +581,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpen && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="translation-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               {!showAddApi ? (
                 <>
                   <div className="p-2 border-b border-[var(--color-dust)]">
@@ -580,6 +619,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                               updateState({ activeEngineId: engine.id });
                               setIsOpen(false);
                               setSearchQuery('');
+                              translationTriggerRef.current?.focus();
                             }}
                             className={`min-w-0 flex-1 flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                               isActive
@@ -744,7 +784,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
+          <button
+            ref={inpaintTriggerRef}
+            type="button"
+            aria-label="Image cleaning engine"
+            aria-expanded={isOpenInpaint}
+            aria-controls="image-cleaning-engine-options"
             onClick={() => setIsOpenInpaint(!isOpenInpaint)}
             className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
@@ -782,7 +827,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenInpaint && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="image-cleaning-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {inpaintBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -795,6 +840,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeInpaintId: engine.id });
                         setIsOpenInpaint(false);
+                        inpaintTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive
@@ -846,7 +892,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
+          <button
+            ref={colorTriggerRef}
+            type="button"
+            aria-label="Manga colorization"
+            aria-expanded={isOpenColor}
+            aria-controls="manga-colorization-options"
             onClick={() => setIsOpenColor(!isOpenColor)}
             className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
@@ -884,7 +935,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenColor && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="manga-colorization-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {colorBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -896,6 +947,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeColorId: engine.id });
                         setIsOpenColor(false);
+                        colorTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive
@@ -944,7 +996,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         </div>
 
         <div className="relative flex flex-col">
-          <button 
+          <button
+            ref={ocrTriggerRef}
+            type="button"
+            aria-label="OCR engine"
+            aria-expanded={isOpenOcr}
+            aria-controls="ocr-engine-options"
             onClick={() => setIsOpenOcr(!isOpenOcr)}
             className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
@@ -982,7 +1039,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           })()}
 
           {isOpenOcr && (
-            <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
+            <div id="ocr-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
               <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
                 {ocrBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
@@ -994,6 +1051,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         if (isUninstalled) return;
                         updateState({ activeOcrId: engine.id as any });
                         setIsOpenOcr(false);
+                        ocrTriggerRef.current?.focus();
                       }}
                       className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
                         isActive 
@@ -1053,8 +1111,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
             <div className="relative flex flex-col">
               <button
+                ref={bubbleTriggerRef}
+                type="button"
                 aria-label="Layout and Bubble Fit"
                 aria-expanded={isOpenBubbleMode}
+                aria-controls="bubble-mode-options"
                 onClick={() => setIsOpenBubbleMode(!isOpenBubbleMode)}
                 className="w-full flex items-center justify-between p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
               >
@@ -1091,7 +1152,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               })()}
 
               {isOpenBubbleMode && (
-                <div className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm flex flex-col z-50">
+                <div id="bubble-mode-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm flex flex-col z-50">
                   <div className="p-1">
                     {BUBBLE_MODE_OPTIONS.map((opt) => {
                       const isUninstalled = opt.isModel && !isNeuralDownloaded;
@@ -1105,6 +1166,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             if (isUninstalled) return;
                             updateState({ bubbleMode: opt.id });
                             setIsOpenBubbleMode(false);
+                            bubbleTriggerRef.current?.focus();
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-sm transition-colors text-left bg-transparent border-none ${
                             isActive
