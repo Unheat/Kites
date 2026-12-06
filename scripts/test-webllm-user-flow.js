@@ -221,10 +221,8 @@ async function main() {
       webgpuOverrides: { llm: true, inpaint: true, ocr: true },
     };
 
-    await settingsPage.evaluate((state) => {
-      return new Promise((resolve) => chrome.storage.local.set({ popupState: state }, resolve));
-    }, popupState);
-    console.log('[E2E] Settings applied:', JSON.stringify(popupState));
+    // Settings are written after the popup page closes: a live popup re-normalizes and
+    // writes its own state, which would clobber this selection before the job starts.
 
     // Start every run from an empty job queue. The persistent profile keeps IndexedDB between
     // runs, so a job left in 'processing' by an earlier crashed run would still occupy the
@@ -259,6 +257,21 @@ async function main() {
     console.log(`[E2E] Reset prior job state -> ${cleared}`);
 
     await settingsPage.close();
+
+    const worker = await swTarget.worker();
+    await worker.evaluate(
+      (state) => new Promise((resolve) => chrome.storage.local.set({ popupState: state }, resolve)),
+      popupState
+    );
+    const appliedState = await worker.evaluate(
+      () => new Promise((resolve) => chrome.storage.local.get('popupState', (data) => resolve(data.popupState)))
+    );
+    console.log('[E2E] Settings applied:', JSON.stringify(appliedState));
+    if (appliedState?.activeEngineId !== ACTIVE_ENGINE_ID) {
+      throw new Error(
+        `Engine selection did not stick: expected ${ACTIVE_ENGINE_ID}, storage has ${appliedState?.activeEngineId}`
+      );
+    }
 
     console.log('[E2E] Verifying the offscreen document has real hardware WebGPU (not SwiftShader)...');
     await assertHardwareWebGPU(browser);
