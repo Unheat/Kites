@@ -2,13 +2,14 @@
  * Durable Quota and Atomic Reservation Service
  *
  * Enforces 100 successful translations per rolling 24 hours and a separate 250 attempts durable limit.
- * Pool-wide admissions are capped by the Workers Free storage allowance, not by the 100,000 Worker
- * requests: an admission writes two rows (the user record and the global counter) and a committed
- * success writes two more, so 20,000 admissions cost at most 80,000 of the 100,000 daily row writes,
- * leaving headroom for index writes. 25,000 would hit the allowance exactly, and 100,000 is
- * unreachable: 100,000 successes need 400,000 row writes, four times the allowance. Past that real
- * ceiling the Durable Object throws storage errors instead of the clean 429 this cap returns.
- * Duration is the second bound: 20,000 admissions at a 4 s waterfall is 10,240 of the 13,000 GB-s.
+ * Pool-wide admissions are capped just under the Workers Free request ceiling: 100,000 Worker requests
+ * and 100,000 Durable Object RPCs per day are shared with quota polls and health probes, so 99,000
+ * admissions leaves roughly 1,000 for them. Writes track successes rather than admissions: a committed
+ * success writes one row (user quota plus its attempt snapshot), the global attempt counter is flushed
+ * once per 256 admissions, and per-user attempts are flushed every 24 or on commit. Even at 99,000
+ * admissions the all-success case stays under the 100,000 daily row-write allowance; any failure or
+ * index row only adds headroom, and a rows-written error means the cap must come down.
+ * Duration cannot bind for a single object: 24 h × 128 MB = 11,059 GB-s < 13,000 GB-s.
  * Uses storage.transactionSync for atomic commits, UUID token identity, and rollback-safe cache cloning.
  */
 
@@ -18,15 +19,19 @@ import {
   initQuotaDatabase,
   loadDailyAttempts,
   queryUserRecord,
-  persistReservationAttempt,
-  persistCommitSuccess,
+  persistUserQuota,
+  flushGlobalAttempts,
 } from './quotaStore';
 import { nextUtcMidnightMs } from '../shared/time';
 
 export const USER_WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
 export const MAX_USER_QUOTA = 100;
 export const MAX_USER_DAILY_ATTEMPTS = 250;
-export const CONSERVATIVE_GLOBAL_DAILY_CAP = 20_000;
+export const CONSERVATIVE_GLOBAL_DAILY_CAP = 99_000;
+/** Admissions per global-counter row write. Bounds cap overshoot after an eviction to 255. */
+export const GLOBAL_ATTEMPT_FLUSH_EVERY = 256;
+/** Failed attempts per user-row write. A successful commit always flushes the row. */
+export const USER_ATTEMPT_FLUSH_EVERY = 24;
 const MAX_CACHE_ENTRIES = 5000;
 
 export interface ReservationToken {
@@ -52,6 +57,10 @@ export class QuotaAccountingService {
   private userReservationCounts = new Map<string, number>();
   private globalDailyAttempts = 0;
   private currentUtcDay = new Date().toISOString().slice(0, 10);
+  /** Admissions not yet added to global_daily_counts. Lost on eviction, bounded by the flush size. */
+  private pendingGlobalAttempts = 0;
+  /** Attempts per user not yet persisted. Always flushed by a successful commit. */
+  private pendingUserAttempts = new Map<string, number>();
 
   /** Initializes database tables and schema migrations. */
   initSchema(store: DurableSqlStore): void {
@@ -67,11 +76,25 @@ export class QuotaAccountingService {
   loadPersistedState(store: DurableSqlStore, now = Date.now()): void {
     this.currentUtcDay = new Date(now).toISOString().slice(0, 10);
     this.globalDailyAttempts = loadDailyAttempts(store.sql, this.currentUtcDay);
+    this.pendingGlobalAttempts = 0;
+    this.pendingUserAttempts.clear();
   }
 
-  private checkAndRotateDay(now = Date.now()): void {
+  /**
+   * Rotates the UTC day, flushing pending global admissions to the previous day first so the
+   * persisted counter and the in-memory decision never disagree about which day they belong to.
+   *
+   * @param store - Durable SQL store.
+   * @param now - Clock used for the day key.
+   */
+  private checkAndRotateDay(store: DurableSqlStore, now = Date.now()): void {
     const today = new Date(now).toISOString().slice(0, 10);
     if (today !== this.currentUtcDay) {
+      if (this.pendingGlobalAttempts > 0) {
+        const delta = this.pendingGlobalAttempts;
+        store.transactionSync(() => flushGlobalAttempts(store.sql, this.currentUtcDay, delta));
+        this.pendingGlobalAttempts = 0;
+      }
       this.currentUtcDay = today;
       this.globalDailyAttempts = 0;
     }
@@ -79,7 +102,15 @@ export class QuotaAccountingService {
 
   private setCachedRecord(userHash: string, record: UserQuotaRecord): void {
     if (this.userQuotaCache.size >= MAX_CACHE_ENTRIES) {
-      const firstKey = this.userQuotaCache.keys().next().value;
+      // Prefer evicting a user with nothing pending, so an eviction cannot silently drop attempts.
+      let victim: string | undefined;
+      for (const key of this.userQuotaCache.keys()) {
+        if ((this.pendingUserAttempts.get(key) ?? 0) === 0) {
+          victim = key;
+          break;
+        }
+      }
+      const firstKey = victim ?? this.userQuotaCache.keys().next().value;
       if (firstKey) this.userQuotaCache.delete(firstKey);
     }
     this.userQuotaCache.set(userHash, record);
@@ -90,14 +121,18 @@ export class QuotaAccountingService {
     if (cached) return cached;
     const record = queryUserRecord(store.sql, userHash);
     if (record) {
+      const pending = this.pendingUserAttempts.get(userHash) ?? 0;
+      if (pending > 0) record.attemptCount += pending;
       this.setCachedRecord(userHash, record);
+      return record;
     }
-    return record;
+    if (this.pendingUserAttempts.has(userHash)) this.pendingUserAttempts.delete(userHash);
+    return null;
   }
 
   /** Read-only query for user quota with active reservations subtracted. */
   getQuota(userHash: string, store: DurableSqlStore, now = Date.now()): TranslationQuotaInfo {
-    this.checkAndRotateDay(now);
+    this.checkAndRotateDay(store, now);
     const record = this.getUserRecord(userHash, store);
     const inFlight = this.userReservationCounts.get(userHash) || 0;
 
@@ -116,9 +151,17 @@ export class QuotaAccountingService {
     };
   }
 
-  /** Atomically reserves quota ticket; persists attempt count in transaction before inference. */
+  /**
+   * Atomically reserves a quota ticket. Attempt counts and the global admission count live in memory
+   * and are flushed in bounded batches; a successful commit always writes the user row.
+   *
+   * @param userHash - Stable per-Google-account hash.
+   * @param store - Durable SQL store.
+   * @param now - Clock used for the rolling window and UTC day key.
+   * @returns Admission decision, quota snapshot, and a settlement token when allowed.
+   */
   reserveQuota(userHash: string, store: DurableSqlStore, now = Date.now()): QuotaReservationResult {
-    this.checkAndRotateDay(now);
+    this.checkAndRotateDay(store, now);
 
     if (this.globalDailyAttempts >= CONSERVATIVE_GLOBAL_DAILY_CAP) {
       return {
@@ -131,7 +174,6 @@ export class QuotaAccountingService {
     }
 
     const existingRecord = this.getUserRecord(userHash, store);
-    let isRollover = false;
     let windowStart = now;
     let usedCount = 0;
     let attemptCount = 0;
@@ -140,8 +182,9 @@ export class QuotaAccountingService {
       windowStart = existingRecord.windowStart;
       usedCount = existingRecord.usedCount;
       attemptCount = existingRecord.attemptCount;
-    } else {
-      isRollover = true;
+    } else if (existingRecord) {
+      // Expired window: attempts from the old window are irrelevant to the new one.
+      this.pendingUserAttempts.delete(userHash);
     }
 
     const currentReservations = this.userReservationCounts.get(userHash) || 0;
@@ -166,19 +209,29 @@ export class QuotaAccountingService {
       };
     }
 
-    // Clone record before mutation to ensure transaction rollback leaves memory untainted
     const clonedRecord: UserQuotaRecord = {
       windowStart,
       usedCount,
       attemptCount: attemptCount + 1,
     };
 
-    // Atomic SQLite transaction
-    store.transactionSync(() => {
-      persistReservationAttempt(store.sql, userHash, clonedRecord, isRollover, this.currentUtcDay);
-    });
+    const nextPendingGlobal = this.pendingGlobalAttempts + 1;
+    const nextPendingUser = (this.pendingUserAttempts.get(userHash) ?? 0) + 1;
+    const shouldFlushGlobal = nextPendingGlobal >= GLOBAL_ATTEMPT_FLUSH_EVERY;
+    const shouldFlushUser = nextPendingUser >= USER_ATTEMPT_FLUSH_EVERY;
 
-    // Transaction succeeded: update in-memory state
+    if (shouldFlushGlobal || shouldFlushUser) {
+      // Persist before mutating memory so a failed write leaves the in-memory counters untouched.
+      store.transactionSync(() => {
+        if (shouldFlushGlobal) flushGlobalAttempts(store.sql, this.currentUtcDay, nextPendingGlobal);
+        if (shouldFlushUser) persistUserQuota(store.sql, userHash, clonedRecord);
+      });
+    }
+
+    this.pendingGlobalAttempts = shouldFlushGlobal ? 0 : nextPendingGlobal;
+    if (shouldFlushUser) this.pendingUserAttempts.delete(userHash);
+    else this.pendingUserAttempts.set(userHash, nextPendingUser);
+
     this.globalDailyAttempts += 1;
     this.setCachedRecord(userHash, clonedRecord);
     this.userReservationCounts.set(userHash, currentReservations + 1);
@@ -203,7 +256,14 @@ export class QuotaAccountingService {
     };
   }
 
-  /** Commits a successful translation atomically in SQLite before updating memory. */
+  /**
+   * Commits a successful translation: one row write settles both the success count and the user's
+   * pending attempt count. A stale token from an older window settles against the current record.
+   *
+   * @param token - Reservation returned by {@link reserveQuota}.
+   * @param store - Durable SQL store.
+   * @returns Updated quota snapshot.
+   */
   commitSuccess(token: ReservationToken, store: DurableSqlStore): TranslationQuotaInfo {
     if (!this.activeReservations.has(token.id)) {
       throw new Error('Reservation token already settled or invalid');
@@ -222,12 +282,10 @@ export class QuotaAccountingService {
       usedCount: nextUsedCount,
     };
 
-    // Atomic SQLite transaction
-    store.transactionSync(() => {
-      persistCommitSuccess(store.sql, token.userHash, token.windowStart, nextUsedCount, token.dayKey);
-    });
+    store.transactionSync(() => persistUserQuota(store.sql, token.userHash, clonedRecord));
 
     // Settle memory state
+    this.pendingUserAttempts.delete(token.userHash);
     this.activeReservations.delete(token.id);
     const activeUserCount = this.userReservationCounts.get(token.userHash) || 1;
     this.userReservationCounts.set(token.userHash, Math.max(0, activeUserCount - 1));

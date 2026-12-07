@@ -92,55 +92,46 @@ export function queryUserRecord(sql: any, userHash: string): UserQuotaRecord | n
 }
 
 /**
- * Persists reservation attempt and window rollover to SQLite within a transaction.
+ * Persists one user's quota record: success count plus the current attempt snapshot.
+ *
+ * Exactly one row is written per call. The window guard stops a commit that settles an older
+ * reservation from rolling a newer window (or its counters) backwards.
  */
-export function persistReservationAttempt(
+export function persistUserQuota(
   sql: any,
   userHash: string,
-  record: UserQuotaRecord,
-  isRollover: boolean,
-  dayKey: string
+  record: UserQuotaRecord
 ): void {
   sql.exec(
     `INSERT INTO user_quotas (user_hash, window_start, used_count, attempt_count)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(user_hash) DO UPDATE SET
        window_start = excluded.window_start,
-       used_count = ${isRollover ? '0' : 'user_quotas.used_count'},
-       attempt_count = excluded.attempt_count;`,
+       used_count = excluded.used_count,
+       attempt_count = excluded.attempt_count
+     WHERE user_quotas.window_start <= excluded.window_start;`,
     userHash,
     record.windowStart,
     record.usedCount,
     record.attemptCount
   );
-  sql.exec(
-    `INSERT INTO global_daily_counts (day_key, attempt_count, success_count)
-     VALUES (?, 1, 0)
-     ON CONFLICT(day_key) DO UPDATE SET attempt_count = global_daily_counts.attempt_count + 1;`,
-    dayKey
-  );
 }
 
 /**
- * Persists translation success commit to SQLite within a transaction.
+ * Adds a batch of pool-wide admissions to one UTC day's counter.
+ *
+ * Called once per GLOBAL_ATTEMPT_FLUSH_EVERY admissions instead of once per admission.
+ * `success_count` stays in the schema for compatibility but is no longer written per success.
  */
-export function persistCommitSuccess(
-  sql: any,
-  userHash: string,
-  windowStart: number,
-  usedCount: number,
-  dayKey: string
-): void {
-  sql.exec(
-    `UPDATE user_quotas SET used_count = ? WHERE user_hash = ? AND window_start = ?;`,
-    usedCount,
-    userHash,
-    windowStart
-  );
+export function flushGlobalAttempts(sql: any, dayKey: string, delta: number): void {
   sql.exec(
     `INSERT INTO global_daily_counts (day_key, attempt_count, success_count)
-     VALUES (?, 1, 1)
-     ON CONFLICT(day_key) DO UPDATE SET success_count = global_daily_counts.success_count + 1;`,
-    dayKey
+     VALUES (?, ?, 0)
+     ON CONFLICT(day_key) DO UPDATE SET attempt_count = global_daily_counts.attempt_count + ?;`,
+    dayKey,
+    delta,
+    delta
   );
 }
+
+

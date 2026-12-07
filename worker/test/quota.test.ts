@@ -4,6 +4,8 @@ import {
   MAX_USER_QUOTA,
   MAX_USER_DAILY_ATTEMPTS,
   CONSERVATIVE_GLOBAL_DAILY_CAP,
+  GLOBAL_ATTEMPT_FLUSH_EVERY,
+  USER_ATTEMPT_FLUSH_EVERY,
   USER_WINDOW_DURATION_MS,
 } from '../src/durable/quotaService';
 import { DurableSqlStore } from '../src/durable/quotaStore';
@@ -137,7 +139,7 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     // Simulate DO restart: create instance 2 against the exact same SQLite database
     const instance2 = new QuotaAccountingService();
     instance2.initSchema(store);
-    instance2.loadPersistedState(store);
+    instance2.loadPersistedState(store, now);
 
     const quotaAfterRestart = instance2.getQuota(user, store, now + 1000);
     expect(quotaAfterRestart.remaining).toBe(90);
@@ -155,19 +157,50 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     expect(quotaService.getQuota('last-ticket', store, now).remaining).toBe(1);
   });
 
-  it('keeps failed admissions counted in the global cap across restarts', () => {
+  it('flushes the global admission counter in batches so restarts keep the cap', () => {
     quotaService.initSchema(store);
-    const now = Date.now();
+    const now = Date.UTC(2026, 0, 15, 12, 0, 0);
     const day = new Date(now).toISOString().slice(0, 10);
-    store.db.prepare('INSERT INTO global_daily_counts VALUES (?, ?, ?)').run(day, CONSERVATIVE_GLOBAL_DAILY_CAP - 1, 0);
-    quotaService.loadPersistedState(store);
-    const reservation = quotaService.reserveQuota('final-admission', store, now);
-    expect(reservation.allowed).toBe(true);
-    quotaService.releaseReservation(reservation.token!);
+    store.db
+      .prepare('INSERT INTO global_daily_counts VALUES (?, ?, ?)')
+      .run(day, CONSERVATIVE_GLOBAL_DAILY_CAP - GLOBAL_ATTEMPT_FLUSH_EVERY, 0);
+    quotaService.loadPersistedState(store, now);
+
+    // The pending window is lost on eviction by design; fill it exactly to force the flush.
+    for (let i = 0; i < GLOBAL_ATTEMPT_FLUSH_EVERY; i++) {
+      const res = quotaService.reserveQuota(`batch-user-${i}`, store, now + i);
+      expect(res.allowed).toBe(true);
+      quotaService.releaseReservation(res.token!);
+    }
+
+    const persisted = store.db
+      .prepare('SELECT attempt_count FROM global_daily_counts WHERE day_key = ?')
+      .get(day) as any;
+    expect(persisted.attempt_count).toBe(CONSERVATIVE_GLOBAL_DAILY_CAP);
+
     const restarted = new QuotaAccountingService();
-    restarted.loadPersistedState(store);
+    restarted.loadPersistedState(store, now);
     expect(restarted.reserveQuota('another-user', store, now).errorCode).toBe('global_daily_exhausted');
-    expect(restarted.getQuota('final-admission', store, now).remaining).toBe(MAX_USER_QUOTA);
+    expect(restarted.getQuota('batch-user-0', store, now).remaining).toBe(MAX_USER_QUOTA);
+  });
+
+  it('flushes pending global admissions to the previous UTC day on rotation', () => {
+    quotaService.initSchema(store);
+    const late = Date.UTC(2026, 0, 15, 23, 59, 30);
+    const day = new Date(late).toISOString().slice(0, 10);
+    quotaService.loadPersistedState(store, late);
+
+    const res = quotaService.reserveQuota('late-user', store, late);
+    expect(res.allowed).toBe(true);
+    quotaService.releaseReservation(res.token!);
+
+    // First read after midnight must land the pending admission on the old day key.
+    quotaService.getQuota('late-user', store, late + 120_000);
+
+    const persisted = store.db
+      .prepare('SELECT attempt_count FROM global_daily_counts WHERE day_key = ?')
+      .get(day) as any;
+    expect(persisted.attempt_count).toBe(1);
   });
 
   it('does not charge a new user window when an older-window inference completes', () => {
@@ -199,53 +232,72 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     expect(blocked.quota.resetsAt).toBe(Date.UTC(2026, 0, 16));
   });
 
-  it('rolls back a partial success transaction without mutating cached counters', () => {
+  it('rolls back a failed success commit without mutating cached counters', () => {
     quotaService.initSchema(store);
     const now = Date.now();
     const reservation = quotaService.reserveQuota('commit-failure', store, now);
     const failing: DurableSqlStore = {
       sql: {
         exec: (query: string, ...params: unknown[]) => {
-          if (query.includes('INSERT INTO global_daily_counts')) throw new Error('Injected commit failure');
+          if (query.includes('INSERT INTO user_quotas')) throw new Error('Injected commit failure');
           return store.exec(query, ...params);
         },
       },
       transactionSync: (callback) => store.transactionSync(callback),
     };
     expect(() => quotaService.commitSuccess(reservation.token!, failing)).toThrow('Injected commit failure');
-    expect(store.db.prepare('SELECT used_count FROM user_quotas WHERE user_hash = ?').get('commit-failure')?.used_count).toBe(0);
+    // Batching means the reservation itself wrote nothing; the failed commit must still leave no row.
+    expect(store.db.prepare('SELECT used_count FROM user_quotas WHERE user_hash = ?').get('commit-failure')).toBeUndefined();
     quotaService.commitSuccess(reservation.token!, store);
     expect(quotaService.getQuota('commit-failure', store, now).remaining).toBe(99);
     expect(() => quotaService.commitSuccess(reservation.token!, store)).toThrow();
   });
 
-  it('ensures injected transaction failure leaves in-memory cache and SQL uncorrupted', () => {
+  it('writes pending attempts with the success commit in one row update', () => {
     quotaService.initSchema(store);
-    const user = 'fail-user';
+    const now = Date.now();
+    const reservation = quotaService.reserveQuota('commit-flush-user', store, now);
+    // The reservation is in-memory only until a batch boundary or a commit.
+    expect(store.db.prepare('SELECT * FROM user_quotas WHERE user_hash = ?').get('commit-flush-user')).toBeUndefined();
+
+    quotaService.commitSuccess(reservation.token!, store);
+
+    const row = store.db
+      .prepare('SELECT used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get('commit-flush-user') as any;
+    expect(row.used_count).toBe(1);
+    expect(row.attempt_count).toBe(1);
+  });
+
+  it('rolls back a failed attempt-batch flush without counting the reservation', () => {
+    quotaService.initSchema(store);
+    const user = 'flush-fail-user';
     const now = 1700000000000;
 
-    // First successful request
-    const res1 = quotaService.reserveQuota(user, store, now);
-    quotaService.commitSuccess(res1.token!, store);
-    expect(quotaService.getQuota(user, store, now).remaining).toBe(99);
+    // Fill the pending window; the flush boundary reservation is the one that writes.
+    for (let i = 0; i < USER_ATTEMPT_FLUSH_EVERY - 1; i++) {
+      const res = quotaService.reserveQuota(user, store, now + i);
+      expect(res.allowed).toBe(true);
+      quotaService.releaseReservation(res.token!);
+    }
 
-    // Inject failure into transactionSync
     const faultyStore: DurableSqlStore = {
       sql: store.sql,
       transactionSync: () => {
         throw new Error('Injected SQL write failure');
       },
     };
+    expect(() => quotaService.reserveQuota(user, faultyStore, now + 100)).toThrow('Injected SQL write failure');
 
-    // Second reservation attempts transaction write: throws error
-    expect(() => quotaService.reserveQuota(user, faultyStore, now + 1000)).toThrow('Injected SQL write failure');
+    // The failed reservation was not counted; the quota is untainted and the next attempt succeeds.
+    expect(quotaService.getQuota(user, store, now + 1000).remaining).toBe(MAX_USER_QUOTA);
+    const next = quotaService.reserveQuota(user, store, now + 200);
+    expect(next.allowed).toBe(true);
+    quotaService.releaseReservation(next.token!);
 
-    // In-memory cache must remain untainted (used: 1, attempts: 1)
-    const quotaAfterFail = quotaService.getQuota(user, store, now + 1000);
-    expect(quotaAfterFail.remaining).toBe(99);
-
-    const dbRow = store.exec('SELECT * FROM user_quotas WHERE user_hash = ?', user)[0];
-    expect(dbRow.used_count).toBe(1);
-    expect(dbRow.attempt_count).toBe(1);
+    const row = store.db
+      .prepare('SELECT attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get(user) as any;
+    expect(row.attempt_count).toBe(USER_ATTEMPT_FLUSH_EVERY);
   });
 });

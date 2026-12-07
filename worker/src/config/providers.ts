@@ -198,7 +198,9 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     apiKeyEnvVar: 'TYPHOON_API_KEY',
     rpsLimit: 5,
     rpmLimit: 200,
-    maxInflight: 2,
+    // Concurrency guard: 4 slots ÷ 4 s timeout = 60 RPM, ÷ 2 s median = 120 RPM, both under the
+    // documented 200 RPM / 5 RPS. The RPM guard remains the backstop and spills to Gemma.
+    maxInflight: 4,
     defaultTimeoutMs: 4000,
     outputCapability: 'prompt-only',
     verificationEvidence: 'probed',
