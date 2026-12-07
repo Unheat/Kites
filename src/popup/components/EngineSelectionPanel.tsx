@@ -598,7 +598,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       />
                     </div>
                   </div>
-                  <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
+                  <div className="overflow-y-auto overflow-x-clip flex-1 py-1 custom-scrollbar">
                     {totalMatches > displayedEngines.length && (
                       <p className="px-2 py-1 text-[11px] text-[var(--color-muted)]" role="status">
                         Showing {displayedEngines.length} of {totalMatches} — refine your search.
@@ -838,7 +838,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenInpaint && (
             <div id="image-cleaning-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 py-1 custom-scrollbar">
                 {inpaintBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = state.activeInpaintId === engine.id && !isUninstalled;
@@ -947,7 +947,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenColor && (
             <div id="manga-colorization-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 py-1 custom-scrollbar">
                 {colorBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeColorId || 'none') === engine.id && !isUninstalled;
@@ -1062,7 +1062,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenOcr && (
             <div id="ocr-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 py-1 custom-scrollbar">
                 {ocrBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeOcrId || DEFAULT_OCR_TIER_ID) === engine.id && !isUninstalled;
