@@ -598,7 +598,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       />
                     </div>
                   </div>
-                  <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+                  <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
                     {totalMatches > displayedEngines.length && (
                       <p className="px-2 py-1 text-[11px] text-[var(--color-muted)]" role="status">
                         Showing {displayedEngines.length} of {totalMatches} — refine your search.
@@ -639,8 +639,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                       : 'hover:bg-[var(--color-vellum)] cursor-pointer'
                             }`}
                           >
-                            <div className="flex flex-col overflow-hidden">
-                              <span className="truncate pr-2 text-sm">{engine.name}</span>
+                            <div className="flex min-w-0 flex-col overflow-hidden">
+                              <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
                               {isAuthRequired ? (
                                 <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
                                   [Sign In Required]
@@ -838,7 +838,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenInpaint && (
             <div id="image-cleaning-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
                 {inpaintBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = state.activeInpaintId === engine.id && !isUninstalled;
@@ -860,8 +860,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             : 'hover:bg-[var(--color-vellum)] cursor-pointer'
                       }`}
                     >
-                      <div className="flex flex-col overflow-hidden">
-                        <span className="truncate pr-2 text-sm">{engine.name}</span>
+                      <div className="flex min-w-0 flex-col overflow-hidden">
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
                       </div>
                       <div className="flex-shrink-0 ml-2">
                         {isActive ? (
@@ -947,7 +947,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenColor && (
             <div id="manga-colorization-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
                 {colorBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeColorId || 'none') === engine.id && !isUninstalled;
@@ -970,8 +970,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             : 'hover:bg-[var(--color-vellum)] cursor-pointer'
                       }`}
                     >
-                      <div className="flex flex-col overflow-hidden">
-                        <span className="truncate pr-2 text-sm">{engine.name}</span>
+                      <div className="flex min-w-0 flex-col overflow-hidden">
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
                       </div>
                           <div className="flex-shrink-0 ml-2 flex items-center gap-1">
                             {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
@@ -1062,7 +1062,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
           {isOpenOcr && (
             <div id="ocr-engine-options" className="mt-1 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm overflow-hidden flex flex-col max-h-[350px] z-50">
-              <div className="overflow-y-auto flex-1 p-1 custom-scrollbar">
+              <div className="overflow-y-auto overflow-x-clip flex-1 p-1 custom-scrollbar">
                 {ocrBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeOcrId || DEFAULT_OCR_TIER_ID) === engine.id && !isUninstalled;
@@ -1085,8 +1085,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             : 'hover:bg-[var(--color-vellum)] cursor-pointer'
                       }`}
                     >
-                      <div className="flex flex-col overflow-hidden">
-                        <span className="truncate pr-2 text-sm">{engine.name}</span>
+                      <div className="flex min-w-0 flex-col overflow-hidden">
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
                         {engine.hardware && (
                           <span className="text-[10px] font-bold uppercase tracking-wider">
                             [{engine.hardware}]{' '}
