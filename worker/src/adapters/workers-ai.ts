@@ -11,9 +11,17 @@ import { MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolCont
 import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
 import { AdapterExecutionResult } from './openai-compatible';
 import { resolveOutputPlan } from './outputMode';
+import { classifyUpstreamError } from '../routing/errorTaxonomy';
 
 /** Maximum concurrent background Workers AI executions permitted simultaneously */
 const MAX_CONCURRENT_WORKERS_AI = 2;
+
+/**
+ * Hard ceiling on how long a timed-out Workers AI job may hold its concurrency lease after the
+ * caller already received a 408. The binding can outlive the response, but it must not pin the
+ * emergency route forever if it never settles.
+ */
+const WORKERS_AI_LEASE_GRACE_MS = 10_000;
 
 /** Module-level active in-flight execution counter */
 let activeWorkersAiInFlight = 0;
@@ -79,6 +87,7 @@ export async function executeWorkersAI(
       success: false,
       statusCode: 429,
       error: `Workers AI concurrent execution capacity reached (${activeWorkersAiInFlight}/${maxInflight})`,
+      isCapacityReject: true,
       retryAfterSeconds: 2,
     };
   }
@@ -96,6 +105,15 @@ export async function executeWorkersAI(
 
   // Acquire in-flight lease
   activeWorkersAiInFlight++;
+
+  // Release exactly once: the job settling or the timeout grace, whichever happens first.
+  let leaseReleased = false;
+  const releaseLease = () => {
+    if (leaseReleased) return;
+    leaseReleased = true;
+    activeWorkersAiInFlight = Math.max(0, activeWorkersAiInFlight - 1);
+  };
+  const leaseTimer = setTimeout(releaseLease, timeoutMs + WORKERS_AI_LEASE_GRACE_MS);
 
   // Wrap underlying execution so lease is retained until it actually settles, even if race times out
   const underlyingRunPromise = (async () => {
@@ -126,8 +144,9 @@ export async function executeWorkersAI(
 
       return await aiBinding.run(route.modelName, runOptions);
     } finally {
+      clearTimeout(leaseTimer);
       // Lease release happens when the actual worker task resolves or fails
-      activeWorkersAiInFlight = Math.max(0, activeWorkersAiInFlight - 1);
+      releaseLease();
     }
   })();
 
@@ -143,6 +162,21 @@ export async function executeWorkersAI(
     // Cloudflare swapped the shape without a version boundary.
     const legacyResponse = aiResult?.response;
     const chatChoice = aiResult?.choices?.[0];
+    const finishReason = chatChoice?.finish_reason ?? aiResult?.finish_reason ?? 'stop';
+
+    // Match the HTTP adapters: an explicit refusal is a terminal policy outcome, not a 502
+    // truncation that should penalize the route's health. Checked before content because a
+    // filtered completion legitimately carries null content.
+    const refusal = (chatChoice?.message as { refusal?: unknown } | undefined)?.refusal;
+    if ((typeof refusal === 'string' && refusal.trim() !== '') || finishReason === 'content_filter') {
+      return {
+        success: false,
+        statusCode: 400,
+        isTerminalRefusal: true,
+        error: 'Workers AI refused generation due to content safety policy',
+      };
+    }
+
     let contentString: string;
     if (typeof legacyResponse === 'string') {
       contentString = legacyResponse;
@@ -160,7 +194,6 @@ export async function executeWorkersAI(
 
     const promptTokens = aiResult?.usage?.prompt_tokens ?? Math.max(1, Math.ceil(userMsg.length / 4));
     const completionTokens = aiResult?.usage?.completion_tokens ?? Math.max(1, Math.ceil(contentString.length / 4));
-    const finishReason = chatChoice?.finish_reason ?? aiResult?.finish_reason ?? 'stop';
 
     const syntheticResponse: OpenAIChatResponse = {
       id: `cf-ai-${Date.now()}`,
@@ -191,9 +224,23 @@ export async function executeWorkersAI(
     };
   } catch (err: any) {
     const isTimeout = err?.name === 'AbortError';
+    const errorClass = isTimeout
+      ? 'unknown'
+      : classifyUpstreamError(String(err?.message ?? '')).errorClass;
+    // The binding reports billing/rate-limit problems as rejected promises, not HTTP responses.
+    // Give the class an HTTP status the shared cooldown policy understands instead of burying a
+    // daily or burst limit in the 5xx ladder.
+    const statusCode = isTimeout
+      ? 408
+      : errorClass === 'account'
+        ? 402
+        : errorClass === 'burst' || errorClass === 'minute' || errorClass === 'daily'
+          ? 429
+          : 500;
     return {
       success: false,
-      statusCode: isTimeout ? 408 : 500,
+      statusCode,
+      errorClass,
       // Keep the binding's own message: it separates a retired model (HTTP 410, error 5028) from
       // capacity, which a bare 500 cannot. Surfaces only in server-side logs and the health
       // handler's console.error, never in the HTTP report.

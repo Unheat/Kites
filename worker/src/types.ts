@@ -59,6 +59,8 @@ export interface OpenAIErrorResponse {
     type: string;
     code: string;
     param?: string;
+    /** Coarse whole-pool failure cause; never contains route ids or upstream text. */
+    cause?: string;
   };
 }
 
@@ -72,8 +74,11 @@ export interface ProviderCircuitState {
   state: 'CLOSED' | 'OPEN' | 'HALF-OPEN';
   cooldownUntil: number;
   consecutiveFailures: number;
+  /** Timestamp of the last failure that counted toward the 5xx/timeout streak. */
+  lastFailureAt: number;
   generation: number;
-  halfOpenInFlight: boolean;
+  /** Timestamp the current HALF-OPEN probe was acquired; 0 when none. */
+  halfOpenProbeAt: number;
   inFlightCount: number;
   currentSecondWindow: number;
   secondCount: number;
@@ -125,6 +130,8 @@ export interface TranslationResult {
   body: OpenAIChatResponse | OpenAIErrorResponse | Record<string, unknown>;
   quota?: TranslationQuotaInfo;
   providerMetadata?: ProviderMetadata;
+  /** Whole seconds the caller should wait before retrying a whole-pool failure. */
+  retryAfterSeconds?: number;
 }
 
 export interface Env {

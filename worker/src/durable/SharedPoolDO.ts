@@ -16,12 +16,19 @@ import type { AdapterExecutionResult } from '../adapters/openai-compatible';
 import { QuotaAccountingService } from './quotaService';
 import { DurableSqlStore } from './quotaStore';
 import { CircuitBreakerService } from '../routing/circuitBreaker';
+import { buildPoolSkipLog, resolvePoolFailure, type PoolSkipEvidence } from '../routing/poolFailure';
 import { LatencyHealthTracker, MIN_TIMEOUT_MS } from '../routing/latencyHealth';
 import { deriveExpectedKeys, ensureRequestResponseFormat, validateCompletion } from '../routing/validation';
 import { estimateTokenCount } from '../../../src/shared/translation/tokenEstimation';
 import { outputBudgetForRoute } from '../../../src/shared/translation/poolContract';
 
 const MAX_TOTAL_WATERFALL_MS = 12_500;
+
+/** One route rejected before dispatch, retained for the whole-pool failure cause. */
+interface SkippedRoute extends PoolSkipEvidence {
+  routeId: string;
+  reason?: string;
+}
 
 export class SharedPoolDO extends DurableObject<Env> {
   private quotaService = new QuotaAccountingService();
@@ -88,14 +95,36 @@ export class SharedPoolDO extends DurableObject<Env> {
       const orderedRoutes = this.latencyTracker.orderRoutes(PROVIDER_ROUTES);
       const waterfallDeadline = now + MAX_TOTAL_WATERFALL_MS;
       const attempts: ProviderAttemptLog[] = [];
+      const skipped: SkippedRoute[] = [];
+      let capacityRetryAt = 0;
 
       for (let attemptIx = 0; attemptIx < orderedRoutes.length; attemptIx++) {
         const route = orderedRoutes[attemptIx];
         const remainingBudget = waterfallDeadline - Date.now();
-        if (remainingBudget < MIN_TIMEOUT_MS) break;
+        if (remainingBudget < MIN_TIMEOUT_MS) {
+          console.log(JSON.stringify({
+            event: 'waterfall_deadline',
+            requestId: correlationId,
+            attemptIndex: attemptIx,
+            remainingBudget,
+          }));
+          break;
+        }
 
         const predispatch = this.circuitBreaker.acquireRoute(route, this.env, Date.now(), estimatedTokens);
-        if (!predispatch.acquired) continue;
+        if (!predispatch.acquired) {
+          skipped.push({
+            routeId: route.id,
+            reason: predispatch.reason,
+            category: predispatch.category,
+          });
+          console.log(JSON.stringify({
+            ...buildPoolSkipLog(route.id, predispatch.category, predispatch.reason),
+            requestId: correlationId,
+            attemptIndex: attemptIx,
+          }));
+          continue;
+        }
 
         const timeoutMs = Math.min(this.latencyTracker.calculateTimeout(route, estimatedTokens, Date.now()), remainingBudget);
         const startTime = Date.now();
@@ -129,6 +158,30 @@ export class SharedPoolDO extends DurableObject<Env> {
           latencyMs: elapsed,
         }));
 
+        // Adapter-level capacity is not provider health: release the probe and keep the route closed.
+        if (result.isCapacityReject) {
+          this.circuitBreaker.releaseHalfOpenProbe(route, predispatch.generation);
+          const candidateRetryAt = Date.now() + Math.max(1, result.retryAfterSeconds ?? 2) * 1000;
+          // Keep the earliest hint: the first capacity-rejecting route may free sooner than a later one.
+          capacityRetryAt =
+            capacityRetryAt === 0 ? candidateRetryAt : Math.min(capacityRetryAt, candidateRetryAt);
+          attempts.push({
+            routeId: route.id,
+            model: route.modelName,
+            statusCode: result.statusCode,
+            latencyMs: elapsed,
+            errorType: 'capacity_reject',
+          });
+          console.log(JSON.stringify({
+            event: 'capacity_reject',
+            requestId: correlationId,
+            attemptIndex: attemptIx,
+            routeId: route.id,
+            retryAfterSeconds: result.retryAfterSeconds ?? 2,
+          }));
+          continue;
+        }
+
         // Safety refusal: terminal, release probe without opening circuit cooldown
         if (result.isTerminalRefusal) {
           this.circuitBreaker.recordSafetyRefusal(route, predispatch.generation);
@@ -147,7 +200,7 @@ export class SharedPoolDO extends DurableObject<Env> {
           const choice = result.data.choices?.[0];
           // Envelope finish_reason validation: only 'stop' is valid
           if (choice?.finish_reason !== 'stop') {
-            this.circuitBreaker.recordOutcome(route, false, 502, predispatch.generation, `Truncated: ${choice?.finish_reason}`);
+            this.circuitBreaker.recordOutcome(route, false, 502, predispatch.generation);
             attempts.push({ routeId: route.id, model: route.modelName, statusCode: 502, latencyMs: elapsed, errorType: 'truncated_output' });
             continue;
           }
@@ -199,20 +252,41 @@ export class SharedPoolDO extends DurableObject<Env> {
             };
           }
 
-          this.circuitBreaker.recordOutcome(route, false, 502, predispatch.generation, validation.error);
+          this.circuitBreaker.recordOutcome(route, false, 502, predispatch.generation);
           attempts.push({ routeId: route.id, model: route.modelName, statusCode: 502, latencyMs: elapsed, errorType: 'invalid_keyed_json' });
         } else {
           if (result.statusCode === 408) this.latencyTracker.recordTimeout(route.id, estimatedTokens, elapsed);
-          this.circuitBreaker.recordOutcome(route, false, result.statusCode, predispatch.generation, result.error, result.retryAfterSeconds);
+          this.circuitBreaker.recordOutcome(
+            route,
+            false,
+            result.statusCode,
+            predispatch.generation,
+            result.errorClass,
+            result.retryAfterSeconds
+          );
           attempts.push({ routeId: route.id, model: route.modelName, statusCode: result.statusCode, latencyMs: elapsed, errorType: 'upstream_error' });
         }
       }
+
+      const nowAtEnd = Date.now();
+      const { cause, retryAfterSeconds } = resolvePoolFailure({
+        skipped,
+        routeRetries: orderedRoutes.map((route) =>
+          this.circuitBreaker.getRouteRetry(route, nowAtEnd, estimatedTokens)
+        ),
+        capacityRetryAt,
+        hasAttempts: attempts.length > 0,
+        now: nowAtEnd,
+      });
 
       console.log(JSON.stringify({
         event: 'final',
         requestId: correlationId,
         success: false,
         attempts: attempts.length,
+        skipped: skipped.length,
+        cause,
+        retryAfterSeconds,
         latencyMs: Date.now() - now,
       }));
 
@@ -222,9 +296,17 @@ export class SharedPoolDO extends DurableObject<Env> {
 
       return {
         status: 502,
-        body: { error: { message: 'All eligible translation providers failed or are cooling down', type: 'provider_error', code: 'all_providers_cooling_down' } },
+        body: {
+          error: {
+            message: 'All eligible translation providers failed or are cooling down',
+            type: 'provider_error',
+            code: 'all_providers_cooling_down',
+            cause,
+          },
+        },
         quota: this.quotaService.getQuota(userHash, this.store),
         providerMetadata: { attempts, totalAttempts: attempts.length },
+        retryAfterSeconds,
       };
     } finally {
       if (!settled) {

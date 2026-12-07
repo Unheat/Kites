@@ -15,6 +15,7 @@ import {
   persistReservationAttempt,
   persistCommitSuccess,
 } from './quotaStore';
+import { nextUtcMidnightMs } from '../shared/time';
 
 export const USER_WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
 export const MAX_USER_QUOTA = 100;
@@ -51,9 +52,14 @@ export class QuotaAccountingService {
     initQuotaDatabase(store.sql);
   }
 
-  /** Preloads today's persisted global attempt count from SQLite. */
-  loadPersistedState(store: DurableSqlStore): void {
-    this.currentUtcDay = new Date().toISOString().slice(0, 10);
+  /**
+   * Preloads the persisted global attempt count for the current (or supplied) UTC day.
+   *
+   * @param store - Durable SQL store.
+   * @param now - Clock used for the day key; tests use a fixed timestamp.
+   */
+  loadPersistedState(store: DurableSqlStore, now = Date.now()): void {
+    this.currentUtcDay = new Date(now).toISOString().slice(0, 10);
     this.globalDailyAttempts = loadDailyAttempts(store.sql, this.currentUtcDay);
   }
 
@@ -114,7 +120,7 @@ export class QuotaAccountingService {
         statusCode: 429,
         errorCode: 'global_daily_exhausted',
         errorMessage: 'Global translation pool daily quota exhausted. Resets at 00:00 UTC.',
-        quota: { remaining: 0, limit: MAX_USER_QUOTA, resetsAt: now + 3600_000 },
+        quota: { remaining: 0, limit: MAX_USER_QUOTA, resetsAt: nextUtcMidnightMs(now) },
       };
     }
 
@@ -225,7 +231,9 @@ export class QuotaAccountingService {
     return {
       remaining: Math.max(0, MAX_USER_QUOTA - nextUsedCount - remainingReservations),
       limit: MAX_USER_QUOTA,
-      resetsAt: token.windowStart + USER_WINDOW_DURATION_MS,
+      // If another reservation rolled the window while this inference was in flight, report the
+      // current window's reset rather than a timestamp in the past. Accounting is unchanged.
+      resetsAt: currentRecord.windowStart + USER_WINDOW_DURATION_MS,
     };
   }
 

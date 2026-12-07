@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { CircuitBreakerService } from '../src/routing/circuitBreaker';
-import { calculateRouteCooldown, isExplicitAccountScopeError } from '../src/routing/errorTaxonomy';
+import { CircuitBreakerService, HALF_OPEN_PROBE_LEASE_MS } from '../src/routing/circuitBreaker';
+import {
+  calculateRouteCooldown,
+  COOLDOWN_ACCOUNT_MS,
+  isExplicitAccountScopeError,
+} from '../src/routing/errorTaxonomy';
 import { LatencyHealthTracker, getWorkloadBucket, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS } from '../src/routing/latencyHealth';
 import { ProviderRouteConfig } from '../src/config/providers';
 import { Env } from '../src/types';
@@ -31,34 +35,33 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
 
   it('correctly calculates cooldown based on explicit error taxonomy', () => {
     // 1. Retry-After header takes highest precedence
-    expect(calculateRouteCooldown(429, 'too many requests', 15)).toBe(15_000);
+    expect(calculateRouteCooldown(429, 'unknown', 15)).toBe(15_000);
 
     // 2. HTTP 408 Timeout: short 5s on first failure, 15s on consecutive
-    expect(calculateRouteCooldown(408, 'timeout', undefined, 1)).toBe(5_000);
-    expect(calculateRouteCooldown(408, 'timeout', undefined, 2)).toBe(15_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 1)).toBe(5_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 2)).toBe(15_000);
 
     // 3. HTTP 429: burst 2s cooldown if error explicitly specifies per-second/concurrency
-    expect(calculateRouteCooldown(429, 'rate limit: 2 requests per second')).toBe(2_000);
-    expect(calculateRouteCooldown(429, 'too many concurrent requests')).toBe(2_000);
+    expect(calculateRouteCooldown(429, 'burst')).toBe(2_000);
 
     // 4. HTTP 429: standard 60s cooldown if generic rate limit
-    expect(calculateRouteCooldown(429, 'rate limit exceeded')).toBe(60_000);
+    expect(calculateRouteCooldown(429, 'unknown')).toBe(60_000);
 
     // 5. HTTP 5xx: exponential backoff steps [10s, 30s, 120s, 300s]
-    expect(calculateRouteCooldown(500, 'server error', undefined, 1)).toBe(10_000);
-    expect(calculateRouteCooldown(503, 'service unavailable', undefined, 2)).toBe(30_000);
-    expect(calculateRouteCooldown(502, 'bad gateway', undefined, 3)).toBe(120_000);
-    expect(calculateRouteCooldown(500, 'crash', undefined, 4)).toBe(300_000);
+    expect(calculateRouteCooldown(500, 'unknown', undefined, 1)).toBe(10_000);
+    expect(calculateRouteCooldown(503, 'unknown', undefined, 2)).toBe(30_000);
+    expect(calculateRouteCooldown(502, 'unknown', undefined, 3)).toBe(120_000);
+    expect(calculateRouteCooldown(500, 'unknown', undefined, 4)).toBe(300_000);
   });
 
   it('detects explicit account-scope errors without confusing generic 429s', () => {
-    expect(isExplicitAccountScopeError(402, 'payment required')).toBe(true);
-    expect(isExplicitAccountScopeError(403, 'organization_restricted: account suspended')).toBe(true);
-    expect(isExplicitAccountScopeError(400, 'insufficient_funds in credit balance')).toBe(true);
+    expect(isExplicitAccountScopeError(402, 'unknown')).toBe(true);
+    expect(isExplicitAccountScopeError(403, 'account')).toBe(true);
+    expect(isExplicitAccountScopeError(400, 'account')).toBe(true);
 
     // Generic 429 or daily quota message is NOT an account suspension
-    expect(isExplicitAccountScopeError(429, 'Daily request limit reached')).toBe(false);
-    expect(isExplicitAccountScopeError(429, 'Too many requests')).toBe(false);
+    expect(isExplicitAccountScopeError(429, 'daily')).toBe(false);
+    expect(isExplicitAccountScopeError(429, 'unknown')).toBe(false);
   });
 
   it('enforces predispatch rate limits (RPS, RPM) and max in-flight bounds', () => {
@@ -92,7 +95,7 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     // Acquire and record failure
     const req1 = service.acquireRoute(testRoute, testEnv, t0);
     service.releaseRoute(testRoute.id);
-    service.recordOutcome(testRoute, false, 500, req1.generation, 'error', undefined, t0);
+    service.recordOutcome(testRoute, false, 500, req1.generation, 'unknown', undefined, t0);
 
     const circuit = service.getCircuit(testRoute.id, t0);
     expect(circuit.state).toBe('OPEN');
@@ -106,7 +109,7 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     const probeReq1 = service.acquireRoute(testRoute, testEnv, t0 + 10_001);
     expect(probeReq1.acquired).toBe(true);
     expect(circuit.state).toBe('HALF-OPEN');
-    expect(circuit.halfOpenInFlight).toBe(true);
+    expect(circuit.halfOpenProbeAt).toBeGreaterThan(0);
 
     // Concurrent second request during HALF-OPEN probe is REJECTED
     const probeReq2 = service.acquireRoute(testRoute, testEnv, t0 + 10_002);
@@ -118,7 +121,7 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     service.recordOutcome(testRoute, true, 200, probeReq1.generation, undefined, undefined, t0 + 10_100);
     expect(circuit.state).toBe('CLOSED');
     expect(circuit.consecutiveFailures).toBe(0);
-    expect(circuit.halfOpenInFlight).toBe(false);
+    expect(circuit.halfOpenProbeAt).toBe(0);
   });
 
   it('blocks on TPM/TPD before overshooting, whichever limit trips first', () => {
@@ -180,8 +183,274 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     service.getCircuit(testRoute.id).generation += 1;
 
     // Stale outcome reported: ignored without corrupting new circuit state
-    service.recordOutcome(testRoute, false, 500, staleGen, 'stale timeout', undefined, t0);
+    service.recordOutcome(testRoute, false, 500, staleGen, 'unknown', undefined, t0);
     expect(service.getCircuit(testRoute.id).state).toBe('CLOSED');
+  });
+
+  it('decays the failure streak after a quiet period', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const circuit = service.getCircuit(testRoute.id, t0);
+    circuit.consecutiveFailures = 4;
+    circuit.lastFailureAt = t0;
+
+    const t1 = t0 + 11 * 60_000;
+    const req = service.acquireRoute(testRoute, testEnv, t1);
+    expect(req.acquired).toBe(true);
+    service.releaseRoute(testRoute.id);
+    service.recordOutcome(testRoute, false, 500, req.generation, 'unknown', undefined, t1);
+
+    const after = service.getCircuit(testRoute.id, t1);
+    expect(after.consecutiveFailures).toBe(1);
+    expect(after.cooldownUntil).toBe(t1 + 10_000);
+  });
+
+  it('does not inflate the 5xx streak with 429 or 4xx failures', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+
+    service.recordOutcome(testRoute, false, 429, 0, 'minute', undefined, t0);
+    expect(service.getCircuit(testRoute.id, t0).consecutiveFailures).toBe(0);
+
+    const genAfterRateLimit = service.getCircuit(testRoute.id, t0).generation;
+    service.recordOutcome(testRoute, false, 401, genAfterRateLimit, 'unknown', undefined, t0 + 1000);
+    expect(service.getCircuit(testRoute.id, t0 + 1000).consecutiveFailures).toBe(0);
+
+    const genAfterAuth = service.getCircuit(testRoute.id, t0 + 1000).generation;
+    service.recordOutcome(testRoute, false, 500, genAfterAuth, 'unknown', undefined, t0 + 2000);
+
+    const after = service.getCircuit(testRoute.id, t0 + 2000);
+    expect(after.consecutiveFailures).toBe(1);
+    expect(after.cooldownUntil).toBe(t0 + 2000 + 10_000);
+  });
+
+  it('expires a stale HALF-OPEN probe lease instead of wedging the route', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const first = service.acquireRoute(testRoute, testEnv, t0);
+    service.releaseRoute(testRoute.id);
+    service.recordOutcome(testRoute, false, 500, first.generation, 'unknown', undefined, t0);
+
+    const probe = service.acquireRoute(testRoute, testEnv, t0 + 10_001);
+    expect(probe.acquired).toBe(true);
+    expect(service.getCircuit(testRoute.id).state).toBe('HALF-OPEN');
+
+    const stillLocked = service.acquireRoute(testRoute, testEnv, t0 + 10_002);
+    expect(stillLocked.acquired).toBe(false);
+    expect(stillLocked.category).toBe('probe_in_flight');
+
+    const afterLease = service.acquireRoute(
+      testRoute,
+      testEnv,
+      t0 + 10_001 + HALF_OPEN_PROBE_LEASE_MS
+    );
+    expect(afterLease.acquired).toBe(true);
+    expect(afterLease.generation).not.toBe(probe.generation);
+
+    // The abandoned probe's eventual outcome is stale and must not close the new probe.
+    service.recordOutcome(
+      testRoute,
+      false,
+      500,
+      probe.generation,
+      'unknown',
+      undefined,
+      t0 + 10_001 + HALF_OPEN_PROBE_LEASE_MS
+    );
+    const state = service.getCircuit(testRoute.id);
+    expect(state.state).toBe('HALF-OPEN');
+    expect(state.halfOpenProbeAt).toBeGreaterThan(0);
+  });
+
+  it('releases a HALF-OPEN probe on a safety refusal without opening the circuit', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const first = service.acquireRoute(testRoute, testEnv, t0);
+    service.releaseRoute(testRoute.id);
+    service.recordOutcome(testRoute, false, 500, first.generation, 'unknown', undefined, t0);
+
+    const probe = service.acquireRoute(testRoute, testEnv, t0 + 10_001);
+    expect(probe.acquired).toBe(true);
+    service.recordSafetyRefusal(testRoute, probe.generation);
+
+    const circuit = service.getCircuit(testRoute.id);
+    expect(circuit.state).toBe('HALF-OPEN');
+    expect(circuit.halfOpenProbeAt).toBe(0);
+
+    const next = service.acquireRoute(testRoute, testEnv, t0 + 10_002);
+    expect(next.acquired).toBe(true);
+  });
+
+  it('returns a category and retry hint for pre-dispatch rejections', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+
+    const rpsRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'rps-route',
+      rpsLimit: 1,
+      rpmLimit: undefined,
+      rpdLimit: undefined,
+    };
+    expect(service.acquireRoute(rpsRoute, testEnv, t0).acquired).toBe(true);
+    const rps = service.acquireRoute(rpsRoute, testEnv, t0);
+    expect(rps.category).toBe('rps');
+    expect(rps.retryAt).toBe((Math.floor(t0 / 1000) + 1) * 1000);
+    service.releaseRoute(rpsRoute.id);
+
+    const rpdRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'rpd-route',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      rpdLimit: 1,
+    };
+    expect(service.acquireRoute(rpdRoute, testEnv, t0).acquired).toBe(true);
+    const rpd = service.acquireRoute(rpdRoute, testEnv, t0);
+    expect(rpd.category).toBe('rpd');
+    expect(rpd.retryAt).toBe(Date.UTC(2023, 10, 15));
+    service.releaseRoute(rpdRoute.id);
+
+    const rpmRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'rpm-route',
+      rpsLimit: undefined,
+      rpmLimit: 1,
+    };
+    expect(service.acquireRoute(rpmRoute, testEnv, t0).acquired).toBe(true);
+    const rpm = service.acquireRoute(rpmRoute, testEnv, t0);
+    expect(rpm.category).toBe('rpm');
+    expect(rpm.retryAt).toBe((Math.floor(t0 / 60_000) + 1) * 60_000);
+    service.releaseRoute(rpmRoute.id);
+
+    const tpmRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'tpm-route',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      tpmLimit: 100,
+    };
+    const tpm = service.acquireRoute(tpmRoute, testEnv, t0, 101);
+    expect(tpm.category).toBe('tpm');
+    expect(tpm.retryAt).toBe((Math.floor(t0 / 60_000) + 1) * 60_000);
+
+    const tpdRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'tpd-route',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      tpdLimit: 100,
+    };
+    const tpd = service.acquireRoute(tpdRoute, testEnv, t0, 101);
+    expect(tpd.category).toBe('tpd');
+    expect(tpd.retryAt).toBe(Date.UTC(2023, 10, 15));
+
+    const disabled = service.acquireRoute({ ...testRoute, id: 'disabled-route', enabled: false }, testEnv, t0);
+    expect(disabled.category).toBe('disabled');
+    expect(disabled.retryAt).toBe(Number.POSITIVE_INFINITY);
+
+    const missing = service.acquireRoute(
+      { ...testRoute, id: 'missing-route', apiKeyEnvVar: 'NO_SUCH_KEY' },
+      testEnv,
+      t0
+    );
+    expect(missing.category).toBe('missing_credential');
+    expect(missing.retryAt).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('shares the account cooldown only on explicit account evidence', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const sharedEnv: Env = { ...testEnv, SHARED_KEY: 'secret' };
+    const routeA: ProviderRouteConfig = { ...testRoute, id: 'account-a', apiKeyEnvVar: 'SHARED_KEY' };
+    const routeB: ProviderRouteConfig = { ...testRoute, id: 'account-b', apiKeyEnvVar: 'SHARED_KEY' };
+
+    const req = service.acquireRoute(routeA, sharedEnv, t0);
+    service.releaseRoute(routeA.id);
+    service.recordOutcome(routeA, false, 429, req.generation, 'account', undefined, t0);
+
+    const blocked = service.acquireRoute(routeB, sharedEnv, t0 + 1000);
+    expect(blocked.acquired).toBe(false);
+    expect(blocked.category).toBe('account_cooldown');
+  });
+
+  it('reports the effective route retry across account, circuit, and exhausted windows', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const env: Env = { ...testEnv, AUTH_KEY: 'secret' };
+    const authRoute: ProviderRouteConfig = { ...testRoute, id: 'retry-auth', apiKeyEnvVar: 'AUTH_KEY' };
+
+    const authReq = service.acquireRoute(authRoute, env, t0);
+    service.releaseRoute(authRoute.id);
+    service.recordOutcome(authRoute, false, 401, authReq.generation, 'account', undefined, t0);
+
+    // 401 keeps the 15-minute route circuit, but the shared account cooldown is one hour.
+    expect(service.getCircuit(authRoute.id, t0).cooldownUntil).toBe(t0 + 15 * 60_000);
+    expect(service.getRouteRetry(authRoute, t0)).toEqual({
+      retryAt: t0 + COOLDOWN_ACCOUNT_MS,
+      daily: false,
+    });
+
+    const rpdRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'retry-rpd',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      rpdLimit: 1,
+    };
+    expect(service.acquireRoute(rpdRoute, testEnv, t0).acquired).toBe(true);
+    service.releaseRoute(rpdRoute.id);
+    expect(service.getRouteRetry(rpdRoute, t0)).toEqual({
+      retryAt: Date.UTC(2023, 10, 15),
+      daily: true,
+    });
+
+    // A prompt that would not fit the remaining minute budget is blocked before the window ends.
+    const tpmRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'retry-tpm',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      tpmLimit: 100,
+    };
+    service.recordTokenUsage(tpmRoute, 90, t0);
+    expect(service.getRouteRetry(tpmRoute, t0, 20)).toEqual({
+      retryAt: (Math.floor(t0 / 60_000) + 1) * 60_000,
+      daily: false,
+    });
+
+    // A circuit failure does not hide a longer day-budget exhaustion on the same route.
+    const bothRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'retry-both',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      rpdLimit: 1,
+    };
+    const bothReq = service.acquireRoute(bothRoute, testEnv, t0);
+    expect(bothReq.acquired).toBe(true);
+    service.releaseRoute(bothRoute.id);
+    service.recordOutcome(bothRoute, false, 500, bothReq.generation, 'unknown', undefined, t0);
+    expect(service.getRouteRetry(bothRoute, t0)).toEqual({
+      retryAt: Date.UTC(2023, 10, 15),
+      daily: true,
+    });
+
+    // Concurrency is part of the effective retry even when no circuit or window is exhausted.
+    const inflightRoute: ProviderRouteConfig = {
+      ...testRoute,
+      id: 'retry-inflight',
+      rpsLimit: undefined,
+      rpmLimit: undefined,
+      rpdLimit: undefined,
+      maxInflight: 1,
+    };
+    expect(service.acquireRoute(inflightRoute, testEnv, t0).acquired).toBe(true);
+    expect(service.getRouteRetry(inflightRoute, t0)).toEqual({
+      retryAt: t0 + 1000,
+      daily: false,
+    });
+    service.releaseRoute(inflightRoute.id);
   });
 });
 

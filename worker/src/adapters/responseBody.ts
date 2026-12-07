@@ -2,6 +2,12 @@
 export const MAX_UPSTREAM_RESPONSE_BYTES = 64 * 1024;
 
 /**
+ * Error bodies only need enough text to match an allowlisted signal; never buffer a whole HTML
+ * error page just to discard it.
+ */
+export const MAX_UPSTREAM_ERROR_BYTES = 4 * 1024;
+
+/**
  * Read an upstream body within a byte ceiling, cancelling immediately on overflow.
  * @param response - Upstream response whose body remains covered by the fetch abort signal.
  * @param maxBytes - Maximum accepted encoded body size.
@@ -36,16 +42,19 @@ export async function readUpstreamBody(response: Response, maxBytes = MAX_UPSTRE
 }
 
 /**
- * Extract only allowlisted provider error signals; never retain raw errors or URLs.
- * @param raw - Bounded upstream error text.
- * @returns Safe classification text understood by the circuit policy.
+ * Reads a bounded error body for allowlisted classification.
+ *
+ * Every failure mode (missing body, oversized body, invalid UTF-8, stream abort) degrades to an
+ * empty string so the adapter can still return a generic error; classification then falls back to
+ * `unknown`. Provider text never escapes this function.
+ *
+ * @param response - Non-OK upstream response.
+ * @returns Bounded body text, or an empty string when it cannot be read safely.
  */
-export function classifyUpstreamError(raw: string): string {
-  const signals = [
-    'account_deactivated', 'billing_not_active', 'insufficient_funds',
-    'credit balance', 'organization_restricted', 'account suspended', 'billing_hard_limit_reached',
-    'per second', 'concurrency limit', 'too many concurrent',
-  ] as const;
-  const normalized = raw.toLowerCase();
-  return signals.find((signal) => normalized.includes(signal)) ?? 'upstream_request_failed';
+export async function readUpstreamErrorBody(response: Response): Promise<string> {
+  try {
+    return await readUpstreamBody(response, MAX_UPSTREAM_ERROR_BYTES);
+  } catch {
+    return '';
+  }
 }

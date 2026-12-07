@@ -10,7 +10,8 @@ import { ProviderRouteConfig } from '../config/providers';
 import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
 import { createJsonSchemaResponseFormat, MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
 import { resolveOutputPlan } from './outputMode';
-import { readUpstreamBody, MAX_UPSTREAM_RESPONSE_BYTES } from './responseBody';
+import { readUpstreamBody, readUpstreamErrorBody, MAX_UPSTREAM_RESPONSE_BYTES } from './responseBody';
+import { classifyUpstreamError, type UpstreamErrorClass } from '../routing/errorTaxonomy';
 
 const MAX_RESPONSE_BYTES = MAX_UPSTREAM_RESPONSE_BYTES; // 64 KB response body guard
 
@@ -19,8 +20,12 @@ export interface AdapterExecutionResult {
   statusCode: number;
   data?: OpenAIChatResponse;
   error?: string;
+  /** Allowlisted scope of the upstream error; raw provider text never leaves the adapter. */
+  errorClass?: UpstreamErrorClass;
   retryAfterSeconds?: number;
   isTerminalRefusal?: boolean;
+  /** The route's own concurrency cap rejected this attempt; not a provider-health signal. */
+  isCapacityReject?: boolean;
 }
 
 /**
@@ -121,10 +126,13 @@ export async function executeOpenAICompatible(
 
     if (!response.ok) {
       const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'));
+      // Read a bounded body only to classify the failure; the provider text is discarded here.
+      const { errorClass } = classifyUpstreamError(await readUpstreamErrorBody(response));
       return {
         success: false,
         statusCode: response.status,
         error: `Provider ${route.name} returned HTTP status ${response.status}`,
+        errorClass,
         retryAfterSeconds,
       };
     }
@@ -140,7 +148,17 @@ export async function executeOpenAICompatible(
       };
     }
 
-    const data = JSON.parse(responseText) as OpenAIChatResponse;
+    let data: OpenAIChatResponse;
+    try {
+      data = JSON.parse(responseText) as OpenAIChatResponse;
+    } catch {
+      return {
+        success: false,
+        statusCode: 502,
+        error: `Provider ${route.name} returned an invalid JSON body`,
+        errorClass: 'unknown',
+      };
+    }
     const choice = data?.choices?.[0];
 
     // Detect explicit refusal property or content_filter finish reason

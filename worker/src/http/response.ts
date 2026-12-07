@@ -93,6 +93,11 @@ export function buildMetadataHeaders(
     headers['X-RateLimit-Reset'] = String(result.quota.resetsAt);
   }
 
+  // Whole-pool recovery hint; additive and safe for clients that ignore it.
+  if (result.retryAfterSeconds && result.retryAfterSeconds > 0) {
+    headers['Retry-After'] = String(result.retryAfterSeconds);
+  }
+
   // Provider and Model metadata headers (sanitized against CRLF injection)
   if (result.providerMetadata) {
     const routeId = result.providerMetadata.routeId;

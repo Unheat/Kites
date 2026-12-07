@@ -1,80 +1,189 @@
 /**
  * Upstream Error Taxonomy and Cooldown Calculation
  *
- * Distinguishes transient burst 429s, rate limits, timeouts, and explicit account-scope suspensions.
- * Enforces that daily/account cooldowns require explicit account-level error signals.
- */
-
-export const COOLDOWN_BURST_MS = 2_000;
-export const COOLDOWN_RATE_LIMIT_MS = 60_000;
-export const COOLDOWN_TIMEOUT_FIRST_MS = 5_000;
-export const COOLDOWN_TIMEOUT_CONSECUTIVE_MS = 15_000;
-export const COOLDOWN_DEFAULT_MS = 30_000;
-export const BACKOFF_5XX_STEPS_MS = [10_000, 30_000, 120_000, 300_000] as const;
-
-/** Specific signals proving an entire API account / credential has been suspended or exhausted */
-const EXPLICIT_ACCOUNT_ERROR_SIGNALS = [
-  'account_deactivated',
-  'billing_not_active',
-  'insufficient_funds',
-  'credit balance',
-  'organization_restricted',
-  'account suspended',
-  'billing_hard_limit_reached',
-] as const;
-
-/**
- * Checks whether an upstream failure represents an explicit account-level suspension or exhaustion.
- * Note: Generic rate limits (429) or daily wording alone do not constitute account evidence.
+ * One allowlisted signal catalog classifies a bounded upstream error body into a scope
+ * (`burst`, `minute`, `daily`, `account`) and derives the route cooldown from that scope.
  *
- * @param statusCode - HTTP status code.
- * @param errorText - Raw error text from provider.
- * @returns True if the error is explicitly scoped to the entire account credential.
+ * Raw provider text is consumed only inside {@link classifyUpstreamError}; it is never retained,
+ * logged, or returned to a client. Only the allowlisted class/signal leaves this module.
  */
-export function isExplicitAccountScopeError(statusCode: number, errorText = ''): boolean {
-  if (statusCode === 402) return true;
-  const lower = errorText.toLowerCase();
-  return EXPLICIT_ACCOUNT_ERROR_SIGNALS.some((sig) => lower.includes(sig));
+
+/** Coarse scope of an upstream failure, used to choose a cooldown instead of guessing from status. */
+export type UpstreamErrorClass = 'burst' | 'minute' | 'daily' | 'account' | 'unknown';
+
+/** One allowlisted signal and the scope it proves. */
+export interface UpstreamErrorSignal {
+  /** Stable id for tests/logs; never provider prose. */
+  id: string;
+  /** Cooldown scope this signal establishes. */
+  errorClass: Exclude<UpstreamErrorClass, 'unknown'>;
+  /** Lowercase substrings that identify the signal inside a bounded error body. */
+  matches: readonly string[];
 }
 
 /**
- * Calculates cooldown duration in milliseconds based on error taxonomy and Retry-After headers.
- * Does not make arbitrary assumptions about midnight resets or infer RPS from config alone.
+ * Canonical error-signal catalog.
  *
- * @param statusCode - Upstream HTTP status code.
- * @param errorText - Error response text.
- * @param retryAfterSeconds - Explicit Retry-After duration in seconds if provided by header.
- * @param consecutiveFailures - Failure streak.
- * @returns Duration in milliseconds to cool down the route.
+ * Order is precedence: account exhaustion wins over a rate window, and a per-second/concurrency
+ * signal wins over a broader minute/day mention in the same body.
+ */
+export const UPSTREAM_ERROR_SIGNALS: readonly UpstreamErrorSignal[] = [
+  // The credential/account itself is unusable. Sharing the cooldown across routes on one key is
+  // justified only by these explicit signals (or HTTP 402).
+  { id: 'account_deactivated', errorClass: 'account', matches: ['account_deactivated'] },
+  { id: 'billing_not_active', errorClass: 'account', matches: ['billing_not_active'] },
+  { id: 'insufficient_funds', errorClass: 'account', matches: ['insufficient_funds'] },
+  { id: 'insufficient_quota', errorClass: 'account', matches: ['insufficient_quota'] },
+  { id: 'credit_balance', errorClass: 'account', matches: ['credit balance'] },
+  { id: 'organization_restricted', errorClass: 'account', matches: ['organization_restricted'] },
+  { id: 'account_suspended', errorClass: 'account', matches: ['account suspended'] },
+  { id: 'billing_hard_limit_reached', errorClass: 'account', matches: ['billing_hard_limit_reached'] },
+
+  // A short per-second/concurrency window. Re-probing after two seconds is safe and cheap.
+  {
+    id: 'burst_limit',
+    errorClass: 'burst',
+    matches: ['per second', 'concurrency limit', 'too many concurrent'],
+  },
+
+  // A daily request/token budget. Do not hammer the route every minute for the rest of the day.
+  {
+    id: 'daily_limit',
+    errorClass: 'daily',
+    matches: ['per day', 'daily limit', 'daily request limit', 'daily token limit', 'daily quota'],
+  },
+
+  // A minute request/token budget (also the safe default for a generic 429).
+  {
+    id: 'minute_limit',
+    errorClass: 'minute',
+    matches: ['per minute'],
+  },
+];
+
+/** Short burst cooldown for an explicit per-second/concurrency rejection. */
+export const COOLDOWN_BURST_MS = 2_000;
+/** Standard rate-limit cooldown (one minute window). */
+export const COOLDOWN_RATE_LIMIT_MS = 60_000;
+/** Daily-budget cooldown: long enough to stop probing every minute, short enough to recover. */
+export const COOLDOWN_DAILY_MS = 5 * 60_000;
+/** Credential/config rejection: stop re-probing a dead key every few seconds. */
+export const COOLDOWN_AUTH_MS = 15 * 60_000;
+/** Request/model rejection: the route is reachable but this request shape is wrong. */
+export const COOLDOWN_REQUEST_REJECTED_MS = 5 * 60_000;
+/** Explicit account-scope exhaustion: do not spend calls on the credential for an hour. */
+export const COOLDOWN_ACCOUNT_MS = 60 * 60_000;
+/** First gateway/connection timeout. */
+export const COOLDOWN_TIMEOUT_FIRST_MS = 5_000;
+/** Consecutive gateway/connection timeout. */
+export const COOLDOWN_TIMEOUT_CONSECUTIVE_MS = 15_000;
+/** Fallback when a cooldown step is somehow unavailable. */
+export const COOLDOWN_DEFAULT_MS = 30_000;
+/** Hard ceiling for an upstream `Retry-After`, so a bad header cannot bench a route indefinitely. */
+export const MAX_RETRY_AFTER_MS = 60 * 60_000;
+/** Escalating 5xx/network backoff steps. */
+export const BACKOFF_5XX_STEPS_MS = [10_000, 30_000, 120_000, 300_000] as const;
+
+/** Classification result for one bounded upstream error body. */
+export interface UpstreamErrorClassification {
+  /** Coarse cooldown scope. */
+  errorClass: UpstreamErrorClass;
+  /** Allowlisted signal id, or `unknown`. */
+  signal: string;
+}
+
+/**
+ * Classifies a bounded upstream error body without retaining the provider text.
+ *
+ * @param raw - Bounded error body text. Missing/empty input classifies as `unknown`.
+ * @returns The first matching allowlisted scope, or `unknown`.
+ */
+export function classifyUpstreamError(raw: string): UpstreamErrorClassification {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return { errorClass: 'unknown', signal: 'unknown' };
+  }
+  const lower = raw.toLowerCase();
+  for (const signal of UPSTREAM_ERROR_SIGNALS) {
+    if (signal.matches.some((match) => lower.includes(match))) {
+      return { errorClass: signal.errorClass, signal: signal.id };
+    }
+  }
+  return { errorClass: 'unknown', signal: 'unknown' };
+}
+
+/**
+ * Checks whether a failure proves the whole account/credential is suspended or exhausted.
+ * Generic 429s and daily wording alone are not account evidence.
+ *
+ * @param statusCode - Upstream HTTP status.
+ * @param errorClass - Allowlisted class from the adapter.
+ * @returns True when the shared account cooldown applies.
+ */
+export function isExplicitAccountScopeError(
+  statusCode: number,
+  errorClass?: UpstreamErrorClass
+): boolean {
+  return statusCode === 402 || errorClass === 'account';
+}
+
+/**
+ * Calculates the route cooldown from status plus the allowlisted error scope.
+ *
+ * Precedence: upstream `Retry-After` (capped) → 402 → timeout → auth → other account-class
+ * exhaustion → other 4xx → rate-limit scope → escalating 5xx ladder. A 401/403 keeps the shorter
+ * route cooldown even with account evidence; the shared account cooldown is applied separately.
+ *
+ * @param statusCode - Upstream HTTP status, or a synthetic 502 for invalid output.
+ * @param errorClass - Allowlisted class from the adapter; raw provider text never reaches here.
+ * @param retryAfterSeconds - Explicit upstream Retry-After, if any.
+ * @param consecutiveFailures - Current 5xx/408 streak after decay.
+ * @returns Cooldown duration in milliseconds.
  */
 export function calculateRouteCooldown(
   statusCode: number,
-  errorText = '',
+  errorClass?: UpstreamErrorClass,
   retryAfterSeconds?: number,
   consecutiveFailures = 1
 ): number {
-  // 1. Upstream Retry-After takes top precedence
+  // 1. Upstream Retry-After wins, but never trust an unbounded value.
   if (retryAfterSeconds && retryAfterSeconds > 0) {
-    return retryAfterSeconds * 1000;
+    return Math.min(retryAfterSeconds * 1000, MAX_RETRY_AFTER_MS);
   }
 
-  // 2. Gateway / Connection Timeout (HTTP 408)
+  // 2. Payment required is unambiguously account-scope.
+  if (statusCode === 402) {
+    return COOLDOWN_ACCOUNT_MS;
+  }
+
+  // 3. Gateway / connection timeout.
   if (statusCode === 408) {
     return consecutiveFailures <= 1 ? COOLDOWN_TIMEOUT_FIRST_MS : COOLDOWN_TIMEOUT_CONSECUTIVE_MS;
   }
 
-  // 3. Rate Limits (HTTP 429)
+  // 4. Authentication rejection: 15 minutes for the route. Account evidence additionally sets the
+  //    shared 1-hour cooldown in CircuitBreakerService, which is the longer constraint.
+  if (statusCode === 401 || statusCode === 403) {
+    return COOLDOWN_AUTH_MS;
+  }
+
+  // 5. Other explicit account exhaustion (e.g. a 400/429 carrying insufficient_quota).
+  if (errorClass === 'account') {
+    return COOLDOWN_ACCOUNT_MS;
+  }
+
+  // 6. Other request rejections: model retired, wrong request shape, broken catalog entry.
+  if (statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
+    return COOLDOWN_REQUEST_REJECTED_MS;
+  }
+
+  // 7. Rate limits: only the allowlisted scope decides the window.
   if (statusCode === 429) {
-    const lower = errorText.toLowerCase();
-    // Only use short burst cooldown if error explicitly specifies second/concurrency limit
-    if (lower.includes('per second') || lower.includes('concurrency limit') || lower.includes('too many concurrent')) {
-      return COOLDOWN_BURST_MS;
-    }
-    // Standard conservative rate limit cooldown
+    if (errorClass === 'burst') return COOLDOWN_BURST_MS;
+    if (errorClass === 'daily') return COOLDOWN_DAILY_MS;
     return COOLDOWN_RATE_LIMIT_MS;
   }
 
-  // 4. Server Errors (HTTP 5xx) and Network Exceptions
+  // 8. Server errors / network exceptions.
   const stepIdx = Math.min(Math.max(0, consecutiveFailures - 1), BACKOFF_5XX_STEPS_MS.length - 1);
   return BACKOFF_5XX_STEPS_MS[stepIdx] ?? COOLDOWN_DEFAULT_MS;
 }

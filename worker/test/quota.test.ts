@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
 import {
   QuotaAccountingService,
   MAX_USER_QUOTA,
@@ -8,49 +7,7 @@ import {
   USER_WINDOW_DURATION_MS,
 } from '../src/durable/quotaService';
 import { DurableSqlStore } from '../src/durable/quotaStore';
-
-/**
- * Real SQLite storage adapter wrapping Node's in-memory DatabaseSync
- * to match Cloudflare Durable Object SQL interface (sql.exec) and transactionSync.
- */
-class RealSqlStorage implements DurableSqlStore {
-  public db: DatabaseSync;
-  public sql: any;
-
-  constructor(db?: DatabaseSync) {
-    this.db = db || new DatabaseSync(':memory:');
-    this.sql = {
-      exec: (query: string, ...params: any[]) => this.exec(query, ...params),
-    };
-  }
-
-  exec(query: string, ...params: any[]): any[] {
-    const trimmed = query.trim();
-    if (trimmed.toUpperCase().startsWith('SELECT') || trimmed.toUpperCase().startsWith('PRAGMA')) {
-      const stmt = this.db.prepare(query);
-      return stmt.all(...params) as any[];
-    }
-    if (params.length > 0) {
-      const stmt = this.db.prepare(query);
-      stmt.run(...params);
-      return [];
-    }
-    this.db.exec(query);
-    return [];
-  }
-
-  transactionSync<T>(cb: () => T): T {
-    this.db.exec('BEGIN TRANSACTION;');
-    try {
-      const result = cb();
-      this.db.exec('COMMIT;');
-      return result;
-    } catch (err) {
-      this.db.exec('ROLLBACK;');
-      throw err;
-    }
-  }
-}
+import { RealSqlStorage } from './helpers/sqliteStore';
 
 describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
   let store: RealSqlStorage;
@@ -219,10 +176,27 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     const old = quotaService.reserveQuota('crossing-window', store, now);
     const later = now + USER_WINDOW_DURATION_MS + 1;
     const current = quotaService.reserveQuota('crossing-window', store, later);
-    quotaService.commitSuccess(old.token!, store);
+    const staleCommit = quotaService.commitSuccess(old.token!, store);
+    expect(staleCommit.resetsAt).toBe(later + USER_WINDOW_DURATION_MS);
     expect(quotaService.getQuota('crossing-window', store, later).remaining).toBe(99);
-    quotaService.commitSuccess(current.token!, store);
+    const currentCommit = quotaService.commitSuccess(current.token!, store);
+    expect(currentCommit.resetsAt).toBe(later + USER_WINDOW_DURATION_MS);
     expect(quotaService.getQuota('crossing-window', store, later).remaining).toBe(99);
+  });
+
+  it('reports the next UTC midnight when the global admission cap is exhausted', () => {
+    quotaService.initSchema(store);
+    const now = Date.UTC(2026, 0, 15, 23, 30);
+    const day = new Date(now).toISOString().slice(0, 10);
+    store.db
+      .prepare('INSERT INTO global_daily_counts VALUES (?, ?, ?)')
+      .run(day, CONSERVATIVE_GLOBAL_DAILY_CAP, 0);
+    quotaService.loadPersistedState(store, now);
+
+    const blocked = quotaService.reserveQuota('cap-user', store, now);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.errorCode).toBe('global_daily_exhausted');
+    expect(blocked.quota.resetsAt).toBe(Date.UTC(2026, 0, 16));
   });
 
   it('rolls back a partial success transaction without mutating cached counters', () => {

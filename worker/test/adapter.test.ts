@@ -332,6 +332,7 @@ describe('Workers AI Adapter Concurrency and Lease Tests', () => {
     const p3 = await executeWorkersAI(cfRoute, sampleRequest, mockAi, 5000);
     expect(p3.success).toBe(false);
     expect(p3.statusCode).toBe(429);
+    expect(p3.isCapacityReject).toBe(true);
     expect(p3.error).toContain('capacity reached');
 
     // Settle 1st task
@@ -409,5 +410,155 @@ describe('Workers AI Adapter Concurrency and Lease Tests', () => {
     expect(res.data?.choices[0].message.content).toBe('{"b0":"Hello."}');
     expect(res.data?.choices[0].finish_reason).toBe('stop');
     expect(res.data?.usage?.total_tokens).toBe(77);
+  });
+
+  it('treats a content_filter finish reason as a terminal refusal', async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        choices: [
+          { index: 0, message: { role: 'assistant', content: null }, finish_reason: 'content_filter' },
+        ],
+        usage: { prompt_tokens: 5, completion_tokens: 0, total_tokens: 5 },
+      }),
+    };
+
+    const res = await executeWorkersAI(cfRoute, sampleRequest, mockAi, 2000);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(400);
+    expect(res.isTerminalRefusal).toBe(true);
+    expect(getActiveWorkersAiInFlight()).toBe(0);
+  });
+
+  it('maps a binding daily-limit message to a 429 daily classification', async () => {
+    const dailyAi = { run: vi.fn().mockRejectedValue(new Error('Daily request limit reached')) };
+    const daily = await executeWorkersAI(cfRoute, sampleRequest, dailyAi, 2000);
+    expect(daily.success).toBe(false);
+    expect(daily.statusCode).toBe(429);
+    expect(daily.errorClass).toBe('daily');
+
+    const accountAi = { run: vi.fn().mockRejectedValue(new Error('insufficient_quota')) };
+    const account = await executeWorkersAI(cfRoute, sampleRequest, accountAi, 2000);
+    expect(account.statusCode).toBe(402);
+    expect(account.errorClass).toBe('account');
+  });
+
+  it('force-releases a hung background lease after the timeout grace ceiling', async () => {
+    vi.useFakeTimers();
+    try {
+      const never = new Promise(() => {});
+      const mockAi = { run: vi.fn().mockReturnValue(never) };
+
+      const pending = executeWorkersAI(cfRoute, sampleRequest, mockAi, 20);
+      await vi.advanceTimersByTimeAsync(20);
+      const res = await pending;
+
+      expect(res.statusCode).toBe(408);
+      expect(getActiveWorkersAiInFlight()).toBe(1);
+
+      // The binding never settles; the hard ceiling must still free the route's capacity.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getActiveWorkersAiInFlight()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Upstream Error Evidence', () => {
+  const errorRoute: ProviderRouteConfig = {
+    id: 'error-route',
+    name: 'Error Route',
+    enabled: true,
+    priority: 1,
+    qualityTier: 'medium',
+    type: 'openai-compatible',
+    baseUrl: 'https://example.test/v1',
+    modelName: 'test-model',
+    apiKeyEnvVar: 'TEST_KEY',
+    outputCapability: 'prompt-only',
+    verificationEvidence: 'documented',
+  };
+
+  const errorGeminiRoute: ProviderRouteConfig = {
+    ...errorRoute,
+    id: 'gemini-error-route',
+    type: 'gemini',
+    baseUrl: 'https://example.test/v1beta',
+  };
+
+  const request: OpenAIChatRequest = {
+    model: 'kites-translation',
+    messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hi"}' }],
+  };
+
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('classifies a per-second 429 body without exposing its text', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Rate limit: 2 requests per second' } }), {
+        status: 429,
+      })
+    );
+
+    const res = await executeOpenAICompatible(errorRoute, request, 'secret', 2000);
+    expect(res.success).toBe(false);
+    expect(res.errorClass).toBe('burst');
+    expect(res.error).not.toContain('per second');
+  });
+
+  it('classifies daily and account 429 bodies', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Daily request limit reached' } }), {
+        status: 429,
+      })
+    );
+    expect((await executeOpenAICompatible(errorRoute, request, 'secret', 2000)).errorClass).toBe('daily');
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 })
+    );
+    expect((await executeOpenAICompatible(errorRoute, request, 'secret', 2000)).errorClass).toBe('account');
+  });
+
+  it('degrades oversized and invalid UTF-8 error bodies to unknown', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('x'.repeat(5000), { status: 429 }));
+    expect((await executeOpenAICompatible(errorRoute, request, 'secret', 2000)).errorClass).toBe('unknown');
+
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(new Uint8Array([0xff, 0xfe]), { status: 429 }));
+    expect((await executeOpenAICompatible(errorRoute, request, 'secret', 2000)).errorClass).toBe('unknown');
+  });
+
+  it('returns 502 invalid provider body for malformed success JSON', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('not-json', { status: 200 }));
+
+    const res = await executeOpenAICompatible(errorRoute, request, 'secret', 2000);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(502);
+    expect(res.error).toContain('invalid JSON body');
+  });
+
+  it('returns 502 invalid provider body for malformed Gemini success JSON', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('not-json', { status: 200 }));
+
+    const res = await executeGemini(errorGeminiRoute, request, 'secret', 2000);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(502);
+    expect(res.error).toContain('invalid JSON body');
+  });
+
+  it('classifies Gemini 429 bodies and does not force a 60s Retry-After', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Daily limit reached' } }), { status: 429 })
+    );
+
+    const res = await executeGemini(errorGeminiRoute, request, 'secret', 2000);
+    expect(res.errorClass).toBe('daily');
+    expect(res.retryAfterSeconds).toBeUndefined();
   });
 });

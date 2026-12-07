@@ -11,7 +11,8 @@ import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
 import { MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
 import { AdapterExecutionResult, parseRetryAfter } from './openai-compatible';
 import { resolveOutputPlan } from './outputMode';
-import { readUpstreamBody, MAX_UPSTREAM_RESPONSE_BYTES } from './responseBody';
+import { readUpstreamBody, readUpstreamErrorBody, MAX_UPSTREAM_RESPONSE_BYTES } from './responseBody';
+import { classifyUpstreamError } from '../routing/errorTaxonomy';
 
 const MAX_RESPONSE_BYTES = MAX_UPSTREAM_RESPONSE_BYTES; // 64 KB maximum response body guard
 
@@ -111,11 +112,14 @@ export async function executeGemini(
 
     if (!response.ok) {
       const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+      // Read a bounded body only to classify the failure; the provider text is discarded here.
+      const { errorClass } = classifyUpstreamError(await readUpstreamErrorBody(response));
       return {
         success: false,
         statusCode: response.status,
         error: `Gemini API returned HTTP status ${response.status}`,
-        retryAfterSeconds: retryAfter ?? (response.status === 429 ? 60 : undefined),
+        errorClass,
+        retryAfterSeconds: retryAfter,
       };
     }
 
@@ -131,7 +135,17 @@ export async function executeGemini(
       };
     }
 
-    const data = JSON.parse(responseText) as any;
+    let data: any;
+    try {
+      data = JSON.parse(responseText);
+    } catch {
+      return {
+        success: false,
+        statusCode: 502,
+        error: 'Gemini API returned an invalid JSON body',
+        errorClass: 'unknown',
+      };
+    }
 
     // 1. Detect promptFeedback safety block reason FIRST (terminal refusal)
     if (data?.promptFeedback?.blockReason) {

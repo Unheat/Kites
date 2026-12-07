@@ -376,6 +376,44 @@ describe('HTTP Layer & Gateway Boundaries', () => {
       const json = (await res.json()) as any;
       expect(json.error.code).toBe('stream_not_supported');
     });
+
+    it('forwards a whole-pool Retry-After and coarse cause without route ids', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
+        sub: 'retry-user',
+        provider: 'google',
+      });
+      mockDO.handleTranslation.mockResolvedValueOnce({
+        status: 502,
+        body: {
+          error: {
+            message: 'All eligible translation providers failed or are cooling down',
+            type: 'provider_error',
+            code: 'all_providers_cooling_down',
+            cause: 'cooling_down',
+          },
+        },
+        retryAfterSeconds: 30,
+      } as TranslationResult);
+
+      const req = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ya29.token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'kites-translation',
+          messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hi"}' }],
+        }),
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      expect(res.status).toBe(502);
+      expect(res.headers.get('Retry-After')).toBe('30');
+      const json = (await res.json()) as any;
+      expect(json.error.cause).toBe('cooling_down');
+      expect(JSON.stringify(json)).not.toContain('groq-');
+    });
   });
 
   describe('404 Fallback & Pathname Sanitization', () => {

@@ -1,17 +1,77 @@
 /**
  * Circuit Breaker and Proactive Rate Limiting Service
  *
- * Implements Layer 1 (sliding window RPS/RPM/RPD) and Layer 2 (CLOSED / OPEN / HALF-OPEN state machine).
- * Enforces single HALF-OPEN probe guard, in-flight acquisition/release, maxInflight bounds,
- * generation counters against stale outcomes, and separate explicit account-level cooldown tracking.
+ * Implements fixed-window RPS/RPM/RPD and token-budget counters plus the
+ * CLOSED / OPEN / HALF-OPEN state machine. Enforces one time-bounded HALF-OPEN probe,
+ * in-flight acquisition/release, maxInflight bounds, generation counters against stale outcomes,
+ * failure-streak decay, and explicit account-level cooldown tracking.
+ *
+ * Provider counters and circuit state are intentionally best-effort burst state: authoritative
+ * user/global quota lives in Durable Object SQLite. The upstream 429 remains the backstop after a
+ * Durable Object eviction or deploy.
  */
 
 import { ProviderRouteConfig } from '../config/providers';
 import { Env, ProviderCircuitState } from '../types';
-import { calculateRouteCooldown, isExplicitAccountScopeError } from './errorTaxonomy';
+import {
+  calculateRouteCooldown,
+  COOLDOWN_ACCOUNT_MS,
+  isExplicitAccountScopeError,
+  type UpstreamErrorClass,
+} from './errorTaxonomy';
+import { MAX_TIMEOUT_MS } from './latencyHealth';
+import { nextUtcMidnightMs } from '../shared/time';
 
-/** Default duration for explicit account-scope suspension cooldown (1 hour) */
-const EXPLICIT_ACCOUNT_COOLDOWN_MS = 60 * 60 * 1000;
+/** A failure streak older than this no longer describes a contiguous outage. */
+const FAILURE_STREAK_DECAY_MS = 10 * 60 * 1000;
+
+/** A HALF-OPEN probe must be bounded by the longest adaptive timeout plus transport slack. */
+export const HALF_OPEN_PROBE_LEASE_MS = MAX_TIMEOUT_MS + 2_000;
+
+/** A route at its concurrency cap will usually free a slot quickly. */
+const INFLIGHT_RETRY_HINT_MS = 1_000;
+
+/** Why a route was not dispatched. */
+export type RouteRejectionCategory =
+  | 'disabled'
+  | 'missing_credential'
+  | 'account_cooldown'
+  | 'max_inflight'
+  | 'circuit_open'
+  | 'probe_in_flight'
+  | 'rps'
+  | 'rpm'
+  | 'rpd'
+  | 'tpm'
+  | 'tpd';
+
+/** One fixed-window limit that currently blocks dispatch. */
+interface ExhaustedWindow {
+  category: Extract<RouteRejectionCategory, 'rps' | 'rpm' | 'rpd' | 'tpm' | 'tpd'>;
+  reason: string;
+  retryAt: number;
+  daily: boolean;
+}
+
+/** Effective per-route recovery estimate used by the all-down response. */
+export interface RouteRetryEstimate {
+  retryAt: number;
+  daily: boolean;
+}
+
+/** Result of a pre-dispatch eligibility check and lease acquisition. */
+export interface RouteAcquisition {
+  /** Whether the caller may dispatch this route. */
+  acquired: boolean;
+  /** Circuit generation captured at acquisition; pass back to recordOutcome. */
+  generation: number;
+  /** Human-readable rejection reason for server logs. */
+  reason?: string;
+  /** Machine-readable rejection category for logs and pool-failure resolution. */
+  category?: RouteRejectionCategory;
+  /** Earliest epoch timestamp the route may become eligible; Infinity means configuration. */
+  retryAt?: number;
+}
 
 export class CircuitBreakerService {
   private circuits = new Map<string, ProviderCircuitState>();
@@ -32,8 +92,9 @@ export class CircuitBreakerService {
         state: 'CLOSED',
         cooldownUntil: 0,
         consecutiveFailures: 0,
+        lastFailureAt: 0,
         generation: 0,
-        halfOpenInFlight: false,
+        halfOpenProbeAt: 0,
         inFlightCount: 0,
         currentSecondWindow: Math.floor(now / 1000),
         secondCount: 0,
@@ -52,7 +113,7 @@ export class CircuitBreakerService {
   }
 
   /**
-   * Rotates sliding time windows for a circuit based on the current timestamp.
+   * Rotates fixed time windows for a circuit based on the current timestamp.
    *
    * @param circuit - Circuit state to rotate.
    * @param now - Current epoch timestamp.
@@ -82,38 +143,132 @@ export class CircuitBreakerService {
   }
 
   /**
+   * Returns every fixed-window budget that is currently exhausted, in dispatch-precedence order.
+   * Both acquisition and effective-retry reporting consume this one list so the conditions cannot
+   * drift apart.
+   *
+   * @param route - Target provider route.
+   * @param circuit - Rotated circuit state.
+   * @param now - Current epoch timestamp.
+   * @param estimatedTokens - Prompt estimate for the token-budget checks.
+   * @returns Exhausted windows; empty when every guard has headroom.
+   */
+  private exhaustedWindows(
+    route: ProviderRouteConfig,
+    circuit: ProviderCircuitState,
+    now: number,
+    estimatedTokens: number
+  ): ExhaustedWindow[] {
+    const windows: ExhaustedWindow[] = [];
+
+    if (route.rpsLimit && circuit.secondCount >= route.rpsLimit) {
+      windows.push({
+        category: 'rps',
+        reason: 'RPS limit reached',
+        retryAt: (circuit.currentSecondWindow + 1) * 1000,
+        daily: false,
+      });
+    }
+
+    if (route.rpmLimit && circuit.minuteCount >= route.rpmLimit) {
+      windows.push({
+        category: 'rpm',
+        reason: 'RPM limit reached',
+        retryAt: (circuit.currentMinuteWindow + 1) * 60000,
+        daily: false,
+      });
+    }
+
+    if (route.rpdLimit && circuit.dayCount >= route.rpdLimit) {
+      windows.push({
+        category: 'rpd',
+        reason: 'RPD limit reached',
+        retryAt: nextUtcMidnightMs(now),
+        daily: true,
+      });
+    }
+
+    // Token budgets are checked against consumed tokens PLUS this request's estimate, so a route
+    // cannot overshoot TPM/TPD by dispatching a request whose prompt already eats the remainder.
+    if (route.tpmLimit && circuit.tokenMinuteCount + estimatedTokens > route.tpmLimit) {
+      windows.push({
+        category: 'tpm',
+        reason: 'TPM limit reached',
+        retryAt: (circuit.currentMinuteWindow + 1) * 60000,
+        daily: false,
+      });
+    }
+
+    if (route.tpdLimit && circuit.tokenDayCount + estimatedTokens > route.tpdLimit) {
+      windows.push({
+        category: 'tpd',
+        reason: 'TPD limit reached',
+        retryAt: nextUtcMidnightMs(now),
+        daily: true,
+      });
+    }
+
+    return windows;
+  }
+
+  /**
    * Pre-dispatch eligibility and lease acquisition.
    * Checks route enablement, credentials, AI bindings, maxInflight limits,
-   * account-level cooldowns, circuit state machine, and sliding rate limits.
+   * account-level cooldowns, circuit state machine, and fixed-window rate limits.
    *
    * @param route - Target provider route.
    * @param env - Worker environment bindings.
    * @param now - Current epoch timestamp.
-   * @returns Object with acquisition status, circuit generation, and rejection reason if any.
+   * @param estimatedTokens - Prompt estimate for the token-budget check.
+   * @returns Acquisition status, circuit generation, and the rejection category/retry hint.
    */
   acquireRoute(
     route: ProviderRouteConfig,
     env: Env,
     now = Date.now(),
     estimatedTokens = 0
-  ): { acquired: boolean; generation: number; reason?: string } {
+  ): RouteAcquisition {
     if (!route.enabled) {
-      return { acquired: false, generation: 0, reason: 'Route disabled' };
+      return {
+        acquired: false,
+        generation: 0,
+        reason: 'Route disabled',
+        category: 'disabled',
+        retryAt: Number.POSITIVE_INFINITY,
+      };
     }
 
     if (route.apiKeyEnvVar && !env[route.apiKeyEnvVar]) {
-      return { acquired: false, generation: 0, reason: 'Missing API key' };
+      return {
+        acquired: false,
+        generation: 0,
+        reason: 'Missing API key',
+        category: 'missing_credential',
+        retryAt: Number.POSITIVE_INFINITY,
+      };
     }
 
     if (route.type === 'workers-ai' && !env.AI) {
-      return { acquired: false, generation: 0, reason: 'Missing env.AI binding' };
+      return {
+        acquired: false,
+        generation: 0,
+        reason: 'Missing env.AI binding',
+        category: 'missing_credential',
+        retryAt: Number.POSITIVE_INFINITY,
+      };
     }
 
     // Check shared explicit account-level cooldown
     if (route.apiKeyEnvVar) {
       const accountCooldownUntil = this.accountCooldowns.get(route.apiKeyEnvVar) || 0;
       if (now < accountCooldownUntil) {
-        return { acquired: false, generation: 0, reason: 'Account-level suspension cooldown active' };
+        return {
+          acquired: false,
+          generation: 0,
+          reason: 'Account-level suspension cooldown active',
+          category: 'account_cooldown',
+          retryAt: accountCooldownUntil,
+        };
       }
     }
 
@@ -121,7 +276,13 @@ export class CircuitBreakerService {
 
     // Concurrency limit check
     if (route.maxInflight && circuit.inFlightCount >= route.maxInflight) {
-      return { acquired: false, generation: circuit.generation, reason: 'Max in-flight concurrency reached' };
+      return {
+        acquired: false,
+        generation: circuit.generation,
+        reason: 'Max in-flight concurrency reached',
+        category: 'max_inflight',
+        retryAt: now + INFLIGHT_RETRY_HINT_MS,
+      };
     }
 
     // Layer 2: Circuit Breaker State Transition Check
@@ -129,48 +290,62 @@ export class CircuitBreakerService {
       if (now >= circuit.cooldownUntil) {
         circuit.state = 'HALF-OPEN';
         circuit.generation += 1;
-        circuit.halfOpenInFlight = false;
+        circuit.halfOpenProbeAt = 0;
       } else {
-        return { acquired: false, generation: circuit.generation, reason: 'Circuit OPEN in cooldown' };
+        return {
+          acquired: false,
+          generation: circuit.generation,
+          reason: 'Circuit OPEN in cooldown',
+          category: 'circuit_open',
+          retryAt: circuit.cooldownUntil,
+        };
       }
     }
 
-    // Critical constraint: Single HALF-OPEN probe guard
+    // Critical constraint: single, time-bounded HALF-OPEN probe. The timestamp is the only owner:
+    // 0 means no probe; a nonzero value is the acquisition time.
     if (circuit.state === 'HALF-OPEN') {
-      if (circuit.halfOpenInFlight) {
-        return { acquired: false, generation: circuit.generation, reason: 'HALF-OPEN probe already in flight' };
+      const probeActive = circuit.halfOpenProbeAt > 0;
+      const probeExpired =
+        probeActive && now - circuit.halfOpenProbeAt >= HALF_OPEN_PROBE_LEASE_MS;
+
+      if (probeActive && !probeExpired) {
+        return {
+          acquired: false,
+          generation: circuit.generation,
+          reason: 'HALF-OPEN probe already in flight',
+          category: 'probe_in_flight',
+          retryAt: circuit.halfOpenProbeAt + HALF_OPEN_PROBE_LEASE_MS,
+        };
       }
-      circuit.halfOpenInFlight = true;
+
+      if (probeExpired) {
+        // Abandon the overdue probe. Bumping the generation makes its eventual outcome stale so
+        // it cannot close or re-open the circuit under the next probe's feet.
+        circuit.halfOpenProbeAt = 0;
+        circuit.generation += 1;
+      }
+
+      circuit.halfOpenProbeAt = now;
     }
 
-    // Layer 1: Sliding Window Rate Limits Check
+    // Layer 1: fixed-window rate limits. A rejected HALF-OPEN probe releases its lease.
     this.rotateWindows(circuit, now);
 
-    if (route.rpsLimit && circuit.secondCount >= route.rpsLimit) {
-      if (circuit.state === 'HALF-OPEN') circuit.halfOpenInFlight = false;
-      return { acquired: false, generation: circuit.generation, reason: 'RPS limit reached' };
-    }
+    const reject = (
+      reason: string,
+      category: RouteRejectionCategory,
+      retryAt: number
+    ): RouteAcquisition => {
+      if (circuit.state === 'HALF-OPEN') {
+        circuit.halfOpenProbeAt = 0;
+      }
+      return { acquired: false, generation: circuit.generation, reason, category, retryAt };
+    };
 
-    if (route.rpmLimit && circuit.minuteCount >= route.rpmLimit) {
-      if (circuit.state === 'HALF-OPEN') circuit.halfOpenInFlight = false;
-      return { acquired: false, generation: circuit.generation, reason: 'RPM limit reached' };
-    }
-
-    if (route.rpdLimit && circuit.dayCount >= route.rpdLimit) {
-      if (circuit.state === 'HALF-OPEN') circuit.halfOpenInFlight = false;
-      return { acquired: false, generation: circuit.generation, reason: 'RPD limit reached' };
-    }
-
-    // Token budgets are checked against consumed tokens PLUS this request's estimate, so a route
-    // cannot overshoot TPM/TPD by dispatching a request whose prompt already eats the remainder.
-    if (route.tpmLimit && circuit.tokenMinuteCount + estimatedTokens > route.tpmLimit) {
-      if (circuit.state === 'HALF-OPEN') circuit.halfOpenInFlight = false;
-      return { acquired: false, generation: circuit.generation, reason: 'TPM limit reached' };
-    }
-
-    if (route.tpdLimit && circuit.tokenDayCount + estimatedTokens > route.tpdLimit) {
-      if (circuit.state === 'HALF-OPEN') circuit.halfOpenInFlight = false;
-      return { acquired: false, generation: circuit.generation, reason: 'TPD limit reached' };
+    const [exhausted] = this.exhaustedWindows(route, circuit, now, estimatedTokens);
+    if (exhausted) {
+      return reject(exhausted.reason, exhausted.category, exhausted.retryAt);
     }
 
     // Acquire in-flight reservation
@@ -203,7 +378,7 @@ export class CircuitBreakerService {
    * @param success - Whether execution succeeded and passed validation.
    * @param statusCode - HTTP status code.
    * @param generation - Generation id captured at pre-dispatch acquisition.
-   * @param errorText - Error details.
+   * @param errorClass - Allowlisted class from the adapter; raw text never reaches the circuit.
    * @param retryAfterSeconds - Upstream Retry-After value.
    * @param now - Current timestamp.
    */
@@ -212,7 +387,7 @@ export class CircuitBreakerService {
     success: boolean,
     statusCode: number,
     generation: number,
-    errorText?: string,
+    errorClass?: UpstreamErrorClass,
     retryAfterSeconds?: number,
     now = Date.now()
   ): void {
@@ -226,21 +401,31 @@ export class CircuitBreakerService {
     if (success) {
       circuit.state = 'CLOSED';
       circuit.consecutiveFailures = 0;
-      circuit.halfOpenInFlight = false;
+      circuit.lastFailureAt = 0;
+      circuit.halfOpenProbeAt = 0;
       return;
     }
 
-    circuit.consecutiveFailures += 1;
-    circuit.halfOpenInFlight = false;
+    const resolvedErrorClass = errorClass ?? 'unknown';
 
-    // Check if error is an explicit account-scope failure
-    if (route.apiKeyEnvVar && isExplicitAccountScopeError(statusCode, errorText)) {
-      this.accountCooldowns.set(route.apiKeyEnvVar, now + EXPLICIT_ACCOUNT_COOLDOWN_MS);
+    // Only gateway/connection and server failures describe a contiguous provider-health outage.
+    // A 429 or a 4xx is a different failure class and must not inflate the 5xx ladder.
+    const countsTowardHealthStreak = statusCode === 408 || statusCode >= 500;
+    if (countsTowardHealthStreak) {
+      if (circuit.lastFailureAt > 0 && now - circuit.lastFailureAt > FAILURE_STREAK_DECAY_MS) {
+        circuit.consecutiveFailures = 0;
+      }
+      circuit.consecutiveFailures += 1;
+      circuit.lastFailureAt = now;
+    }
+
+    if (route.apiKeyEnvVar && isExplicitAccountScopeError(statusCode, resolvedErrorClass)) {
+      this.accountCooldowns.set(route.apiKeyEnvVar, now + COOLDOWN_ACCOUNT_MS);
     }
 
     const cooldownMs = calculateRouteCooldown(
       statusCode,
-      errorText,
+      resolvedErrorClass,
       retryAfterSeconds,
       circuit.consecutiveFailures
     );
@@ -248,6 +433,92 @@ export class CircuitBreakerService {
     circuit.state = 'OPEN';
     circuit.cooldownUntil = now + cooldownMs;
     circuit.generation += 1;
+    circuit.halfOpenProbeAt = 0;
+
+    // Cooldown decisions are part of the documented diagnostics contract. No provider text.
+    console.log(JSON.stringify({
+      event: 'circuit',
+      routeId: route.id,
+      statusCode,
+      errorClass: resolvedErrorClass,
+      cooldownMs,
+      consecutiveFailures: circuit.consecutiveFailures,
+    }));
+  }
+
+  /**
+   * Releases the single HALF-OPEN probe without changing provider health state.
+   * Used for safety refusals and adapter-level capacity rejections, which say nothing about the
+   * provider's availability.
+   *
+   * @param route - Target provider route.
+   * @param generation - Acquisition generation id.
+   */
+  releaseHalfOpenProbe(route: ProviderRouteConfig, generation: number): void {
+    const circuit = this.getCircuit(route.id);
+    if (generation === circuit.generation) {
+      circuit.halfOpenProbeAt = 0;
+    }
+  }
+
+  /**
+   * Earliest timestamp at which a route can actually serve again, considering every long-lived
+   * constraint the dispatcher checks: the shared account cooldown, an open circuit or active
+   * HALF-OPEN probe, and any exhausted fixed rate window.
+   *
+   * Unlike `acquireRoute`'s rejection `retryAt` for one specific cause, this is the effective
+   * recovery time and is what the all-down response should advertise.
+   *
+   * @param route - Target provider route.
+   * @param now - Current epoch timestamp.
+   * @param estimatedTokens - Prompt estimate for the next request's token-budget check.
+   * @returns Effective retry timestamp (0 when none) and whether the binding limit is a day budget.
+   */
+  getRouteRetry(
+    route: ProviderRouteConfig,
+    now = Date.now(),
+    estimatedTokens = 0
+  ): RouteRetryEstimate {
+    let retryAt = 0;
+    let daily = false;
+
+    const consider = (candidate: number, isDaily: boolean): void => {
+      if (!Number.isFinite(candidate) || candidate <= now) return;
+      if (candidate > retryAt || (candidate === retryAt && isDaily)) {
+        retryAt = candidate;
+        daily = isDaily;
+      }
+    };
+
+    if (route.apiKeyEnvVar) {
+      consider(this.accountCooldowns.get(route.apiKeyEnvVar) || 0, false);
+    }
+
+    const circuit = this.getCircuit(route.id, now);
+    if (circuit.state === 'OPEN') consider(circuit.cooldownUntil, false);
+    if (circuit.state === 'HALF-OPEN' && circuit.halfOpenProbeAt > 0) {
+      consider(circuit.halfOpenProbeAt + HALF_OPEN_PROBE_LEASE_MS, false);
+    }
+    if (route.maxInflight && circuit.inFlightCount >= route.maxInflight) {
+      consider(now + INFLIGHT_RETRY_HINT_MS, false);
+    }
+
+    this.rotateWindows(circuit, now);
+    for (const window of this.exhaustedWindows(route, circuit, now, estimatedTokens)) {
+      consider(window.retryAt, window.daily);
+    }
+
+    return { retryAt, daily };
+  }
+
+  /**
+   * Resets half-open probe lock on request-specific safety refusals without penalizing provider health.
+   *
+   * @param route - Target provider route.
+   * @param generation - Acquisition generation id.
+   */
+  recordSafetyRefusal(route: ProviderRouteConfig, generation: number): void {
+    this.releaseHalfOpenProbe(route, generation);
   }
 
   /**
@@ -267,18 +538,5 @@ export class CircuitBreakerService {
     this.rotateWindows(circuit, now);
     circuit.tokenMinuteCount += tokensUsed;
     circuit.tokenDayCount += tokensUsed;
-  }
-
-  /**
-   * Resets half-open probe lock on request-specific safety refusals without penalizing provider health.
-   *
-   * @param route - Target provider route.
-   * @param generation - Acquisition generation id.
-   */
-  recordSafetyRefusal(route: ProviderRouteConfig, generation: number): void {
-    const circuit = this.getCircuit(route.id);
-    if (generation === circuit.generation) {
-      circuit.halfOpenInFlight = false;
-    }
   }
 }
