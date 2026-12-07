@@ -117,14 +117,28 @@ function runTest(test) {
     const child = spawn(process.execPath, [path.join(REPO_ROOT, test.script)], {
       cwd: REPO_ROOT,
       stdio: 'inherit',
+      detached: process.platform !== 'win32',
       env: { ...process.env, KITES_E2E: test.id },
     });
+    // A timed-out test can leave its Chromium child running. Kill the whole process group so the
+    // next suite does not inherit a window full of tabs; fall back to the direct child on Windows.
+    const terminate = (signal) => {
+      if (process.platform !== 'win32' && child.pid) {
+        try {
+          process.kill(-child.pid, signal);
+          return;
+        } catch {
+          // The process group is already gone; try the direct child below.
+        }
+      }
+      child.kill(signal);
+    };
     let killTimer;
     const timer = setTimeout(() => {
       console.error(`[e2e] ${test.id} exceeded ${Math.round(test.timeoutMs / 1000)}s — terminating.`);
-      child.kill('SIGTERM');
+      terminate('SIGTERM');
       // A browser that ignores SIGTERM would leave its profile locked for the next run.
-      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      killTimer = setTimeout(() => terminate('SIGKILL'), 5_000);
     }, test.timeoutMs);
     child.on('exit', (code, signal) => {
       clearTimeout(timer);

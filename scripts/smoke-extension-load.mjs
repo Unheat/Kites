@@ -12,6 +12,7 @@ import { chromium } from 'playwright-core';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { closeContextPages } from './e2e/harness.mjs';
 
 /** Console patterns that mean the extension is broken rather than merely noisy. */
 const FATAL_PATTERNS = [/Uncaught/, /GrammarMatcherInitError/, /ContextWindowSizeExceededError/, /Manifest is not valid/i];
@@ -122,7 +123,7 @@ try {
   const fatal = consoleLines.filter((line) => FATAL_PATTERNS.some((pattern) => pattern.test(line)));
   check('no fatal console output', fatal.length === 0, fatal.join(' | ').slice(0, 400));
 } finally {
-  await context.close();
+  await closeContextPages(context);
   rmSync(userDataDir, { recursive: true, force: true });
 }
 

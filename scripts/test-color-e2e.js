@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
 import puppeteer from 'puppeteer';
+import { closeContextPages } from './e2e/harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -175,7 +176,7 @@ async function runE2eColorTest() {
 
     console.log('--- Playwright Live Browser E2E Test Passed Successfully! ---');
   } finally {
-    await context.close();
+    await closeContextPages(context);
     server.close();
   }
 }

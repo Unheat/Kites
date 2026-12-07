@@ -16,6 +16,7 @@ import {
   assertEngineRan,
   attachExtensionConsole,
   clickTranslate,
+  closeBrowserPages,
   hoverTranslateButton,
   launchExtension,
   MODEL_PROFILE_DIR,
@@ -108,7 +109,7 @@ runE2E('reader-paginated', async () => {
     console.log(`[reader-paginated] Studio opened: ${opened.url()}`);
   } finally {
     await wait(500);
-    await browser.close();
+    await closeBrowserPages(browser);
     server.closeAllConnections?.();
     server.close();
   }

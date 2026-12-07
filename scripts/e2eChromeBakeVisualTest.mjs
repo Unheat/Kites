@@ -2,7 +2,7 @@ import puppeteer from 'puppeteer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureBubbleModel, MODEL_PROFILE_DIR, releaseProfileLock } from './e2e/harness.mjs';
+import { closeBrowserPages, ensureBubbleModel, MODEL_PROFILE_DIR, releaseProfileLock } from './e2e/harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '..', 'dist');
@@ -132,7 +132,7 @@ try {
 
   if (!bakedBase64) {
     console.error('[E2E] Pipeline failed: no bakedBase64 returned');
-    await browser.close();
+    await closeBrowserPages(browser);
     process.exit(1);
   }
 
@@ -177,10 +177,10 @@ try {
     throw new Error('The bake configured bubbleMode=neural but the detector never reported detections.');
   }
 
-  await browser.close();
+  await closeBrowserPages(browser);
   console.log('[E2E] Success!');
 } catch (e) {
   console.error('[E2E] Fatal error:', e);
-  await browser.close();
+  await closeBrowserPages(browser);
   process.exit(1);
 }

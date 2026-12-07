@@ -19,6 +19,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas } from 'canvas';
+import { closeContextPages, releaseProfileLock } from './e2e/harness.mjs';
 
 const argValue = (name, fallback) => {
   const index = process.argv.indexOf(name);
@@ -55,6 +56,7 @@ const exe = (() => {
 })();
 const ext = join(process.cwd(), 'dist');
 const profile = join(homedir(), '.kites-webllm-profile');
+releaseProfileLock(profile);
 ensureFixture();
 const png = readFileSync(FIXTURE_PATH);
 const logs = [];
@@ -187,6 +189,6 @@ try {
     console.log('stall-e2e: OK');
   }
 } finally {
-  await ctx.close();
+  await closeContextPages(ctx);
   server.close();
 }

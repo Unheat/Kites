@@ -15,6 +15,7 @@ import {
   assertEngineRan,
   attachExtensionConsole,
   clickTranslate,
+  closeBrowserPages,
   hoverTranslateButton,
   launchExtension,
   MODEL_PROFILE_DIR,
@@ -89,7 +90,7 @@ runE2E('gg-translate', async () => {
     console.log(`[gg] Image translated: ${bakedSrc.slice(0, 60)}...`);
   } finally {
     await wait(1_000);
-    await browser.close();
+    await closeBrowserPages(browser);
     server.closeAllConnections?.();
     server.close();
   }

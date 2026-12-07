@@ -23,6 +23,7 @@ import {
   assertEngineRan,
   attachExtensionConsole,
   clickTranslate,
+  closeBrowserPages,
   DEFAULT_VIEWPORT,
   ensureBubbleModel,
   hoverTranslateButton,
@@ -142,7 +143,7 @@ runE2E('settings-matrix', async () => {
     }
   } finally {
     await wait(1_000);
-    await browser.close();
+    await closeBrowserPages(browser);
     server.closeAllConnections?.();
     server.close();
   }

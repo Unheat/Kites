@@ -21,6 +21,7 @@ import {
   assertHardwareWebGpu,
   attachExtensionConsole,
   clickTranslate,
+  closeBrowserPages,
   hoverTranslateButton,
   launchExtension,
   readPopupState,
@@ -137,7 +138,7 @@ runE2E('webllm-translate', async () => {
     logs.filter((line) => /complete in|finished in|took |tok\/s|branch finished/.test(line)).forEach((line) => console.log(`  ${line}`));
   } finally {
     await wait(2_000);
-    await browser.close();
+    await closeBrowserPages(browser);
     server.closeAllConnections?.();
     server.close();
   }

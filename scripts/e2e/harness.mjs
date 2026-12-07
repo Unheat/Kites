@@ -389,6 +389,60 @@ export function releaseProfileLock(userDataDir) {
       // A live browser may hold it; launch will report that clearly.
     }
   }
+  clearRestoredSession(userDataDir);
+}
+
+/**
+ * Removes Chromium's saved tab/session state from a persistent test profile.
+ *
+ * A timed-out or killed test can leave its tabs behind; Chrome restores them on the next launch,
+ * so tabs accumulate across runs. Model caches, IndexedDB and extension storage are untouched.
+ *
+ * @param userDataDir Persistent profile directory.
+ */
+export function clearRestoredSession(userDataDir) {
+  for (const base of [userDataDir, path.join(userDataDir, 'Default')]) {
+    for (const name of ['Sessions', 'Current Session', 'Current Tabs', 'Last Session', 'Last Tabs']) {
+      fs.rmSync(path.join(base, name), { recursive: true, force: true });
+    }
+  }
+}
+
+/**
+ * Closes every page before closing a Puppeteer browser.
+ *
+ * Closing the browser alone is not enough when a test leaves pages open: the persistent profile can
+ * save them and restore them on the next launch. Safe when the browser has already crashed.
+ *
+ * @param browser Puppeteer browser or null.
+ */
+export async function closeBrowserPages(browser) {
+  if (!browser) return;
+  try {
+    for (const page of await browser.pages()) {
+      await page.close().catch(() => {});
+    }
+  } catch {
+    // The browser may already be gone.
+  }
+  await browser.close().catch(() => {});
+}
+
+/**
+ * Closes every page before closing a Playwright persistent context.
+ *
+ * @param context Playwright browser context or null.
+ */
+export async function closeContextPages(context) {
+  if (!context) return;
+  try {
+    for (const page of context.pages()) {
+      await page.close().catch(() => {});
+    }
+  } catch {
+    // The context may already be gone.
+  }
+  await context.close().catch(() => {});
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   assertEngineRan,
   attachExtensionConsole,
   clickTranslate,
+  closeBrowserPages,
   hoverTranslateButton,
   launchExtension,
   MODEL_PROFILE_DIR,
@@ -110,7 +111,7 @@ runE2E('reader-lazy', async () => {
     }
   } finally {
     await wait(500);
-    await browser.close();
+    await closeBrowserPages(browser);
     server.closeAllConnections?.();
     server.close();
   }
