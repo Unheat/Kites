@@ -2,7 +2,13 @@
  * Durable Quota and Atomic Reservation Service
  *
  * Enforces 100 successful translations per rolling 24 hours and a separate 250 attempts durable limit.
- * Bounded by a conservative 10,000 daily admissions cap reflecting Cloudflare SQLite write budget.
+ * Pool-wide admissions are capped by the Workers Free storage allowance, not by the 100,000 Worker
+ * requests: an admission writes two rows (the user record and the global counter) and a committed
+ * success writes two more, so 20,000 admissions cost at most 80,000 of the 100,000 daily row writes,
+ * leaving headroom for index writes. 25,000 would hit the allowance exactly, and 100,000 is
+ * unreachable: 100,000 successes need 400,000 row writes, four times the allowance. Past that real
+ * ceiling the Durable Object throws storage errors instead of the clean 429 this cap returns.
+ * Duration is the second bound: 20,000 admissions at a 4 s waterfall is 10,240 of the 13,000 GB-s.
  * Uses storage.transactionSync for atomic commits, UUID token identity, and rollback-safe cache cloning.
  */
 
@@ -20,7 +26,7 @@ import { nextUtcMidnightMs } from '../shared/time';
 export const USER_WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
 export const MAX_USER_QUOTA = 100;
 export const MAX_USER_DAILY_ATTEMPTS = 250;
-export const CONSERVATIVE_GLOBAL_DAILY_CAP = 10_000;
+export const CONSERVATIVE_GLOBAL_DAILY_CAP = 20_000;
 const MAX_CACHE_ENTRIES = 5000;
 
 export interface ReservationToken {
