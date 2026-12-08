@@ -1,417 +1,361 @@
-// e2e:not-a-test — visual-generation tool; it is not part of the gating browser suite.
-// Claims: language count and the optional cloud pool are from
-// chrome_store/CHROME_STORE_DESCRIPTION.md; feature names are from README.md.
-// Keep site names, vendor names, model names, and account details out of the rendered copy
-// and visible screenshots. Store review rejected earlier submissions for those.
-//
-// Hallmark run (v2.0.0): theme Spore, dealt 3/3 for genre atmospheric. The theme's accent is
-// replaced by Kites' own pink because the approved identity outranks a dealt theme.
+// Render the five Chrome Web Store screenshots. Run with Node from any directory.
+// e2e:not-a-test — this generates publication assets.
 import puppeteer from 'puppeteer';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '..');
-const outDir = path.resolve(rootDir, 'chrome_store');
-const uploadDir = path.join(outDir, 'upload_to_chromestore');
-const fontDir = path.join(outDir, 'fonts');
-const dumpDir = path.join(os.tmpdir(), 'kites-store-banners');
-const WIDTH = 1280;
-const HEIGHT = 800;
-const JPEG_QUALITY = 95;
-
-const getBase64 = createAssetReader(rootDir);
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = path.join(root, 'chrome_store');
+const upload = path.join(output, 'upload_to_chromestore');
+const width = 1280;
+const height = 800;
+const quality = 95;
+const credit = 'Art by @09ra_19ra';
+const readAsset = createAssetReader(root);
+const font = fs.readFileSync(path.join(output, 'fonts/archivo-latin.woff2')).toString('base64');
 
 /**
- * Cut a screenshot down to the region that carries the feature. Product screenshots
- * bring their own browser chrome and address row, and a store asset may not show a
- * real site name, so every capture is cropped above or below that row here rather
- * than patched with a cover-up in the layout.
- * @param {string} dataUrl Source image as a data URL.
- * @param {{x: number, y: number, width: number, height: number}} box Crop box in source pixels.
- * @returns {Promise<string>} Cropped image as a data URL.
+ * Decode and crop a genuine capture before it can enter the HTML.
+ * @param {string} source Repository-relative path.
+ * @param {number[]} bounds Source rectangle in pixels, as x, y, width, height.
+ * @returns {Promise<string>} Lossless data URL for the cropped pixels.
  */
-async function cropAsset(dataUrl, { x, y, width, height }) {
-  const image = await loadImage(Buffer.from(dataUrl.split(',')[1], 'base64'));
-  const canvas = createCanvas(width, height);
-  canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, width, height);
-  return `data:image/jpeg;base64,${canvas.toBuffer('image/jpeg', 92).toString('base64')}`;
+async function crop(source, bounds) {
+  const image = await loadImage(path.join(root, source));
+  const [x, y, w, h] = bounds;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > image.width || y + h > image.height) {
+    throw new Error(`Crop outside source: ${source} (${bounds.join(', ')})`);
+  }
+  const canvas = createCanvas(w, h);
+  canvas.getContext('2d').drawImage(image, x, y, w, h, 0, 0, w, h);
+  return canvas.toDataURL('image/png');
 }
+
+const ui = 'README_images/UI-feature/';
+const reader = ui + 'reader-panel.jpg';
+const studio = ui + 'kite_studio_editing.jpg';
+
+// The reader source clips its lower thumbnail row. Extract the complete first row
+// and the action strip on either side of it to keep every shown control intact.
+const crops = {
+  scan: [reader, [34, 195, 592, 180]],
+  batch: [reader, [34, 991, 592, 150]],
+  firstPages: [reader, [34, 380, 558, 322]],
+  hover: [ui + 'hover-inplace-preview.png', [148, 183, 1056, 845]],
+  quick: [ui + 'main-panel.jpg', [24, 193, 610, 630]],
+  advanced: [ui + 'setting-panel-advanced.jpg', [24, 132, 610, 783]],
+  canvas: [studio, [830, 126, 1153, 890]],
+  dialogue: [studio, [25, 419, 622, 677]],
+  export: [studio, [6, 1238, 705, 337]],
+};
 
 const assets = {
-  heroIcon: getBase64('public/icons/icon128.png'),
-  before: getBase64('README_images/input/demo2.jpeg'),
-  after: getBase64('README_images/result/demo2_result.png'),
-  // Chapter reader: header and address row cut, page list kept for the Fast Scan proof.
-  reader: await cropAsset(getBase64('README_images/UI-feature/reader-panel.jpg'), { x: 0, y: 280, width: 682, height: 870 }),
-  // Hover demo: browser bar and the demo's caption strip cut, the badge and artwork kept.
-  hover: await cropAsset(getBase64('README_images/UI-feature/hover-inplace-preview.png'), { x: 0, y: 100, width: 1240, height: 950 }),
-  // Quick controls: address row cut, language and mode controls kept.
-  quick: await cropAsset(getBase64('README_images/UI-feature/main-panel.jpg'), { x: 0, y: 196, width: 660, height: 654 }),
-  advanced: getBase64('README_images/UI-feature/setting-panel-advanced.jpg'),
-  // Studio: address bar cut.
-  studio: await cropAsset(getBase64('README_images/UI-feature/kite_studio_editing.jpg'), { x: 0, y: 92, width: 2700, height: 1490 }),
+  mark: readAsset('public/icons/icon128.png'),
+  japanese: readAsset('README_images/input/demo2.jpeg'),
+  english: readAsset('README_images/result/demo2_result.png'),
+  ...Object.fromEntries(await Promise.all(Object.entries(crops).map(async ([name, [source, bounds]]) =>
+    [name, await crop(source, bounds)]))),
 };
 
 /**
- * Inline a local WOFF2 file as a CSS data URI so the renderer needs no network.
- * @param {string} file Absolute font path.
- * @returns {string} `@font-face` source value.
+ * Embed a validated local image without browser-side cropping.
+ * @param {string} key Asset identifier.
+ * @param {string} alt Description of the visible pixels.
+ * @returns {string} Image markup.
  */
-function fontSource(file) {
-  return `url("data:font/woff2;base64,${fs.readFileSync(file).toString('base64')}") format("woff2")`;
+function image(key, alt) {
+  return `<img src="${assets[key]}" alt="${alt}">`;
 }
-
-const fontCss = `
-  @font-face {
-    font-family: "Young Serif";
-    font-style: normal;
-    font-weight: 400;
-    font-display: block;
-    src: ${fontSource(path.join(fontDir, 'ys-latin.woff2'))};
-  }
-  @font-face {
-    font-family: "Instrument Sans";
-    font-style: normal;
-    font-weight: 400 600;
-    font-display: block;
-    src: ${fontSource(path.join(fontDir, 'is-latin.woff2'))};
-  }
-`;
-
-// The stamp is the first thing in the stylesheet, as Hallmark's Floor requires.
-const tokensCss = `
-  /* Hallmark · theme: spore (cellar) · genre: atmospheric · accent: Kites pink oklch(64% 0.235 8) · canvas 1280x800 · store screenshot set */
-  /* Hallmark · pre-emit critique: P4 H4 E4 S3 R4 V4 · weakest: S, a hero band over cards could be any dark launch; led with the product's own plates, a roman serif and a hard split instead */
-  /* Hallmark · waive 66 · the credit line is legal attribution for demo2 · third-party artwork must stay credited on a public store asset */
-  :root {
-    --color-paper: oklch(15% 0.012 60);
-    --color-paper-2: oklch(19% 0.014 58);
-    --color-paper-3: oklch(24% 0.02 50);
-    --color-ink: oklch(93% 0.022 85);
-    --color-ink-2: oklch(84% 0.022 78);
-    --color-muted: oklch(67% 0.02 70);
-    --color-rule: oklch(31% 0.016 60);
-    --color-accent: oklch(64% 0.235 8);
-    --color-accent-ink: oklch(15% 0.012 60);
-
-    --font-display: "Young Serif", Georgia, serif;
-    --font-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-
-    --space-1: 8px;
-    --space-2: 12px;
-    --space-3: 16px;
-    --space-4: 24px;
-    --space-5: 32px;
-    --space-6: 48px;
-    --space-7: 64px;
-    --space-8: 96px;
-
-    --text-display: 62px;
-    --text-body: 18px;
-    --text-label: 13px;
-
-    --radius-plate: 10px;
-    --tracking-display: -0.012em;
-    --shadow-plate: 0 18px 44px oklch(8% 0.01 60 / 0.45);
-    --hair-ink: oklch(93% 0.022 85 / 0.08);
-    --grain: 0.13;
-  }
-`;
-
-const baseCss = `
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: ${WIDTH}px; height: ${HEIGHT}px; overflow: clip; }
-  ::selection { background-color: var(--color-accent); color: var(--color-accent-ink); }
-  html { scrollbar-color: var(--color-paper-3) var(--color-paper); }
-  body {
-    position: relative;
-    background-color: var(--color-paper);
-    color: var(--color-ink);
-    font-family: var(--font-body);
-    font-size: var(--text-body);
-    line-height: 1.55;
-    overflow-x: clip;
-  }
-  body::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 40;
-    opacity: var(--grain);
-    mix-blend-mode: screen;
-    pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.6 0 0 0 0 0.55 0 0 0 0 0.45 0 0 0 0.35'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-  .canvas { position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; }
-
-  .wordmark {
-    position: absolute;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    top: var(--space-6);
-    left: var(--space-7);
-  }
-  .wordmark img { width: 28px; height: 28px; border-radius: 8px; }
-  .wordmark span {
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 22px;
-    line-height: 1;
-    letter-spacing: var(--tracking-display);
-    color: var(--color-ink);
-  }
-
-  h1 {
-    position: absolute;
-    z-index: 20;
-    top: 116px;
-    left: var(--space-7);
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: var(--text-display);
-    line-height: 1.04;
-    letter-spacing: var(--tracking-display);
-    color: var(--color-ink);
-    overflow-wrap: break-word;
-    min-width: 0;
-    text-wrap: balance;
-  }
-
-  .lede {
-    position: absolute;
-    z-index: 20;
-    left: var(--space-7);
-    color: var(--color-ink-2);
-    font-size: var(--text-body);
-    line-height: 1.55;
-    max-width: 34ch;
-  }
-
-  .credit {
-    position: absolute;
-    z-index: 20;
-    left: var(--space-7);
-    color: var(--color-muted);
-    font-size: var(--text-label);
-    line-height: 1.4;
-  }
-
-  .plate {
-    position: absolute;
-    overflow: hidden;
-    border-radius: var(--radius-plate);
-    background-color: var(--color-paper-3);
-    box-shadow: inset 0 0 0 1px var(--hair-ink);
-  }
-  .plate img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .plate--key { box-shadow: 0 0 0 2px var(--color-accent), var(--shadow-plate), inset 0 0 0 1px var(--hair-ink); }
-  .plate--soft { opacity: 0.86; }
-
-  .split-ground {
-    position: absolute;
-    z-index: 10;
-    inset: 0 auto 0 0;
-    width: 512px;
-    background-color: var(--color-paper);
-  }
-  .split-shot {
-    position: absolute;
-    inset: 0 0 0 512px;
-    overflow: hidden;
-  }
-  .split-shot img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: saturate(0.82) contrast(1.04) sepia(0.06);
-  }
-`;
-
-const slideCss = {
-  s1: `
-    .s1 h1 { width: 560px; }
-    .s1 .lede { top: 288px; width: 350px; }
-    .s1 .credit { top: 372px; }
-    .s1 .plate-a { left: var(--space-7); top: 404px; width: 252px; height: 356px; }
-    .s1 .plate-a img { object-position: 50% 16%; }
-    .s1 .plate-b { left: 700px; top: 88px; width: 468px; height: 662px; }
-    .s1 .plate-b img { object-position: 50% 0; }
-  `,
-  s2: `
-    .s2 h1 { width: 430px; }
-    .s2 .lede { top: 340px; width: 340px; }
-    .s2 .plate { left: 676px; top: 40px; width: 480px; height: 720px; }
-    .s2 .plate img { object-position: 50% 46%; }
-  `,
-  s3: `
-    .s3 h1 { top: 168px; width: 392px; font-size: 56px; }
-    .s3 .lede { top: 436px; width: 330px; }
-    .s3 .wordmark { top: var(--space-6); }
-    .s3 .split-shot img { object-position: 30% 50%; }
-  `,
-  s4: `
-    .s4 h1 { width: 420px; }
-    .s4 .lede { top: 304px; width: 340px; }
-    .s4 .plate-a { left: 604px; top: 148px; width: 390px; height: 386px; }
-    .s4 .plate-a img { object-position: 50% 0; }
-    .s4 .plate-b { left: 856px; top: 356px; width: 372px; height: 360px; }
-    .s4 .plate-b img { object-position: 50% 0; }
-  `,
-  s5: `
-    .s5 h1 { width: 600px; }
-    .s5 .lede { top: 300px; width: 360px; }
-    .s5 .plate { left: var(--space-7); top: 384px; width: 1136px; height: 620px; }
-    .s5 .plate img { object-position: 0 0; }
-  `,
-};
 
 /**
- * Compose one 1280x800 store screenshot document.
- * @param {string} name Output file name.
- * @param {string} slug Class name carrying the slide's composition CSS.
- * @param {string} body Markup for the composition.
- * @returns {string} Complete HTML document.
+ * Set the visual and its caption together on the print grid.
+ * @param {string} key Asset identifier.
+ * @param {string} caption Figure label.
+ * @param {string} alt Description of the visible pixels.
+ * @returns {string} Figure markup.
  */
-function renderSlide(name, slug, body) {
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Kites store screenshot ${name}</title>
-  <meta name="description" content="Kites Chrome Web Store screenshot: ${name}" />
-  <style>${tokensCss}${fontCss}${baseCss}${slideCss[slug]}</style>
-</head>
-<body>
-  <div class="canvas ${slug}">
-    <div class="wordmark"><img src="${assets.heroIcon}" alt="" /><span>Kites</span></div>
-    ${body}
-  </div>
-</body>
-</html>`;
+function print(key, caption, alt) {
+  return `<figure class="${key}"><figcaption>${caption}</figcaption>${image(key, alt)}</figure>`;
 }
 
-const slides = [
+const css = `/* Hallmark · shape: manga magazine spread · genre: editorial · theme: custom · job: try · idea: "Print-size visual proof that the dialogue changes on the page." · vibe: "ink, paper, page turns, pink"
+ * paper: oklch(95% 0.029 83) · accent: oklch(65% 0.245 10) · display: Archivo · body: Archivo · hero: matched pages lead · nav: none · footer: artist byline where needed · imagery: supplied art and product · signature: the same speech bubbles in two languages
+ * axes: light/grotesk-heavy/chromatic-pink · posture: committed · contrast: pass · fold: pass · redesign: full · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: hierarchy, detached examples competed for attention. Grouped each slide around one piece of visual evidence. */
+/* Hallmark · hero-review: fix · 1 finding resolved by putting in-place translation in the headline. */
+/* Hallmark · finish-review: subagent · rejoined chapter actions with the queue and named panel translation in the hover headline. */
+@font-face {
+  font-family: Archivo;
+  src: url("data:font/woff2;base64,${font}") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: block;
+}
+:root {
+  --font: Archivo, Arial, sans-serif;
+  --paper: #faefd9;
+  --ink: #201b27;
+  --pink: #ff2d75;
+  --blush: #f8cdcc;
+  --cool-paper: #d8dce9;
+  --panel: #141414;
+  --studio: #101118;
+  --margin: 52px;
+  --gutter: 16px;
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { container-type: inline-size; margin: 0; font: 500 26px/1.2 var(--font); background: var(--paper); color: var(--ink); }
+::selection { background: var(--pink); color: var(--ink); }
+main {
+  position: relative;
+  width: ${width}px;
+  height: ${height}px;
+  margin-inline: auto;
+  zoom: min(1, calc(100cqw / ${width}px));
+  background: var(--paper);
+}
+h1, p, figure { margin: 0; }
+h1 {
+  min-width: 0;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  font-size: 86px;
+  font-weight: 900;
+  font-stretch: 83%;
+  letter-spacing: -.035em;
+  line-height: .94;
+}
+p { text-wrap: pretty; }
+img { display: block; width: 100%; height: auto; }
+.wordmark {
+  position: absolute;
+  inset: var(--margin) auto auto var(--margin);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 30px;
+  font-weight: 850;
+  line-height: 1;
+}
+.wordmark img { width: 40px; }
+.copy { position: absolute; display: grid; gap: 24px; }
+.copy p { max-width: 33ch; line-height: 1.33; }
+figcaption, .credit { font-size: 26px; font-weight: 680; }
+figcaption { margin-bottom: 8px; }
+.copy::before { content: ""; display: block; width: 60px; height: 7px; background: var(--pink); }
+
+.translation .copy { top: 242px; left: var(--margin); width: 340px; }
+.translation h1 { font-size: 81px; text-wrap: wrap; }
+.spread {
+  position: absolute;
+  top: 64px;
+  right: var(--margin);
+  width: 800px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--gutter);
+}
+.spread .english img { box-shadow: 9px 9px var(--pink); }
+.spread .credit { grid-column: 1 / -1; margin-top: 20px; }
+
+.chapter { background: var(--ink); color: var(--paper); }
+.chapter .wordmark { left: 744px; }
+.chapter .copy { top: 237px; left: 744px; width: 484px; }
+.chapter h1 { font-size: 96px; }
+.chapter .copy p { max-width: 29ch; }
+.reader {
+  position: absolute;
+  inset: var(--margin) auto auto var(--margin);
+  width: 640px;
+  background: var(--panel);
+  padding: 12px 24px 16px;
+  border-block: 5px solid var(--pink);
+}
+.reader .first-pages { width: calc(100% * 558 / 592); margin-inline: auto; }
+.reader .batch { margin-top: 12px; }
+
+.hover-frame { background: var(--cool-paper); }
+.hover-frame .wordmark { left: 866px; }
+.hover-frame .copy { top: 296px; left: 866px; width: 362px; }
+.hover-frame h1 { font-size: 79px; }
+.hover-shot {
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 816px;
+  outline: 8px solid var(--ink);
+}
+
+.settings-frame { background: var(--blush); }
+.settings-frame .copy { top: 248px; left: var(--margin); width: 265px; }
+.settings-frame h1 { font-size: 70px; }
+.settings-frame .quick { position: absolute; width: 421px; top: 204px; left: 344px; }
+.settings-frame .advanced { position: absolute; width: 444px; top: 106px; right: var(--margin); }
+.settings-frame figure img { border: 4px solid var(--ink); }
+
+.studio-frame { background: var(--studio); color: var(--paper); }
+.studio-frame .wordmark { left: auto; right: var(--margin); }
+.studio-frame .copy { top: 49px; left: var(--margin); width: 982px; gap: 12px; }
+.studio-frame .copy::before { display: none; }
+.studio-frame h1 { text-wrap: wrap; font-size: 70px; }
+.studio-frame .copy p { max-width: none; }
+.editing {
+  position: absolute;
+  inset: 202px var(--margin) auto var(--margin);
+  display: grid;
+  grid-template-columns: minmax(0, 290fr) minmax(0, 620fr) minmax(0, 234fr);
+  gap: var(--gutter);
+}
+.editing .tools img + img { margin-top: 12px; }
+.editing .english { padding-top: 80px; }
+.editing .credit { margin-top: 12px; }
+`;
+
+const frames = [
   {
-    name: '1_translate_english.jpg',
-    slug: 's1',
-    html: renderSlide('in-place translation', 's1', `
-      <h1>Translated in place</h1>
-      <p class="lede">Each bubble is cleaned and reset inside the artwork.</p>
-      <p class="credit">Art by @09ra_19ra</p>
-      <div class="plate plate-a plate--soft"><img src="${assets.before}" alt="Original Japanese manga page" /></div>
-      <div class="plate plate-b plate--key"><img src="${assets.after}" alt="The same page with the bubbles translated into English" /></div>`),
+    file: '1_translate_english.jpg',
+    className: 'translation',
+    heading: 'Translate manga in place.',
+    headline: 'Translate<br>manga<br>in place.',
+    description: 'Choose from 50+ target languages.',
+    visual: `<section class="spread" aria-label="The same manga page in two languages">
+      ${print('japanese', 'Japanese original', 'Full manga page with Japanese lettering')}
+      ${print('english', 'English translation', 'The same full page with English lettering')}
+      <p class="credit">${credit}</p>
+    </section>`,
   },
   {
-    name: '2_translate_vietnamese.jpg',
-    slug: 's2',
-    html: renderSlide('whole chapter', 's2', `
-      <h1>A whole chapter at once</h1>
-      <p class="lede">Fast Scan queues every page, then translates the run.</p>
-      <div class="plate plate--key"><img src="${assets.reader}" alt="Kites chapter reader listing five scanned pages with Fast Scan and Translate selected pages" /></div>`),
+    file: '2_translate_vietnamese.jpg',
+    className: 'chapter',
+    heading: 'Translate by the chapter.',
+    description: 'Fast Scan queues pages so you can translate them together.',
+    visual: `<section class="reader" aria-label="Pages in the chapter queue">
+      ${image('scan', 'Current page tab, five pages selected and the Fast Scan action')}
+      <div class="first-pages">${image('firstPages', 'The first two complete cards in the scanned chapter queue')}</div>
+      <figure class="batch">${image('batch', 'Translate five selected pages, Reader and Export ZIP')}</figure>
+    </section>`,
   },
   {
-    name: '3_hover_in_place.jpg',
-    slug: 's3',
-    html: renderSlide('hover translation', 's3', `
-      <div class="split-ground"></div>
-      <div class="split-shot"><img src="${assets.hover}" alt="A Kites translate badge floating over a panel on a web page" /></div>
-      <h1>Translate the panel you are on</h1>
-      <p class="lede">Hover the artwork and click the badge.</p>`),
+    file: '3_hover_in_place.jpg',
+    className: 'hover-frame',
+    heading: 'Translate this panel.',
+    description: 'Hover over the artwork, then click the pink badge.',
+    visual: `<figure class="hover-shot">${image('hover', 'The Kites translate badge and pointer over the comic panel')}</figure>`,
   },
   {
-    name: '4_extension_ui_settings.jpg',
-    slug: 's4',
-    html: renderSlide('reading controls', 's4', `
-      <h1>Language, mode, engine</h1>
-      <p class="lede">On-device by default, with an optional cloud pool.</p>
-      <div class="plate plate-a"><img src="${assets.quick}" alt="Kites popup with source and target language, auto-translate and the studio action" /></div>
-      <div class="plate plate-b plate--key"><img src="${assets.advanced}" alt="Kites advanced settings for selection method, queue, history and custom APIs" /></div>`),
+    file: '4_extension_ui_settings.jpg',
+    className: 'settings-frame',
+    heading: 'Pick how you read.',
+    description: 'Set your languages, reading mode and auto-translate.',
+    visual: `${print('quick', 'Quick controls', 'Source, target, and the Auto-Translate switch')}
+      ${print('advanced', 'Reading settings', 'Hover and persistent selection, queue capacity, history retention and custom APIs')}`,
   },
   {
-    name: '5_kites_studio.jpg',
-    slug: 's5',
-    html: renderSlide('studio editor', 's5', `
-      <h1>Fix the lettering yourself</h1>
-      <p class="lede">Editable bubbles, live reflow, and 1:1 export.</p>
-      <div class="plate plate--key"><img src="${assets.studio}" alt="Kites Studio with an editable speech bubble on a translated page" /></div>`),
+    file: '5_kites_studio.jpg',
+    className: 'studio-frame',
+    heading: 'Edit the lettering in Studio.',
+    description: 'Change the dialogue, see it reflow, and export at 1:1.',
+    visual: `<section class="editing" aria-label="Studio editing and export">
+      <figure class="tools">
+        <figcaption>OCR and dialogue</figcaption>
+        ${image('dialogue', 'OCR source image, recognized Japanese text and editable dialogue')}
+        ${image('export', 'Studio actions include Export Texts and Save Image')}
+      </figure>
+      ${print('canvas', 'Selected bubble', 'An English speech bubble selected on the real Studio canvas with pink handles')}
+      <figure class="english">
+        <figcaption>Full page</figcaption>
+        ${image('english', 'Full manga page with the English lettering')}
+        <p class="credit">${credit}</p>
+      </figure>
+    </section>`,
   },
 ];
 
 /**
- * Render all five slides, write the JPEGs, and mirror them to the upload folder.
- * The upload folder is cleared of stale JPGs first so one picture never has two names.
+ * Build a standalone HTML document for an individual screenshot.
+ * @param {object} frame Frame copy, layout class and raster evidence.
+ * @returns {string} Offline HTML document.
+ */
+function documentFor(frame) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${frame.heading} | Kites</title>
+  <meta name="description" content="${frame.description}">
+  <style>${css}</style>
+</head>
+<body>
+  <main class="${frame.className}">
+    <div class="wordmark">${image('mark', '')}<span>Kites</span></div>
+    <div class="copy"><h1>${frame.headline ?? frame.heading}</h1><p>${frame.description}</p></div>
+    ${frame.visual}
+  </main>
+</body>
+</html>`;
+}
+
+/**
+ * Render every frame and validate the whole set before replacing upload files.
  * @returns {Promise<void>}
  */
 async function run() {
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.mkdirSync(uploadDir, { recursive: true });
-  fs.mkdirSync(dumpDir, { recursive: true });
-
-  for (const stale of fs.readdirSync(uploadDir)) {
-    if (stale.endsWith('.jpg')) {
-      fs.unlinkSync(path.join(uploadDir, stale));
-    }
-  }
-
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
-
-  const page = await browser.newPage();
-  await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
+  const dump = fs.mkdtempSync(path.join(os.tmpdir(), 'kites-store-banners-'));
+  const browser = await puppeteer.launch({ headless: true });
+  const renders = new Map();
 
   try {
-    for (const slide of slides) {
-      fs.writeFileSync(path.join(dumpDir, `${slide.slug}.html`), slide.html);
-      await page.setContent(slide.html, { waitUntil: 'load' });
+    const page = await browser.newPage();
+    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    await page.setOfflineMode(true);
+
+    for (const frame of frames) {
+      const html = documentFor(frame);
+      fs.writeFileSync(path.join(dump, frame.file.replace('.jpg', '.html')), html);
+      await page.setContent(html, { waitUntil: 'load' });
       await page.evaluate(() => document.fonts.ready);
 
-      const layout = await page.evaluate(() => {
-        const clipped = [...document.querySelectorAll('h1, .lede, .credit, .wordmark')]
-          .filter((element) => {
-            const rect = element.getBoundingClientRect();
-            return rect.left < 0 || rect.top < 0 || rect.right > 1280 || rect.bottom > 800;
-          })
-          .map((element) => `${element.className || element.tagName}:${Math.round(element.getBoundingClientRect().top)}`);
-        return {
-          scrollWidth: document.documentElement.scrollWidth,
-          scrollHeight: document.documentElement.scrollHeight,
-          clipped,
-        };
-      });
+      const { copy, broken, overflow, fontLoaded } = await page.evaluate(({ width, height }) => ({
+        copy: document.body.innerText,
+        broken: [...document.images].filter((img) => !img.complete || img.naturalWidth === 0).map((img) => img.alt),
+        overflow: [...document.querySelectorAll('main, main *')].filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.left < 0 || box.top < 0 || box.right > width || box.bottom > height ||
+            element.scrollWidth > element.clientWidth + 1 ||
+            (element.tagName === 'MAIN' && element.scrollHeight > height);
+        }).map((element) => element.className || element.tagName),
+        fontLoaded: [...document.fonts].every((face) => face.status === 'loaded'),
+      }), { width, height });
 
-      if (layout.scrollWidth > WIDTH || layout.scrollHeight > HEIGHT || layout.clipped.length > 0) {
-        throw new Error(`Layout overflow in ${slide.name}: ${JSON.stringify(layout)}`);
+      if (broken.length) throw new Error(`Broken image in ${frame.file}: ${broken.join(', ')}`);
+      if (overflow.length) throw new Error(`Layout overflow in ${frame.file}: ${overflow.join(', ')}`);
+      if (!fontLoaded) throw new Error(`Archivo did not load in ${frame.file}`);
+      const textWithoutCredit = copy.replaceAll(credit, '');
+      assertCleanCopy(textWithoutCredit, frame.file);
+      if (/https?:|www\.|\b[\w-]+\.(?:com|net|org|io|ai|app)\b|@|\b(?:private|free)\b/i.test(textWithoutCredit)) {
+        throw new Error(`Disallowed link, handle or claim in ${frame.file}`);
       }
-
-      const visibleCopy = await page.evaluate(() => document.body.innerText);
-      assertCleanCopy(visibleCopy, slide.name);
-
-      const targetFile = path.join(outDir, slide.name);
-      await page.screenshot({ path: targetFile, type: 'jpeg', quality: JPEG_QUALITY });
-      fs.copyFileSync(targetFile, path.join(uploadDir, slide.name));
-      console.log(`Generated: ${slide.name}`);
+      renders.set(frame.file, await page.screenshot({ type: 'jpeg', quality }));
     }
   } finally {
-    await page.close();
     await browser.close();
   }
 
-  console.log(`All 5 store banners written to chrome_store/ and mirrored to chrome_store/upload_to_chromestore/.`);
-  console.log(`HTML for linting: ${dumpDir}`);
+  fs.mkdirSync(upload, { recursive: true });
+  for (const [name, bytes] of renders) {
+    fs.writeFileSync(path.join(output, name), bytes);
+    fs.writeFileSync(path.join(upload, name), bytes);
+    console.log(`Generated ${name}`);
+  }
+  for (const name of fs.readdirSync(upload)) {
+    if (/\.jpe?g$/i.test(name) && !renders.has(name)) fs.unlinkSync(path.join(upload, name));
+  }
+  console.log(`HTML for linting: ${dump}`);
 }
 
-run().catch((error) => {
-  console.error('Error generating store banners:', error);
-  process.exit(1);
-});
+await run();

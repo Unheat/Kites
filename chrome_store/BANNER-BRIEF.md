@@ -1,65 +1,37 @@
-# Kites store banner brief
+# Kites Chrome Web Store screenshots
 
-**Date:** 2026-12-08  
-**Scope:** Five canonical 1280×800 Chrome Web Store screenshots, plus the two promo tiles that share the same store surface. Keep the existing dark/pink Kites identity; no rebrand.
+The five screenshots speak to manga and webtoon readers who want to translate a chapter while staying on the page. The first shows the same panel art and speech bubbles in Japanese and English. The next four show how the reader scans, translates, configures, and edits.
 
-## Audience and action
+## Art direction
 
-Someone browsing the Chrome Web Store who already reads manga or webtoons and wants the page translated without leaving it. The job is to make the in-place result, the chapter workflow, and the built-in lettering tools legible at a glance, then send them to **Install Kites**.
+A manga magazine spread sets the visual language. Warm paper separates the matched pages from the figures and their lettering. Condensed Archivo headlines give the copy weight at listing size. Kites pink comes from the extension's accent in `src/content/content.css`, and the dark controls and mark come from the supplied assets.
 
-## Evidence behind the copy
+Hallmark's editorial deal offered Ink, Almanac, and Editorial. The custom direction takes the strong type and paper from that starting point. Manga pages supply their own color and texture, so the design uses flat stock, square edges, and the existing Kites pink. Impeccable flagged the warm paper and the offset pink edge. The warm surface separates the pictured pages from their surround, and the pink edge marks the English side of the proof. The hover frame uses cool gray stock so the real pink badge stands out from the colorful artwork.
 
-| Claim | Source |
-| --- | --- |
-| 50+ target languages | `chrome_store/CHROME_STORE_DESCRIPTION.md` → Languages |
-| Optional cloud pool: 100 translations/day | Same listing, cloud bullet |
-| Local AI needs no sign-up; cloud is optional | Same listing, privacy and cloud bullets |
-| Fast Scan collects lazy-loaded pages, then batch translates | `README.md` chapter-reader section |
-| Hover, pinned, auto-scroll, and right-click modes | `README.md` reading section |
-| 4 reading modes | Same |
-| Custom glossary | Same |
-| Studio: editable bubbles, live reflow, 8-point handles, comic fonts, 1:1 export | `README.md` Studio section |
-| PSD and PNG export | `src/studio/export/batchExport.ts`, `src/shared/constants.ts` |
-| GPLv3 | `LICENSE` |
+All frames use 52 px outer margins, 16 px primary gutters, the mark on the top line, and three type roles for headline, sentence, and labels. The translation's pink print edge, chapter reader aligned with its batch actions, full-bleed hover crop, staggered settings panels, and stepped Studio page proof break the grid once per composition.
 
-## Copy matrix
+## Frame order and copy evidence
 
-| Slot | Source file | Headline | Sentence |
-| --- | --- | --- | --- |
-| 1 | `chrome_store/1_translate_english.jpg` | Translated in place | Each bubble is cleaned and reset inside the artwork. |
-| 2 | `chrome_store/2_translate_vietnamese.jpg` | A whole chapter at once | Fast Scan queues every page, then translates the run. |
-| 3 | `chrome_store/3_hover_in_place.jpg` | Translate the panel you are on | Hover the artwork and click the badge. |
-| 4 | `chrome_store/4_extension_ui_settings.jpg` | Language, mode, engine | On-device by default, with an optional cloud pool. |
-| 5 | `chrome_store/5_kites_studio.jpg` | Fix the lettering yourself | Editable bubbles, live reflow, and 1:1 export. |
-| Small tile | `chrome_store/small_promo_tile_440x280.jpg` | Translate the page in place. | On-device in local mode · 50+ languages |
-| Marquee | `chrome_store/marquee_promo_tile_1400x560.jpg` | Translate the page in place. | On-device in local mode · optional cloud pool · chapter reader · Studio editor |
+| Slot | File | Headline and evidence |
+| --- | --- | --- |
+| 1 | `1_translate_english.jpg` | **Translate manga in place.** The two `demo2` images show the same art with the dialogue replaced. The listing's Languages section supports 50+ target languages. |
+| 2 | `2_translate_vietnamese.jpg` | **Translate by the chapter.** The README's Chapter Reader & Fast Scan section documents collecting lazy-loaded pages and batch translation. The real reader capture shows five pages selected, Fast Scan, Translate, Reader and Export ZIP. Only the first two thumbnail cards are visible in full in the capture. The frame shows those cards and the five-page count, with the original batch actions directly beneath them. |
+| 3 | `3_hover_in_place.jpg` | **Translate this panel.** The README's Instant In-Place Translation section describes the click action. The supplied capture shows the hover badge and pointer over the artwork. |
+| 4 | `4_extension_ui_settings.jpg` | **Pick how you read.** The popup screenshots show language selection, Auto-Translate, selection mode, queue capacity, history retention and the entry point for custom APIs. |
+| 5 | `5_kites_studio.jpg` | **Edit the lettering in Studio.** The README and listing document editable dialogue, live reflow and original-resolution export. The editor capture shows the selected bubble, OCR, dialogue field and export controls. |
 
-Upload copies live in `chrome_store/upload_to_chromestore/` under the same five file names, byte-identical to slots 1–5. Upload exactly those five; the retired legacy names (`1_before_after_translation.jpg` and friends) are deleted on every generator run so one picture never has two names.
+The full `demo2` page is credited as “Art by @09ra_19ra” on frames 1 and 5. That is the supplied artist attribution. Publication notes inside the original artwork are part of the source pages.
 
-## Store-review rules applied
+## Regenerate and verify
 
-- No manga, comic, or art site names in rendered copy or visible screenshots.
-- No AI model, AI vendor, or API vendor names.
-- No keyword stacks.
-- No unqualified absolute privacy or no-cost claims. Local mode is described as local; the cloud pool is described as optional with a daily limit.
-- Real URLs are cropped out at build time instead of masked: the reader header, the popup address row, the hover browser bar and the Studio toolbar are all above the crop line, so no site name is painted into the JPEG at all.
-- `README_images/UI-feature/setting-panel.jpg` is excluded because it contains a real email address and personal name.
-- Slides 1 and 2 use the credited `demo2` page (`@09ra_19ra`). The alternative page had only an uncredited source link, so it is not used in a public store asset.
-- The `@09ra_19ra` credit identifies the manga artist, not a site or account.
-
-## Critique and release status
-
-- **Evidence pass:** manual; every headline claim traced to the listing, README, or Studio export code.
-- **Copy pass:** manual; structure, line edits, and an AI-tell scan (no “it's not X, it's Y” reveals; the banner and listing copy have no “no X, no Y, no Z” stacks).
-- **Visual pass:** Hallmark v2.0.0, theme Spore (cellar) with the Kites pink in place of the theme accent. `sloplint --genre atmospheric` reports 0 FAIL, 0 REFLEX, 0 WARN across the five rendered documents. Five distinct compositions: diptych, chapter plate, hard split, two plates, wide plate. Checked at 1280×800 and 640×400.
-- **Type:** Young Serif over Instrument Sans, both self-hosted from `chrome_store/fonts/` so the renderer needs no network. No uppercase labels, no pills, no browser chrome drawn in CSS, no glow.
-- **Release gate:** 4/6. The pipeline's installed evidence and visual/accessibility specialists are still missing, so this is a **release candidate**, not a formal campaign approval. Do not claim the two missing gates passed.
-
-## Regenerate
+Run from a checkout with the project's Node dependencies and Puppeteer browser installed.
 
 ```bash
 node scripts/generate-store-screenshots.mjs
-node scripts/generate-promo-tiles.mjs
 ```
 
-The generator rejects layout overflow and banned rendered copy before writing a JPEG. The old `generate-5th-screenshot.mjs`, `generate-hover-screenshot.mjs`, and `5_open_source_privacy.jpg` are archived under `archive/` so they cannot silently overwrite the canonical set.
+The script uses checked-in source images and a self-hosted, Latin-subset Archivo font. It renders offline and prints the directory containing the HTML for inspection. It checks copy, image decoding, crop bounds and layout before replacing the five 1280×800 JPEGs at quality 95, and mirrors the same bytes into `chrome_store/upload_to_chromestore/`. It removes stale JPEGs in the upload directory. The second slot retains its historical filename for compatibility.
+
+The crops exclude the address bars and identifying site text in the sources before they reach the HTML. The Studio composition uses the selected canvas area and two complete control regions outside the top toolbar. The main popup and advanced-settings source cover the requested controls without using the separate settings capture with personal information.
+
+The final set was inspected at 1280×800 and 440×280. Raster OCR supplemented the visual check for identifying text and verified the requested labels and artist credit. Hallmark's rendered component sweep reported zero Floor failures, Reflex findings or warnings. The repository's API documentation build and documentation checks passed.
