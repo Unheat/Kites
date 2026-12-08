@@ -33,6 +33,7 @@ dist-ssr
 agent/
 skills-lock.json
 .codebase-memory/
+.hallmark/
 
 # Harness adapter dirs: symlinks into .agents/, recreated by `harness heal` on any machine
 .claude/
