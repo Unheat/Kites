@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
+import { assertCleanCopy, createAssetReader, ON_DEVICE_PRICE } from './store-banner-kit.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'chrome_store');
@@ -98,6 +98,7 @@ img { display: block; width: 100%; height: auto; }
 .marquee h1 { margin-top: 88px; font-size: 79px; }
 .marquee h1::before { width: 64px; height: 8px; margin-bottom: 20px; }
 .marquee .copy p { margin-top: 24px; font-size: 27px; }
+.marquee .copy strong { font-size: 34px; }
 .spread {
   position: absolute;
   top: 26px;
@@ -137,7 +138,8 @@ const tiles = [
     layout: 'marquee',
     width: 1400,
     height: 560,
-    copy: '<h1>Translate manga<br>in place.</h1><p>50+ target languages</p>',
+    copy: `<h1>Translate manga<br>in place.</h1><p><strong>${ON_DEVICE_PRICE}</strong><br>50+ target languages</p>`,
+    price: ON_DEVICE_PRICE,
     visual: `<section class="spread" aria-label="The same manga page in two languages">
       <figure>
         <figcaption>Japanese original</figcaption>
@@ -213,7 +215,8 @@ async function run() {
       if (broken) throw new Error(`Broken image in ${name}`);
       if (overflow) throw new Error(`Layout overflow in ${name}`);
       if (!fontLoaded) throw new Error(`Archivo did not load in ${name}`);
-      assertCleanCopy(copy.replaceAll(credit, ''), name);
+      const textWithoutCredit = copy.replaceAll(credit, '');
+      assertCleanCopy(tile.price ? textWithoutCredit.replace(tile.price, '') : textWithoutCredit, name);
       renders.set(name, await page.screenshot({ type: 'jpeg', quality }));
     }
   } finally {

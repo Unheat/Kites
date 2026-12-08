@@ -41,3 +41,5 @@ The final set was inspected at 1280×800 and 440×280. Raster OCR supplemented t
 The 440×280 tile compares the same panel detail in Japanese and English. The 1400×560 marquee shows the same page in Japanese and English. Both pair the existing mark and pink trim with dark ink and Archivo. The 50+ target languages claim comes from the listing's Languages section. Both tiles credit the artist.
 
 Regenerate the two JPEGs in `chrome_store/` with `node scripts/generate-promo-tiles.mjs`. The generator uses the same checked-in art and font, renders offline at JPEG quality 95, and checks both tiles before writing either file. Both were inspected at native and half size. [Chrome Web Store promotional image guidance](https://developer.chrome.com/docs/webstore/best-listing#promotional-images-promo-tiles-and-marquee-image)
+
+The first screenshot and marquee set “100% free on-device” in the supporting copy. The listing's on-device section supports this claim and lists the optional cloud pool separately.

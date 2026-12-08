@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
+import { assertCleanCopy, createAssetReader, ON_DEVICE_PRICE } from './store-banner-kit.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'chrome_store');
@@ -151,6 +151,7 @@ figcaption { margin-bottom: 8px; }
 
 .translation .copy { top: 242px; left: var(--margin); width: 340px; }
 .translation h1 { font-size: 81px; text-wrap: wrap; }
+.translation .copy strong { font-size: 32px; }
 .spread {
   position: absolute;
   top: 64px;
@@ -221,7 +222,8 @@ const frames = [
     className: 'translation',
     heading: 'Translate manga in place.',
     headline: 'Translate<br>manga<br>in place.',
-    description: 'Choose from 50+ target languages.',
+    description: '50+ target languages',
+    price: ON_DEVICE_PRICE,
     visual: `<section class="spread" aria-label="The same manga page in two languages">
       ${print('japanese', 'Japanese original', 'Full manga page with Japanese lettering')}
       ${print('english', 'English translation', 'The same full page with English lettering')}
@@ -292,7 +294,7 @@ function documentFor(frame) {
 <body>
   <main class="${frame.className}">
     <div class="wordmark">${image('mark', '')}<span>Kites</span></div>
-    <div class="copy"><h1>${frame.headline ?? frame.heading}</h1><p>${frame.description}</p></div>
+    <div class="copy"><h1>${frame.headline ?? frame.heading}</h1><p>${frame.price ? `<strong>${frame.price}</strong><br>` : ''}${frame.description}</p></div>
     ${frame.visual}
   </main>
 </body>
@@ -335,8 +337,9 @@ async function run() {
       if (overflow.length) throw new Error(`Layout overflow in ${frame.file}: ${overflow.join(', ')}`);
       if (!fontLoaded) throw new Error(`Archivo did not load in ${frame.file}`);
       const textWithoutCredit = copy.replaceAll(credit, '');
-      assertCleanCopy(textWithoutCredit, frame.file);
-      if (/https?:|www\.|\b[\w-]+\.(?:com|net|org|io|ai|app)\b|@|\b(?:private|free)\b/i.test(textWithoutCredit)) {
+      const textToCheck = frame.price ? textWithoutCredit.replace(frame.price, '') : textWithoutCredit;
+      assertCleanCopy(textToCheck, frame.file);
+      if (/https?:|www\.|\b[\w-]+\.(?:com|net|org|io|ai|app)\b|@|\b(?:private|free)\b/i.test(textToCheck)) {
         throw new Error(`Disallowed link, handle or claim in ${frame.file}`);
       }
       renders.set(frame.file, await page.screenshot({ type: 'jpeg', quality }));

@@ -3,6 +3,9 @@
 import fs from 'fs';
 import path from 'path';
 
+// Approved copy for the on-device mode. Keep the general percentage guard intact.
+export const ON_DEVICE_PRICE = '100% free on-device';
+
 // Store-review hazards: named sites, AI vendors or models, and unqualified
 // privacy/cost claims. The rendered text is checked before any JPEG is written.
 export const BANNED_COPY = [
