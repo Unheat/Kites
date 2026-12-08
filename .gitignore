@@ -48,6 +48,9 @@ skills-lock.json
 #   !.agents/skills/<name>/
 !.agents/skills/worker-provider-onboarding/
 
+# Installed UI/UX skill pack (third-party catalog + scripts, not authored in this repo).
+/.agents/skills/ui-ux-pro-max/
+
 !docs/fullplan.md
 docs/dev-history/editor_port_full_plan.md
 .zcodeignore
