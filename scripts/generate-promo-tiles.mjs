@@ -1,261 +1,213 @@
-// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
-// Claims: on-device local mode, the optional daily cloud pool, and 50+ languages are from
-// chrome_store/CHROME_STORE_DESCRIPTION.md. Keep site, vendor, model, and account names out.
+// Render the two Chrome Web Store promotional tiles. Run with Node from any directory.
+// e2e:not-a-test — this generates publication assets.
 import puppeteer from 'puppeteer';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '..');
-const outDir = path.resolve(rootDir, 'chrome_store');
-const JPEG_QUALITY = 95;
-
-const getBase64 = createAssetReader(rootDir);
-
-const assets = {
-  hero: getBase64('README_images/Gemini_Generated_Image_f7lh52f7lh52f7lh.jpeg'),
-  icon: getBase64('public/icons/icon128.png'),
-};
-
-const baseCss = `
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { overflow: hidden; }
-  body {
-    position: relative;
-    color: #f8fafc;
-    background: #050914;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  }
-  .bg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: brightness(0.62) saturate(1.08);
-  }
-  .shade {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(5, 9, 20, 0.18) 0%, rgba(5, 9, 20, 0.7) 48%, rgba(5, 9, 20, 0.98) 100%);
-  }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -0.4px; }
-  .brand img { border-radius: 7px; box-shadow: 0 8px 22px rgba(255, 42, 109, 0.28); }
-  .kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    width: fit-content;
-    border: 1px solid rgba(255, 42, 109, 0.34);
-    border-radius: 999px;
-    background: rgba(255, 42, 109, 0.13);
-    color: #ffb3c6;
-    font-weight: 800;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-  }
-  .kicker::before {
-    content: "";
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: #ff2a6d;
-    box-shadow: 0 0 8px rgba(255, 42, 109, 0.9);
-  }
-  h1 { font-weight: 900; letter-spacing: -1.4px; line-height: 1.02; }
-  h1 span { color: #ff9bb5; }
-  .sub { color: #cbd5e1; }
-  .footer { color: #94a3b8; }
-  .footer strong { color: #e2e8f0; font-weight: 650; }
-  .cta {
-    padding: 4px 10px;
-    border: 1px solid rgba(255, 42, 109, 0.42);
-    border-radius: 999px;
-    background: rgba(255, 42, 109, 0.12);
-    color: #ffb3c6;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-  }
-`;
-
-const smallHtml = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  ${baseCss}
-  html, body { width: 440px; height: 280px; }
-  body { display: flex; flex-direction: column; justify-content: space-between; padding: 18px 20px; }
-  .content { position: relative; z-index: 2; }
-  .brand { font-size: 21px; }
-  .brand img { width: 25px; height: 25px; }
-  .kicker { margin-top: 18px; padding: 4px 9px; font-size: 8.5px; }
-  h1 { max-width: 330px; margin-top: 8px; font-size: 29px; }
-  .sub { margin-top: 7px; max-width: 340px; font-size: 10.5px; line-height: 1.4; }
-  .footer { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; font-size: 9px; }
-  .cta { font-size: 9px; }
-</style>
-</head>
-<body>
-  <img class="bg" src="${assets.hero}" alt="" />
-  <div class="shade"></div>
-  <div class="content">
-    <div class="brand"><img src="${assets.icon}" alt="" /><span>Kites</span></div>
-    <div class="kicker">Manga translator for Chrome</div>
-    <h1>Translate the page<br /><span>in place.</span></h1>
-    <p class="sub">On-device in local mode · 50+ languages</p>
-  </div>
-  <div class="footer">
-    <span><strong>Kites</strong> · Free and open source (GPLv3)</span>
-    <span class="cta">Install Kites</span>
-  </div>
-</body>
-</html>`;
-
-const marqueeHtml = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  ${baseCss}
-  html, body { width: 1400px; height: 560px; }
-  .bg { left: auto; right: 0; width: 66%; object-position: center right; filter: brightness(0.8) saturate(1.08); }
-  .shade {
-    background: linear-gradient(90deg, #050914 0%, rgba(5, 9, 20, 0.97) 38%, rgba(5, 9, 20, 0.62) 60%, rgba(5, 9, 20, 0.06) 100%);
-  }
-  .topbar {
-    position: absolute;
-    z-index: 2;
-    top: 30px;
-    left: 70px;
-    right: 56px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .brand { font-size: 22px; }
-  .brand img { width: 30px; height: 30px; }
-  .context { color: #64748b; font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
-  .content { position: absolute; z-index: 2; top: 122px; left: 70px; width: 620px; }
-  .kicker { padding: 5px 12px; font-size: 10px; }
-  h1 { margin-top: 12px; font-size: 58px; }
-  .sub { margin-top: 13px; max-width: 570px; font-size: 17px; line-height: 1.45; }
-  .proof { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 20px; }
-  .proof span {
-    padding: 5px 11px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.04);
-    color: #cbd5e1;
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .footer {
-    position: absolute;
-    z-index: 2;
-    left: 70px;
-    right: 56px;
-    bottom: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
-    font-size: 11px;
-  }
-  .cta { font-size: 10px; }
-</style>
-</head>
-<body>
-  <img class="bg" src="${assets.hero}" alt="" />
-  <div class="shade"></div>
-  <div class="topbar">
-    <div class="brand"><img src="${assets.icon}" alt="" /><span>Kites</span></div>
-    <div class="context">Manga &amp; webtoon translator</div>
-  </div>
-  <div class="content">
-    <div class="kicker">In-place translation</div>
-    <h1>Translate the page<br /><span>in place.</span></h1>
-    <p class="sub">Bubble-aware OCR, clean background, and lettering that fits the artwork.</p>
-    <div class="proof">
-      <span>On-device in local mode</span>
-      <span>Optional cloud pool</span>
-      <span>Chapter reader</span>
-      <span>Studio editor</span>
-    </div>
-  </div>
-  <div class="footer">
-    <span><strong>Kites</strong> · Free and open source (GPLv3)</span>
-    <span class="cta">Install Kites</span>
-  </div>
-</body>
-</html>`;
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = path.join(root, 'chrome_store');
+const quality = 95;
+const credit = 'Art by @09ra_19ra';
+const readAsset = createAssetReader(root);
+const font = fs.readFileSync(path.join(output, 'fonts/archivo-latin.woff2')).toString('base64');
+const translatedPage = 'README_images/result/demo2_result.png';
 
 /**
- * Render one tile and verify it did not overflow.
- * @param {import('puppeteer').Page} page Reused page.
- * @param {object} tile Tile definition.
- * @param {string} tile.name Output filename.
- * @param {string} tile.html Full document HTML.
- * @param {number} tile.width Expected viewport width.
- * @param {number} tile.height Expected viewport height.
- * @returns {Promise<void>}
+ * Isolate the character and translated speech bubble for the small tile.
+ * @returns {Promise<string>} Lossless data URL of the manga detail.
  */
-async function renderTile(page, tile) {
-  await page.setViewport({ width: tile.width, height: tile.height, deviceScaleFactor: 1 });
-  await page.setContent(tile.html, { waitUntil: 'load' });
-
-  const layout = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    scrollHeight: document.documentElement.scrollHeight,
-    text: document.body.innerText,
-  }));
-
-  if (layout.scrollWidth > tile.width + 1 || layout.scrollHeight > tile.height + 1) {
-    throw new Error(`Layout overflow in ${tile.name}: ${layout.scrollWidth}x${layout.scrollHeight}`);
+async function readDetail() {
+  const crop = { x: 132, y: 623, width: 720, height: 582 };
+  const page = await loadImage(path.join(root, translatedPage));
+  if (crop.x + crop.width > page.width || crop.y + crop.height > page.height) {
+    throw new Error('Promo detail crop exceeds translated page bounds');
   }
-  assertCleanCopy(layout.text, tile.name);
+  const canvas = createCanvas(crop.width, crop.height);
+  canvas.getContext('2d').drawImage(page, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+  return canvas.toDataURL('image/png');
+}
 
-  const targetFile = path.join(outDir, tile.name);
-  await page.screenshot({ path: targetFile, type: 'jpeg', quality: JPEG_QUALITY });
-  console.log(`Generated: ${targetFile}`);
+const assets = {
+  icon: readAsset('public/icons/icon128.png'),
+  original: readAsset('README_images/input/demo2.jpeg'),
+  translation: readAsset(translatedPage),
+  detail: await readDetail(),
+};
+
+const css = `/* Hallmark · shape: manga cover and spread · genre: editorial · theme: custom · job: try · idea: "Put the translated lettering on the cover." · vibe: "dark ink, manga, pink trim"
+ * paper: oklch(23% 0.025 307) · accent: oklch(65% 0.245 10) · display: Archivo · body: Archivo · hero: the artwork and its dialogue · nav: none · footer: artist credit · imagery: supplied manga · signature: the same speech bubbles in two languages
+ * axes: dark/grotesk-heavy/chromatic-pink · posture: committed · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: hierarchy at half size. Reduced the small tile to a headline and one translated panel. */
+@font-face {
+  font-family: Archivo;
+  src: url("data:font/woff2;base64,${font}") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: block;
+}
+:root {
+  --ink: #201b27;
+  --paper: #faefd9;
+  --pink: #ff2d75;
+  --font: Archivo, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { margin: 0; container-type: inline-size; background: var(--ink); color: var(--paper); font: 500 16px/1.33 var(--font); }
+::selection { background: var(--pink); color: var(--ink); }
+main {
+  position: relative;
+  width: var(--width);
+  height: var(--height);
+  margin-inline: auto;
+  zoom: min(1, calc(100cqw / var(--width)));
+}
+h1, p, figure { margin: 0; }
+h1 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; font-weight: 900; font-stretch: 83%; line-height: .94; letter-spacing: -.03em; }
+img { display: block; width: 100%; height: auto; }
+.wordmark { display: flex; align-items: center; gap: 8px; font-weight: 850; line-height: 1; }
+.copy { position: absolute; }
+.copy h1::before { content: ""; display: block; background: var(--pink); }
+.credit { font-weight: 640; }
+
+.small .copy { left: 20px; top: 20px; width: 160px; }
+.small .wordmark { font-size: 23px; }
+.small .wordmark img { width: 28px; }
+.small h1 { margin-top: 44px; font-size: 35px; }
+.small h1::before { width: 28px; height: 4px; margin-bottom: 12px; }
+.small .art { position: absolute; top: 36px; right: 16px; width: 236px; }
+.small .art img { box-shadow: 4px 4px var(--pink); }
+.small .credit { margin-top: 8px; font-size: 11px; }
+
+.marquee .copy { left: 64px; top: 44px; width: 576px; }
+.marquee .wordmark { font-size: 33px; gap: 12px; }
+.marquee .wordmark img { width: 44px; }
+.marquee h1 { margin-top: 88px; font-size: 79px; }
+.marquee h1::before { width: 64px; height: 8px; margin-bottom: 20px; }
+.marquee .copy p { margin-top: 24px; font-size: 27px; }
+.spread {
+  position: absolute;
+  top: 26px;
+  right: 56px;
+  width: 648px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+.spread figcaption { margin-bottom: 8px; font-size: 22px; font-weight: 680; }
+.spread .translated img { box-shadow: 8px 8px var(--pink); }
+.spread .credit { grid-column: 1 / -1; margin-top: 12px; font-size: 20px; }
+`;
+
+const tiles = [
+  {
+    name: 'small_promo_tile_440x280.jpg',
+    layout: 'small',
+    width: 440,
+    height: 280,
+    copy: '<h1>Manga,<br>translated<br>in place.</h1>',
+    visual: `<figure class="art">
+      <img src="${assets.detail}" alt="Manga artwork with an English speech bubble">
+      <figcaption class="credit">${credit}</figcaption>
+    </figure>`,
+  },
+  {
+    name: 'marquee_promo_tile_1400x560.jpg',
+    layout: 'marquee',
+    width: 1400,
+    height: 560,
+    copy: '<h1>Translate manga<br>in place.</h1><p>50+ target languages</p>',
+    visual: `<section class="spread" aria-label="The same manga page in two languages">
+      <figure>
+        <figcaption>Japanese original</figcaption>
+        <img src="${assets.original}" alt="Full manga page with its original dialogue">
+      </figure>
+      <figure class="translated">
+        <figcaption>English translation</figcaption>
+        <img src="${assets.translation}" alt="The same manga page translated into English">
+      </figure>
+      <p class="credit">${credit}</p>
+    </section>`,
+  },
+];
+
+/**
+ * Assemble offline HTML for one tile.
+ * @param {object} tile Tile artwork, dimensions and copy.
+ * @returns {string} Standalone HTML.
+ */
+function documentFor(tile) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kites translates manga in place.">
+  <title>Kites manga translation</title>
+  <style>${css}</style>
+</head>
+<body>
+  <main class="${tile.layout}" style="--width: ${tile.width}px; --height: ${tile.height}px">
+    <div class="copy">
+      <div class="wordmark"><img src="${assets.icon}" alt=""><span>Kites</span></div>
+      ${tile.copy}
+    </div>
+    ${tile.visual}
+  </main>
+</body>
+</html>`;
 }
 
 /**
- * Render the small and marquee promo tiles.
+ * Render both tiles offline and publish only after both pass the checks.
  * @returns {Promise<void>}
  */
 async function run() {
-  fs.mkdirSync(outDir, { recursive: true });
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
-  const page = await browser.newPage();
+  const dump = fs.mkdtempSync(path.join(os.tmpdir(), 'kites-promo-tiles-'));
+  const browser = await puppeteer.launch({ headless: true });
+  const renders = new Map();
 
   try {
-    await renderTile(page, {
-      name: 'small_promo_tile_440x280.jpg',
-      html: smallHtml,
-      width: 440,
-      height: 280,
-    });
-    await renderTile(page, {
-      name: 'marquee_promo_tile_1400x560.jpg',
-      html: marqueeHtml,
-      width: 1400,
-      height: 560,
-    });
+    const page = await browser.newPage();
+    await page.setOfflineMode(true);
+    for (const tile of tiles) {
+      const { width, height, name } = tile;
+      const html = documentFor(tile);
+      fs.writeFileSync(path.join(dump, name.replace('.jpg', '.html')), html);
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await page.setContent(html, { waitUntil: 'load' });
+      await page.evaluate(() => document.fonts.ready);
+
+      const { copy, broken, overflow, fontLoaded } = await page.evaluate(({ width, height }) => ({
+        copy: document.body.innerText,
+        broken: [...document.images].some((img) => !img.complete || img.naturalWidth === 0),
+        overflow: [...document.querySelectorAll('main, main *')].some((element) => {
+          const box = element.getBoundingClientRect();
+          return box.left < 0 || box.top < 0 || box.right > width || box.bottom > height ||
+            element.scrollWidth > element.clientWidth + 1;
+        }),
+        fontLoaded: [...document.fonts].every((face) => face.status === 'loaded'),
+      }), { width, height });
+
+      if (broken) throw new Error(`Broken image in ${name}`);
+      if (overflow) throw new Error(`Layout overflow in ${name}`);
+      if (!fontLoaded) throw new Error(`Archivo did not load in ${name}`);
+      assertCleanCopy(copy.replaceAll(credit, ''), name);
+      renders.set(name, await page.screenshot({ type: 'jpeg', quality }));
+    }
   } finally {
-    await page.close();
     await browser.close();
   }
+
+  for (const [name, bytes] of renders) {
+    fs.writeFileSync(path.join(output, name), bytes);
+    console.log(`Generated ${name}`);
+  }
+  console.log(`HTML for linting: ${dump}`);
 }
 
-run().catch((error) => {
-  console.error('Error generating promo tiles:', error);
-  process.exit(1);
-});
+await run();
