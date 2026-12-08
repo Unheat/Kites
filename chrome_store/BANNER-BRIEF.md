@@ -34,7 +34,7 @@ Someone browsing the Chrome Web Store who already reads manga or webtoons and wa
 | Small tile | `chrome_store/small_promo_tile_440x280.jpg` | Translate the page in place. | On-device in local mode · 50+ languages |
 | Marquee | `chrome_store/marquee_promo_tile_1400x560.jpg` | Translate the page in place. | On-device in local mode · optional cloud pool · chapter reader · Studio editor |
 
-Upload copies live in `chrome_store/upload_to_chromestore/` and are byte-identical to slots 1–5.
+Upload copies live in `chrome_store/upload_to_chromestore/` under the same five file names, byte-identical to slots 1–5. Upload exactly those five; the retired legacy names (`1_before_after_translation.jpg` and friends) are deleted on every generator run so one picture never has two names.
 
 ## Store-review rules applied
 

@@ -502,7 +502,6 @@ function renderSlide({ kicker, headline, subhead, proof = [], body, styles, glow
 const slides = [
   {
     name: '1_translate_english.jpg',
-    uploadName: '1_before_after_translation.jpg',
     html: renderSlide({
       kicker: 'In-place translation',
       headline: 'Translate the page <span>in place</span>',
@@ -531,7 +530,6 @@ const slides = [
   },
   {
     name: '2_translate_vietnamese.jpg',
-    uploadName: '2_chapter_reader_fast_scan.jpg',
     html: renderSlide({
       kicker: 'Chapter reader',
       headline: 'Translate a whole chapter <span>at once</span>',
@@ -579,7 +577,6 @@ const slides = [
   },
   {
     name: '3_hover_in_place.jpg',
-    uploadName: '3_hover_in_place_reading.jpg',
     html: renderSlide({
       kicker: 'Hover translation',
       headline: "Translate the panel <span>you're reading</span>",
@@ -621,7 +618,6 @@ const slides = [
   },
   {
     name: '4_extension_ui_settings.jpg',
-    uploadName: '4_popup_and_engine_presets.jpg',
     html: renderSlide({
       kicker: 'Reading controls',
       headline: 'Choose the language, <span>mode, and engine</span>',
@@ -663,7 +659,6 @@ const slides = [
   },
   {
     name: '5_kites_studio.jpg',
-    uploadName: '5_kites_studio_canvas_editor.jpg',
     html: renderSlide({
       kicker: 'Built-in Studio',
       headline: 'Fix the lettering <span>in the same tab</span>',
@@ -698,6 +693,15 @@ const slides = [
 async function run() {
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(uploadDir, { recursive: true });
+
+  // One image, one name: the upload folder mirrors the canonical five and nothing else.
+  // Stale JPGs (including the retired legacy names) are removed so the store never
+  // receives two filenames for the same picture.
+  for (const stale of fs.readdirSync(uploadDir)) {
+    if (stale.endsWith('.jpg')) {
+      fs.unlinkSync(path.join(uploadDir, stale));
+    }
+  }
 
   console.log('Launching headless browser to generate all 5 store banners...');
   const browser = await puppeteer.launch({
@@ -737,9 +741,9 @@ async function run() {
 
       const targetFile = path.join(outDir, slide.name);
       await page.screenshot({ path: targetFile, type: 'jpeg', quality: JPEG_QUALITY });
-      fs.copyFileSync(targetFile, path.join(uploadDir, slide.uploadName));
+      fs.copyFileSync(targetFile, path.join(uploadDir, slide.name));
       console.log(`Generated: ${targetFile}`);
-      console.log(`Synced:    ${path.join(uploadDir, slide.uploadName)}`);
+      console.log(`Synced:    ${path.join(uploadDir, slide.name)}`);
     }
   } finally {
     await page.close();
