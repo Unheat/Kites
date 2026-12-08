@@ -89,8 +89,10 @@ img { display: block; width: 100%; height: auto; }
 }
 .small figcaption { margin-bottom: 4px; font-size: 13px; font-weight: 680; }
 .small .translated img { box-shadow: 3px 3px var(--pink); }
-.small .credit, .small .languages { font-size: 12px; }
-.small .languages { justify-self: end; font-weight: 680; }
+.small .credit, .small .languages, .small .price { font-size: 12px; }
+.small .credit { grid-column: 1; grid-row: 2; }
+.small .languages { grid-column: 2; grid-row: 2; justify-self: end; font-weight: 680; }
+.small .price { grid-column: 2; grid-row: 3; justify-self: end; margin-top: -4px; font-weight: 800; color: var(--paper); }
 
 .marquee .copy { left: 64px; top: 44px; width: 576px; }
 .marquee .wordmark { font-size: 33px; gap: 12px; }
@@ -131,6 +133,7 @@ const tiles = [
       </figure>
       <p class="credit">${credit}</p>
       <p class="languages">50+ target languages</p>
+      <p class="price">${ON_DEVICE_PRICE}</p>
     </section>`,
   },
   {
@@ -139,7 +142,6 @@ const tiles = [
     width: 1400,
     height: 560,
     copy: `<h1>Translate manga<br>in place.</h1><p><strong>${ON_DEVICE_PRICE}</strong><br>50+ target languages</p>`,
-    price: ON_DEVICE_PRICE,
     visual: `<section class="spread" aria-label="The same manga page in two languages">
       <figure>
         <figcaption>Japanese original</figcaption>
@@ -216,7 +218,8 @@ async function run() {
       if (overflow) throw new Error(`Layout overflow in ${name}`);
       if (!fontLoaded) throw new Error(`Archivo did not load in ${name}`);
       const textWithoutCredit = copy.replaceAll(credit, '');
-      assertCleanCopy(tile.price ? textWithoutCredit.replace(tile.price, '') : textWithoutCredit, name);
+      const approvedPrice = copy.includes(ON_DEVICE_PRICE) ? ON_DEVICE_PRICE : '';
+      assertCleanCopy(approvedPrice ? textWithoutCredit.replace(approvedPrice, '') : textWithoutCredit, name);
       renders.set(name, await page.screenshot({ type: 'jpeg', quality }));
     }
   } finally {
