@@ -10,21 +10,21 @@
 
 ## Short description (132-character limit)
 
-Translate manga, webtoons, and comics in place. Free, unlimited on-device AI. No sign-up, no ads, no blur boxes.
+Translate manga, webtoons, and comics in place. Free on-device AI. Ad-free, no sign-up for local AI; lettering, not blur boxes.
 
 ## Detailed description
 
 
-Translate manga, webtoons, and comics in place. Free, unlimited on-device AI. No sign-up, no ads, 100% free, unlimited, and private.
+Translate manga, webtoons, and comics in place. Free, unlimited on-device AI. Ad-free, with no sign-up for local AI; clean lettering instead of blur boxes. Private in local mode; the optional cloud pool has a daily limit.
 
 Kites is a manga translator powered by your own graphics card (WebGPU). It finds each speech bubble, erases the original text without damaging the artwork, and sets the translation back inside the same bubble — matched to that bubble's color and reflowed to fit its shape.
 
-Works on manga sites, long-strip webtoons, and artwork feeds. No copy-paste, no side-by-side popups, no broken page layouts.
+Works on manga sites, long-strip webtoons, and artwork feeds. Translation stays in the page instead of copy-paste, side-by-side popups, or broken layouts.
 
 ★ Why Kites is different
 
-• Free forever: AI runs on your own GPU, or use the unlimited built-in translation engine. No paywall, no page quota.
-• 100 free cloud translations a day: optional Google sign-in unlocks a shared high-speed pool. No API key needed.
+• Free on-device AI: runs on your own GPU with no page quota. No paywall.
+• Optional cloud pool: 100 free translations a day; sign in to use it. No API key needed.
 • Private by default: images never leave your machine unless you sign in for the cloud pool. No tracking scripts, no ads.
 • Real lettering, not a white box: authentic comic fonts, hyphenation-aware fitting, colors matched to the original bubble.
 • Whole chapters, not one panel at a time: fast-scan finds lazy-loaded pages, then batch translate or export.
@@ -66,6 +66,6 @@ Works on manga sites, long-strip webtoons, and artwork feeds. No copy-paste, no 
 
 ★ Privacy first
 
-No account needed for local AI. Optional Google sign-in is only for the daily cloud pool. Your images and reading history stay on your own machine.
+No account needed for local AI. Optional sign-in is only for the daily cloud pool. In local mode, your images and reading history stay on your own machine; cloud requests are sent only when you use the pool.
 
 Open source under GPLv3. Install Kites and read without language barriers.

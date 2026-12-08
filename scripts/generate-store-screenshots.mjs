@@ -7,6 +7,7 @@ import puppeteer from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,18 +18,7 @@ const WIDTH = 1280;
 const HEIGHT = 800;
 const JPEG_QUALITY = 95;
 
-/**
- * Read an image from the repository and return it as a data URL.
- * @param {string} relPath Repository-relative image path.
- * @returns {string} Base64 data URL suitable for an HTML img src.
- */
-function getBase64(relPath) {
-  const absPath = path.resolve(rootDir, relPath);
-  const data = fs.readFileSync(absPath);
-  const ext = path.extname(relPath).toLowerCase();
-  const mime = ext === '.png' ? 'image/png' : 'image/jpeg';
-  return `data:${mime};base64,${data.toString('base64')}`;
-}
+const getBase64 = createAssetReader(rootDir);
 
 const assets = {
   heroIcon: getBase64('public/icons/icon128.png'),
@@ -588,7 +578,7 @@ const slides = [
     }),
   },
   {
-    name: 'inplace_hover_translate.jpg',
+    name: '3_hover_in_place.jpg',
     uploadName: '3_hover_in_place_reading.jpg',
     html: renderSlide({
       kicker: 'Hover translation',
@@ -672,7 +662,7 @@ const slides = [
     }),
   },
   {
-    name: '3_kites_studio.jpg',
+    name: '5_kites_studio.jpg',
     uploadName: '5_kites_studio_canvas_editor.jpg',
     html: renderSlide({
       kicker: 'Built-in Studio',
@@ -741,6 +731,9 @@ async function run() {
       if (layout.scrollWidth > WIDTH + 2 || layout.scrollHeight > HEIGHT + 2 || layout.clipped.length > 0) {
         throw new Error(`Layout overflow in ${slide.name}: ${JSON.stringify(layout)}`);
       }
+
+      const visibleCopy = await page.evaluate(() => document.body.innerText);
+      assertCleanCopy(visibleCopy, slide.name);
 
       const targetFile = path.join(outDir, slide.name);
       await page.screenshot({ path: targetFile, type: 'jpeg', quality: JPEG_QUALITY });
