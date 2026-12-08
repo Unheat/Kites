@@ -14,34 +14,35 @@ const quality = 95;
 const credit = 'Art by @09ra_19ra';
 const readAsset = createAssetReader(root);
 const font = fs.readFileSync(path.join(output, 'fonts/archivo-latin.woff2')).toString('base64');
+const originalPage = 'README_images/input/demo2.jpeg';
 const translatedPage = 'README_images/result/demo2_result.png';
 
 /**
- * Isolate the character and translated speech bubble for the small tile.
+ * Crop the same panel detail from either edition at the source image scale.
+ * @param {string} source Repository-relative manga page path.
  * @returns {Promise<string>} Lossless data URL of the manga detail.
  */
-async function readDetail() {
-  const crop = { x: 132, y: 623, width: 720, height: 582 };
-  const page = await loadImage(path.join(root, translatedPage));
-  if (crop.x + crop.width > page.width || crop.y + crop.height > page.height) {
-    throw new Error('Promo detail crop exceeds translated page bounds');
-  }
-  const canvas = createCanvas(crop.width, crop.height);
-  canvas.getContext('2d').drawImage(page, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+async function readDetail(source) {
+  const page = await loadImage(path.join(root, source));
+  const left = Math.round(132 * page.width / 852);
+  const top = Math.round(623 * page.height / 1205);
+  const canvas = createCanvas(page.width - left, page.height - top);
+  canvas.getContext('2d').drawImage(page, -left, -top);
   return canvas.toDataURL('image/png');
 }
 
 const assets = {
   icon: readAsset('public/icons/icon128.png'),
-  original: readAsset('README_images/input/demo2.jpeg'),
+  original: readAsset(originalPage),
   translation: readAsset(translatedPage),
-  detail: await readDetail(),
+  originalDetail: await readDetail(originalPage),
+  translatedDetail: await readDetail(translatedPage),
 };
 
 const css = `/* Hallmark · shape: manga cover and spread · genre: editorial · theme: custom · job: try · idea: "Put the translated lettering on the cover." · vibe: "dark ink, manga, pink trim"
  * paper: oklch(23% 0.025 307) · accent: oklch(65% 0.245 10) · display: Archivo · body: Archivo · hero: the artwork and its dialogue · nav: none · footer: artist credit · imagery: supplied manga · signature: the same speech bubbles in two languages
  * axes: dark/grotesk-heavy/chromatic-pink · posture: committed · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: hierarchy at half size. Reduced the small tile to a headline and one translated panel. */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: hierarchy at half size. Paired the same panel detail in Japanese and English at listing size. */
 @font-face {
   font-family: Archivo;
   src: url("data:font/woff2;base64,${font}") format("woff2");
@@ -74,14 +75,22 @@ img { display: block; width: 100%; height: auto; }
 .copy h1::before { content: ""; display: block; background: var(--pink); }
 .credit { font-weight: 640; }
 
-.small .copy { left: 20px; top: 20px; width: 160px; }
-.small .wordmark { font-size: 23px; }
-.small .wordmark img { width: 28px; }
-.small h1 { margin-top: 44px; font-size: 35px; }
-.small h1::before { width: 28px; height: 4px; margin-bottom: 12px; }
-.small .art { position: absolute; top: 36px; right: 16px; width: 236px; }
-.small .art img { box-shadow: 4px 4px var(--pink); }
-.small .credit { margin-top: 8px; font-size: 11px; }
+.small .copy { left: 16px; right: 16px; top: 15px; display: flex; align-items: center; gap: 16px; }
+.small .wordmark { font-size: 19px; }
+.small .wordmark img { width: 24px; }
+.small h1 { font-size: 28px; }
+.small h1::before { display: none; }
+.small .art {
+  position: absolute;
+  inset: 50px 16px auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.small figcaption { margin-bottom: 4px; font-size: 13px; font-weight: 680; }
+.small .translated img { box-shadow: 3px 3px var(--pink); }
+.small .credit, .small .languages { font-size: 12px; }
+.small .languages { justify-self: end; font-weight: 680; }
 
 .marquee .copy { left: 64px; top: 44px; width: 576px; }
 .marquee .wordmark { font-size: 33px; gap: 12px; }
@@ -109,11 +118,19 @@ const tiles = [
     layout: 'small',
     width: 440,
     height: 280,
-    copy: '<h1>Manga,<br>translated<br>in place.</h1>',
-    visual: `<figure class="art">
-      <img src="${assets.detail}" alt="Manga artwork with an English speech bubble">
-      <figcaption class="credit">${credit}</figcaption>
-    </figure>`,
+    copy: '<h1>Translate manga in place.</h1>',
+    visual: `<section class="art" aria-label="The same manga panel in two languages">
+      <figure>
+        <figcaption>Japanese original</figcaption>
+        <img src="${assets.originalDetail}" alt="Manga panel detail with the original Japanese dialogue">
+      </figure>
+      <figure class="translated">
+        <figcaption>English translation</figcaption>
+        <img src="${assets.translatedDetail}" alt="The same panel detail with English dialogue">
+      </figure>
+      <p class="credit">${credit}</p>
+      <p class="languages">50+ target languages</p>
+    </section>`,
   },
   {
     name: 'marquee_promo_tile_1400x560.jpg',
