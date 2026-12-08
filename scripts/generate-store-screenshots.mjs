@@ -48,7 +48,7 @@ const crops = {
   hover: [ui + 'hover-inplace-preview.png', [148, 183, 1056, 845]],
   quick: [ui + 'main-panel.jpg', [24, 193, 610, 630]],
   advanced: [ui + 'setting-panel-advanced.jpg', [24, 132, 610, 783]],
-  canvas: [studio, [830, 126, 1153, 890]],
+  canvas: [studio, [830, 177, 1530, 847]],
   dialogue: [studio, [25, 419, 622, 677]],
   export: [studio, [6, 1238, 705, 337]],
 };
@@ -205,13 +205,13 @@ figcaption { margin-bottom: 8px; }
 .studio-frame .copy p { max-width: none; }
 .editing {
   position: absolute;
-  inset: 202px var(--margin) auto var(--margin);
+  inset: 192px var(--margin) auto var(--margin);
   display: grid;
-  grid-template-columns: minmax(0, 290fr) minmax(0, 620fr) minmax(0, 234fr);
+  grid-template-columns: minmax(0, 340fr) minmax(0, 820fr);
   gap: var(--gutter);
 }
 .editing .tools img + img { margin-top: 12px; }
-.editing .english { padding-top: 80px; }
+.editing .canvas { margin-top: 20px; }
 .editing .credit { margin-top: 12px; }
 `;
 
@@ -265,10 +265,9 @@ const frames = [
         ${image('dialogue', 'OCR source image, recognized Japanese text and editable dialogue')}
         ${image('export', 'Studio actions include Export Texts and Save Image')}
       </figure>
-      ${print('canvas', 'Selected bubble', 'An English speech bubble selected on the real Studio canvas with pink handles')}
-      <figure class="english">
-        <figcaption>Full page</figcaption>
-        ${image('english', 'Full manga page with the English lettering')}
+      <figure class="canvas">
+        <figcaption>Selected bubble</figcaption>
+        ${image('canvas', 'An English speech bubble selected on the real Studio canvas with pink handles')}
         <p class="credit">${credit}</p>
       </figure>
     </section>`,
