@@ -24,13 +24,13 @@ Someone browsing the Chrome Web Store who already reads manga or webtoons and wa
 
 ## Copy matrix
 
-| Slot | Source file | Headline | Proof |
+| Slot | Source file | Headline | Sentence |
 | --- | --- | --- | --- |
-| 1 | `chrome_store/1_translate_english.jpg` | Translate the page in place | Japanese to English · Bubble-aware OCR · 50+ target languages |
-| 2 | `chrome_store/2_translate_vietnamese.jpg` | Translate a whole chapter at once | Fast Scan · batch translate · ZIP export |
-| 3 | `chrome_store/3_hover_in_place.jpg` | Translate the panel you're reading | Hover button · pinned actions · auto-translate · right-click |
-| 4 | `chrome_store/4_extension_ui_settings.jpg` | Choose the language, mode, and engine | 4 modes · on-device or cloud · custom glossary |
-| 5 | `chrome_store/5_kites_studio.jpg` | Fix the lettering in the same tab | 8-point handles · comic fonts · PSD + PNG |
+| 1 | `chrome_store/1_translate_english.jpg` | Translated in place | Each bubble is cleaned and reset inside the artwork. |
+| 2 | `chrome_store/2_translate_vietnamese.jpg` | A whole chapter at once | Fast Scan queues every page, then translates the run. |
+| 3 | `chrome_store/3_hover_in_place.jpg` | Translate the panel you are on | Hover the artwork and click the badge. |
+| 4 | `chrome_store/4_extension_ui_settings.jpg` | Language, mode, engine | On-device by default, with an optional cloud pool. |
+| 5 | `chrome_store/5_kites_studio.jpg` | Fix the lettering yourself | Editable bubbles, live reflow, and 1:1 export. |
 | Small tile | `chrome_store/small_promo_tile_440x280.jpg` | Translate the page in place. | On-device in local mode · 50+ languages |
 | Marquee | `chrome_store/marquee_promo_tile_1400x560.jpg` | Translate the page in place. | On-device in local mode · optional cloud pool · chapter reader · Studio editor |
 
@@ -42,7 +42,7 @@ Upload copies live in `chrome_store/upload_to_chromestore/` under the same five 
 - No AI model, AI vendor, or API vendor names.
 - No keyword stacks.
 - No unqualified absolute privacy or no-cost claims. Local mode is described as local; the cloud pool is described as optional with a daily limit.
-- Real URLs in product screenshots are covered with neutral `example.com` masks.
+- Real URLs are cropped out at build time instead of masked: the reader header, the popup address row, the hover browser bar and the Studio toolbar are all above the crop line, so no site name is painted into the JPEG at all.
 - `README_images/UI-feature/setting-panel.jpg` is excluded because it contains a real email address and personal name.
 - Slides 1 and 2 use the credited `demo2` page (`@09ra_19ra`). The alternative page had only an uncredited source link, so it is not used in a public store asset.
 - The `@09ra_19ra` credit identifies the manga artist, not a site or account.
@@ -51,7 +51,8 @@ Upload copies live in `chrome_store/upload_to_chromestore/` under the same five 
 
 - **Evidence pass:** manual; every headline claim traced to the listing, README, or Studio export code.
 - **Copy pass:** manual; structure, line edits, and an AI-tell scan (no “it's not X, it's Y” reveals; the banner and listing copy have no “no X, no Y, no Z” stacks).
-- **Visual pass:** manual: five banners at 1280×800 and 640×400; promo tiles at their native 440×280 and 1400×560. Headline hierarchy survives; body copy is intended for the 1280 lightbox rather than the thumbnail.
+- **Visual pass:** Hallmark v2.0.0, theme Spore (cellar) with the Kites pink in place of the theme accent. `sloplint --genre atmospheric` reports 0 FAIL, 0 REFLEX, 0 WARN across the five rendered documents. Five distinct compositions: diptych, chapter plate, hard split, two plates, wide plate. Checked at 1280×800 and 640×400.
+- **Type:** Young Serif over Instrument Sans, both self-hosted from `chrome_store/fonts/` so the renderer needs no network. No uppercase labels, no pills, no browser chrome drawn in CSS, no glow.
 - **Release gate:** 4/6. The pipeline's installed evidence and visual/accessibility specialists are still missing, so this is a **release candidate**, not a formal campaign approval. Do not claim the two missing gates passed.
 
 ## Regenerate

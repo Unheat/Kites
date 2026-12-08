@@ -1,10 +1,15 @@
-// e2e:not-a-test — research, visual-generation or diagnostic tool; it is not part of the gating browser suite.
-// Claims: 50+ target languages and the 100/day optional cloud pool are from
+// e2e:not-a-test — visual-generation tool; it is not part of the gating browser suite.
+// Claims: language count and the optional cloud pool are from
 // chrome_store/CHROME_STORE_DESCRIPTION.md; feature names are from README.md.
 // Keep site names, vendor names, model names, and account details out of the rendered copy
 // and visible screenshots. Store review rejected earlier submissions for those.
+//
+// Hallmark run (v2.0.0): theme Spore, dealt 3/3 for genre atmospheric. The theme's accent is
+// replaced by Kites' own pink because the approved identity outranks a dealt theme.
 import puppeteer from 'puppeteer';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { assertCleanCopy, createAssetReader } from './store-banner-kit.mjs';
@@ -14,696 +19,349 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const outDir = path.resolve(rootDir, 'chrome_store');
 const uploadDir = path.join(outDir, 'upload_to_chromestore');
+const fontDir = path.join(outDir, 'fonts');
+const dumpDir = path.join(os.tmpdir(), 'kites-store-banners');
 const WIDTH = 1280;
 const HEIGHT = 800;
 const JPEG_QUALITY = 95;
 
 const getBase64 = createAssetReader(rootDir);
 
+/**
+ * Cut a screenshot down to the region that carries the feature. Product screenshots
+ * bring their own browser chrome and address row, and a store asset may not show a
+ * real site name, so every capture is cropped above or below that row here rather
+ * than patched with a cover-up in the layout.
+ * @param {string} dataUrl Source image as a data URL.
+ * @param {{x: number, y: number, width: number, height: number}} box Crop box in source pixels.
+ * @returns {Promise<string>} Cropped image as a data URL.
+ */
+async function cropAsset(dataUrl, { x, y, width, height }) {
+  const image = await loadImage(Buffer.from(dataUrl.split(',')[1], 'base64'));
+  const canvas = createCanvas(width, height);
+  canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, width, height);
+  return `data:image/jpeg;base64,${canvas.toBuffer('image/jpeg', 92).toString('base64')}`;
+}
+
 const assets = {
   heroIcon: getBase64('public/icons/icon128.png'),
   before: getBase64('README_images/input/demo2.jpeg'),
   after: getBase64('README_images/result/demo2_result.png'),
-  chapterPanel: getBase64('README_images/UI-feature/reader-panel.jpg'),
-  hoverShot: getBase64('README_images/UI-feature/hover-inplace-preview.png'),
-  quickPanel: getBase64('README_images/UI-feature/main-panel.jpg'),
-  advancedPanel: getBase64('README_images/UI-feature/setting-panel-advanced.jpg'),
-  studioShot: getBase64('README_images/UI-feature/kite_studio_editing.jpg'),
+  // Chapter reader: header and address row cut, page list kept for the Fast Scan proof.
+  reader: await cropAsset(getBase64('README_images/UI-feature/reader-panel.jpg'), { x: 0, y: 280, width: 682, height: 870 }),
+  // Hover demo: browser bar and the demo's caption strip cut, the badge and artwork kept.
+  hover: await cropAsset(getBase64('README_images/UI-feature/hover-inplace-preview.png'), { x: 0, y: 100, width: 1240, height: 950 }),
+  // Quick controls: address row cut, language and mode controls kept.
+  quick: await cropAsset(getBase64('README_images/UI-feature/main-panel.jpg'), { x: 0, y: 196, width: 660, height: 654 }),
+  advanced: getBase64('README_images/UI-feature/setting-panel-advanced.jpg'),
+  // Studio: address bar cut.
+  studio: await cropAsset(getBase64('README_images/UI-feature/kite_studio_editing.jpg'), { x: 0, y: 92, width: 2700, height: 1490 }),
 };
 
-const baseCss = `
-  :root {
-    --accent: #ff2a6d;
-    --accent-soft: #ff9bb5;
-    --accent-2: #ff8fb1;
-    --ink: #f8fafc;
-    --muted: #a7b4c8;
-    --line: rgba(255, 255, 255, 0.11);
-    --panel: rgba(15, 23, 42, 0.78);
+/**
+ * Inline a local WOFF2 file as a CSS data URI so the renderer needs no network.
+ * @param {string} file Absolute font path.
+ * @returns {string} `@font-face` source value.
+ */
+function fontSource(file) {
+  return `url("data:font/woff2;base64,${fs.readFileSync(file).toString('base64')}") format("woff2")`;
+}
+
+const fontCss = `
+  @font-face {
+    font-family: "Young Serif";
+    font-style: normal;
+    font-weight: 400;
+    font-display: block;
+    src: ${fontSource(path.join(fontDir, 'ys-latin.woff2'))};
   }
+  @font-face {
+    font-family: "Instrument Sans";
+    font-style: normal;
+    font-weight: 400 600;
+    font-display: block;
+    src: ${fontSource(path.join(fontDir, 'is-latin.woff2'))};
+  }
+`;
+
+// The stamp is the first thing in the stylesheet, as Hallmark's Floor requires.
+const tokensCss = `
+  /* Hallmark · theme: spore (cellar) · genre: atmospheric · accent: Kites pink oklch(64% 0.235 8) · canvas 1280x800 · store screenshot set */
+  /* Hallmark · pre-emit critique: P4 H4 E4 S3 R4 V4 · weakest: S, a hero band over cards could be any dark launch; led with the product's own plates, a roman serif and a hard split instead */
+  /* Hallmark · waive 66 · the credit line is legal attribution for demo2 · third-party artwork must stay credited on a public store asset */
+  :root {
+    --color-paper: oklch(15% 0.012 60);
+    --color-paper-2: oklch(19% 0.014 58);
+    --color-paper-3: oklch(24% 0.02 50);
+    --color-ink: oklch(93% 0.022 85);
+    --color-ink-2: oklch(84% 0.022 78);
+    --color-muted: oklch(67% 0.02 70);
+    --color-rule: oklch(31% 0.016 60);
+    --color-accent: oklch(64% 0.235 8);
+    --color-accent-ink: oklch(15% 0.012 60);
+
+    --font-display: "Young Serif", Georgia, serif;
+    --font-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+
+    --space-1: 8px;
+    --space-2: 12px;
+    --space-3: 16px;
+    --space-4: 24px;
+    --space-5: 32px;
+    --space-6: 48px;
+    --space-7: 64px;
+    --space-8: 96px;
+
+    --text-display: 62px;
+    --text-body: 18px;
+    --text-label: 13px;
+
+    --radius-plate: 10px;
+    --tracking-display: -0.012em;
+    --shadow-plate: 0 18px 44px oklch(8% 0.01 60 / 0.45);
+    --hair-ink: oklch(93% 0.022 85 / 0.08);
+    --grain: 0.13;
+  }
+`;
+
+const baseCss = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: ${WIDTH}px; height: ${HEIGHT}px; overflow: hidden; }
+  html, body { width: ${WIDTH}px; height: ${HEIGHT}px; overflow: clip; }
+  ::selection { background-color: var(--color-accent); color: var(--color-accent-ink); }
+  html { scrollbar-color: var(--color-paper-3) var(--color-paper); }
   body {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    padding: 20px 44px 16px;
-    color: var(--ink);
-    background:
-      radial-gradient(ellipse at 50% -15%, var(--glow, rgba(255, 42, 109, 0.22)) 0%, rgba(5, 9, 20, 0) 58%),
-      #050914;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    overflow-x: clip;
   }
-  body::before {
+  body::after {
     content: "";
     position: absolute;
     inset: 0;
-    background-image:
-      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-    background-size: 52px 52px;
-    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent 72%);
-    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent 72%);
+    z-index: 40;
+    opacity: var(--grain);
+    mix-blend-mode: screen;
     pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.6 0 0 0 0 0.55 0 0 0 0 0.45 0 0 0 0.35'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
   }
-  .topbar {
-    position: relative;
-    z-index: 2;
+  .canvas { position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; }
+
+  .wordmark {
+    position: absolute;
+    z-index: 20;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    height: 34px;
-    flex-shrink: 0;
+    gap: var(--space-2);
+    top: var(--space-6);
+    left: var(--space-7);
   }
-  .brand { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 800; letter-spacing: -0.3px; }
-  .brand img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 8px 22px rgba(255, 42, 109, 0.22); }
-  .context {
-    color: #64748b;
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
+  .wordmark img { width: 28px; height: 28px; border-radius: 8px; }
+  .wordmark span {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 22px;
+    line-height: 1;
+    letter-spacing: var(--tracking-display);
+    color: var(--color-ink);
   }
-  .header {
-    position: relative;
-    z-index: 2;
-    flex-shrink: 0;
-    margin: 4px 0 12px;
-    text-align: center;
-  }
-  .kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    margin-bottom: 9px;
-    padding: 4px 11px;
-    border: 1px solid rgba(255, 42, 109, 0.32);
-    border-radius: 999px;
-    background: rgba(255, 42, 109, 0.11);
-    color: var(--accent-soft);
-    font-size: 10.5px;
-    font-weight: 800;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
-  }
-  .kicker::before {
-    content: "";
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 10px rgba(255, 42, 109, 0.8);
-  }
+
   h1 {
-    max-width: 1040px;
-    margin: 0 auto;
-    color: #ffffff;
-    font-size: 38px;
-    font-weight: 900;
-    letter-spacing: -1.2px;
-    line-height: 1.05;
+    position: absolute;
+    z-index: 20;
+    top: 116px;
+    left: var(--space-7);
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: var(--text-display);
+    line-height: 1.04;
+    letter-spacing: var(--tracking-display);
+    color: var(--color-ink);
+    overflow-wrap: break-word;
+    min-width: 0;
     text-wrap: balance;
   }
-  h1 span { color: var(--accent-2); }
-  .sub {
-    max-width: 900px;
-    margin: 9px auto 0;
-    color: var(--muted);
-    font-size: 16.5px;
-    font-weight: 400;
-    line-height: 1.42;
+
+  .lede {
+    position: absolute;
+    z-index: 20;
+    left: var(--space-7);
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    max-width: 34ch;
   }
-  .proof {
-    display: flex;
-    justify-content: center;
-    gap: 7px;
-    margin-top: 11px;
+
+  .credit {
+    position: absolute;
+    z-index: 20;
+    left: var(--space-7);
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.4;
   }
-  .proof span {
-    padding: 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.035);
-    color: #cbd5e1;
-    font-size: 11.5px;
-    font-weight: 600;
+
+  .plate {
+    position: absolute;
+    overflow: hidden;
+    border-radius: var(--radius-plate);
+    background-color: var(--color-paper-3);
+    box-shadow: inset 0 0 0 1px var(--hair-ink);
   }
-  .main { position: relative; z-index: 2; flex: 1; min-height: 0; }
-  .footer {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    margin-top: 9px;
-    padding-top: 9px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    color: #64748b;
-    font-size: 11px;
-    letter-spacing: 0.02em;
-  }
-  .footer strong { color: #cbd5e1; font-weight: 650; }
-  .cta {
-    padding: 4px 11px;
-    border: 1px solid rgba(255, 42, 109, 0.4);
-    border-radius: 999px;
-    background: rgba(255, 42, 109, 0.1);
-    color: #ffb3c6;
-    font-size: 10.5px;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-  }
-  .window-bar {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-shrink: 0;
-    height: 36px;
-    padding: 0 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-    background: #111827;
-  }
-  .dot { width: 8px; height: 8px; border-radius: 50%; }
-  .dot-red { background: #ef4444; }
-  .dot-yellow { background: #f59e0b; }
-  .dot-green { background: #10b981; }
-  .window-title { margin-left: 5px; color: #94a3b8; font-size: 11px; font-weight: 550; }
-  .window-pills { display: flex; gap: 5px; margin-left: auto; }
-  .window-pill {
-    padding: 2px 7px;
-    border: 1px solid rgba(255, 42, 109, 0.3);
-    border-radius: 4px;
-    background: rgba(255, 42, 109, 0.12);
-    color: #ff9bb5;
-    font-size: 9px;
-    font-weight: 700;
-  }
-  .url-mask {
+  .plate img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .plate--key { box-shadow: 0 0 0 2px var(--color-accent), var(--shadow-plate), inset 0 0 0 1px var(--hair-ink); }
+  .plate--soft { opacity: 0.86; }
+
+  .split-ground {
     position: absolute;
     z-index: 10;
-    display: flex;
-    align-items: center;
+    inset: 0 auto 0 0;
+    width: 512px;
+    background-color: var(--color-paper);
+  }
+  .split-shot {
+    position: absolute;
+    inset: 0 0 0 512px;
     overflow: hidden;
-    padding-left: 7px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 5px;
-    background: #141b2a;
-    color: #cbd5e1;
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-    pointer-events: none;
   }
-  .feature {
-    padding: 9px 11px;
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    background: rgba(15, 23, 42, 0.72);
-  }
-  .feature h3 { margin-bottom: 2px; color: #f1f5f9; font-size: 13px; font-weight: 750; }
-  .feature p { color: #94a3b8; font-size: 11.5px; line-height: 1.35; }
-  .feature .accent { color: var(--accent-soft); }
-`;
-
-const compareCss = `
-  .compare {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr);
-    gap: 18px;
-    align-items: center;
-    height: 100%;
-  }
-  .compare-card {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 500px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: linear-gradient(180deg, rgba(15, 23, 42, 0.9), rgba(2, 6, 23, 0.96));
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  }
-  .compare-card.after {
-    border-color: rgba(255, 42, 109, 0.45);
-    box-shadow: 0 24px 70px rgba(255, 42, 109, 0.16);
-  }
-  .compare-card img {
+  .split-shot img {
     display: block;
-    width: auto;
-    max-width: 100%;
-    height: 476px;
-    border-radius: 8px;
-    object-fit: contain;
-  }
-  .tag {
-    position: absolute;
-    top: -11px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 3px 10px;
-    border-radius: 999px;
-    font-size: 9.5px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  }
-  .tag.before { border: 1px solid #475569; background: #334155; color: #cbd5e1; }
-  .tag.after { border: 1px solid rgba(255, 255, 255, 0.22); background: linear-gradient(135deg, #e11d48, #ff2a6d); color: #ffffff; }
-  .arrow {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 7px;
-    color: var(--accent-soft);
-    font-size: 9px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .arrow .circle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border: 1px solid rgba(255, 42, 109, 0.45);
-    border-radius: 50%;
-    background: rgba(255, 42, 109, 0.12);
-    color: #ff9bb5;
-    font-size: 16px;
-  }
-  .artist {
-    position: absolute;
-    right: 16px;
-    bottom: -10px;
-    padding: 2px 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.96);
-    color: #cbd5e1;
-    font-size: 9px;
-    font-weight: 600;
-  }
-`;
-
-const chapterCss = `
-  .chapter {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: 22px;
-    align-items: center;
+    width: 100%;
     height: 100%;
+    object-fit: cover;
+    filter: saturate(0.82) contrast(1.04) sepia(0.06);
   }
-  .reader {
-    display: flex;
-    flex-direction: column;
-    height: 520px;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: #0b1120;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  }
-  .reader-body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    background: #020617;
-  }
-  .reader-body img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .side { display: flex; flex-direction: column; gap: 9px; justify-content: center; }
-  .panel-shot {
-    position: relative;
-    height: 300px;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    background: #0b1120;
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
-  }
-  .panel-shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-  .panel-shot .url-mask { top: 14.5%; left: 6%; width: 50%; height: 9.5%; font-size: 8.5px; }
-  .caption { color: #64748b; font-size: 9.5px; text-align: center; }
 `;
 
-const hoverCss = `
-  .hover {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: 34px;
-    align-items: center;
-    height: 100%;
-  }
-  .browser {
-    display: flex;
-    flex-direction: column;
-    height: 520px;
-    padding: 12px;
-    border: 1px solid rgba(255, 42, 109, 0.28);
-    border-radius: 18px;
-    background: rgba(15, 23, 42, 0.82);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 32px rgba(255, 42, 109, 0.1);
-  }
-  .browser-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 4px; }
-  .url-box {
-    flex: 1;
-    margin-left: 7px;
-    padding: 3px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 5px;
-    background: rgba(2, 6, 23, 0.7);
-    color: #94a3b8;
-    font-size: 10px;
-  }
-  .shot {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-    background: #020617;
-  }
-  .shot img { display: block; width: 100%; margin-top: -84px; }
-  .features { display: flex; flex-direction: column; gap: 9px; }
-  .feature { display: flex; gap: 10px; align-items: flex-start; }
-  .feature .num {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    border: 1px solid rgba(255, 42, 109, 0.35);
-    border-radius: 8px;
-    background: rgba(255, 42, 109, 0.12);
-    color: #ff9bb5;
-    font-size: 10px;
-    font-weight: 800;
-  }
-  .feature h3 { font-size: 13px; }
-`;
-
-const controlsCss = `
-  .controls {
-    display: grid;
-    grid-template-columns: 404px 250px 296px;
-    gap: 28px;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-  }
-  .device { display: flex; flex-direction: column; align-items: center; gap: 7px; }
-  .device-frame {
-    position: relative;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: rgba(15, 23, 42, 0.88);
-    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
-  }
-  .device-frame img { display: block; width: auto; height: 500px; border-radius: 10px; }
-  .device-caption { color: #94a3b8; font-size: 10.5px; text-align: center; }
-  .device-caption strong { display: block; margin-bottom: 1px; color: #e2e8f0; font-size: 11.5px; font-weight: 700; }
-  .controls .main-url { top: 13%; left: 7%; width: 55%; height: 8%; font-size: 9px; }
-  .mid { display: flex; flex-direction: column; gap: 9px; }
-`;
-
-const studioCss = `
-  .studio {
-    display: flex;
-    flex-direction: column;
-    height: 536px;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: #0b1120;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 30px rgba(255, 42, 109, 0.1);
-  }
-  .studio-body { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #020617; }
-  .studio-body img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-  .studio-url { top: 16px; left: 30%; width: 56%; height: 32px; font-size: 10px; }
-`;
+const slideCss = {
+  s1: `
+    .s1 h1 { width: 560px; }
+    .s1 .lede { top: 288px; width: 350px; }
+    .s1 .credit { top: 372px; }
+    .s1 .plate-a { left: var(--space-7); top: 404px; width: 252px; height: 356px; }
+    .s1 .plate-a img { object-position: 50% 16%; }
+    .s1 .plate-b { left: 700px; top: 88px; width: 468px; height: 662px; }
+    .s1 .plate-b img { object-position: 50% 0; }
+  `,
+  s2: `
+    .s2 h1 { width: 430px; }
+    .s2 .lede { top: 340px; width: 340px; }
+    .s2 .plate { left: 676px; top: 40px; width: 480px; height: 720px; }
+    .s2 .plate img { object-position: 50% 46%; }
+  `,
+  s3: `
+    .s3 h1 { top: 168px; width: 392px; font-size: 56px; }
+    .s3 .lede { top: 436px; width: 330px; }
+    .s3 .wordmark { top: var(--space-6); }
+    .s3 .split-shot img { object-position: 30% 50%; }
+  `,
+  s4: `
+    .s4 h1 { width: 420px; }
+    .s4 .lede { top: 304px; width: 340px; }
+    .s4 .plate-a { left: 604px; top: 148px; width: 390px; height: 386px; }
+    .s4 .plate-a img { object-position: 50% 0; }
+    .s4 .plate-b { left: 856px; top: 356px; width: 372px; height: 360px; }
+    .s4 .plate-b img { object-position: 50% 0; }
+  `,
+  s5: `
+    .s5 h1 { width: 600px; }
+    .s5 .lede { top: 300px; width: 360px; }
+    .s5 .plate { left: var(--space-7); top: 384px; width: 1136px; height: 620px; }
+    .s5 .plate img { object-position: 0 0; }
+  `,
+};
 
 /**
- * Build a complete 1280x800 slide with shared branding and a per-slide accent.
- * @param {object} slide Slide copy and layout.
- * @param {string} slide.kicker Small uppercase label above the headline.
- * @param {string} slide.headline Main headline; may contain a span for the accent.
- * @param {string} slide.subhead Supporting sentence.
- * @param {string[]} [slide.proof] Optional proof chips.
- * @param {string} slide.body HTML for the main visual area.
- * @param {string} slide.styles Slide-specific CSS.
- * @param {string} [slide.glow] CSS color for the top background glow.
- * @param {string} [slide.accent] CSS color for the headline accent.
- * @returns {string} Complete HTML document for Puppeteer.
+ * Compose one 1280x800 store screenshot document.
+ * @param {string} name Output file name.
+ * @param {string} slug Class name carrying the slide's composition CSS.
+ * @param {string} body Markup for the composition.
+ * @returns {string} Complete HTML document.
  */
-function renderSlide({ kicker, headline, subhead, proof = [], body, styles, glow, accent }) {
-  const proofMarkup = proof.length
-    ? `<div class="proof">${proof.map((item) => `<span>${item}</span>`).join('')}</div>`
-    : '';
-
-  return `<!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="utf-8">
-      <title>Kites store banner</title>
-      <style>${baseCss}${styles}</style>
-    </head>
-    <body style="--glow: ${glow || 'rgba(255, 42, 109, 0.22)'}; --accent-2: ${accent || '#ff8fb1'};">
-      <header class="topbar">
-        <div class="brand"><img src="${assets.heroIcon}" alt="" />Kites</div>
-        <div class="context">Manga &amp; webtoon translator</div>
-      </header>
-      <div class="header">
-        <div class="kicker">${kicker}</div>
-        <h1>${headline}</h1>
-        <p class="sub">${subhead}</p>
-        ${proofMarkup}
-      </div>
-      <main class="main">${body}</main>
-      <footer class="footer">
-        <span><strong>Kites</strong> · Free and open source (GPLv3)</span>
-        <span class="cta">Install Kites</span>
-      </footer>
-    </body>
-    </html>`;
+function renderSlide(name, slug, body) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Kites store screenshot ${name}</title>
+  <meta name="description" content="Kites Chrome Web Store screenshot: ${name}" />
+  <style>${tokensCss}${fontCss}${baseCss}${slideCss[slug]}</style>
+</head>
+<body>
+  <div class="canvas ${slug}">
+    <div class="wordmark"><img src="${assets.heroIcon}" alt="" /><span>Kites</span></div>
+    ${body}
+  </div>
+</body>
+</html>`;
 }
 
 const slides = [
   {
     name: '1_translate_english.jpg',
-    html: renderSlide({
-      kicker: 'In-place translation',
-      headline: 'Translate the page <span>in place</span>',
-      subhead: 'Kites detects each speech bubble, cleans the original text, and fits the translation back into the artwork.',
-      proof: ['Japanese to English', 'Bubble-aware OCR', '50+ target languages'],
-      styles: compareCss,
-      glow: 'rgba(255, 42, 109, 0.24)',
-      accent: '#ff9bb5',
-      body: `
-        <div class="compare">
-          <div class="compare-card">
-            <div class="tag before">Original raw scan</div>
-            <img src="${assets.before}" alt="Original Japanese manga page" />
-            <div class="artist">@09ra_19ra</div>
-          </div>
-          <div class="arrow">
-            <div class="circle">→</div>
-            <span>Kites</span>
-          </div>
-          <div class="compare-card after">
-            <div class="tag after">Translated in-page</div>
-            <img src="${assets.after}" alt="The same manga page translated into English in place" />
-          </div>
-        </div>`,
-    }),
+    slug: 's1',
+    html: renderSlide('in-place translation', 's1', `
+      <h1>Translated in place</h1>
+      <p class="lede">Each bubble is cleaned and reset inside the artwork.</p>
+      <p class="credit">Art by @09ra_19ra</p>
+      <div class="plate plate-a plate--soft"><img src="${assets.before}" alt="Original Japanese manga page" /></div>
+      <div class="plate plate-b plate--key"><img src="${assets.after}" alt="The same page with the bubbles translated into English" /></div>`),
   },
   {
     name: '2_translate_vietnamese.jpg',
-    html: renderSlide({
-      kicker: 'Chapter reader',
-      headline: 'Translate a whole chapter <span>at once</span>',
-      subhead: 'Fast Scan collects lazy-loaded pages, then batch translation handles the chapter in Webtoon, single-page, or spread view.',
-      styles: chapterCss,
-      glow: 'rgba(168, 85, 247, 0.26)',
-      accent: '#d8b4fe',
-      body: `
-        <div class="chapter">
-          <div class="reader">
-            <div class="window-bar">
-              <div class="dot dot-red"></div><div class="dot dot-yellow"></div><div class="dot dot-green"></div>
-              <span class="window-title">Kites Chapter Reader</span>
-              <div class="window-pills">
-                <span class="window-pill">Webtoon</span>
-                <span class="window-pill">Single</span>
-                <span class="window-pill">Spread</span>
-                <span class="window-pill">Translate chapter</span>
-              </div>
-            </div>
-            <div class="reader-body">
-              <img src="${assets.after}" alt="Translated manga page inside the Kites chapter reader" />
-            </div>
-          </div>
-          <div class="side">
-            <div class="panel-shot">
-              <img src="${assets.chapterPanel}" alt="Kites page list with Fast Scan and batch translation controls" />
-              <div class="url-mask">example.com</div>
-            </div>
-            <div class="feature">
-              <h3 class="accent">Fast Scan</h3>
-              <p>Auto-scrolls the page to collect lazy-loaded images.</p>
-            </div>
-            <div class="feature">
-              <h3>Batch translate</h3>
-              <p>Queue the whole chapter, then read or export it.</p>
-            </div>
-            <div class="feature">
-              <h3>ZIP export</h3>
-              <p>Numbered pages, ready for offline reading.</p>
-            </div>
-          </div>
-        </div>`,
-    }),
+    slug: 's2',
+    html: renderSlide('whole chapter', 's2', `
+      <h1>A whole chapter at once</h1>
+      <p class="lede">Fast Scan queues every page, then translates the run.</p>
+      <div class="plate plate--key"><img src="${assets.reader}" alt="Kites chapter reader listing five scanned pages with Fast Scan and Translate selected pages" /></div>`),
   },
   {
     name: '3_hover_in_place.jpg',
-    html: renderSlide({
-      kicker: 'Hover translation',
-      headline: "Translate the panel <span>you're reading</span>",
-      subhead: 'Hover a comic image and click the Kites badge. The translation appears in the artwork.',
-      styles: hoverCss,
-      glow: 'rgba(244, 63, 94, 0.24)',
-      accent: '#fda4af',
-      body: `
-        <div class="hover">
-          <div class="browser">
-            <div class="browser-bar">
-              <div class="dot dot-red"></div><div class="dot dot-yellow"></div><div class="dot dot-green"></div>
-              <div class="url-box">example.com/chapter/12</div>
-            </div>
-            <div class="shot">
-              <img src="${assets.hoverShot}" alt="A Kites translate badge floating over a comic panel" />
-            </div>
-          </div>
-          <div class="features">
-            <div class="feature">
-              <div class="num">01</div>
-              <div><h3>Hover button</h3><p>A small badge appears over the image without shifting the page.</p></div>
-            </div>
-            <div class="feature">
-              <div class="num">02</div>
-              <div><h3>Pinned actions</h3><p>Keep a translate button on panels you revisit.</p></div>
-            </div>
-            <div class="feature">
-              <div class="num">03</div>
-              <div><h3>Auto-translate on scroll</h3><p>New panels enter the queue as you read.</p></div>
-            </div>
-            <div class="feature">
-              <div class="num">04</div>
-              <div><h3>Right-click menu</h3><p>Translate a comic image from the context menu.</p></div>
-            </div>
-          </div>
-        </div>`,
-    }),
+    slug: 's3',
+    html: renderSlide('hover translation', 's3', `
+      <div class="split-ground"></div>
+      <div class="split-shot"><img src="${assets.hover}" alt="A Kites translate badge floating over a panel on a web page" /></div>
+      <h1>Translate the panel you are on</h1>
+      <p class="lede">Hover the artwork and click the badge.</p>`),
   },
   {
     name: '4_extension_ui_settings.jpg',
-    html: renderSlide({
-      kicker: 'Reading controls',
-      headline: 'Choose the language, <span>mode, and engine</span>',
-      subhead: 'One popup for source and target, hover or auto-translate, and on-device, cloud, or custom API.',
-      styles: controlsCss,
-      glow: 'rgba(56, 189, 248, 0.18)',
-      accent: '#7dd3fc',
-      body: `
-        <div class="controls">
-          <div class="device">
-            <div class="device-frame">
-              <img src="${assets.quickPanel}" alt="Kites popup showing source and target language, Auto-Translate, and reading actions" />
-              <div class="url-mask main-url">example.com</div>
-            </div>
-            <div class="device-caption"><strong>Quick controls</strong>Language and reading mode</div>
-          </div>
-          <div class="mid">
-            <div class="feature">
-              <h3>4 reading modes</h3>
-              <p>Hover, pinned, auto-scroll, or right-click.</p>
-            </div>
-            <div class="feature">
-              <h3>On-device or cloud</h3>
-              <p>Local AI needs no sign-up; the optional cloud pool has a daily limit.</p>
-            </div>
-            <div class="feature">
-              <h3>Custom glossary</h3>
-              <p>Keep names and honorifics consistent across a series.</p>
-            </div>
-          </div>
-          <div class="device">
-            <div class="device-frame">
-              <img src="${assets.advancedPanel}" alt="Kites advanced settings for selection method, queue, history, custom APIs, and site rules" />
-            </div>
-            <div class="device-caption"><strong>Advanced controls</strong>Queue, history, and APIs</div>
-          </div>
-        </div>`,
-    }),
+    slug: 's4',
+    html: renderSlide('reading controls', 's4', `
+      <h1>Language, mode, engine</h1>
+      <p class="lede">On-device by default, with an optional cloud pool.</p>
+      <div class="plate plate-a"><img src="${assets.quick}" alt="Kites popup with source and target language, auto-translate and the studio action" /></div>
+      <div class="plate plate-b plate--key"><img src="${assets.advanced}" alt="Kites advanced settings for selection method, queue, history and custom APIs" /></div>`),
   },
   {
     name: '5_kites_studio.jpg',
-    html: renderSlide({
-      kicker: 'Built-in Studio',
-      headline: 'Fix the lettering <span>in the same tab</span>',
-      subhead: 'Kites Studio opens the translated page with editable bubbles, live reflow, and 1:1 export.',
-      styles: studioCss,
-      glow: 'rgba(217, 70, 239, 0.22)',
-      accent: '#f0abfc',
-      body: `
-        <div class="studio">
-          <div class="window-bar">
-            <div class="dot dot-red"></div><div class="dot dot-yellow"></div><div class="dot dot-green"></div>
-            <span class="window-title">Kites Studio</span>
-            <div class="window-pills">
-              <span class="window-pill">8-point handles</span>
-              <span class="window-pill">Comic fonts</span>
-              <span class="window-pill">PSD + PNG</span>
-            </div>
-          </div>
-          <div class="studio-body">
-            <img src="${assets.studioShot}" alt="Kites Studio showing an editable speech bubble on a translated manga page" />
-            <div class="url-mask studio-url">example.com</div>
-          </div>
-        </div>`,
-    }),
+    slug: 's5',
+    html: renderSlide('studio editor', 's5', `
+      <h1>Fix the lettering yourself</h1>
+      <p class="lede">Editable bubbles, live reflow, and 1:1 export.</p>
+      <div class="plate plate--key"><img src="${assets.studio}" alt="Kites Studio with an editable speech bubble on a translated page" /></div>`),
   },
 ];
 
 /**
- * Render all five slides, write the JPEGs, and sync the store-upload copies.
+ * Render all five slides, write the JPEGs, and mirror them to the upload folder.
+ * The upload folder is cleared of stale JPGs first so one picture never has two names.
  * @returns {Promise<void>}
  */
 async function run() {
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(uploadDir, { recursive: true });
+  fs.mkdirSync(dumpDir, { recursive: true });
 
-  // One image, one name: the upload folder mirrors the canonical five and nothing else.
-  // Stale JPGs (including the retired legacy names) are removed so the store never
-  // receives two filenames for the same picture.
   for (const stale of fs.readdirSync(uploadDir)) {
     if (stale.endsWith('.jpg')) {
       fs.unlinkSync(path.join(uploadDir, stale));
     }
   }
 
-  console.log('Launching headless browser to generate all 5 store banners...');
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
@@ -714,17 +372,17 @@ async function run() {
 
   try {
     for (const slide of slides) {
+      fs.writeFileSync(path.join(dumpDir, `${slide.slug}.html`), slide.html);
       await page.setContent(slide.html, { waitUntil: 'load' });
+      await page.evaluate(() => document.fonts.ready);
 
       const layout = await page.evaluate(() => {
-        const width = 1280;
-        const height = 800;
-        const clipped = [...document.querySelectorAll('h1, .sub, .proof, .footer, .feature, .device-caption, .tag')]
+        const clipped = [...document.querySelectorAll('h1, .lede, .credit, .wordmark')]
           .filter((element) => {
             const rect = element.getBoundingClientRect();
-            return rect.left < -1 || rect.top < -1 || rect.right > width + 1 || rect.bottom > height + 1;
+            return rect.left < 0 || rect.top < 0 || rect.right > 1280 || rect.bottom > 800;
           })
-          .map((element) => element.className || element.tagName);
+          .map((element) => `${element.className || element.tagName}:${Math.round(element.getBoundingClientRect().top)}`);
         return {
           scrollWidth: document.documentElement.scrollWidth,
           scrollHeight: document.documentElement.scrollHeight,
@@ -732,7 +390,7 @@ async function run() {
         };
       });
 
-      if (layout.scrollWidth > WIDTH + 2 || layout.scrollHeight > HEIGHT + 2 || layout.clipped.length > 0) {
+      if (layout.scrollWidth > WIDTH || layout.scrollHeight > HEIGHT || layout.clipped.length > 0) {
         throw new Error(`Layout overflow in ${slide.name}: ${JSON.stringify(layout)}`);
       }
 
@@ -742,15 +400,15 @@ async function run() {
       const targetFile = path.join(outDir, slide.name);
       await page.screenshot({ path: targetFile, type: 'jpeg', quality: JPEG_QUALITY });
       fs.copyFileSync(targetFile, path.join(uploadDir, slide.name));
-      console.log(`Generated: ${targetFile}`);
-      console.log(`Synced:    ${path.join(uploadDir, slide.name)}`);
+      console.log(`Generated: ${slide.name}`);
     }
   } finally {
     await page.close();
     await browser.close();
   }
 
-  console.log('All 5 store banners created in chrome_store/ and upload_to_chromestore/.');
+  console.log(`All 5 store banners written to chrome_store/ and mirrored to chrome_store/upload_to_chromestore/.`);
+  console.log(`HTML for linting: ${dumpDir}`);
 }
 
 run().catch((error) => {
