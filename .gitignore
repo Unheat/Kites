@@ -49,6 +49,11 @@ skills-lock.json
 #   !.agents/skills/<name>/
 !.agents/skills/worker-provider-onboarding/
 
+# Outer-loop orchestrate skills installed by `orchestrate install` (project-private source).
+!.agents/skills/orchestrate/
+!.agents/skills/judge-plan/
+!.agents/skills/judge-pr/
+
 # Installed UI/UX skill pack (third-party catalog + scripts, not authored in this repo).
 /.agents/skills/ui-ux-pro-max/
 

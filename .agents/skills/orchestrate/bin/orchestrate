@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+BUN="${ORCHESTRATE_BUN:-}"
+if [ -z "$BUN" ]; then BUN='/Users/dangtruongan/.bun/bin/bun'; fi
+CLI="${ORCHESTRATE_CLI:-}"
+if [ -z "$CLI" ]; then CLI='/Users/dangtruongan/study/workflow/.agent/scripts/orchestrate.ts'; fi
+exec "$BUN" "$CLI" "$@"

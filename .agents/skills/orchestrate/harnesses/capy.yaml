@@ -1,0 +1,14 @@
+id: capy
+# Capy mapping: one Captain per project is the chief; each lane is a fresh
+# crew thread (own context, own machine) that can start judge subagents.
+transport: account
+orchestrator:
+  where: account
+  handle: "captain"
+worker:
+  start: thread
+  brief: message
+  collect: report-file
+helpers:
+  mode: subagent
+timeoutMinutes: 120

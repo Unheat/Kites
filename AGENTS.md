@@ -133,3 +133,5 @@ Skip: typo fixes, renames, single-file tweaks, exploratory questions, anything u
 **Tool** `hindsight_ingest_document`: `title` = `<Area>: <what changed>`; `content` = what was true before, what is true now, and the evidence (command output, file path, commit SHA) — the rule or invariant, not a session narrative.
 
 `hindsight_capture_initiative` only when *starting* an initiative or its plan materially changes, never for task completion. Never ingest the same finding twice, never record something that contradicts the code — verify first.
+
+<!-- orchestrate:start --> For multi-lane work, follow `.agents/skills/orchestrate/SKILL.md`. <!-- orchestrate:end -->

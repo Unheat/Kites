@@ -1,0 +1,16 @@
+id: freebuff
+transport: session
+orchestrator:
+  where: current-session
+worker:
+  start: tmux
+  command: "freebuff --trust-agents"
+  model: "DeepSeek V4.1 Flash Fast"
+  effort: "Max"
+  brief: paste
+  collect: report-file
+# The Freebuff CLI worker has no subagent tool. The adapter starts each
+# profile helper as a fresh top-level session through a file exchange.
+helpers:
+  mode: session
+timeoutMinutes: 30
