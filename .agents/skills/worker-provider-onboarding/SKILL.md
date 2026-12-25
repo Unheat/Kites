@@ -61,20 +61,47 @@ API_KEY='PASTE_KEY' BASE_URL='https://api.provider.com/v1' MODEL='provider/model
 node .agents/skills/worker-provider-onboarding/scripts/probe-provider.mjs --rounds 3
 ```
 
-Success for a mode means **all** of: HTTP 200, `finish_reason: stop`, and content parsing as one
-JSON object whose keys are exactly the requested slots (`b0`, `b1`). The script prints that verdict
-per attempt.
+Success for a mode in this usable-output run means **all** of: HTTP 200, `finish_reason: stop`, and
+content parsing as one JSON object whose keys are exactly the requested slots (`b0`, `b1`).
 
-Then prove enforcement for whichever mode looked best — a contradictory schema must be honoured:
+**Read and grade the translations yourself; do not trust the script's pass count alone.** The script
+only checks JSON shape. A real translation test sends actual source text (for example
+`こんにちは。` / `谢谢你！`) and asks for English output without giving the answer. You (the agent)
+must judge each printed result: is it in the target language, does it preserve the meaning, are all
+slots present, is there no untranslated source text, no added prose or notes? Wrong or untranslated
+text with valid keys is a failure. Report the translated examples you graded.
+
+Shape success is necessary but **not sufficient** for choosing a mode: all three modes usually pass,
+because the prompt itself asks for keyed JSON. A 200 with the right keys proves nothing about
+enforcement.
+
+Then prove enforcement of **both** parameterized modes before declaring `prompt-only`:
 
 ```bash
 API_KEY='PASTE_KEY' BASE_URL='https://api.provider.com/v1' MODEL='provider/model-id' \
 node .agents/skills/worker-provider-onboarding/scripts/probe-provider.mjs --enforcement
 ```
 
-If the model still answers with the prompt's keys (`b0`/`b1`) instead of the schema's
-(`alpha`/`beta`, enum `ZZZ-ONLY`), or a malformed schema is accepted, that endpoint does **not**
-enforce schemas — declare `prompt-only` and say why in the route comment.
+The script runs two independent checks:
+
+1. **`json_schema`**: sends a deliberately contradictory strict schema (keys `alpha`/`beta`,
+   `enum: ["ZZZ-ONLY"]`) while the prompt asks for `b0`/`b1`. Enforced only if the answer returns the
+   **schema's** keys (`alpha`/`beta`). If prompt keys or prose come back, or a malformed schema is
+   accepted, `json-schema` is NOT enforced.
+2. **`json_object`**: sends a prompt that asks for a plain sentence and no JSON, with
+   `response_format: { type: "json_object" }`. Enforced only if the answer still parses as a JSON
+   object. If plain prose comes back, `json-object` is NOT enforced.
+
+Do not stop after `json_schema` fails: a host can ignore `json_schema` while enforcing
+`json_object`. Choose the mode by this rule:
+
+- `json-schema` enforced → declare `json-schema`
+- else `json-object` enforced → declare `json-object`
+- else → declare `prompt-only`
+
+An inconclusive check (timeout, 429, empty answer) means rerun later; do not upgrade or downgrade a
+mode on missing evidence. Record the enforcement evidence and why any rejected mode was rejected in
+the route comment.
 
 Gemini equivalent: `KIND=gemini` on the same script; it maps to `responseMimeType` plus exactly one
 of `responseJsonSchema` / `responseSchema`.

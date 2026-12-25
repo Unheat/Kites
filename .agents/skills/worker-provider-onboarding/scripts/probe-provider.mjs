@@ -5,6 +5,10 @@
  * Sends the same request the worker sends and reports which structured-output mode an endpoint
  * really supports. Credentials come from the environment and are never written to disk or printed.
  *
+ * The script checks output SHAPE only. A human or agent must read the printed translations and
+ * grade meaning, language and completeness. Valid keyed JSON with wrong or untranslated text is a
+ * quality failure, not a pass.
+ *
  * Usage:
  *   API_KEY=… BASE_URL=… MODEL=… node probe-provider.mjs [--health] [--rounds N] [--enforcement]
  *
@@ -55,24 +59,36 @@ const enforcementSchema = {
   additionalProperties: false,
 };
 
+/** Worker-shaped chat turns used for the realistic translation probe. */
+const WORKER_MESSAGES = [
+  { role: 'system', content: SYSTEM },
+  { role: 'user', content: USER },
+];
+
+/** Plain-prose prompt for json_object enforcement: an enforcing endpoint must still return a JSON object. */
+const OBJECT_ENFORCEMENT_MESSAGES = [
+  { role: 'user', content: 'Reply with exactly this plain sentence and nothing else: hello world' },
+];
+
 /** Builds the request body for one mode, mirroring the worker adapters. */
-function bodyFor(mode, schema) {
+function bodyFor(mode, schema, messages = WORKER_MESSAGES) {
   if (KIND === 'gemini') {
     const generationConfig = { temperature: 0, maxOutputTokens: MAX_TOKENS };
     if (mode !== 'prompt') generationConfig.responseMimeType = 'application/json';
     if (mode === 'schema') generationConfig.responseJsonSchema = schema;
+    const system = messages.find((m) => m.role === 'system');
+    const contents = messages
+      .filter((m) => m.role !== 'system')
+      .map((m) => ({ role: 'user', parts: [{ text: m.content }] }));
     return {
-      contents: [{ role: 'user', parts: [{ text: USER }] }],
-      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents,
+      ...(system ? { systemInstruction: { parts: [{ text: system.content }] } } : {}),
       generationConfig,
     };
   }
   const body = {
     model: MODEL,
-    messages: [
-      { role: 'system', content: SYSTEM },
-      { role: 'user', content: USER },
-    ],
+    messages,
     temperature: 0,
     max_tokens: MAX_TOKENS,
     stream: false,
@@ -83,7 +99,7 @@ function bodyFor(mode, schema) {
 }
 
 /** Sends one request and extracts the model text plus the fields that decide a mode. */
-async function send(mode, schema) {
+async function send(mode, schema, messages) {
   const url = KIND === 'gemini'
     ? `${BASE_URL}/models/${MODEL}:generateContent`
     : `${BASE_URL}/chat/completions`;
@@ -94,7 +110,7 @@ async function send(mode, schema) {
   const started = Date.now();
   let response;
   try {
-    response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(bodyFor(mode, schema)) });
+    response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(bodyFor(mode, schema, messages)) });
   } catch (error) {
     return { status: 0, ms: Date.now() - started, content: '', finish: 'transport', error: String(error.name) };
   }
@@ -150,37 +166,93 @@ async function health() {
   process.exit(result.status === 200 ? 0 : 1);
 }
 
-async function enforcement() {
-  // A router can hand the request to a backend that burns the budget thinking. That answer says
-  // nothing about enforcement, so retry until one attempt produces a judgement on the keys.
+/**
+ * Checks json_schema enforcement with a contradictory schema.
+ * An enforcing endpoint must return the schema keys (alpha/beta), not the prompt keys (b0/b1).
+ *
+ * @returns Enforcement verdict for json_schema.
+ */
+async function checkSchemaEnforcement() {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const result = await send('schema', enforcementSchema);
     let keys = [];
     try { keys = Object.keys(JSON.parse(result.content)); } catch { /* not JSON */ }
 
     if (result.status !== 200) {
-      console.log(JSON.stringify({ attempt, status: result.status, error: result.error, verdict: 'inconclusive: request failed' }));
+      console.log(JSON.stringify({ mode: 'json-schema', attempt, status: result.status, error: result.error, verdict: 'inconclusive: request failed' }));
       if (result.status === 401 || result.status === 403) process.exit(1);
       continue;
     }
     if (keys.length === 0) {
-      console.log(JSON.stringify({ attempt, status: 200, finish: result.finish, verdict: 'inconclusive: no usable JSON to judge' }));
+      console.log(JSON.stringify({ mode: 'json-schema', attempt, status: 200, finish: result.finish, verdict: 'inconclusive: no usable JSON to judge' }));
       continue;
     }
 
     const enforced = keys.includes('alpha') && keys.includes('beta');
     console.log(JSON.stringify({
-      attempt, status: 200, finish: result.finish, keys,
-      schemaEnforced: enforced,
+      mode: 'json-schema', attempt, status: 200, finish: result.finish, keys,
+      enforced,
       verdict: enforced
         ? 'json-schema IS enforced (schema keys returned)'
-        : 'response_format accepted but NOT enforced (prompt keys returned)',
+        : 'json-schema accepted but NOT enforced (prompt keys returned)',
       raw: result.content.slice(0, 200),
     }));
-    process.exit(0);
+    return { enforced, inconclusive: false };
   }
-  console.log(JSON.stringify({ verdict: 'inconclusive after 3 attempts: repeat at a quieter time' }));
-  process.exit(1);
+  console.log(JSON.stringify({ mode: 'json-schema', verdict: 'inconclusive after 3 attempts: repeat at a quieter time' }));
+  return { enforced: false, inconclusive: true };
+}
+
+/**
+ * Checks json_object enforcement with a plain-prose prompt.
+ * An enforcing endpoint must still return a JSON object, even though the prompt asks for no JSON.
+ *
+ * @returns Enforcement verdict for json_object.
+ */
+async function checkObjectEnforcement() {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const result = await send('object', null, OBJECT_ENFORCEMENT_MESSAGES);
+    if (result.status !== 200) {
+      console.log(JSON.stringify({ mode: 'json-object', attempt, status: result.status, error: result.error, verdict: 'inconclusive: request failed' }));
+      if (result.status === 401 || result.status === 403) process.exit(1);
+      continue;
+    }
+    if (!result.content.trim()) {
+      console.log(JSON.stringify({ mode: 'json-object', attempt, status: 200, finish: result.finish, verdict: 'inconclusive: empty answer' }));
+      continue;
+    }
+    let parsed;
+    try { parsed = JSON.parse(result.content); } catch { /* not JSON */ }
+    const enforced = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+    console.log(JSON.stringify({
+      mode: 'json-object', attempt, status: 200, finish: result.finish,
+      enforced,
+      verdict: enforced
+        ? 'json-object IS enforced (JSON returned for a prose prompt)'
+        : 'json-object accepted but NOT enforced (plain text returned)',
+      raw: result.content.slice(0, 200),
+    }));
+    return { enforced, inconclusive: false };
+  }
+  console.log(JSON.stringify({ mode: 'json-object', verdict: 'inconclusive after 3 attempts: repeat at a quieter time' }));
+  return { enforced: false, inconclusive: true };
+}
+
+async function enforcement() {
+  const schema = await checkSchemaEnforcement();
+  const object = await checkObjectEnforcement();
+  const recommended = schema.inconclusive || object.inconclusive
+    ? 'inconclusive'
+    : schema.enforced
+      ? 'json-schema'
+      : object.enforced
+        ? 'json-object'
+        : 'prompt-only';
+  console.log(JSON.stringify({
+    recommended,
+    rule: 'json-schema if schema is enforced; else json-object if object is enforced; else prompt-only',
+  }));
+  if (recommended === 'inconclusive') process.exit(1);
 }
 
 async function bruteForce() {
@@ -188,14 +260,17 @@ async function bruteForce() {
     const rows = [];
     for (let i = 0; i < ROUNDS; i += 1) rows.push(await send(mode, slotSchema));
     const passed = rows.filter((row) => row.status === 200 && row.finish !== 'length' && isValidKeyedJson(row.content)).length;
-    console.log(`\n=== ${mode}: ${passed}/${rows.length} usable ===`);
+    console.log(`\n=== ${mode}: ${passed}/${rows.length} shape-valid ===`);
     for (const row of rows) {
       const valid = row.status === 200 && isValidKeyedJson(row.content);
       console.log(`${row.status} ${row.ms}ms finish=${row.finish} tokens=${row.tokens} validKeyedJson=${valid} model=${row.model}`);
-      console.log(`   ${valid ? JSON.stringify(row.content.slice(0, 120)) : JSON.stringify((row.content || row.error || '').slice(0, 120))}`);
+      console.log(`   ${valid ? JSON.stringify(row.content.slice(0, 160)) : JSON.stringify((row.content || row.error || '').slice(0, 160))}`);
     }
   }
-  console.log('\nDeclare the first mode above that passed every round. If none did, the working option is prompt-only.');
+  console.log('\nREAD the printed translations yourself and grade meaning, target language, completeness and tone.');
+  console.log('The script checks JSON shape only: valid keys with wrong or untranslated text is a quality FAIL.');
+  console.log('Shape success also does NOT prove enforcement: all three modes can pass because the prompt itself asks for keys.');
+  console.log('Now run --enforcement (json_schema contradiction + json_object prose prompt) before choosing the mode.');
 }
 
 if (argv.includes('--health')) await health();
