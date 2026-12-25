@@ -107,14 +107,18 @@ describe('BareFragmentArtworkClassifier', () => {
 describe('DisplayLetteringArtworkClassifier', () => {
   const classifier = new DisplayLetteringArtworkClassifier();
 
-  it('flags blocks far larger than body text', () => {
-    // Measured: the 716x349 brush block on the reported page scored 5.63x body size.
+  it('flags blocks at or above the measured 2.5x cut', () => {
+    // Measured with the glyph-size baseline (devlog 132): hand lettering `ボ口` on image6 scored
+    // 2.72x. The reported 716x349 brush block measured 5.63x on the earlier baseline and stays far
+    // above the cut.
+    expect(classifier.classify({ text: 'ボ口', glyphRatio: 2.72 }).kind).toBe('display-lettering');
     expect(classifier.classify({ text: 'こブンャっー', glyphRatio: 5.63 }).kind).toBe('display-lettering');
-    expect(classifier.classify({ text: '房', glyphRatio: 2.23 }).kind).toBe('display-lettering');
   });
 
-  it('leaves the largest genuine line alone (measured 1.52x)', () => {
-    expect(classifier.classify({ text: '对小穴同时进攻！', glyphRatio: 1.52 }).isArtwork).toBe(false);
+  it('leaves the largest genuine dialogue block alone (measured 2.45x)', () => {
+    // Measured with the glyph-size baseline: image6 dialogue `老信我！` is 71px against a 29px
+    // body baseline = 2.45x, below the 2.5 cut.
+    expect(classifier.classify({ text: '老信我！', glyphRatio: 2.45 }).isArtwork).toBe(false);
   });
 
   it('does nothing without a baseline', () => {

@@ -835,6 +835,142 @@ describe('OcrManager', () => {
     });
   });
 
+  describe('single-line artwork classification', () => {
+    const linePolygon = [
+      { x: 10, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 70 }, { x: 10, y: 70 },
+    ];
+
+    /**
+     * Runs one raw OCR line through the real processImage path.
+     *
+     * @param text - Recognized text for the only line.
+     * @param sfxPolicy - Optional sound-effect policy override.
+     * @returns OCR result with artwork marks and erase masks.
+     */
+    const processSingleLine = async (text: string, sfxPolicy?: 'preserve' | 'translate-plainly') => {
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockResolvedValue(undefined),
+          recognize: vi.fn().mockResolvedValue({
+            texts: [text],
+            polygons: [linePolygon],
+            scores: [0.95],
+            detectionScores: [0.98],
+            boxes: [{ x: 10, y: 20, w: 100, h: 50 }],
+          }),
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+      });
+      return ocrManager.processImage(new ArrayBuffer(16), 'v6-small', sfxPolicy ? { sfxPolicy } : undefined);
+    };
+
+    it('keeps a one-line sound effect out of the erase mask under preserve', async () => {
+      const result = await processSingleLine('ピクン');
+      expect(result.artwork).toEqual([{ index: 0, kind: 'sound-effect' }]);
+      expect(result.rawPolygons).toEqual([]);
+      expect(result.texts).toEqual(['ピクン']);
+    });
+
+    it('always preserves a one-line fragment, even under translate-plainly', async () => {
+      const result = await processSingleLine('茶', 'translate-plainly');
+      expect(result.artwork).toEqual([{ index: 0, kind: 'fragment' }]);
+      expect(result.rawPolygons).toEqual([]);
+    });
+
+    it('keeps the erase mask for a one-line sound effect under translate-plainly', async () => {
+      const result = await processSingleLine('ピクン', 'translate-plainly');
+      expect(result.artwork).toEqual([{ index: 0, kind: 'sound-effect' }]);
+      expect(result.rawPolygons).toEqual([linePolygon]);
+    });
+
+    it('leaves one-line dialogue as text with its mask intact', async () => {
+      const result = await processSingleLine('こんにちは、元気ですか');
+      expect(result.artwork ?? []).toEqual([]);
+      expect(result.rawPolygons).toEqual([linePolygon]);
+      expect(result.texts).toEqual(['こんにちは、元気ですか']);
+    });
+  });
+
+  describe('glyph-ratio baseline unit', () => {
+    /**
+     * Installs a recognizer result and runs the real merge/classification path.
+     *
+     * @param texts - Recognized line texts.
+     * @param polygons - Line polygons in matching order.
+     * @returns Classified OCR result.
+     */
+    const processLines = async (texts: string[], polygons: { x: number; y: number }[][]) => {
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockResolvedValue(undefined),
+          recognize: vi.fn().mockResolvedValue({
+            texts,
+            polygons,
+            scores: texts.map(() => 0.95),
+            detectionScores: texts.map(() => 0.98),
+            boxes: polygons.map((polygon) => ({ x: polygon[0].x, y: polygon[0].y, w: 1, h: 1 })),
+          }),
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+      });
+      return ocrManager.processImage(new ArrayBuffer(16), 'v6-small');
+    };
+
+    /**
+     * Builds one two-column vertical pair that merges into a 2-line block: box 90px wide, 40px glyphs.
+     *
+     * @param y - Top edge of both columns.
+     * @returns The two column polygons.
+     */
+    const mergedPair = (y: number) => [
+      [{ x: 100, y }, { x: 140, y }, { x: 140, y: y + 200 }, { x: 100, y: y + 200 }],
+      [{ x: 150, y }, { x: 190, y }, { x: 190, y: y + 200 }, { x: 150, y: y + 200 }],
+    ];
+
+    it('measures display lettering against glyph sizes, not inflated merged boxes', async () => {
+      // Three merged 2-line dialogue blocks: box short side 90px, glyph size 40px.
+      // Old baseline (box short sides) = 90; new baseline (glyph sizes) = 40.
+      // The oversized single line has 120px glyphs: old ratio 1.33 (missed), new ratio 3.0
+      // (display lettering at the measured 2.5 cut).
+      const polygons = [
+        ...mergedPair(100),
+        ...mergedPair(600),
+        ...mergedPair(1100),
+        [{ x: 600, y: 100 }, { x: 1020, y: 100 }, { x: 1020, y: 220 }, { x: 600, y: 220 }],
+      ];
+      const texts = ['最初の列', '二列目', '最初の列', '二列目', '最初の列', '二列目', '对小穴同时进攻'];
+      const result = await processLines(texts, polygons);
+      const oversized = result.texts.findIndex((text) => text.includes('对小穴同时进攻'));
+      expect(oversized).toBeGreaterThanOrEqual(0);
+      expect(result.artwork).toContainEqual({ index: oversized, kind: 'display-lettering' });
+    });
+
+    it('keeps the measured 2.45x dialogue line as dialogue under the 2.5 cut', async () => {
+      // Measured image6 (v6-small): body glyphs 29px, dialogue `老信我！` 71px = 2.45x.
+      const polygons = [
+        [{ x: 100, y: 100 }, { x: 129, y: 100 }, { x: 129, y: 221 }, { x: 100, y: 221 }],
+        [{ x: 100, y: 500 }, { x: 129, y: 500 }, { x: 129, y: 621 }, { x: 100, y: 621 }],
+        [{ x: 100, y: 900 }, { x: 129, y: 900 }, { x: 129, y: 1021 }, { x: 100, y: 1021 }],
+        [{ x: 600, y: 100 }, { x: 671, y: 100 }, { x: 671, y: 222 }, { x: 600, y: 222 }],
+      ];
+      const result = await processLines(
+        ['今日はいい天気', '今日はいい天気', '今日はいい天気', '老信我！'],
+        polygons,
+      );
+      expect(result.texts.join('')).toContain('老信我！');
+      expect(result.artwork ?? []).toEqual([]);
+    });
+
+    it('disables size rules when fewer than three blocks have a measurable glyph size', async () => {
+      const polygons = [
+        [{ x: 100, y: 100 }, { x: 140, y: 100 }, { x: 140, y: 300 }, { x: 100, y: 300 }],
+        [{ x: 600, y: 100 }, { x: 1020, y: 100 }, { x: 1020, y: 220 }, { x: 600, y: 220 }],
+      ];
+      const result = await processLines(['今日はいい天気', '对小穴同时进攻'], polygons);
+      expect(result.artwork ?? []).toEqual([]);
+    });
+  });
+
   describe('processImage & cleanup', () => {
     it('processes image and returns OCR result with text block merging', async () => {
       const buffer = new ArrayBuffer(16);

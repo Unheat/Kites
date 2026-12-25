@@ -553,54 +553,94 @@ export class OcrManager {
   /**
    * Computes each block's glyph size relative to the page's body-text baseline.
    *
-   * The baseline is the character-weighted median of `min(w,h)` — one glyph for both a vertical
-   * column (its width) and a horizontal row (its height). Weighting by character count keeps body
-   * dialogue dominant so oversized lettering cannot inflate its own reference.
+   * Both sides use the same unit: the block's glyph size (Cotrans block font size; a single-line
+   * block without one falls back to its box short side). The baseline is the character-weighted
+   * median of those same glyph sizes, so a merged multi-line box cannot inflate the reference.
+   * Weighting by character count keeps body dialogue dominant so oversized lettering cannot
+   * inflate its own reference.
    *
-   * A block's own size uses the Cotrans block font size (real glyph height, `min(line font sizes)`)
-   * rather than the box short side. Merge runs before this point, so a box short side measures the
-   * glued rectangle, not the letters: a welded multi-line region would otherwise read as oversized
-   * display lettering. The raw short side is reported separately for the fragment size sanity check.
+   * A multi-line block without a font size has no measurable glyph size: it is left out of the
+   * baseline and gets no ratio instead of guessing. Fewer than MIN_BLOCKS_FOR_BASELINE measurable
+   * blocks disable every size rule.
    *
    * @param boxes - Final merged boxes, in output order.
    * @param texts - Final merged texts, parallel to `boxes`.
    * @param fontSizes - Cotrans block font size per block (source pixels).
    * @param lineCounts - Number of source OCR lines merged into each block.
-   * @returns Per-block glyph ratio and box short-side ratio, or `undefined` when unmeasurable.
+   * @returns Per-block glyph ratio and the baseline value, or `undefined` ratios when unmeasurable.
    */
   private static computeGlyphRatios(
     boxes: { w: number; h: number }[],
     texts: string[],
     fontSizes: number[],
     lineCounts: number[],
-  ): { glyphRatios: (number | undefined)[]; boxShortSideRatios: (number | undefined)[] } {
-    if (boxes.length < MIN_BLOCKS_FOR_BASELINE) {
-      return { glyphRatios: boxes.map(() => undefined), boxShortSideRatios: boxes.map(() => undefined) };
-    }
-    const shortSides = boxes.map((box) => Math.min(box.w, box.h));
-    const pairs = shortSides
-      .map((size, index) => ({ size, weight: Math.max(Array.from(texts[index] ?? '').length, 1) }))
-      .sort((a, b) => a.size - b.size);
-    const totalWeight = pairs.reduce((sum, pair) => sum + pair.weight, 0);
-    let accumulated = 0;
-    let baseline = pairs[pairs.length - 1].size;
-    for (const pair of pairs) {
-      accumulated += pair.weight;
-      if (accumulated >= totalWeight / 2) { baseline = pair.size; break; }
-    }
-    if (!(baseline > 0)) {
-      return { glyphRatios: boxes.map(() => undefined), boxShortSideRatios: boxes.map(() => undefined) };
-    }
-    // Real glyph height when the merge produced one; a multi-line block whose line font size is
-    // unavailable cannot claim a size, so its glyph ratio stays undefined instead of guessing.
+  ): { glyphRatios: (number | undefined)[]; baseline: number | undefined } {
     const glyphSizes = boxes.map((box, index) => {
       const fontSize = fontSizes[index];
       if (fontSize && fontSize > 0) return fontSize;
       return (lineCounts[index] ?? 1) <= 1 ? Math.min(box.w, box.h) : 0;
     });
+    const measurable = glyphSizes
+      .map((size, index) => ({ size, weight: Math.max(Array.from(texts[index] ?? '').length, 1) }))
+      .filter((pair) => pair.size > 0)
+      .sort((a, b) => a.size - b.size);
+    if (measurable.length < MIN_BLOCKS_FOR_BASELINE) {
+      return { glyphRatios: boxes.map(() => undefined), baseline: undefined };
+    }
+    const totalWeight = measurable.reduce((sum, pair) => sum + pair.weight, 0);
+    let accumulated = 0;
+    let baseline = measurable[measurable.length - 1].size;
+    for (const pair of measurable) {
+      accumulated += pair.weight;
+      if (accumulated >= totalWeight / 2) { baseline = pair.size; break; }
+    }
+    const glyphRatios = glyphSizes.map((size) => (size > 0 ? size / baseline : undefined));
+    return { glyphRatios, baseline };
+  }
+
+  /**
+   * Classifies a page with at most one raw OCR line without entering the merge path.
+   *
+   * The single-line guard is intentional legacy (devlog 102): one-line pages must not run the
+   * merge graph or the geometry filter battery. That guard also skipped artwork classification and
+   * preserve-mask exclusion, so a one-line Studio crop or one-line page translated and erased its
+   * fragments and sound effects. This scoped path runs only the text rules on that line. There is
+   * no page baseline, so the size rule cannot fire, and no ownership policy runs, so `inBubble` is
+   * false — the same state as a multi-line page without ownership.
+   *
+   * @param result - Original recognizer result.
+   * @param text - The single recognized line, or empty when the result has no line.
+   * @param score - Recognition confidence for that line, or 0 when absent.
+   * @param rawPolygons - Recognized line polygons; index 0 belongs to the single line.
+   * @param sfxPolicy - Resolved sound-effect policy identifier.
+   * @returns The original result plus artwork marks; preserved artwork is removed from the erase mask.
+   */
+  private classifySingleLine(
+    result: OcrResult,
+    text: string,
+    score: number,
+    rawPolygons: Point2D[][],
+    sfxPolicy: SfxPolicyId,
+  ): OcrResult {
+    const match = this.artworkClassifier.classify({
+      text,
+      glyphRatio: undefined,
+      lineCount: 1,
+      score,
+      inBubble: false,
+    });
+    if (!match.isArtwork || !match.kind) return { ...result, rawPolygons };
+    const strategy = resolveSfxPolicyStrategy(sfxPolicy);
+    const preserved = isPreservedArtwork(match.kind, strategy);
+    const artwork: { index: number; kind: ArtworkKind }[] = [{ index: 0, kind: match.kind }];
+    console.log(
+      `[OcrManager] Marked 1 artwork block(s): #0 ${match.kind} "${text}" ` +
+      `(ratio=n/a, lines=1, inBubble=false, score=${score.toFixed(2)})`,
+    );
     return {
-      glyphRatios: glyphSizes.map((size) => (size > 0 ? size / baseline : undefined)),
-      boxShortSideRatios: shortSides.map((size) => size / baseline),
+      ...result,
+      artwork,
+      rawPolygons: preserved ? rawPolygons.filter((_, index) => index !== 0) : rawPolygons,
     };
   }
 
@@ -614,7 +654,10 @@ export class OcrManager {
     const rawTexts = [...result.texts];
     const rawPolygons = [...(result.polygons || [])];
     const rawScores = [...(result.scores || [])];
-    if (rawTexts.length <= 1 || rawPolygons.length === 0) return { ...result, rawPolygons };
+    if (rawPolygons.length === 0) return { ...result, rawPolygons };
+    if (rawTexts.length <= 1) {
+      return this.classifySingleLine(result, rawTexts[0] ?? '', rawScores[0] ?? 0, rawPolygons, sfxPolicy);
+    }
 
     // XianScan clean_stray_ocr_artifacts: per-line rewrite BEFORE any filtering so
     // trailing digit runs after ellipsis ("ちょっと…200000") and slash debris are
@@ -1278,10 +1321,14 @@ export class OcrManager {
     const finalBoxes = pick(mergedBoxes);
     const finalFontSizes = pick(mergedFontSizes);
     const finalLineCounts = pick(mergedLineCounts);
-    const { glyphRatios, boxShortSideRatios } = OcrManager.computeGlyphRatios(
+    const { glyphRatios, baseline } = OcrManager.computeGlyphRatios(
       finalBoxes, finalTexts, finalFontSizes, finalLineCounts,
     );
+    if (baseline !== undefined) {
+      console.log(`[OcrManager] Glyph baseline: ${baseline.toFixed(1)}px`);
+    }
     const artwork: { index: number; kind: ArtworkKind }[] = [];
+    const inBubbleFlags: boolean[] = [];
     finalTexts.forEach((text, index) => {
       // Ownership evidence for the classifiers: a block whose lines are balloon-owned is
       // dialogue context, which vetoes script-noise heuristics on short in-bubble text.
@@ -1289,10 +1336,10 @@ export class OcrManager {
       const inBubble = Boolean(
         buckets && groupIndices?.some((idx) => buckets[idx] !== FREE_TEXT_BUCKET),
       );
+      inBubbleFlags[index] = inBubble;
       const block: OcrBlockDescriptor = {
         text,
         glyphRatio: glyphRatios[index],
-        boxShortSideRatio: boxShortSideRatios[index],
         lineCount: finalLineCounts[index],
         score: finalScores[index],
         inBubble,
@@ -1303,7 +1350,13 @@ export class OcrManager {
     if (artwork.length > 0) {
       console.log(
         `[OcrManager] Marked ${artwork.length} artwork block(s): ` +
-        artwork.map((a) => `#${a.index} ${a.kind} "${finalTexts[a.index]}"`).join(', ')
+        artwork.map((a) => {
+          const ratio = glyphRatios[a.index];
+          return `#${a.index} ${a.kind} "${finalTexts[a.index]}" ` +
+            `(ratio=${ratio === undefined ? 'n/a' : ratio.toFixed(2)}, ` +
+            `lines=${finalLineCounts[a.index]}, inBubble=${inBubbleFlags[a.index]}, ` +
+            `score=${(finalScores[a.index] ?? 0).toFixed(2)})`;
+        }).join(', ')
       );
     }
 

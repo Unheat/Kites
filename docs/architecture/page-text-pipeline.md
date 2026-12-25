@@ -82,7 +82,7 @@ recognize ─ prepareLines ─ assign owner per line ─ merge within a bucket �
 | Lexicon | kana onomatopoeia that is a dictionary word (±1 glyph) | sound-effect |
 | CJK/Korean shout | short action lettering, interjections, repeated sounds | sound-effect |
 | Bare fragment | ≤ 2 CJK glyphs without sentence punctuation | fragment |
-| Display lettering | glyph height ≥ 2× page baseline, one line, no prose punctuation | display-lettering |
+| Display lettering | glyph size ≥ 2.5× body glyph-size baseline, single line or short stacked, no prose punctuation | display-lettering |
 | Latin noise | short digit-bearing or 1–2 letter debris (`S1PA`, `ww`, `IM一`) | fragment |
 
 Preservation is a pair: a preserved region is **never erased and never drawn**. Studio honours the

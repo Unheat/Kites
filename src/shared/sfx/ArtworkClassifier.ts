@@ -31,11 +31,6 @@ export interface OcrBlockDescriptor {
    * before classification, so a welded multi-line box would otherwise look like oversized lettering.
    */
   readonly glyphRatio?: number;
-  /**
-   * Merged box short side relative to the page baseline. Measures the region's rectangle, not its
-   * letters, so it is only meaningful for shapes (fragments), never for glyph size.
-   */
-  readonly boxShortSideRatio?: number;
   /** Number of raw OCR lines merged into this block; undefined when the page provided none. */
   readonly lineCount?: number;
   /** OCR confidence for the block, when the engine reports one. */
@@ -73,12 +68,16 @@ export interface IArtworkClassifier {
 const NO_MATCH: ArtworkMatch = { isArtwork: false };
 
 /**
- * Glyph size, relative to the page's body text, at which a block is display lettering.
+ * Glyph size, relative to the page's body glyph-size baseline, at which a block is display
+ * lettering.
  *
- * Measured on real pages: the largest genuine line reached 1.52×, while brush lettering measured
- * 5.63× and 2.23×. A 2.0 cut separates them with no false positives; see devlog 095.
+ * Measured on the fixture pages with the glyph-size baseline (image1-image8, devlog 132): the
+ * largest real dialogue block measured 2.45× (image6, `老信我！`), while hand lettering measured
+ * 2.72× (`ボ口`, image6) and 2.91× (image7 thumbnail lettering). The 2.5 cut sits in that gap.
+ * The earlier 2.0 cut was measured against a box-short-side baseline; the units changed, so the
+ * cut was re-measured rather than kept.
  */
-const DISPLAY_LETTERING_RATIO = 2.0;
+const DISPLAY_LETTERING_RATIO = 2.5;
 
 /** Longest block, in glyphs, that can be dismissed as a bare drawing fragment. */
 const MAX_FRAGMENT_GLYPHS = 2;
@@ -178,8 +177,8 @@ export class LatinNoiseArtworkClassifier implements IArtworkClassifier {
 }
 
 /**
- * Display-lettering rule: a block whose glyphs are more than twice the page's body size is drawn
- * lettering (a large sound effect or title), never a dialogue line.
+ * Display-lettering rule: a block whose glyphs are far larger than the page's body glyph size is
+ * drawn lettering (a large sound effect or title), never a dialogue line.
  *
  * Two corroboration vetoes protect the rule from merge damage, because it is the only rule whose
  * evidence is a page-relative size rather than the text itself:
