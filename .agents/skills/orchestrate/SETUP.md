@@ -114,6 +114,9 @@ Collect and state:
   tasks (`swe-workflow` profile) or only docs/research (`direct`).
 - Dirty tree: install is safe, but tell the user the installed skills must be
   committed before the first real run so lane worktrees contain them.
+- Check `git check-ignore` on the installed skills: if `.gitignore` ignores
+  `.agents/skills/*`, tell the user to add `!.agents/skills/<name>/` for each
+  installed skill before committing; never use `git add -f`.
 
 ## 3. Pick the binding and helper mode
 
@@ -229,7 +232,8 @@ Only after no hard case blocks you:
      with `requestId`, `projectId`, `message`) can drive threads later; ask
      before using a key or writing an adapter.
 4. Do not commit, push or merge unless the user asks. Tell the user to commit
-   the installed skills before the first real run.
+   the installed skills before the first real run; if `.gitignore` ignores
+   them, add the negation lines first.
 5. Verify what you can: the named binding file present and valid (do not open
    other bindings); installed files, pointer count 1, `.gitignore` line;
    launcher `--help`; markdown frontmatter `name` + `description` (Capy skips a
