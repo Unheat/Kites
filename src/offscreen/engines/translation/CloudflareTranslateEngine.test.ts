@@ -6,6 +6,7 @@ import {
   CloudflarePayloadLimitError,
 } from './CloudflareTranslateEngine';
 import { STORAGE_KEYS } from '../../../shared/constants';
+import { POOL_CLIENT_TIMEOUT_MS } from '../../../shared/translation/poolContract';
 
 describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
   let engine: CloudflareTranslateEngine;
@@ -80,6 +81,40 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     expect(requestBody.messages[0].content).toContain('Return only one JSON object');
     expect(requestBody.messages[1].role).toBe('user');
     expect(requestBody.messages[1].content).toContain('"b0":"Bonjour"');
+  });
+
+  it('announces the 30 s client timeout and lets a 20 s reply finish', async () => {
+    vi.useFakeTimers();
+    try {
+      let sentBody: Record<string, any> | undefined;
+      vi.spyOn(globalThis, 'fetch').mockImplementation((( _url: any, init?: any) => {
+        sentBody = JSON.parse(String(init?.body ?? '{}'));
+        return new Promise<Response>((resolve, reject) => {
+          const replyTimer = setTimeout(() => {
+            resolve(
+              new Response(JSON.stringify({ choices: [{ message: { content: '{"b0":"Hello"}' } }] }), { status: 200 })
+            );
+          }, 20_000);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(replyTimer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        });
+      }) as any);
+
+      const pending = engine.translate(['Bonjour'], 'fr', 'en');
+      let settled = false;
+      pending.then(() => { settled = true; }, () => { settled = true; });
+      for (let elapsed = 0; elapsed < 25_000 && !settled; elapsed += 1_000) {
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+
+      await expect(pending).resolves.toEqual(['Hello']);
+      expect(sentBody?.client_timeout_ms).toBe(POOL_CLIENT_TIMEOUT_MS);
+      expect(sentBody?.client_timeout_ms).toBe(30_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forwards inherited BaseLlm glossary data through Cloudflare messages without changing schema', async () => {

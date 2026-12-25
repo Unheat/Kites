@@ -5,6 +5,7 @@ import { ipRateLimiter } from '../src/security/rate-limiter';
 import { tokenCache } from '../src/auth/token-cache';
 import { authManager } from '../src/auth/manager';
 import { Env, TranslationResult } from '../src/types';
+import { POOL_WATERFALL_LEGACY_MS, POOL_WATERFALL_MAX_MS } from '../../src/shared/translation/poolContract';
 
 describe('HTTP Layer & Gateway Boundaries', () => {
   const dummyCtx = {
@@ -320,6 +321,35 @@ describe('HTTP Layer & Gateway Boundaries', () => {
       expect(res.headers.get('X-RateLimit-Remaining')).toBe('98');
       expect(res.headers.get('X-Request-Id')).toBeDefined();
       expect(res.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('forwards the resolved waterfall budget from client_timeout_ms and defaults to legacy for old clients', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValue({ sub: 'budget-user', provider: 'google' });
+
+      const basePayload = {
+        model: 'kites-translation',
+        messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hi"}' }],
+      };
+      const send = (payload: unknown) =>
+        handleHttpRequest(
+          new Request('https://api.12094852.xyz/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ya29.budget-token',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+          }),
+          mockEnv,
+          dummyCtx
+        );
+
+      await send({ ...basePayload, client_timeout_ms: 30_000 });
+      await send(basePayload);
+
+      expect(mockDO.handleTranslation).toHaveBeenCalledTimes(2);
+      expect(mockDO.handleTranslation.mock.calls[0][3]).toBe(POOL_WATERFALL_MAX_MS);
+      expect(mockDO.handleTranslation.mock.calls[1][3]).toBe(POOL_WATERFALL_LEGACY_MS);
     });
 
     it('rejects missing SOURCE marker with 400 missing_source', async () => {

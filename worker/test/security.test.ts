@@ -3,7 +3,13 @@ import { IpRateLimiter } from '../src/security/rate-limiter';
 import { readBoundedJsonBody } from '../src/security/body-parser';
 import { validateChatCompletionRequest } from '../src/security/request-validator';
 import { PayloadTooLargeError, InvalidJsonError, InvalidRequestError } from '../src/security/errors';
-import { MAX_POOL_MESSAGE_CHARS, MAX_POOL_OUTPUT_TOKENS, MAX_POOL_REQUEST_BYTES } from '../../src/shared/translation/poolContract';
+import {
+  MAX_POOL_MESSAGE_CHARS,
+  MAX_POOL_OUTPUT_TOKENS,
+  MAX_POOL_REQUEST_BYTES,
+  POOL_CLIENT_TIMEOUT_MAX_MS,
+  POOL_CLIENT_TIMEOUT_MIN_MS,
+} from '../../src/shared/translation/poolContract';
 
 describe('Edge Security & Anti-Abuse Controls', () => {
   let limiter: IpRateLimiter;
@@ -218,6 +224,39 @@ describe('Edge Security & Anti-Abuse Controls', () => {
       };
       const sanitized = validateChatCompletionRequest(raw);
       expect(sanitized.model).toBe('gpt-4o-mini');
+    });
+
+    it('accepts an optional in-range client_timeout_ms and rejects bad values', () => {
+      const sanitized = validateChatCompletionRequest({
+        model: 'kites-translation',
+        messages: validMessages,
+        client_timeout_ms: 30_000,
+      });
+      expect(sanitized.client_timeout_ms).toBe(30_000);
+
+      // Older clients omit the field.
+      expect(
+        validateChatCompletionRequest({ model: 'kites-translation', messages: validMessages }).client_timeout_ms
+      ).toBeUndefined();
+
+      const rangeMessage = `client_timeout_ms must be an integer between ${POOL_CLIENT_TIMEOUT_MIN_MS} and ${POOL_CLIENT_TIMEOUT_MAX_MS}`;
+      for (const bad of ['30000', 15_000.5, POOL_CLIENT_TIMEOUT_MIN_MS - 1, POOL_CLIENT_TIMEOUT_MAX_MS + 1, null, Number.NaN]) {
+        expect(() =>
+          validateChatCompletionRequest({
+            model: 'kites-translation',
+            messages: validMessages,
+            client_timeout_ms: bad,
+          })
+        ).toThrow(rangeMessage);
+      }
+
+      try {
+        validateChatCompletionRequest({ model: 'kites-translation', messages: validMessages, client_timeout_ms: 1 });
+        expect.fail('Should have thrown InvalidRequestError');
+      } catch (err: unknown) {
+        expect(err).toBeInstanceOf(InvalidRequestError);
+        expect((err as InvalidRequestError).code).toBe('invalid_client_timeout_ms');
+      }
     });
 
     it('rejects arbitrary route URLs or unknown models', () => {

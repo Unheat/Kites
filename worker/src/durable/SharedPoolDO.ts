@@ -20,9 +20,7 @@ import { buildPoolSkipLog, resolvePoolFailure, type PoolSkipEvidence } from '../
 import { LatencyHealthTracker, MIN_TIMEOUT_MS } from '../routing/latencyHealth';
 import { deriveExpectedKeys, ensureRequestResponseFormat, validateCompletion } from '../routing/validation';
 import { estimateTokenCount } from '../../../src/shared/translation/tokenEstimation';
-import { outputBudgetForRoute } from '../../../src/shared/translation/poolContract';
-
-const MAX_TOTAL_WATERFALL_MS = 12_500;
+import { outputBudgetForRoute, POOL_WATERFALL_LEGACY_MS } from '../../../src/shared/translation/poolContract';
 
 /** One route rejected before dispatch, retained for the whole-pool failure cause. */
 interface SkippedRoute extends PoolSkipEvidence {
@@ -55,11 +53,17 @@ export class SharedPoolDO extends DurableObject<Env> {
 
   /**
    * Main Translation Entrypoint via DO RPC or HTTP fetch.
+   *
+   * @param userHash - HMAC user key used for quota accounting.
+   * @param rawRequest - Validated chat request.
+   * @param requestId - Correlation id for logs.
+   * @param waterfallBudgetMs - Total budget across provider attempts; defaults to the legacy 12.5 s for older clients.
    */
   async handleTranslation(
     userHash: string,
     rawRequest: OpenAIChatRequest,
-    requestId?: string
+    requestId?: string,
+    waterfallBudgetMs: number = POOL_WATERFALL_LEGACY_MS
   ): Promise<TranslationResult> {
     const now = Date.now();
     const correlationId = requestId || crypto.randomUUID();
@@ -93,7 +97,7 @@ export class SharedPoolDO extends DurableObject<Env> {
       const estimatedTokens = Math.max(promptTokens * 2, 20);
 
       const orderedRoutes = this.latencyTracker.orderRoutes(PROVIDER_ROUTES);
-      const waterfallDeadline = now + MAX_TOTAL_WATERFALL_MS;
+      const waterfallDeadline = now + waterfallBudgetMs;
       const attempts: ProviderAttemptLog[] = [];
       const skipped: SkippedRoute[] = [];
       let capacityRetryAt = 0;

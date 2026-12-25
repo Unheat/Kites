@@ -12,6 +12,7 @@ import { Env, OpenAIChatRequest } from '../types';
 import { readBoundedJsonBody } from '../security/body-parser';
 import { validateChatCompletionRequest } from '../security/request-validator';
 import { sanitizeClientError } from '../security/errors';
+import { resolveWaterfallBudgetMs } from '../../../src/shared/translation/poolContract';
 import { authenticateProtectedRequest } from './auth-guard';
 import { buildMetadataHeaders, errorResponse, jsonResponse } from './response';
 
@@ -108,8 +109,16 @@ export async function handleCompletions(
   const poolId = env.SHARED_POOL.idFromName('global-kites-pool');
   const poolStub = env.SHARED_POOL.get(poolId) as unknown as SharedPoolDO;
 
+  // 4. Size the provider waterfall from the client's announced timeout (legacy 12.5 s when absent)
+  const waterfallBudgetMs = resolveWaterfallBudgetMs(sanitizedRequest.client_timeout_ms);
+
   try {
-    const result = await poolStub.handleTranslation(authResult.userHash, sanitizedRequest, requestId);
+    const result = await poolStub.handleTranslation(
+      authResult.userHash,
+      sanitizedRequest,
+      requestId,
+      waterfallBudgetMs
+    );
     const headers = buildMetadataHeaders(result, requestId, cors);
     return jsonResponse(result.body, result.status, headers);
   } catch {

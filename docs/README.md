@@ -71,6 +71,7 @@ is superseded by a newer ADR rather than edited to match the outcome.
 | [011](decisions/ADR-011-community-pool-validation-and-health-routing.md) | Community pool validation and health-aware routing |
 | [012](decisions/ADR-012-pure-code-invariants-and-optional-tier-independence.md) | Pure-code invariants, derived thresholds, optional-tier independence |
 | [013](decisions/ADR-013-config-driven-provider-routes.md) | Config-driven provider routes and a single output-mode contract |
+| [016](decisions/ADR-016-pool-timeout-budget-and-provider-thinking-defaults.md) | Client-announced pool timeout budget and provider-default thinking |
 
 ## Development guides
 

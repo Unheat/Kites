@@ -30,6 +30,8 @@ export interface OpenAIChatRequest {
   stream?: boolean;
   response_format?: ResponseFormat;
   reasoning_effort?: 'low' | 'medium' | 'high';
+  /** Optional client abort timeout in milliseconds; absent means a legacy 15 s client. */
+  client_timeout_ms?: number;
 }
 
 export interface OpenAIChatChoice {

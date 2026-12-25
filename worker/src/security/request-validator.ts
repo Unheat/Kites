@@ -6,7 +6,12 @@
  * substitution discarding raw client schema ($ref/URLs). Zero error reflection.
  */
 
-import { MAX_POOL_MESSAGE_CHARS, MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
+import {
+  MAX_POOL_MESSAGE_CHARS,
+  MAX_POOL_OUTPUT_TOKENS,
+  POOL_CLIENT_TIMEOUT_MAX_MS,
+  POOL_CLIENT_TIMEOUT_MIN_MS,
+} from '../../../src/shared/translation/poolContract';
 import { buildSchema, extractSourceObject } from '../../../src/shared/translation/keyedJson';
 import { OpenAIChatRequest, OpenAIMessage, ResponseFormat, ResponseFormatJsonSchema } from '../types';
 import { InvalidRequestError, PayloadTooLargeError } from './errors';
@@ -231,6 +236,23 @@ export function validateChatCompletionRequest(raw: unknown): OpenAIChatRequest {
     }
   }
 
+  // 8. Optional client_timeout_ms: only sizes the waterfall deadline, never trusted above bounds
+  let sanitizedClientTimeoutMs: number | undefined;
+  if (input.client_timeout_ms !== undefined) {
+    if (
+      typeof input.client_timeout_ms !== 'number' ||
+      !Number.isInteger(input.client_timeout_ms) ||
+      input.client_timeout_ms < POOL_CLIENT_TIMEOUT_MIN_MS ||
+      input.client_timeout_ms > POOL_CLIENT_TIMEOUT_MAX_MS
+    ) {
+      throw new InvalidRequestError(
+        `client_timeout_ms must be an integer between ${POOL_CLIENT_TIMEOUT_MIN_MS} and ${POOL_CLIENT_TIMEOUT_MAX_MS}`,
+        'invalid_client_timeout_ms'
+      );
+    }
+    sanitizedClientTimeoutMs = input.client_timeout_ms;
+  }
+
   // Assemble strictly sanitized request
   const sanitized: OpenAIChatRequest = {
     model: trimmedModel,
@@ -242,6 +264,7 @@ export function validateChatCompletionRequest(raw: unknown): OpenAIChatRequest {
   if (sanitizedMaxTokens !== undefined) sanitized.max_tokens = sanitizedMaxTokens;
   if (sanitizedReasoningEffort !== undefined) sanitized.reasoning_effort = sanitizedReasoningEffort;
   if (sanitizedResponseFormat !== undefined) sanitized.response_format = sanitizedResponseFormat;
+  if (sanitizedClientTimeoutMs !== undefined) sanitized.client_timeout_ms = sanitizedClientTimeoutMs;
 
   return sanitized;
 }

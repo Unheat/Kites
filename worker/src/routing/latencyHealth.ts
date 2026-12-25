@@ -10,7 +10,8 @@
 import { ProviderRouteConfig } from '../config/providers';
 
 export const MIN_TIMEOUT_MS = 2000;
-export const MAX_TIMEOUT_MS = 6000;
+/** Longest single-route attempt; matches the 12 s ceiling the provider-health probe already allows. */
+export const MAX_TIMEOUT_MS = 12_000;
 const STALE_CONFIDENCE_MS = 60 * 60 * 1000; // 1 hour
 
 /** Empirical workload buckets for text batch sizes */

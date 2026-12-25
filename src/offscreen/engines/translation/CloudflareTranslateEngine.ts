@@ -19,6 +19,7 @@ import {
   STORAGE_KEYS,
 } from '../../../shared/constants';
 import {
+  POOL_CLIENT_TIMEOUT_MS,
   createJsonSchemaResponseFormat,
 } from '../../../shared/translation/poolContract';
 import { buildSchema } from '../../../shared/translation/keyedJson';
@@ -34,9 +35,6 @@ export {
   CloudflarePoolExhaustedError,
   CloudflarePayloadLimitError,
 };
-
-/** Timeout for Cloudflare Worker translate completions request */
-const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Cache OAuth tokens below Google's one-hour token lifetime. */
 const TOKEN_CACHE_TTL_MS = 45 * 60 * 1000;
@@ -180,7 +178,7 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), POOL_CLIENT_TIMEOUT_MS);
     const abortHandler = () => controller.abort();
     if (signal) {
       signal.addEventListener('abort', abortHandler);
@@ -197,6 +195,9 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
       temperature: DEFAULT_TEMPERATURE,
       max_tokens: maxTokens,
       stream: false,
+      // Announces the client abort timeout so the Worker keeps its waterfall inside it.
+      // Older Workers ignore this optional field.
+      client_timeout_ms: POOL_CLIENT_TIMEOUT_MS,
     };
 
     if (schema) {

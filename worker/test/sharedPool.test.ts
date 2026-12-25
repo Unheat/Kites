@@ -3,6 +3,7 @@ import { SharedPoolDO } from '../src/durable/SharedPoolDO';
 import { PROVIDER_ROUTES } from '../src/config/providers';
 import { Env, OpenAIChatRequest } from '../src/types';
 import { RealSqlStorage } from './helpers/sqliteStore';
+import { POOL_WATERFALL_LEGACY_MS } from '../../src/shared/translation/poolContract';
 
 const request: OpenAIChatRequest = {
   model: 'kites-translation',
@@ -32,6 +33,30 @@ function stubErrorFetch(status: number, message: string): void {
       Promise.resolve(new Response(JSON.stringify({ error: { message } }), { status }))
     )
   );
+}
+
+/** Stubs a fetch that never resolves until its AbortSignal fires, like a slow provider. */
+function stubHangingFetch(): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        );
+      })
+    )
+  );
+}
+
+/** Advances fake timers in steps until the given promise settles, then returns it. */
+async function settleWithFakeTimers<T>(promise: Promise<T>, stepMs = 500, maxMs = 30_000): Promise<T> {
+  let settled = false;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+  for (let elapsed = 0; elapsed <= maxMs && !settled; elapsed += stepMs) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  return promise;
 }
 
 function decodeLogs(spy: { mock: { calls: unknown[][] } }): Record<string, any>[] {
@@ -159,6 +184,37 @@ describe('SharedPoolDO all-down behavior', () => {
       PROVIDER_ROUTES.forEach((route, index) => {
         route.rpdLimit = savedLimits[index];
       });
+      vi.useRealTimers();
+    }
+  });
+
+  it('sizes the waterfall from the announced budget and keeps the legacy budget when absent', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-15T12:00:00Z'));
+      stubHangingFetch();
+
+      const announcedPool = createPool(configuredEnv('server error') as Partial<Env>);
+      const announcedStart = Date.now();
+      const announced = await settleWithFakeTimers(
+        announcedPool.handleTranslation('budget-announced-user', request, undefined, 8_000)
+      );
+      const announcedElapsed = Date.now() - announcedStart;
+
+      expect(announced.status).toBe(502);
+      expect(announcedElapsed).toBeLessThanOrEqual(8_000);
+      expect(announced.providerMetadata?.attempts).toHaveLength(2);
+
+      const legacyPool = createPool(configuredEnv('server error') as Partial<Env>);
+      const legacyStart = Date.now();
+      const legacy = await settleWithFakeTimers(legacyPool.handleTranslation('budget-legacy-user', request));
+      const legacyElapsed = Date.now() - legacyStart;
+
+      expect(legacy.status).toBe(502);
+      expect(legacyElapsed).toBeLessThanOrEqual(POOL_WATERFALL_LEGACY_MS);
+      expect(legacyElapsed).toBeGreaterThan(8_000);
+      expect(legacy.providerMetadata?.attempts).toHaveLength(4);
+    } finally {
       vi.useRealTimers();
     }
   });
