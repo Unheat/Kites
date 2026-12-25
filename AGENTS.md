@@ -73,6 +73,11 @@ Docs start at **[`docs/README.md`](docs/README.md)**; the rulebook is **[`docs/d
 
 *   **Backend Over Frontend**: UI components need visual checks, not unit tests, unless the logic is complex.
 *   **Mandatory Backend Tests**: architecture and orchestrators (`TranslationManager` waterfall, fallback chains, parsing) need tests proving graceful failure without manual QA.
+*   **Useful Unit Tests Only** (Vitest suites under `src/`): every test must fail when its behavior breaks.
+    *   **Cut duplicates and trivia**: keep one test per behavior, merge near-identical cases with `it.each`, and remove mock-echo, existence-only, or constant-recheck tests.
+    *   **Assert real behavior**: check observable output, state and errors — not that a function was called.
+    *   **Hunt edge cases**: add empty, null, invalid, boundary (`0`, `1`, max, negative), fallback, retry and async-failure cases instead of more happy-path copies.
+    *   **A fix ships with proof**: add a test that fails before the fix and passes after. Coverage map: [testing.md](docs/development/testing.md).
 *   **Browser e2e follows one convention**: registry, shared harness, real-pointer user path, engine-job assertions — **[`docs/development/e2e-testing.md`](docs/development/e2e-testing.md)**. `npm run e2e` is the core suite and runs before push.
 *   **Translation changes need real-browser measurement**: `npm run gate:translation` ([rule and tolerance](docs/development/translation-gate.md), enforced by `.github/workflows/translation-gate.yml`).
 *   **Measured edges are recorded, not remembered**: check [known-limitations.md](docs/development/known-limitations.md) before calling a limitation "known".
