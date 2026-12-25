@@ -53,6 +53,7 @@ skills-lock.json
 !.agents/skills/orchestrate/
 !.agents/skills/judge-plan/
 !.agents/skills/judge-pr/
+!.agents/skills/swe-workflow/
 
 # Installed UI/UX skill pack (third-party catalog + scripts, not authored in this repo).
 /.agents/skills/ui-ux-pro-max/
