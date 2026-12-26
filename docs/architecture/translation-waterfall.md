@@ -20,6 +20,9 @@ size tiers) pinned above the alphabetical tail.
 The choice persists as `activeEngineId` plus an ordered `fallbackChain` in popup state; the
 background boundary normalizes both (`normalizePopupState`). Curated model recommendations have a
 single source of truth in `engineOrdering.ts` — dropdowns and docs derive from it, never re-declare it.
+When popup state does not name an active engine, both `DEFAULT_POPUP_STATE` and the offscreen
+pipeline use `DEFAULT_TRANSLATION_ENGINE_ID` (`gg-translate`), so the engine that runs matches the
+`translationEngineId` recorded on the completed job.
 
 ## 2. The waterfall (`TranslationManager`)
 

@@ -4,6 +4,7 @@ import { db } from '../../db';
 import { InpaintCacheManager } from './InpaintCacheManager';
 import { createCanvas, Canvas } from 'canvas';
 import { resolveRenderFontFamily } from '../../shared/renderFontPresets';
+import { DEFAULT_TRANSLATION_ENGINE_ID } from '../../shared/types';
 import * as canvasTypesetting from '../utils/canvasTypesetting';
 import * as textColorDetection from '../utils/textColorDetection';
 
@@ -902,6 +903,47 @@ describe('PipelineOrchestrator', () => {
     expect(eraseTextMock.mock.calls[0][0]).toBe(colorizedBuffer);
     expect(eraseTextMock.mock.calls[0][2]).toBe('simple');
 
+    blobSpy.mockRestore();
+  });
+
+  it('defaults an unset translation engine to the shared default for lifecycle and job metadata', async () => {
+    const jobId = 1400;
+    ((db.images as any).first as any).mockResolvedValue({
+      id: 14,
+      jobId,
+      rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }),
+    });
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((message: any, callback: any) => {
+      if (message?.type === 'GET_POPUP_STATE') {
+        callback?.({ activeInpaintId: 'none', targetLang: 'en' });
+      }
+    });
+    const translationEvents: Array<{ phase: string; modelName?: string }> = [];
+    const processTranslation = vi.fn().mockImplementation(
+      async (_texts: string[], _source: string, _target: string, onLifecycle?: (phase: string) => void) => {
+        onLifecycle?.('started');
+        onLifecycle?.('finished');
+        return ['Hello', 'World'];
+      },
+    );
+    (pipelineOrchestrator.getTranslationManager().processTranslation as any) = processTranslation;
+    (db.translationJobs as any).get.mockResolvedValue({ jobId, status: 'processing' });
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
+
+    await pipelineOrchestrator.runPipeline(jobId, (_id, phase, stage, modelName) => {
+      if (stage === 'translation') translationEvents.push({ phase, modelName });
+    });
+
+    // Before the fix the translation stage defaulted to cloudflare-translate while the job row
+    // defaulted to gg-translate. Both must now use the same shared default.
+    expect(translationEvents).toEqual([
+      { phase: 'started', modelName: DEFAULT_TRANSLATION_ENGINE_ID },
+      { phase: 'finished', modelName: DEFAULT_TRANSLATION_ENGINE_ID },
+    ]);
+    const completion = vi.mocked(db.translationJobs.update).mock.calls.find(
+      ([id, changes]) => id === jobId && (changes as any).status === 'completed',
+    );
+    expect(completion?.[1]).toMatchObject({ translationEngineId: DEFAULT_TRANSLATION_ENGINE_ID });
     blobSpy.mockRestore();
   });
 

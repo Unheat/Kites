@@ -293,6 +293,14 @@ export interface PopupState {
   userAccount?: UserAccountInfo;
 }
 
+/**
+ * Translation engine used when saved popup settings do not name one.
+ *
+ * Shared by `DEFAULT_POPUP_STATE` and the offscreen pipeline so the engine that actually runs
+ * cannot diverge from the engine recorded on the completed job.
+ */
+export const DEFAULT_TRANSLATION_ENGINE_ID = 'gg-translate';
+
 export const DEFAULT_POPUP_STATE: PopupState = {
   isExtensionEnabled: true,
   isAuto: false,
@@ -301,7 +309,7 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   isDark: true,
   sourceLang: 'auto',
   targetLang: 'en',
-  activeEngineId: 'gg-translate',
+  activeEngineId: DEFAULT_TRANSLATION_ENGINE_ID,
   activeInpaintId: 'telea',
   activeColorId: 'none',
   activeOcrId: DEFAULT_OCR_TIER_ID,

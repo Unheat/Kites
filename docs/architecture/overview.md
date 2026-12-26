@@ -118,7 +118,7 @@ graph TB
 ### 3. Offscreen Document Sandbox (`src/offscreen/`)
 - **Why Offscreen?** Manifest V3 terminates service workers after 30 seconds of inactivity or long compute runs. Neural models (ONNX WebGPU shaders, LaMa inpainting, WebLLM generation) require an un-throttled environment with DOM and GPU access. The Offscreen Document provides a persistent DOM context.
 - **Hardware Acceleration (`hardware.ts`):** Probes WebGPU capability with high-performance adapter preference. Seamlessly falls back to WebAssembly (WASM SIMD) if WebGPU is unavailable or encounters driver errors.
-- **Pipeline Orchestrator (`PipelineOrchestrator.ts`):** Controls the end-to-end pipeline:
+- **Pipeline Orchestrator (`PipelineOrchestrator.ts`):** Controls the end-to-end pipeline. The phases live under `src/offscreen/services/pipeline/`: `PipelineContext` parses popup state once and resolves defaults (an unset `activeEngineId` uses `DEFAULT_TRANSLATION_ENGINE_ID`, `gg-translate`), `PipelinePage` prepares the image, original-pixel raster, ownership and fonts, `PipelineStages` runs translation, colorization and inpainting, `PipelineLayout` builds blocks and bubble layouts, and `PipelinePersistence` owns the base64 helper, database row mapping, clean-plate and text-row persistence, and job completion:
   1. OCR via `OcrManager` (with 1D tiling for $h \ge 2500\text{ px}$ images).
   2. 14-stage geometric and noise filtering + Kruskal MST bubble clustering.
   3. Network translation overlaps vision work. Local WebLLM translation, colorization, and inpainting run sequentially to avoid competing WebGPU workloads.
