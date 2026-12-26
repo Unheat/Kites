@@ -72,6 +72,10 @@ jobs:
       - name: Documentation Gate
         run: npm run docs:check
 
+      # Self-tests for the docstring shape gate's legacy baseline behaviour
+      - name: Documentation Gate Self-Test
+        run: npm run docs:test
+
       - name: Build API Reference
         run: npm run docs:api
 

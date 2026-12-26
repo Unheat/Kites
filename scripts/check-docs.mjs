@@ -51,6 +51,6 @@ const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
 const delta = current.total - baseline.total;
 console.log(`[docs] undocumented symbols: ${current.total} (baseline ${baseline.total}, delta ${delta >= 0 ? '+' : ''}${delta})`);
 if (delta > 0) {
-  console.error('[docs] Documentation regression: document the new exported symbols, or run `npm run docs:check -- --update` only when the backlog genuinely grew.');
+  console.error('[docs] Documentation regression: document the new exported symbols, or run `node scripts/check-docs.mjs --update` only when the backlog genuinely grew.');
   process.exit(1);
 }

@@ -41,6 +41,7 @@
     "validate:urls": "node scripts/validate-model-urls.mjs",
     "docs:api": "typedoc",
     "docs:check": "node scripts/check-docs.mjs && node scripts/check-docstrings.mjs",
+    "docs:test": "node --test scripts/check-docstrings.test.mjs",
     "gate:translation": "node scripts/translation-gate.mjs",
     "test:e2e:reader-paginated": "node scripts/e2e/run.mjs --only=reader-paginated",
     "test:e2e:reader-lazy": "node scripts/e2e/run.mjs --only=reader-lazy",

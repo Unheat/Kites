@@ -48,6 +48,7 @@ docs/
   kites-workflow.json     ← source for the interactive map
   workflow.html           ← generated interactive map artifact (also deployed to site/pipeline)
   api-undocumented-baseline.json ← coverage ratchet input for npm run docs:check
+  docstring-shape-baseline.json ← legacy summary-only docstring ratchet input for npm run docs:check
 ```
 
 The split inside `dev-history/` exists so the archive stays findable: a plan is not an audit, and a
@@ -81,7 +82,9 @@ screenshots and manual checks, so prose there has a short half-life.
   coverage count). The rules, so TypeDoc output stays consistent:
   1. no `@file` block tag — start with a summary line instead;
   2. `@param` names must match the signature exactly (a rename that misses the docstring fails);
-  3. if a function documents any parameter, it documents all of them;
+  3. a documented function documents every parameter, even when it has no `@param` tag yet;
+     historical summary-only comments are recorded in `docs/docstring-shape-baseline.json` and the
+     count can only shrink;
   4. the comment starts with a summary line, not a block tag;
   5. no orphan doc blocks — a comment with no declaration after it is a defect.
 - **Comments on non-obvious decisions are expected** (`WORKAROUND`, `HACK`, donor deviations). Those
@@ -110,6 +113,7 @@ was measured**, the architecture doc records **how it works now**.
 ## Verification
 
 ```bash
+npm run docs:test    # self-tests for the docstring gate baseline
 npm run docs:check   # gate: coverage ratchet + TSDoc shape (run it like npm test)
 npm run docs:api     # regenerate the reference; must emit zero warnings
 ```
@@ -119,8 +123,17 @@ CI runs both in `.github/workflows/ci.yml`, before the extension build.
 `docs:check` runs two gates: the coverage ratchet described below, then the comment-shape check. The engine and shared layers
 carry a historical backlog (880 symbols, baseline recorded 2026-11-14), so the gate does not demand zero: it
 fails when the count increases. New code has to be documented; the backlog can only shrink. Update the
-baseline (`npm run docs:check -- --update`) only when the backlog genuinely grew, and say why in the
-commit message.
+coverage baseline (`node scripts/check-docs.mjs --update`) only when the backlog genuinely grew, and
+say why in the commit message. (`npm run docs:check -- --update` passes `--update` only to the last
+script in the chain, so use the script paths directly.)
+
+The comment-shape gate also carries one legacy backlog: 122 documented symbols have a summary but no
+`@param` tags (123 comment occurrences; baseline recorded 2026-12-26). A new documented function
+with parameters must add `@param` for every parameter; the baseline tracks symbol identities, so
+fixing an old symbol never makes room for a new one. All other shape rules fail at
+any violation count. Run `node scripts/check-docstrings.mjs --update` only to record a genuinely
+grown legacy set; do not use it to hide new code. `npm run docs:test` covers the gate's baseline
+behaviour.
 
 ## Session checklist
 
