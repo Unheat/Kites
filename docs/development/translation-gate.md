@@ -17,9 +17,9 @@ Vietnamese. Both were found by running the pipeline, not by asserting about it.
 
 - `src/offscreen/engines/translation/` — prompts, chunking, recovery, failure accounting
 - `src/offscreen/engines/ocr/` and `OcrManager.ts` — recognition decides the strings sent
-- `src/offscreen/services/TranslationManager.ts`, `PipelineOrchestrator.ts`
-- `src/shared/translation/`, `textCleaning.ts`, `LanguageRegistry.ts`, `sourceLanguageHint.ts`,
-  `glossary.ts`
+- `src/offscreen/services/TranslationManager.ts`, `PipelineOrchestrator.ts`, `src/offscreen/services/pipeline/`
+- `src/shared/translation/`, `types.ts`, `textCleaning.ts`, `LanguageRegistry.ts`,
+  `sourceLanguageHint.ts`, `glossary.ts`
 
 Test files are excluded on purpose: a test documents behaviour, it cannot change a user's page.
 
