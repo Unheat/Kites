@@ -11,7 +11,7 @@
     "test:providers": "npx tsx scripts/probe-providers.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250224.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vitest": "^3.0.7",
