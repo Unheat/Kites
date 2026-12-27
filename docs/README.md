@@ -77,7 +77,7 @@ is superseded by a newer ADR rather than edited to match the outcome.
 
 | Document | Covers |
 | --- | --- |
-| [Setup](development/setup.md) | Node 22.14 (`.nvmrc`), `npm ci`, build, Chrome flags, optional worker |
+| [Setup](development/setup.md) | Node 22.23 (`.nvmrc`), `npm ci`, build, Chrome flags, optional worker |
 | [Testing](development/testing.md) | Vitest tier, Puppeteer E2E, real-model visual runs, what a green run does not prove |
 | [Browser e2e](development/e2e-testing.md) | Registry, core/extended suites, shared harness, engine assertions, pre-push and CI policy |
 | [Translation lifecycle & by-design registry](development/translation-lifecycle-and-design-registry.md) | Queue admission, auto-translate retries, rail freshness, Referer scope, failure copy, audited non-defects |
