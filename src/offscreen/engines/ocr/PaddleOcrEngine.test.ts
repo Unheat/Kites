@@ -83,7 +83,7 @@ function createRecognizer(readings: RecognitionReading[]) {
     engine: 'canvas-native',
     session: {},
     platform: null as unknown,
-    runInference: vi.fn(async () => {
+    runInference: vi.fn(async (_tensor: unknown) => {
       const tensor = { dispose: vi.fn() };
       tensors.push(tensor);
       return tensor;

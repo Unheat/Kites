@@ -455,26 +455,24 @@ export class PaddleOcrEngine implements IOcrEngine {
    *
    * @param cropCanvas - Deskewed, rotation-normalized crop of one detected polygon.
    * @param recognitor - Active Paddle recognizer.
-   * @param ctx - Recognizer context reused across crops.
    * @param dictionary - Active character dictionary.
    * @returns Concatenated text and the mean per-band confidence.
    */
   private async recognizeCropBands(
     cropCanvas: any,
     recognitor: any,
-    ctx: any,
     dictionary: any
   ): Promise<{ text: string; confidence: number }> {
     const bands = findCropRowBands(cropCanvas);
     if (bands.length < CROP_BAND_MIN_COUNT) {
-      return recognitor.recognizeTextViaContext(cropCanvas, ctx, dictionary);
+      return recognizeCropCanvas(recognitor, cropCanvas, dictionary);
     }
 
     let text = '';
     let confidenceSum = 0;
     for (const band of bands) {
       const bandCanvas = extractCropBand(this.service.platform, cropCanvas, band);
-      const result = await recognitor.recognizeTextViaContext(bandCanvas, ctx, dictionary);
+      const result = await recognizeCropCanvas(recognitor, bandCanvas, dictionary);
       text += result.text;
       confidenceSum += result.confidence;
     }
@@ -487,24 +485,8 @@ export class PaddleOcrEngine implements IOcrEngine {
     const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
     const sourcePixels = sourceCtx ? sourceCtx.getImageData(0, 0, srcW, srcH).data : new Uint8ClampedArray(0);
 
-    const recognitor = this.service.recognitor;
-    const ctx = recognitor.buildContext();
     const dictionary = this.service.options.recognition?.charactersDictionary;
-
-    // Track and dispose intermediate recognition output tensors
-    const originalRunInference = ctx.runInference?.bind(recognitor);
-    let activeOutputTensor: any = null;
-    if (originalRunInference) {
-      ctx.runInference = async (inputTensor: any) => {
-        if (activeOutputTensor?.dispose) {
-          try { activeOutputTensor.dispose(); } catch {}
-          activeOutputTensor = null;
-        }
-        const out = await originalRunInference(inputTensor);
-        activeOutputTensor = out;
-        return out;
-      };
-    }
+    const scopedRecognizer = scopeRecognizerForTensorDisposal(this.service.recognitor);
 
     try {
       if (this.isWebGpuActive) {
@@ -513,7 +495,7 @@ export class PaddleOcrEngine implements IOcrEngine {
         for (let idx = 0; idx < polygons.length; idx++) {
           try {
             const finalCropCanvas = cropAndWarp(this.service.platform, sourceCanvas, sourcePixels, srcW, srcH, polygons[idx]);
-            const { text, confidence } = await this.recognizeCropBands(finalCropCanvas, recognitor, ctx, dictionary);
+            const { text, confidence } = await this.recognizeCropBands(finalCropCanvas, scopedRecognizer.recognizer, dictionary);
             results.push({ text, confidence });
           } catch (err: any) {
             console.error(`[PaddleOcrEngine] WebGPU recognition failed on crop ${idx}:`, err?.message || err, err);
@@ -530,7 +512,7 @@ export class PaddleOcrEngine implements IOcrEngine {
       const promises = polygons.map(async (poly, idx) => {
         try {
           const finalCropCanvas = cropAndWarp(this.service.platform, sourceCanvas, sourcePixels, srcW, srcH, poly);
-          return await this.recognizeCropBands(finalCropCanvas, recognitor, ctx, dictionary);
+          return await this.recognizeCropBands(finalCropCanvas, scopedRecognizer.recognizer, dictionary);
         } catch (err: any) {
           console.error(`[PaddleOcrEngine] WASM recognition failed on crop ${idx}:`, err?.message || err, err);
           throw err;
@@ -544,10 +526,7 @@ export class PaddleOcrEngine implements IOcrEngine {
         scores: results.map(result => result.confidence)
       };
     } finally {
-      if (activeOutputTensor?.dispose) {
-        try { activeOutputTensor.dispose(); } catch {}
-        activeOutputTensor = null;
-      }
+      scopedRecognizer.dispose();
     }
   }
 
@@ -619,6 +598,74 @@ export class PaddleOcrEngine implements IOcrEngine {
       }
     }
     return this.isWebGpuActive === wantWebGpu;
+  }
+}
+
+/**
+ * Recognizes one crop canvas through ppu-paddle-ocr's `readBoxes` API.
+ *
+ * ppu-paddle-ocr 6.12 removed `recognizeTextViaContext`; `readBoxes` is the public replacement
+ * that reads each supplied box in order and returns `{ text, confidence }` without grouping or
+ * confidence filtering.
+ *
+ * @param recognitor - Active Paddle recognizer.
+ * @param cropCanvas - Deskewed, rotation-normalized crop canvas.
+ * @param dictionary - Active character dictionary.
+ * @returns Recognized text and confidence for the crop.
+ */
+async function recognizeCropCanvas(
+  recognitor: any,
+  cropCanvas: any,
+  dictionary: any
+): Promise<{ text: string; confidence: number }> {
+  const box = { x: 0, y: 0, width: cropCanvas.width, height: cropCanvas.height };
+  const [result] = await recognitor.readBoxes(cropCanvas, [box], dictionary);
+  return { text: result.text, confidence: result.confidence };
+}
+
+/**
+ * Wraps a recognizer so every recognition output tensor is disposed after use.
+ *
+ * ppu-paddle-ocr 6.12 builds its own recognition context inside `readBoxes`, and that context
+ * delegates inference to `this.runInference`. A prototype view of the recognizer overrides
+ * `runInference` for this call only, disposing the previous output tensor before the next
+ * inference starts; the shared recognizer instance is never mutated, so concurrent pages stay
+ * isolated.
+ *
+ * @param recognitor - Active Paddle recognizer.
+ * @returns Scoped recognizer view and a cleanup callback that disposes the last output tensor.
+ */
+function scopeRecognizerForTensorDisposal(recognitor: any): { recognizer: any; dispose: () => void } {
+  let activeOutputTensor: any = null;
+  const scoped = Object.create(recognitor);
+  const originalRunInference = recognitor.runInference;
+  // WORKAROUND: ppu-paddle-ocr 6.12's readBoxes builds its own context and never disposes the
+  // output tensor -> override runInference on a per-call prototype view so the previous output
+  // tensor is released before the next inference and the last one in dispose().
+  scoped.runInference = async (inputTensor: any) => {
+    disposeTensor(activeOutputTensor);
+    activeOutputTensor = null;
+    const out = await originalRunInference.call(recognitor, inputTensor);
+    activeOutputTensor = out;
+    return out;
+  };
+  return {
+    recognizer: scoped,
+    dispose: () => {
+      disposeTensor(activeOutputTensor);
+      activeOutputTensor = null;
+    },
+  };
+}
+
+/**
+ * Releases an ONNX output tensor, ignoring tensors that are already released.
+ *
+ * @param tensor - Tensor to release, or null when none is active.
+ */
+function disposeTensor(tensor: any): void {
+  if (tensor?.dispose) {
+    try { tensor.dispose(); } catch {}
   }
 }
 
