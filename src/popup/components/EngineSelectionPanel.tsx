@@ -18,6 +18,7 @@ import {
   orderEngines,
 } from '../../shared/engineOrdering';
 import HelpTooltip from './HelpTooltip';
+import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloudPass';
 
 export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
 
@@ -552,7 +553,14 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             }}
             className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
-            <span className="font-medium truncate pr-2">{activeEngine.name}</span>
+            <span className="flex min-w-0 flex-col text-left">
+              <span className="font-medium truncate pr-2">{activeEngine.name}</span>
+              {activeEngine.id === CLOUD_SHARED_POOL_ENGINE_ID && state.userAccount?.signedIn ? (
+                <span className="text-[10px] font-medium text-[var(--color-muted)] truncate pr-2">
+                  {formatCloudQuota(state.userAccount.quotaRemaining)} · Kites Cloud Pass
+                </span>
+              ) : null}
+            </span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
           </button>
 
@@ -645,13 +653,20 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                 <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
                                   [Sign In Required]
                                 </span>
+                              ) : engine.id === CLOUD_SHARED_POOL_ENGINE_ID ? (
+                                <span className="text-[10px] font-medium text-[var(--color-editorial)]">
+                                  {formatCloudQuota(state.userAccount?.quotaRemaining)} · Kites Cloud Pass
+                                </span>
                               ) : engine.hardware ? (
                                 <span className={`text-[10px] font-bold uppercase tracking-wider ${isGpuDisabledForModel ? 'text-[var(--color-warn)]/80' : ''}`}>
                                   {/* The estimate replaces the redundant `Local` word: the section already
                                       says it, and how big the model is is the thing being compared here. */}
                                   [{engine.hardware}{isGpuDisabledForModel ? ' · GPU OFF' : ''}]{' '}
                                   {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? 'Local' : '')}
+                                  <span className="normal-case font-medium tracking-normal text-[var(--color-muted)]"> · Free · no quota</span>
                                 </span>
+                              ) : engine.id === 'gg-translate' ? (
+                                <span className="text-[10px] font-medium text-[var(--color-muted)]">Free · no quota</span>
                               ) : null}
                             </div>
                             <div className="flex-shrink-0 ml-2">
@@ -728,7 +743,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                 width={210}
                                 content={
                                   <>
-                                    Sign in with Google in <span className="font-semibold text-[var(--color-editorial)]">Settings</span> to use the free shared pool (100 free translations/day).
+                                    Sign in with Google <span className="font-semibold text-[var(--color-editorial)]">above</span> to use the free shared pool (100 free translations/day).
                                   </>
                                 }
                               />

@@ -15,6 +15,11 @@ extension, not by per-symbol docs.
 - **Custom APIs**: `ApiManagerPanel` lists saved entries and supports add, edit and delete. Editing
   reuses `AddApiForm` with the saved configuration, keeps its `id`, and shows only a blank key
   replacement field (blank means keep the stored key).
+- **Cloud Pass quota**: the Kites Cloud Pass card and its daily quota are scoped to the
+  `cloudflare-translate` (Cloud Shared Pool) engine. The Engines tab shows the full account card
+  only while Cloud Shared Pool is selected and collapses it to a one-line summary otherwise; the
+  engine dropdown repeats the quota inline on the Cloud Shared Pool row and labels the no-quota
+  engines.
 
 ## Content script (`src/content/`)
 

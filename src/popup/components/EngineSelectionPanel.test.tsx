@@ -600,7 +600,7 @@ describe('Cloud Pass quota scope', () => {
     const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
     expect(googleOption?.textContent).toContain('Free · no quota');
 
-    const webgpuOption = options.find((option) => option.textContent?.includes('WEBGPU'));
+    const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
     expect(webgpuOption).toBeDefined();
     expect(webgpuOption?.textContent).toContain('Free · no quota');
 
@@ -649,7 +649,7 @@ describe('Cloud Pass quota scope', () => {
     const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
     expect(googleOption?.textContent).toContain('Free · no quota');
 
-    const webgpuOption = options.find((option) => option.textContent?.includes('WEBGPU'));
+    const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
     expect(webgpuOption?.textContent).toContain('Free · no quota');
 
     await act(async () => {
