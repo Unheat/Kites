@@ -385,4 +385,106 @@ describe('SettingsView', () => {
     });
     container.remove();
   });
+
+  it('renders the on-page visibility controls in the Reading pane and writes changes', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const headings = Array.from(container.querySelectorAll('h3')).map((heading) => heading.textContent);
+    expect(headings.indexOf('Reader')).toBeGreaterThan(headings.indexOf('Selection'));
+
+    const showTranslateSwitch = container.querySelector<HTMLButtonElement>('#show-translate-button');
+    expect(showTranslateSwitch?.getAttribute('role')).toBe('switch');
+    expect(showTranslateSwitch?.getAttribute('aria-checked')).toBe('true');
+    expect(showTranslateSwitch?.getAttribute('aria-label')).toBe('Show Translate Button');
+    expect(showTranslateSwitch?.getAttribute('aria-describedby')).toBe('show-translate-button-description');
+    expect(container.querySelector('#show-translate-button-description')?.textContent).toContain(
+      'Off hides the floating translate button on images. Right-click an image and choose Translate Image instead.'
+    );
+
+    await act(async () => {
+      showTranslateSwitch?.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ showTranslateButton: false });
+
+    const opacitySlider = container.querySelector<HTMLInputElement>('#translate-button-opacity');
+    expect(opacitySlider?.type).toBe('range');
+    expect(opacitySlider?.min).toBe('0');
+    expect(opacitySlider?.max).toBe('100');
+    expect(opacitySlider?.step).toBe('5');
+    expect(opacitySlider?.value).toBe('100');
+    expect(opacitySlider?.disabled).toBe(false);
+    expect(opacitySlider?.getAttribute('aria-label')).toBe('Button opacity');
+    expect(opacitySlider?.getAttribute('aria-valuetext')).toBe('100% (Visible)');
+    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
+    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('1');
+
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(opacitySlider, '50');
+    await act(async () => {
+      opacitySlider?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ translateButtonOpacity: 50 });
+
+    const readerSwitch = container.querySelector<HTMLButtonElement>('#show-reader-pill');
+    expect(readerSwitch?.getAttribute('role')).toBe('switch');
+    expect(readerSwitch?.getAttribute('aria-checked')).toBe('true');
+    expect(readerSwitch?.getAttribute('aria-label')).toBe('Floating Open Reader Pill');
+    expect(container.querySelector('#show-reader-pill-description')?.textContent).toContain(
+      'Shows the Open Reader pill at the bottom-right when translated pages are available.'
+    );
+
+    await act(async () => {
+      readerSwitch?.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ showReaderPill: false });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('reflects opacity states and disables the slider while the translate button is off', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const renderWith = async (overrides: Partial<PopupState>) => {
+      await act(async () => {
+        root.render(<SettingsView state={{ ...DEFAULT_POPUP_STATE, ...overrides }} updateState={vi.fn()} />);
+      });
+    };
+
+    await renderWith({ translateButtonOpacity: 50 });
+    await openSettingsTab(container, 'Reading');
+    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Faint');
+    expect(
+      container.querySelector<HTMLInputElement>('#translate-button-opacity')?.getAttribute('aria-valuetext')
+    ).toBe('50% (Faint)');
+    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0.5');
+
+    await renderWith({ translateButtonOpacity: 25 });
+    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Dim');
+    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0.25');
+
+    await renderWith({ translateButtonOpacity: 0 });
+    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Invisible');
+    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0');
+
+    await renderWith({ showTranslateButton: false, translateButtonOpacity: 50 });
+    expect(container.querySelector<HTMLButtonElement>('#show-translate-button')?.getAttribute('aria-checked')).toBe('false');
+    expect(container.querySelector<HTMLInputElement>('#translate-button-opacity')?.disabled).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

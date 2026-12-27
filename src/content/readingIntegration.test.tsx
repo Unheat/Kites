@@ -25,9 +25,17 @@ vi.mock('./mediaTargets', async (importOriginal) => ({
 }));
 
 const messages = new Set<(...args: any[]) => unknown>();
-let state: { manualMode: 'hover' | 'persistent'; isExtensionEnabled: boolean; isAuto: boolean };
+let state: {
+  manualMode: 'hover' | 'persistent';
+  isExtensionEnabled: boolean;
+  isAuto: boolean;
+  showTranslateButton: boolean;
+  translateButtonOpacity: number;
+  showReaderPill: boolean;
+};
 let content: typeof import('./index');
 let sendMessage: ReturnType<typeof vi.fn>;
+let storageChangeListener: ((changes: Record<string, { newValue?: unknown }>, area: string) => void) | null;
 
 /** No-op observer prevents unrelated host mutation scans in this wiring test. */
 class QuietObserver {
@@ -101,6 +109,14 @@ async function hover(target: MediaTarget): Promise<void> {
   });
 }
 
+/** Pushes a popup state update through the content script's storage listener. */
+async function pushState(next: Partial<typeof state>): Promise<void> {
+  state = { ...state, ...next };
+  await act(async () => {
+    storageChangeListener?.({ [STORAGE_KEYS.POPUP_STATE]: { newValue: state } }, 'local');
+  });
+}
+
 /** Seeds a finished image and presentation; returns nothing. */
 function finish(target: MediaTarget): void {
   content.translatedRegistry.remember(target.srcUrl, target);
@@ -118,7 +134,15 @@ beforeEach(() => {
   media.resolve.mockClear();
   messages.clear();
   document.body.innerHTML = '';
-  state = { manualMode: 'persistent', isExtensionEnabled: true, isAuto: false };
+  state = {
+    manualMode: 'persistent',
+    isExtensionEnabled: true,
+    isAuto: false,
+    showTranslateButton: true,
+    translateButtonOpacity: 100,
+    showReaderPill: true,
+  };
+  storageChangeListener = null;
   sendMessage = vi.fn();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('MutationObserver', QuietObserver);
@@ -129,7 +153,12 @@ beforeEach(() => {
       removeListener: (listener: (...args: any[]) => unknown) => messages.delete(listener),
     } },
     storage: { local: { get: (_key: unknown, callback: (value: unknown) => void) => callback({ [STORAGE_KEYS.POPUP_STATE]: state }) },
-      onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
+      onChanged: {
+        addListener: vi.fn((listener: (changes: Record<string, { newValue?: unknown }>, area: string) => void) => {
+          storageChangeListener = listener;
+        }),
+        removeListener: vi.fn(),
+      } },
   });
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:translated');
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
@@ -368,5 +397,74 @@ describe('real content reading shortcut wiring', () => {
     });
     expect(target.imgElement!.src).toBe('blob:translated');
     expect(target.sourceElement.getAttribute('data-kites-translated')).toBe('true');
+  });
+
+  it('hides the floating translate button when the switch is off in persistent mode', async () => {
+    const first = image('https://example.com/first.png');
+    const second = image('https://example.com/second.png');
+    media.targets = [first, second];
+    media.underPointer = first;
+    state.showTranslateButton = false;
+    await mount('persistent');
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+
+    await pushState({ showTranslateButton: true });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(2);
+
+    await pushState({ showTranslateButton: false });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  });
+
+  it('hides the hover translate button when the switch is off and restores it when turned on', async () => {
+    const target = image('https://example.com/hover.png');
+    media.targets = [target];
+    media.underPointer = target;
+    state.showTranslateButton = false;
+    await mount('hover');
+    await hover(target);
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+
+    await pushState({ showTranslateButton: true });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
+  });
+
+  it('applies translate button opacity and disables interaction at 0%', async () => {
+    const target = image('https://example.com/opacity.png');
+    media.targets = [target];
+    media.underPointer = target;
+    state.translateButtonOpacity = 50;
+    await mount('persistent');
+
+    const control = document.querySelector<HTMLElement>('[data-kites-translate-control]');
+    const button = document.querySelector<HTMLButtonElement>('[data-kites-translate-button]');
+    expect(control?.style.opacity).toBe('0.5');
+    expect(control?.style.pointerEvents).toBe('auto');
+    expect(button?.style.pointerEvents).toBe('auto');
+    expect(button?.disabled).toBe(false);
+
+    await pushState({ translateButtonOpacity: 0 });
+    const fadedControl = document.querySelector<HTMLElement>('[data-kites-translate-control]');
+    const fadedButton = document.querySelector<HTMLButtonElement>('[data-kites-translate-button]');
+    expect(fadedControl?.style.opacity).toBe('0');
+    expect(fadedControl?.style.pointerEvents).toBe('none');
+    expect(fadedButton?.style.pointerEvents).toBe('none');
+    expect(fadedButton?.disabled).toBe(true);
+    expect(fadedControl?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('hides the floating Open Reader pill when the switch is off and restores it when on', async () => {
+    const first = image('https://example.com/page-1.png');
+    const second = image('https://example.com/page-2.png');
+    media.targets = [first, second];
+    media.underPointer = first;
+    state.showReaderPill = false;
+    await mount('persistent');
+    expect(document.querySelector('.kites-reader-pill')).toBeNull();
+
+    await pushState({ showReaderPill: true });
+    expect(document.querySelector('.kites-reader-pill')).not.toBeNull();
+
+    await pushState({ showReaderPill: false });
+    expect(document.querySelector('.kites-reader-pill')).toBeNull();
   });
 });
