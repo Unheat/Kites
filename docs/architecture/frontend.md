@@ -38,7 +38,8 @@ extension, not by per-symbol docs.
   valid draft. **Open in tab** flushes the draft and opens
   `popup.html?panel=custom-api&draft=<target>` in a full tab so focus loss no longer closes the
   form; the tab view widens the 320px popup column. Side panel is not used because the manifest has
-  no `sidePanel` permission. Storage helpers live in `src/popup/services/customApiDraft.ts`.
+  no `sidePanel` permission. Storage helpers live in `src/popup/services/customApiDraft.ts`; the
+  `useCustomApiDraft` hook owns restore, debounce, flush, and clear.
 
 ## Content script (`src/content/`)
 

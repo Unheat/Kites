@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CustomApiConfig } from '../../shared/types';
 import {
   STRUCTURED_OUTPUT_MODES,
@@ -8,17 +8,11 @@ import {
   type StructuredOutputModeId,
 } from '../../shared/customApi';
 import {
-  CUSTOM_API_DRAFT_SAVE_DELAY_MS,
-  NEW_CUSTOM_API_DRAFT_TARGET,
   buildCustomApiTabPath,
-  clearCustomApiDraft,
   customApiDraftTarget,
-  isCustomApiDraftBlank,
   parseCustomApiPanelLink,
-  readCustomApiDraft,
-  saveCustomApiDraft,
-  type CustomApiFormDraftInput,
 } from '../services/customApiDraft';
+import { useCustomApiDraft } from '../services/useCustomApiDraft';
 
 /**
  * Matches upstream rejections caused by the structured-output request fields themselves, so the
@@ -37,26 +31,6 @@ interface AddApiFormProps {
   onCancel: () => void;
 }
 
-/**
- * Writes the current draft unless the form was saved or cancelled.
- *
- * @param target - `new` or the edited API id.
- * @param draft - Latest form values, or null before the first render snapshot.
- * @param cleared - True once save or cancel has taken ownership of clearing the draft.
- * @returns A promise that settles after the storage write attempt.
- */
-function persistDraft(
-  target: string,
-  draft: CustomApiFormDraftInput | null,
-  cleared: boolean
-): Promise<void> {
-  if (cleared || !draft) return Promise.resolve();
-  if (target === NEW_CUSTOM_API_DRAFT_TARGET && isCustomApiDraftBlank(draft)) {
-    return clearCustomApiDraft(target);
-  }
-  return saveCustomApiDraft(target, draft);
-}
-
 export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormProps) {
   const draftTarget = customApiDraftTarget(initialApi);
   const [isTabView] = useState(() => parseCustomApiPanelLink(window.location.search) !== null);
@@ -71,49 +45,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
   const [isValidating, setIsValidating] = useState(false);
   // null means "follow detection"; any id means the user pinned that tier for this form session.
   const [outputModeOverride, setOutputModeOverride] = useState<StructuredOutputModeId | null>(initialApi?.outputMode ?? null);
-  const [draftRestored, setDraftRestored] = useState(false);
-  const dirtyRef = useRef(false);
-  const clearedRef = useRef(false);
-  const draftRef = useRef<CustomApiFormDraftInput | null>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const markDirty = () => {
-    dirtyRef.current = true;
-  };
-
-  // Restore an unsaved draft when the popup reopens or the form remounts.
-  useEffect(() => {
-    let cancelled = false;
-    void readCustomApiDraft(draftTarget).then((draft) => {
-      if (cancelled || !draft || dirtyRef.current) return;
-      dirtyRef.current = true;
-      draftRef.current = {
-        provider: draft.provider,
-        modelName: draft.modelName,
-        apiKey: draft.apiKey,
-        baseUrl: draft.baseUrl,
-        customPrompt: draft.customPrompt,
-        showAdvanced: draft.showAdvanced,
-        outputModeOverride: draft.outputModeOverride,
-      };
-      setProvider(draft.provider);
-      setNewModelName(draft.modelName);
-      setNewApiKey(draft.apiKey);
-      setNewBaseUrl(draft.baseUrl);
-      setCustomPrompt(draft.customPrompt);
-      setShowAdvanced(draft.showAdvanced);
-      setOutputModeOverride(draft.outputModeOverride);
-      setDraftRestored(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [draftTarget]);
-
-  // Debounced autosave: Chrome can destroy the popup at any moment on focus loss.
-  useEffect(() => {
-    if (!dirtyRef.current) return;
-    draftRef.current = {
+  const draftState = useCustomApiDraft(
+    draftTarget,
+    {
       provider,
       modelName: newModelName,
       apiKey: newApiKey,
@@ -121,36 +56,18 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       customPrompt,
       showAdvanced,
       outputModeOverride,
-    };
-    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      void persistDraft(draftTarget, draftRef.current, clearedRef.current);
-    }, CUSTOM_API_DRAFT_SAVE_DELAY_MS);
-    return () => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-    };
-  }, [provider, newModelName, newApiKey, newBaseUrl, customPrompt, showAdvanced, outputModeOverride, draftTarget]);
-
-  // Flush the pending draft when the popup unloads or the form unmounts mid-edit.
-  useEffect(() => {
-    const flushDraft = () => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      if (!dirtyRef.current) return;
-      void persistDraft(draftTarget, draftRef.current, clearedRef.current);
-    };
-    window.addEventListener('pagehide', flushDraft);
-    return () => {
-      window.removeEventListener('pagehide', flushDraft);
-      flushDraft();
-    };
-  }, [draftTarget]);
+    },
+    (restored) => {
+      setProvider(restored.provider);
+      setNewModelName(restored.modelName);
+      setNewApiKey(restored.apiKey);
+      setNewBaseUrl(restored.baseUrl);
+      setCustomPrompt(restored.customPrompt);
+      setShowAdvanced(restored.showAdvanced);
+      setOutputModeOverride(restored.outputModeOverride);
+    }
+  );
+  const markDirty = draftState.markDirty;
 
   const showOutputModeControl = supportsStructuredOutputSelection(provider);
   const detectedOutputMode = useMemo(
@@ -215,12 +132,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       });
 
       if (response.status === 'success') {
-        clearedRef.current = true;
-        if (saveTimerRef.current !== null) {
-          clearTimeout(saveTimerRef.current);
-          saveTimerRef.current = null;
-        }
-        await clearCustomApiDraft(draftTarget);
+        await draftState.clear();
         onSave(newApi);
       } else {
         const message = response.error || 'Failed to connect to API with provided credentials.';
@@ -243,12 +155,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
    * @returns Nothing; clears the stored draft before invoking the cancel callback.
    */
   const handleCancel = async () => {
-    clearedRef.current = true;
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    await clearCustomApiDraft(draftTarget);
+    await draftState.clear();
     onCancel();
   };
 
@@ -259,11 +166,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
    * @returns Nothing; opens the extension popup page in a new tab.
    */
   const handleOpenInTab = async () => {
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    await persistDraft(draftTarget, draftRef.current, clearedRef.current);
+    await draftState.flush();
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
       chrome.tabs.create({ url: chrome.runtime.getURL(buildCustomApiTabPath(draftTarget)) });
     }
@@ -273,7 +176,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     <div className="p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded flex flex-col gap-3 mt-2 text-left">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-[var(--color-muted)]">
-          {draftRestored ? 'Restored unsaved draft.' : 'Draft saves automatically.'}
+          {draftState.restored ? 'Restored unsaved draft.' : 'Draft saves automatically.'}
         </span>
         {!isTabView && (
           <button

@@ -43,9 +43,11 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
   };
 }
 
-function PopupApp() {
+export function PopupApp() {
   const [customApiLink] = useState(() => parseCustomApiPanelLink(window.location.search));
-  const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>(() =>
+    customApiLink ? 'settings' : 'home'
+  );
   const [isLoaded, setIsLoaded] = useState(false);
   const [state, setState] = useState<PopupState>(DEFAULT_POPUP_STATE);
   const [currentDomain, setCurrentDomain] = useState<string | null>(null);
@@ -383,15 +385,17 @@ function PopupApp() {
   );
 }
 
-const container = document.getElementById('root')!;
-let root = (container as any)._reactRoot;
-if (!root) {
-  root = createRoot(container);
-  (container as any)._reactRoot = root;
-}
+const container = document.getElementById('root');
+if (container) {
+  let root = (container as any)._reactRoot;
+  if (!root) {
+    root = createRoot(container);
+    (container as any)._reactRoot = root;
+  }
 
-root.render(
-  <StrictMode>
-    <PopupApp />
-  </StrictMode>
-);
+  root.render(
+    <StrictMode>
+      <PopupApp />
+    </StrictMode>
+  );
+}
