@@ -683,7 +683,7 @@ describe('queue capacity limit', () => {
 
 describe('context menu Translate Image', () => {
   it('queues right-click translations even when the floating button is hidden', async () => {
-    vi.mocked(chrome.storage.local.get).mockResolvedValueOnce({
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
       [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, showTranslateButton: false },
     });
     const handler = offscreenState.contextMenuClickHandler;

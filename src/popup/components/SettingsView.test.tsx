@@ -270,7 +270,9 @@ describe('SettingsView', () => {
 
     await openSettingsTab(container, 'Advanced');
 
-    const slider = container.querySelector<HTMLInputElement>('input[type="range"]');
+    const slider = container.querySelector<HTMLInputElement>(
+      '#settings-panel-advanced input[type="range"]'
+    );
     expect(slider?.getAttribute('aria-label')).toBe('Max queue capacity');
     expect(slider?.getAttribute('aria-valuetext')).toBe(
       `${DEFAULT_POPUP_STATE.concurrency} of 5`
@@ -351,7 +353,9 @@ describe('SettingsView', () => {
     expect(updateState).toHaveBeenCalledWith({ sfxPolicy: nextSfx });
 
     await openSettingsTab(container, 'Advanced');
-    const slider = container.querySelector('input[type="range"]') as HTMLInputElement;
+    const slider = container.querySelector(
+      '#settings-panel-advanced input[type="range"]'
+    ) as HTMLInputElement;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '3');
     await act(async () => {
       slider.dispatchEvent(new Event('input', { bubbles: true }));
