@@ -18,7 +18,7 @@ OCR recognition must run against the lockfile's `ppu-paddle-ocr` 6.12.0 so the C
 1. **`readBoxes` adapter** — `src/offscreen/engines/ocr/PaddleOcrEngine.ts` adds `recognizeCropCanvas(recognitor, cropCanvas, dictionary)`, which calls `recognitor.readBoxes(cropCanvas, [{ x: 0, y: 0, width: cropCanvas.width, height: cropCanvas.height }], dictionary)` and returns the single `{ text, confidence }` result. `recognizeCropBands` routes both the single-band and per-band paths through it, keeping the existing band concatenation and mean confidence.
 2. **Tensor disposal preserved** — `scopeRecognizerForTensorDisposal(recognitor)` creates a per-call prototype view (`Object.create(recognitor)`) with an own `runInference` wrapper that disposes the previous output tensor before the next inference and the last one in `finally`. The shared recognizer instance is never mutated, so concurrent pages keep isolated disposal state.
 3. **Tests** — `src/offscreen/engines/ocr/PaddleOcrEngine.test.ts` adds three tests against a recognizer double exposing only the 6.12 contract (`readBoxes`, `buildContext`, `runInference`): single-band recognition with dictionary pass-through, multi-band concatenation with mean confidence, and output-tensor disposal with the shared recognizer left untouched.
-4. **Docs** — this devlog and a workaround note in `docs/development/workarounds.md`.
+4. **Docs and gate receipt** — this devlog, a workaround note in `docs/development/workarounds.md`, and a fresh translation-gate receipt in `docs/dev-history/receipts/translation-gate/latest.json` (measured on `fd47f32` with the real WebLLM matrix, fingerprint `ac2427b1b63a` over 37 pipeline files).
 
 ## Evidence
 
@@ -35,6 +35,7 @@ OCR recognition must run against the lockfile's `ppu-paddle-ocr` 6.12.0 so the C
 | `npm run docs:check` / `npm run docs:api` | — | exit 0 |
 | `npm run test:pipeline:smoke` (CPU Pipeline Smoke Matrix) | failed at OCR | exit 0, all 4 combos passed (90.9s) |
 | `npm run test:visual:pipeline` | — | exit 0, all 8 images processed (31.7s) |
+| `node scripts/translation-gate.mjs --base origin/main` | stale receipt (fingerprint `1d4ec3ccfbd9`) | passed with fresh receipt (fingerprint `ac2427b1b63a`, 37 files, 2 repeats, `Qwen3.5-0.8B-q4f16_1-MLC`; all combos within baseline bands) |
 
 **Decision:** migrate to the 6.12.0 `readBoxes` API instead of pinning `ppu-paddle-ocr` to 6.1.0. `readBoxes` is the library's public replacement with the same per-crop semantics (one result per box, no grouping or confidence filtering), and the measured raw OCR parity is near-identical. Pinning would revert an already-merged dependency bump and leave the engine on a removed private API.
 
