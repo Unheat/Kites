@@ -566,6 +566,139 @@ describe('AddApiForm draft persistence', () => {
     secondContainer.remove();
   });
 
+  it('keeps the newer edit when a second mounted form restored an older draft', async () => {
+    const { store } = installFakeChrome({
+      [STORAGE_KEYS.CUSTOM_API_DRAFT]: {
+        new: {
+          provider: 'openai',
+          modelName: 'old-model',
+          apiKey: '',
+          baseUrl: '',
+          customPrompt: '',
+          showAdvanced: false,
+          outputModeOverride: null,
+          updatedAt: 1,
+        },
+      },
+    });
+    const secondContainer = document.createElement('div');
+    document.body.appendChild(secondContainer);
+    const secondRoot = createRoot(secondContainer);
+    const modelSelector = 'input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]';
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+      secondRoot.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await settle(20);
+    expect((container.querySelector(modelSelector) as HTMLInputElement).value).toBe('old-model');
+    expect((secondContainer.querySelector(modelSelector) as HTMLInputElement).value).toBe('old-model');
+
+    // Only the first form is edited; the second form still holds the restored snapshot.
+    await act(async () => {
+      typeInto(container.querySelector(modelSelector) as HTMLInputElement, 'newer-model');
+    });
+    await settle(DRAFT_SETTLE_MS);
+    expect(storedDrafts(store)?.new?.modelName).toBe('newer-model');
+
+    // Closing the popup flushes both forms; the restored-only form must not overwrite.
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await settle(20);
+    await act(async () => {
+      root!.unmount();
+      secondRoot.unmount();
+    });
+    secondContainer.remove();
+    await settle(20);
+    expect(storedDrafts(store)?.new?.modelName).toBe('newer-model');
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await settle(20);
+    expect((container.querySelector(modelSelector) as HTMLInputElement).value).toBe('newer-model');
+  });
+
+  it('lets the later edit win when two mounted forms are both edited', async () => {
+    const modelSelector = 'input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]';
+    const seed = () => ({
+      [STORAGE_KEYS.CUSTOM_API_DRAFT]: {
+        new: {
+          provider: 'openai',
+          modelName: 'old-model',
+          apiKey: '',
+          baseUrl: '',
+          customPrompt: '',
+          showAdvanced: false,
+          outputModeOverride: null,
+          updatedAt: 1,
+        },
+      },
+    });
+    const mountPair = async () => {
+      const secondContainer = document.createElement('div');
+      document.body.appendChild(secondContainer);
+      const secondRoot = createRoot(secondContainer);
+      root = createRoot(container);
+      await act(async () => {
+        root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+        secondRoot.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+      });
+      await settle(20);
+      return { secondContainer, secondRoot };
+    };
+    const unmountPair = async (secondContainer: HTMLDivElement, secondRoot: Root) => {
+      await act(async () => {
+        root!.unmount();
+        secondRoot.unmount();
+      });
+      secondContainer.remove();
+      await settle(20);
+    };
+
+    // Order 1: second-mounted form edited first, first-mounted form edited later.
+    let fake = installFakeChrome(seed());
+    let pair = await mountPair();
+    await act(async () => {
+      typeInto(pair.secondContainer.querySelector(modelSelector) as HTMLInputElement, 'from-second');
+    });
+    await settle(10);
+    await act(async () => {
+      typeInto(container.querySelector(modelSelector) as HTMLInputElement, 'from-first');
+    });
+    await settle(DRAFT_SETTLE_MS);
+    expect(storedDrafts(fake.store)?.new?.modelName).toBe('from-first');
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await settle(20);
+    await unmountPair(pair.secondContainer, pair.secondRoot);
+    expect(storedDrafts(fake.store)?.new?.modelName).toBe('from-first');
+
+    // Order 2: first-mounted form edited first, second-mounted form edited later.
+    fake = installFakeChrome(seed());
+    pair = await mountPair();
+    await act(async () => {
+      typeInto(container.querySelector(modelSelector) as HTMLInputElement, 'from-first');
+    });
+    await settle(10);
+    await act(async () => {
+      typeInto(pair.secondContainer.querySelector(modelSelector) as HTMLInputElement, 'from-second');
+    });
+    await settle(DRAFT_SETTLE_MS);
+    expect(storedDrafts(fake.store)?.new?.modelName).toBe('from-second');
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await settle(20);
+    await unmountPair(pair.secondContainer, pair.secondRoot);
+    expect(storedDrafts(fake.store)?.new?.modelName).toBe('from-second');
+  });
+
   it('hides the Open in tab button when the form already runs in a tab', async () => {
     installFakeChrome();
     window.history.replaceState({}, '', '/?panel=custom-api&draft=new');

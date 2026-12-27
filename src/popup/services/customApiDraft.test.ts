@@ -91,6 +91,19 @@ describe('customApiDraft storage', () => {
     expect(await readCustomApiDraft('api_other')).toBeUndefined();
   });
 
+  it('keeps the newer edit when a stale snapshot is saved later', async () => {
+    const { store } = installFakeChrome();
+    await saveCustomApiDraft('new', { ...BASE_DRAFT, modelName: 'newer' }, 200);
+    await saveCustomApiDraft('new', { ...BASE_DRAFT, modelName: 'older' }, 100);
+
+    const stored = (store.get(STORAGE_KEYS.CUSTOM_API_DRAFT) as Record<string, { modelName: string; updatedAt: number }>).new;
+    expect(stored.modelName).toBe('newer');
+    expect(stored.updatedAt).toBe(200);
+
+    await saveCustomApiDraft('new', { ...BASE_DRAFT, modelName: 'newest' }, 300);
+    expect((await readCustomApiDraft('new'))?.modelName).toBe('newest');
+  });
+
   it('clears only the requested target and removes the storage key when the last draft is gone', async () => {
     const { store } = installFakeChrome();
     await saveCustomApiDraft(NEW_CUSTOM_API_DRAFT_TARGET, BASE_DRAFT);

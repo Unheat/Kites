@@ -17,18 +17,54 @@ import {
  * @param target - `new` or the edited API id.
  * @param draft - Latest form values.
  * @param cleared - True once save or cancel has taken ownership of clearing the draft.
+ * @param updatedAt - Timestamp of the user's last edit.
  * @returns A promise that settles after the storage write attempt.
  */
 function persistDraft(
   target: string,
   draft: CustomApiFormDraftInput,
-  cleared: boolean
+  cleared: boolean,
+  updatedAt: number
 ): Promise<void> {
   if (cleared) return Promise.resolve();
   if (target === NEW_CUSTOM_API_DRAFT_TARGET && isCustomApiDraftBlank(draft)) {
     return clearCustomApiDraft(target);
   }
-  return saveCustomApiDraft(target, draft);
+  return saveCustomApiDraft(target, draft, updatedAt);
+}
+
+/**
+ * Cancels a pending debounce timer.
+ *
+ * @param timerRef - Ref holding the active timer id.
+ * @returns Nothing.
+ */
+function cancelTimer(timerRef: { current: ReturnType<typeof setTimeout> | null }): void {
+  if (timerRef.current !== null) {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }
+}
+
+/**
+ * Checks whether a stored draft carries the same form values as this instance.
+ *
+ * @param value - Unknown stored draft value.
+ * @param draft - Current form values.
+ * @returns True when every form field matches.
+ */
+function sameDraftValues(value: unknown, draft: CustomApiFormDraftInput): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<CustomApiFormDraftInput>;
+  return (
+    candidate.provider === draft.provider &&
+    candidate.modelName === draft.modelName &&
+    candidate.apiKey === draft.apiKey &&
+    candidate.baseUrl === draft.baseUrl &&
+    candidate.customPrompt === draft.customPrompt &&
+    candidate.showAdvanced === draft.showAdvanced &&
+    candidate.outputModeOverride === draft.outputModeOverride
+  );
 }
 
 /** Controls returned by {@link useCustomApiDraft}. */
@@ -62,6 +98,8 @@ export function useCustomApiDraft(
   const draftRef = useRef<CustomApiFormDraftInput>(draft);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onRestoreRef = useRef(onRestore);
+  const lastEditAtRef = useRef(0);
+  const lastSavedAtRef = useRef(0);
   const { provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride } = draft;
 
   // Layout effect keeps the snapshot current before any pagehide that follows an input event.
@@ -70,8 +108,8 @@ export function useCustomApiDraft(
     onRestoreRef.current = onRestore;
   });
 
-  // Another mounted form (or tab) can save or cancel the same target; stop this instance
-  // from resurrecting its stale snapshot on the next re-render, pagehide, or unmount.
+  // Another mounted form (or tab) can save or cancel the same target. Yield to its newer
+  // edit or clear so this instance cannot resurrect or overwrite it on pagehide/unmount.
   useEffect(() => {
     const onChanged = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : undefined;
     if (!onChanged?.addListener) return;
@@ -86,12 +124,25 @@ export function useCustomApiDraft(
       const newDrafts = change.newValue as Record<string, unknown> | undefined;
       const hadTarget = Boolean(oldDrafts && typeof oldDrafts === 'object' && target in oldDrafts);
       const hasTarget = Boolean(newDrafts && typeof newDrafts === 'object' && target in newDrafts);
-      if (!hadTarget || hasTarget) return;
-      dirtyRef.current = false;
-      clearedRef.current = true;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
+      if (hadTarget && !hasTarget) {
+        dirtyRef.current = false;
+        clearedRef.current = true;
+        cancelTimer(saveTimerRef);
+        return;
+      }
+      if (!hasTarget) return;
+      const stored = newDrafts?.[target];
+      const storedUpdatedAt =
+        stored && typeof stored === 'object' && typeof (stored as { updatedAt?: unknown }).updatedAt === 'number'
+          ? (stored as { updatedAt: number }).updatedAt
+          : 0;
+      if (storedUpdatedAt === lastSavedAtRef.current || sameDraftValues(stored, draftRef.current)) {
+        return;
+      }
+      if (!dirtyRef.current) return;
+      if (lastEditAtRef.current <= storedUpdatedAt) {
+        dirtyRef.current = false;
+        cancelTimer(saveTimerRef);
       }
     };
     onChanged.addListener(handleChange);
@@ -102,7 +153,6 @@ export function useCustomApiDraft(
     let cancelled = false;
     void readCustomApiDraft(target).then((stored) => {
       if (cancelled || !stored || dirtyRef.current || clearedRef.current) return;
-      dirtyRef.current = true;
       draftRef.current = {
         provider: stored.provider,
         modelName: stored.modelName,
@@ -124,28 +174,26 @@ export function useCustomApiDraft(
   // Depend on field values so unrelated parent re-renders do not reschedule the write.
   useEffect(() => {
     if (!dirtyRef.current) return;
-    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    cancelTimer(saveTimerRef);
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      void persistDraft(target, draftRef.current, clearedRef.current);
+      const updatedAt = lastEditAtRef.current || Date.now();
+      lastSavedAtRef.current = updatedAt;
+      void persistDraft(target, draftRef.current, clearedRef.current, updatedAt);
     }, CUSTOM_API_DRAFT_SAVE_DELAY_MS);
     return () => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      cancelTimer(saveTimerRef);
     };
   }, [provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride, target]);
 
   // Flush the pending draft when the popup unloads or the form unmounts mid-edit.
   useEffect(() => {
     const flushDraft = () => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      cancelTimer(saveTimerRef);
       if (!dirtyRef.current) return;
-      void persistDraft(target, draftRef.current, clearedRef.current);
+      const updatedAt = lastEditAtRef.current || Date.now();
+      lastSavedAtRef.current = updatedAt;
+      void persistDraft(target, draftRef.current, clearedRef.current, updatedAt);
     };
     window.addEventListener('pagehide', flushDraft);
     return () => {
@@ -157,24 +205,22 @@ export function useCustomApiDraft(
   const markDirty = () => {
     dirtyRef.current = true;
     clearedRef.current = false;
+    lastEditAtRef.current = Date.now();
   };
 
   const clear = async () => {
     clearedRef.current = true;
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    dirtyRef.current = false;
+    cancelTimer(saveTimerRef);
     await clearCustomApiDraft(target);
   };
 
   const flush = async () => {
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    cancelTimer(saveTimerRef);
     if (!dirtyRef.current) return;
-    await persistDraft(target, draftRef.current, clearedRef.current);
+    const updatedAt = lastEditAtRef.current || Date.now();
+    lastSavedAtRef.current = updatedAt;
+    await persistDraft(target, draftRef.current, clearedRef.current, updatedAt);
   };
 
   return { restored, markDirty, clear, flush };

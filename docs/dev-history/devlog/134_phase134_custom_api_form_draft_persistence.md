@@ -33,12 +33,14 @@ opened in a full browser tab where focus loss does not close it.
 3. **Draft hook and form** — `src/popup/services/useCustomApiDraft.ts` owns restore on mount,
    250 ms debounced writes (depending on field values, not the inline draft object), `pagehide`/
    unmount flush, and clear; a layout effect keeps the snapshot current before any `pagehide` that
-   follows an input event. The hook subscribes to `chrome.storage.onChanged` and stops autosaving
-   when another mounted form clears the same target, so a hidden Engines-pane form cannot
-   resurrect a draft saved or cancelled in the Advanced-pane form; editing again resumes autosave.
-   `AddApiForm` uses the hook, clears only its own target on successful save or Cancel, never
-   writes the saved API key into a draft (only a typed replacement key, in the same
-   `chrome.storage.local` area that already holds saved API keys), and clears a blank new-API
+   follows an input event. Restoring a draft does not mark the form dirty, so a restored-only form
+   never writes. The hook subscribes to `chrome.storage.onChanged`: an external clear stops
+   autosave (editing again resumes it), and an external save with a newer edit timestamp makes
+   this instance yield instead of overwriting it. `saveCustomApiDraft` also rejects a write whose
+   edit timestamp is older than the stored draft, so the later user edit wins regardless of
+   mount/listener order. `AddApiForm` uses the hook, clears only its own target on successful save
+   or Cancel, never writes the saved API key into a draft (only a typed replacement key, in the
+   same `chrome.storage.local` area that already holds saved API keys), and clears a blank new-API
    draft instead of storing it.
 4. **Reopen path** — `src/popup/index.tsx` reads drafts after `GET_POPUP_STATE` and, when a valid
    draft exists, opens Settings → Advanced → Manage Custom APIs → the form for the newest draft.
@@ -60,9 +62,9 @@ select was `openai` instead of `openai-compatible`.
 
 **Commands (2026-12-27, Node 22.23.5):**
 
-- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/popup/index.test.tsx` — exit 0, 6 files / 43 tests passed.
-- `npm test` — exit 0, 158 files / 1829 tests passed (76.47 s).
-- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 4.70 s).
+- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/popup/index.test.tsx` — exit 0, 6 files / 46 tests passed.
+- `npm test` — exit 0, 158 files / 1832 tests passed (23.17 s).
+- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.44 s).
 - `npm run lint` — exit 0, 0 errors, 79 warnings (pre-existing; touched files add none).
 - `npm run docs:check` — exit 0: 876 undocumented symbols (baseline 880, delta −4), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
 - `npm run docs:api` — exit 0, zero warnings.
@@ -71,7 +73,8 @@ select was `openai` instead of `openai-compatible`.
 Cancel and successful-save clearing, per-target isolation, saved-key non-leakage, blank-draft
 suppression, Open-in-tab URL and flush, tab-view button hiding, malformed storage normalization,
 multi-form regression tests (a second mounted form cannot resurrect a cleared draft, editing
-resumes autosave, and clearing another target keeps the new-API draft), and `PopupApp`
+resumes autosave, clearing another target keeps the new-API draft, a restored-only form cannot
+overwrite a newer edit, and the later edit wins when both forms are edited), and `PopupApp`
 integration tests for popup-reopen auto-open, the `?panel=custom-api&draft=<target>` deep link,
 and staying on Home when no valid draft exists. They do not open a real Chrome popup or
 tab; the focus-loss behaviour itself is Chrome's and is addressed by persistence plus the tab
@@ -84,6 +87,11 @@ escape hatch.
   no side-panel UI. Opening `popup.html` in a full tab needs no manifest change.
 - **Single draft slot rejected** — one shared draft key would let an edit draft overwrite a new-API
   draft (or vice versa). A map keyed by target keeps both and lets reopen pick the newest valid one.
+- **Restored-only form overwrote a newer edit** — after the clear fix, a second mounted form that
+  had only restored the draft still flushed its stale snapshot on pagehide/unmount and could win
+  the serialized write queue. Restoring no longer marks the form dirty, external saves with a
+  newer edit timestamp make the other instance yield, and `saveCustomApiDraft` skips writes older
+  than the stored draft's `updatedAt`; `AddApiForm.test.tsx` covers both edit orders.
 - **Two mounted forms resurrected a cleared draft** — `SettingsView` keeps the Engines and
   Advanced panes mounted, so the engine-dropdown add form and the Manage Custom APIs add form can
   both target `new`. Saving or cancelling one cleared storage, then the other re-saved its stale

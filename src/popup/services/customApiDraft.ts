@@ -174,18 +174,28 @@ export async function readCustomApiDraft(target: string): Promise<CustomApiFormD
 /**
  * Persists one form draft without touching drafts for other targets.
  *
+ * A stored draft with a newer edit timestamp wins, so two mounted forms for the same target
+ * cannot overwrite the later user edit regardless of which one flushes first.
+ *
  * @param target - `new` or an existing API id.
  * @param draft - Current form values.
+ * @param updatedAt - Edit timestamp; defaults to now.
  * @returns A promise that settles after the write attempt.
  */
-export function saveCustomApiDraft(target: string, draft: CustomApiFormDraftInput): Promise<void> {
-  const normalized = normalizeCustomApiDraft({ ...draft, updatedAt: Date.now() });
+export function saveCustomApiDraft(
+  target: string,
+  draft: CustomApiFormDraftInput,
+  updatedAt: number = Date.now()
+): Promise<void> {
+  const normalized = normalizeCustomApiDraft({ ...draft, updatedAt });
   if (!normalized) return Promise.resolve();
   return enqueueDraftWrite(async () => {
     const storage = draftStorage();
     if (!storage) return;
     try {
       const drafts = await readDraftsStrict();
+      const existing = drafts[target];
+      if (existing && existing.updatedAt > normalized.updatedAt) return;
       await storage.set({
         [STORAGE_KEYS.CUSTOM_API_DRAFT]: { ...drafts, [target]: normalized },
       });
