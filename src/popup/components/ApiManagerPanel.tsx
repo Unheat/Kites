@@ -2,16 +2,24 @@ import { useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import AddApiForm from './AddApiForm';
+import { NEW_CUSTOM_API_DRAFT_TARGET } from '../services/customApiDraft';
 
 interface ApiManagerPanelProps {
   state: PopupState;
   updateState: (updates: Partial<PopupState>) => void;
   onClose: () => void;
+  /** Draft target (`new` or an API id) whose form should open on mount. */
+  initialDraftTarget?: string | null;
 }
 
-export default function ApiManagerPanel({ state, updateState, onClose }: ApiManagerPanelProps) {
-  const [isAdding, setIsAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+export default function ApiManagerPanel({ state, updateState, onClose, initialDraftTarget }: ApiManagerPanelProps) {
+  const initialEditingId = initialDraftTarget &&
+    initialDraftTarget !== NEW_CUSTOM_API_DRAFT_TARGET &&
+    state.customApis.some(api => api.id === initialDraftTarget)
+    ? initialDraftTarget
+    : null;
+  const [isAdding, setIsAdding] = useState(initialDraftTarget === NEW_CUSTOM_API_DRAFT_TARGET);
+  const [editingId, setEditingId] = useState<string | null>(initialEditingId);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleDeleteApi = (id: string) => {

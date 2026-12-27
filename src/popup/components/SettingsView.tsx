@@ -32,6 +32,12 @@ import { FloatingVisibilityControls } from './OnPageVisibilityControls';
 interface SettingsViewProps {
   state: PopupState;
   updateState: (updates: Partial<PopupState>) => void;
+  /** Pane to show on first mount (deep link or restored Custom API draft). */
+  initialPane?: SettingsPane;
+  /** Integration panel to open on first mount. */
+  initialPanel?: IntegrationPanel | null;
+  /** Draft target (`new` or an API id) whose form should open on first mount. */
+  initialDraftTarget?: string | null;
 }
 
 /** The three panes of the Settings tab. */
@@ -57,18 +63,35 @@ function FieldHint({ id, children }: { id?: string; children: ReactNode }) {
   return <HelpTooltip id={id} content={children} size="sm" />;
 }
 
-export default function SettingsView({ state, updateState }: SettingsViewProps) {
-  const [pane, setPane] = useState<SettingsPane>('engines');
-  const [openPanel, setOpenPanel] = useState<IntegrationPanel | null>(null);
+export default function SettingsView({
+  state,
+  updateState,
+  initialPane,
+  initialPanel,
+  initialDraftTarget,
+}: SettingsViewProps) {
+  const [pane, setPane] = useState<SettingsPane>(initialPane ?? 'engines');
+  const [openPanel, setOpenPanel] = useState<IntegrationPanel | null>(initialPanel ?? null);
+  const [pendingDraftTarget, setPendingDraftTarget] = useState<string | null>(initialDraftTarget ?? null);
 
   const concurrency = Math.min(5, Math.max(1, state.concurrency));
 
-  const closePanel = () => setOpenPanel(null);
+  const closePanel = () => {
+    setOpenPanel(null);
+    setPendingDraftTarget(null);
+  };
 
   const renderIntegrationPanel = () => {
     switch (openPanel) {
       case 'api':
-        return <ApiManagerPanel state={state} updateState={updateState} onClose={closePanel} />;
+        return (
+          <ApiManagerPanel
+            state={state}
+            updateState={updateState}
+            onClose={closePanel}
+            initialDraftTarget={pendingDraftTarget}
+          />
+        );
       case 'fallback':
         return <FallbackConfigPanel state={state} updateState={updateState} onClose={closePanel} />;
       case 'glossary':

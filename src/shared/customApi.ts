@@ -2,6 +2,16 @@ import type { CustomApiConfig } from './types';
 
 const SUPPORTED_PROVIDERS = new Set<CustomApiConfig['provider']>(['openai', 'openai-compatible', 'gemini', 'claude']);
 
+/**
+ * Checks whether a persisted or user-supplied value is a supported Custom API provider.
+ *
+ * @param value - Unknown provider value read from storage or a UI control.
+ * @returns True when the value is one of the supported provider ids.
+ */
+export function isCustomApiProvider(value: unknown): value is CustomApiConfig['provider'] {
+  return typeof value === 'string' && SUPPORTED_PROVIDERS.has(value as CustomApiConfig['provider']);
+}
+
 export {
   STRUCTURED_OUTPUT_MODES,
   isStructuredOutputModeId,
@@ -151,7 +161,7 @@ export function validateCompatibleBaseUrl(baseUrl: string): { normalized?: strin
 export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const config = value as Partial<CustomApiConfig>;
-  if (typeof config.id !== 'string' || !config.id.trim() || typeof config.modelName !== 'string' || !config.modelName.trim() || typeof config.apiKey !== 'string' || !config.apiKey.trim() || !SUPPORTED_PROVIDERS.has(config.provider as CustomApiConfig['provider'])) {
+  if (typeof config.id !== 'string' || !config.id.trim() || typeof config.modelName !== 'string' || !config.modelName.trim() || typeof config.apiKey !== 'string' || !config.apiKey.trim() || !isCustomApiProvider(config.provider)) {
     return undefined;
   }
   const customPrompt = typeof config.customPrompt === 'string' && config.customPrompt.trim()

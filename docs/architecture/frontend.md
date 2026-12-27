@@ -29,6 +29,16 @@ extension, not by per-symbol docs.
   while opacity is 0% restores 100%; turning the switch off keeps the stored opacity. The
   background normalizer clamps both opacities and folds legacy `{ show: true, opacity: 0 }` into
   off. The separate Reader section is gone.
+- **Custom API drafts**: Chrome closes the popup on focus loss, so `AddApiForm` autosaves an
+  in-progress draft (debounced 250 ms, flushed on `pagehide`/unmount) to `chrome.storage.local`
+  under `STORAGE_KEYS.CUSTOM_API_DRAFT`, keyed by target (`new` or the edited API id) so new and
+  edit drafts never clobber each other. Save and Cancel clear only their own target; editing never
+  writes the saved API key into a draft, only a typed replacement key. On popup reopen,
+  `src/popup/index.tsx` opens Settings → Advanced → Manage Custom APIs → the form for the newest
+  valid draft. **Open in tab** flushes the draft and opens
+  `popup.html?panel=custom-api&draft=<target>` in a full tab so focus loss no longer closes the
+  form; the tab view widens the 320px popup column. Side panel is not used because the manifest has
+  no `sidePanel` permission. Storage helpers live in `src/popup/services/customApiDraft.ts`.
 
 ## Content script (`src/content/`)
 

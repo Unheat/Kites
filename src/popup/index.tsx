@@ -13,6 +13,18 @@ import type { PopupState } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
+import {
+  findLatestCustomApiDraft,
+  parseCustomApiPanelLink,
+  readCustomApiDrafts,
+} from './services/customApiDraft';
+
+/** Navigation state that opens the Custom API form on popup load. */
+interface InitialCustomApiNav {
+  pane: 'advanced';
+  panel: 'api';
+  draftTarget: string | null;
+}
 
 /**
  * Completes persisted popup settings and preserves nested WebGPU defaults.
@@ -32,11 +44,30 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
 }
 
 function PopupApp() {
+  const [customApiLink] = useState(() => parseCustomApiPanelLink(window.location.search));
   const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>('home');
   const [isLoaded, setIsLoaded] = useState(false);
   const [state, setState] = useState<PopupState>(DEFAULT_POPUP_STATE);
   const [currentDomain, setCurrentDomain] = useState<string | null>(null);
+  const [initialNav, setInitialNav] = useState<InitialCustomApiNav | null>(() =>
+    customApiLink ? { pane: 'advanced', panel: 'api', draftTarget: customApiLink.target } : null
+  );
   const storageWriteQueue = useRef<Promise<void>>(Promise.resolve());
+
+  // popup.html pins the document to 320px for the toolbar popup; a full tab gets a centered column.
+  useEffect(() => {
+    if (!customApiLink) return;
+    for (const element of [document.documentElement, document.body]) {
+      element.style.width = '100%';
+      element.style.minWidth = '0';
+      element.style.maxWidth = 'none';
+    }
+    const rootElement = document.getElementById('root');
+    if (rootElement) {
+      rootElement.style.maxWidth = '480px';
+      rootElement.style.margin = '0 auto';
+    }
+  }, [customApiLink]);
 
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -74,12 +105,28 @@ function PopupApp() {
 
     chrome.runtime.sendMessage({ type: 'GET_POPUP_STATE' }, (popupState) => {
       if (!isMounted) return;
+      let nextState: PopupState = DEFAULT_POPUP_STATE;
       if (chrome.runtime.lastError) {
         console.warn('[Popup] Failed to load normalized popup state:', chrome.runtime.lastError.message);
       } else if (popupState && typeof popupState === 'object') {
-        setState(completePopupState(popupState as Partial<PopupState>));
+        nextState = completePopupState(popupState as Partial<PopupState>);
       }
-      setIsLoaded(true);
+      setState(nextState);
+
+      if (customApiLink) {
+        setIsLoaded(true);
+      } else {
+        // Reopen the form the user was editing before the popup lost focus.
+        void readCustomApiDrafts().then((drafts) => {
+          if (!isMounted) return;
+          const latest = findLatestCustomApiDraft(drafts, nextState.customApis);
+          if (latest) {
+            setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: latest.target });
+            setActiveTab('settings');
+          }
+          setIsLoaded(true);
+        });
+      }
 
       // WORKAROUND: Probe through offscreen only when hardware WebGPU capability is not
       // yet verified in cache. Popup reads cached success from chrome.storage.local (0ms)
@@ -139,7 +186,7 @@ function PopupApp() {
         chrome.storage.onChanged.removeListener(handleStorageChange);
       }
     };
-  }, []);
+  }, [customApiLink]);
 
   // Apply dark mode to HTML and body tags
   useEffect(() => {
@@ -219,21 +266,30 @@ function PopupApp() {
           </button>
           <div className="w-px h-5 bg-[var(--color-dust)] opacity-30 mx-0.5" />
           <button 
-            onClick={() => setActiveTab('home')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('home');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'home' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Home"
           >
             <Home size={18} className="text-[var(--color-ink)]" />
           </button>
           <button 
-            onClick={() => setActiveTab('batch')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('batch');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'batch' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Chapter Page Scanner & Batch Translate"
           >
             <Layers size={18} className="text-[var(--color-ink)]" />
           </button>
           <button 
-            onClick={() => setActiveTab('settings')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('settings');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'settings' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Settings"
           >
@@ -299,7 +355,13 @@ function PopupApp() {
             <BatchScanPanel />
           ) : (
             <PopupStateContext.Provider value={state}>
-              <SettingsView state={state} updateState={updateState} />
+              <SettingsView
+                state={state}
+                updateState={updateState}
+                initialPane={initialNav?.pane}
+                initialPanel={initialNav?.panel}
+                initialDraftTarget={initialNav?.draftTarget}
+              />
             </PopupStateContext.Provider>
           )}
         </div>
