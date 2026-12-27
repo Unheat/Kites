@@ -49,6 +49,10 @@ updates:
       - dependency-name: "@ai-sdk/google"
         update-types:
           - "version-update:semver-major"
+      # TRN-1 migration: @ai-sdk/anthropic 3.x -> 4.x is the ai v7 family (needs ai 6->7 + @ai-sdk/google 3->4 + @ai-sdk/anthropic 3->4 together).
+      - dependency-name: "@ai-sdk/anthropic"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "npm"
     directory: "/worker"
