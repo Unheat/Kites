@@ -84,12 +84,14 @@ This document preserves the complete technical background, rationale, and implem
 ## 5. PaddleOCR WebGPU Kernel Resolver & Model Format (`.ort` vs `.onnx`)
 
 **Affected Files:** [`src/offscreen/engines/ocr/PaddleOcrEngine.ts`](../../src/offscreen/engines/ocr/PaddleOcrEngine.ts)  
-**Related Devlog:** [`webgpu_ocr_onnx_forum_report.md`](../dev-history/devlog/webgpu_ocr_onnx_forum_report.md)
+**Related Devlogs:** [`webgpu_ocr_onnx_forum_report.md`](../dev-history/devlog/webgpu_ocr_onnx_forum_report.md), [`134_phase134_ppu_paddle_ocr_612_recognition_api.md`](../dev-history/devlog/134_phase134_ppu_paddle_ocr_612_recognition_api.md)
 
 * **Always rewrite default `ppu-paddle-ocr` `.ort` URLs to `.onnx` (`toOnnxModelUrls`):**
   `ppu-paddle-ocr` defaults to pre-compiled `.ort` (ORT-format) binaries. In `onnxruntime-web` >= 1.27.0, WebGPU execution fails during session initialization with `ResolveKernelTypeStr Failed to find op_id: com.ms.internal.nhwc:Conv:1` because `.ort` bakes in fixed CPU kernel resolvers lacking NHWC operators injected by the WebGPU JSEP compiler.
 * **Avoid silent single-threaded WASM CPU fallback:**
   When WebGPU session creation fails on `.ort`, the engine silently falls back to browser WASM CPU (single-threaded). On real manga pages (`image6.jpg` with `v6-medium`), recognition latency jumps from 4,177ms on GPU to 218,995ms on WASM (~52x slowdown). Serving un-baked `.onnx` models allows WebGPU JSEP to compile the graph natively.
+* **Recognize crops through `readBoxes` and scope `runInference` for tensor disposal:**
+  `ppu-paddle-ocr` 6.12 removed `recognizeTextViaContext`; `recognizeCropCanvas` calls `recognitor.readBoxes(canvas, [fullCropBox], dictionary)`. Because `readBoxes` builds its own context and never disposes output tensors, `scopeRecognizerForTensorDisposal` wraps `runInference` on a per-call `Object.create(recognitor)` view instead of mutating the shared recognizer, disposing the previous output tensor before the next inference and the last one in `finally`.
 
 ---
 
