@@ -52,7 +52,7 @@
     "release:publish": "node scripts/release/publish.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.117",
+    "@ai-sdk/anthropic": "^4.0.128",
     "@ai-sdk/google": "^3.0.122",
     "@ai-sdk/openai": "^3.0.112",
     "@mlc-ai/web-llm": "0.2.89",
