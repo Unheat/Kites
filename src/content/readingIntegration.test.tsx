@@ -432,24 +432,45 @@ describe('real content reading shortcut wiring', () => {
     const target = image('https://example.com/opacity.png');
     media.targets = [target];
     media.underPointer = target;
+    finish(target);
     state.translateButtonOpacity = 50;
     await mount('persistent');
 
     const control = document.querySelector<HTMLElement>('[data-kites-translate-control]');
     const button = document.querySelector<HTMLButtonElement>('[data-kites-translate-button]');
+    const actionButtons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-kites-toggle-btn], [data-kites-download-btn], [data-kites-edit-btn]'
+      ),
+    ];
     expect(control?.style.opacity).toBe('0.5');
     expect(control?.style.pointerEvents).toBe('auto');
     expect(button?.style.pointerEvents).toBe('auto');
     expect(button?.disabled).toBe(false);
+    expect(actionButtons).toHaveLength(3);
+    for (const actionButton of actionButtons) {
+      expect(actionButton.disabled).toBe(false);
+      expect(actionButton.tabIndex).not.toBe(-1);
+    }
 
     await pushState({ translateButtonOpacity: 0 });
     const fadedControl = document.querySelector<HTMLElement>('[data-kites-translate-control]');
     const fadedButton = document.querySelector<HTMLButtonElement>('[data-kites-translate-button]');
+    const fadedActionButtons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-kites-toggle-btn], [data-kites-download-btn], [data-kites-edit-btn]'
+      ),
+    ];
     expect(fadedControl?.style.opacity).toBe('0');
     expect(fadedControl?.style.pointerEvents).toBe('none');
     expect(fadedButton?.style.pointerEvents).toBe('none');
     expect(fadedButton?.disabled).toBe(true);
     expect(fadedControl?.getAttribute('aria-hidden')).toBe('true');
+    expect(fadedActionButtons).toHaveLength(3);
+    for (const actionButton of fadedActionButtons) {
+      expect(actionButton.disabled).toBe(true);
+      expect(actionButton.tabIndex).toBe(-1);
+    }
   });
 
   it('hides the floating Open Reader pill when the switch is off and restores it when on', async () => {

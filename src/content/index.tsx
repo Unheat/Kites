@@ -811,12 +811,15 @@ function TranslateButton({
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
+            pointerEvents: buttonInteractive ? 'auto' : 'none',
           }}
         >
           <button
             type="button"
             data-kites-toggle-btn="true"
             onClick={handleToggleOriginal}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
@@ -844,6 +847,8 @@ function TranslateButton({
             type="button"
             data-kites-download-btn="true"
             onClick={handleDownload}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
@@ -871,6 +876,8 @@ function TranslateButton({
             type="button"
             data-kites-edit-btn="true"
             onClick={handleEditInStudio}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
