@@ -41,6 +41,14 @@ updates:
       - dependency-name: "onnxruntime-node"
         update-types:
           - "version-update:semver-major"
+      # TRN-2 migration: linebreak 1.x -> 2.x breaks typesetting tests.
+      - dependency-name: "linebreak"
+        update-types:
+          - "version-update:semver-major"
+      # TRN-1 migration: @ai-sdk/google 3.x -> 4.x breaks Gemini payload tests.
+      - dependency-name: "@ai-sdk/google"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "npm"
     directory: "/worker"
