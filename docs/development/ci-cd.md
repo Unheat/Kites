@@ -16,7 +16,7 @@
 | **Release Notes Check** | [`.github/workflows/release-notes.yml`](../../.github/workflows/release-notes.yml) | release published/edited | Re-validates the published title and body against the release-note template and version |
 | **Worker Provider Key Health** | [`.github/workflows/worker-key-health.yml`](../../.github/workflows/worker-key-health.yml) | push to `main` touching the provider catalog/probe/workflow, weekly (Mon 03:00 UTC), manual dispatch | Probes every production provider credential through the live Worker and fails when one is rejected |
 
-All workflows install pinned Node (`.nvmrc`, currently 22.14) with `npm ci`.
+All workflows install pinned Node (`.nvmrc`, currently 22.23) with `npm ci`.
 
 ---
 

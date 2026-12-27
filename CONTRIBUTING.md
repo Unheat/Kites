@@ -33,7 +33,7 @@ Before diving into the code, please review our comprehensive architecture docume
 ## 🛠️ Quickstart: Setting Up for Development
 
 ### 1. Prerequisites
-- **Node.js:** `22.14 LTS` (recommended via `nvm use`, or Node 20+)
+- **Node.js:** `22.23 LTS` (recommended via `nvm use`, or Node 22.19+)
 - **npm:** `v10+`
 - **Browser:** Google Chrome (or Chromium browser like Brave/Edge) with WebGPU hardware acceleration enabled.
 
