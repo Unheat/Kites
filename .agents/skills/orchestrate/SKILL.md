@@ -91,7 +91,10 @@ checkout. Keep the worktree and branch after the run; never auto-merge.
    fix and re-propose. Never dispatch an invalid graph.
 5. Run `orchestrate run --harness <id> --plan <file>`. Ready lanes run in
    disjoint leases up to `concurrencyBudget`. A task that depends on unmerged
-   work stays `blocked`.
+   work stays `blocked`. A task that depends on two or more unmerged branches
+   is a DAG, not a stack: never stack or merge those branches; keep it blocked
+   and escalate with the choice to wait for the merges or use a temporary
+   integration base.
 6. Accepted lanes stop at `merge_queued` with a `merge.requested` event. You
    never merge. A human owns every merge.
 7. Reassess against the goal contract. Repeat, stop on a stop condition, or

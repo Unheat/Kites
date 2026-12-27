@@ -220,9 +220,10 @@ Only after no hard case blocks you:
        threads as lane workers; give each one a brief, branch/PR and report file.
        Never merge; ask me before any merge."
      - `CREW.md`: "You are a lane worker. Read
-       `.agents/skills/orchestrate/worker.md` and the dispatch brief. Stay in
-       your lane and PR, start only the profile's helper subagents, and report
-       done/blocked/stopped with evidence. Never merge."
+       `.agents/skills/orchestrate/worker.md` and the dispatch brief. Do the
+       lane work in your worktree and open a PR; start helper subagents only
+       as the profile allows, and report done/blocked/stopped with evidence.
+       Never merge."
      Unless the user confirms these rules are already applied, use
      `Result: set up with user action pending` and include this text.
      There is no local runner adapter for `transport: account`: the Captain
