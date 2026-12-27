@@ -18,7 +18,8 @@ import {
   resolveOnPageVisibilitySettings,
   type OnPageVisibilitySettings,
 } from './onPageVisibility';
-import { isTranslateButtonInteractive, translateButtonOpacityFraction } from '../shared/onPageVisibility';
+import { isOnPageOpacityInteractive, onPageOpacityFraction } from '../shared/onPageVisibility';
+import { handleTranslationStarted } from './translationEvents';
 import { scanChapterPages, fastScrollPreload } from './scanner';
 import { handleReadingKeydown, handleReadingKeyup, handleReadingCommand, type ReadingShortcutActions } from './readingShortcuts';
 import {
@@ -374,8 +375,8 @@ function TranslateButton({
   // toggle its local state while the image stayed translated.
   const registryUrl = image.sourceElement.getAttribute('data-kites-orig-src') || srcUrl;
   const activeTranslating = isTranslating || localTranslating;
-  const buttonOpacity = translateButtonOpacityFraction(opacity);
-  const buttonInteractive = isTranslateButtonInteractive(opacity);
+  const buttonOpacity = onPageOpacityFraction(opacity);
+  const buttonInteractive = isOnPageOpacityInteractive(opacity);
 
   const isElementTranslated = useCallback(() => {
     // 1. Direct registry check (primary ground truth for current session)
@@ -1237,12 +1238,14 @@ function GlobalOverlay() {
 
   const activeImgRef = useRef(activeImg);
   const translatingUrlsRef = useRef(translatingUrls);
+  const onPageVisibilityRef = useRef(onPageVisibility);
   const siteRulesRef = useRef<SiteSelectorRule[]>([]);
   // Last known pointer position for scroll-driven hover re-resolution (scroll fires no
   // mouse events, so the hover target must be re-derived from the last cursor position).
   const lastCursorPositionRef = useRef<{ x: number; y: number } | null>(null);
   activeImgRef.current = activeImg;
   translatingUrlsRef.current = translatingUrls;
+  onPageVisibilityRef.current = onPageVisibility;
 
   /** Resolves the custom image selector for this domain if configured in site rules. */
   const getActiveCustomSelector = (): string | undefined => {
@@ -1465,7 +1468,9 @@ function GlobalOverlay() {
     if (overlayImage) {
       setActiveImg(overlayImage);
       registerMediaTarget(overlayImage);
-      rememberPendingImage(srcUrl, overlayImage);
+      if (onPageVisibilityRef.current.showTranslateButton) {
+        rememberPendingImage(srcUrl, overlayImage);
+      }
     }
     // Lock queue-time document context: after SPA navigation the target may detach before completion.
     rememberChapterRequest(srcUrl, target);
@@ -1733,12 +1738,14 @@ function GlobalOverlay() {
       handleReadingCommand(message, actions);
     };
     document.addEventListener('mousemove', trackPointer, { passive: true });
+    document.addEventListener('mouseover', trackPointer, { passive: true });
     document.addEventListener('mouseout', clearPointer, { passive: true });
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('keyup', onKeyup);
     chrome.runtime.onMessage.addListener(onCommand);
     return () => {
       document.removeEventListener('mousemove', trackPointer);
+      document.removeEventListener('mouseover', trackPointer);
       document.removeEventListener('mouseout', clearPointer);
       document.removeEventListener('keydown', onKeydown);
       document.removeEventListener('keyup', onKeyup);
@@ -1816,6 +1823,18 @@ function GlobalOverlay() {
               : c
           )
         );
+        return;
+      }
+
+      if (message.type === 'TRANSLATION_STARTED') {
+        handleTranslationStarted(message.payload, {
+          isTranslateButtonVisible: onPageVisibilityRef.current.showTranslateButton,
+          resolveTarget: resolveTargetMedia,
+          rememberPending: rememberPendingImage,
+          markTranslating: (srcUrl) => {
+            setTranslatingUrls((current) => (current.has(srcUrl) ? current : new Set(current).add(srcUrl)));
+          },
+        });
         return;
       }
 
@@ -1920,9 +1939,11 @@ function GlobalOverlay() {
      * @returns Nothing.
      */
     const dispatchAutoTranslate = (target: MediaTarget, srcUrl: string): void => {
-      // Auto-translate uses the same per-image pending controls as a manual click. Without
-      // this, scrolling queued pages had no visible spinner and looked ignored.
-      rememberPendingImage(srcUrl, target);
+      // Auto-translate uses the same per-image pending controls as a manual click when the
+      // floating button is visible; with the button off it runs silently.
+      if (onPageVisibilityRef.current.showTranslateButton) {
+        rememberPendingImage(srcUrl, target);
+      }
       setTranslatingUrls((current) => new Set(current).add(srcUrl));
       chrome.runtime.sendMessage({ type: 'TRANSLATE_IMAGE', url: srcUrl }, (response) => {
         const failure = chrome.runtime.lastError?.message
@@ -2101,7 +2122,7 @@ function GlobalOverlay() {
 
   // Persistent mode creates a manual button for every valid image.
   useEffect(() => {
-    if (!isEnabled || mode !== 'persistent') {
+    if (!isEnabled || mode !== 'persistent' || !onPageVisibility.showTranslateButton) {
       setConsistentImages([]);
       return;
     }
@@ -2136,11 +2157,11 @@ function GlobalOverlay() {
       window.removeEventListener('resize', scheduleUpdate);
       if (timeoutId !== null) window.clearTimeout(timeoutId);
     };
-  }, [isEnabled, mode]);
+  }, [isEnabled, mode, onPageVisibility.showTranslateButton]);
 
   // Hover mode retains its normal fade behavior, except a queued translation remains pinned.
   useEffect(() => {
-    if (!isEnabled || mode !== 'hover') {
+    if (!isEnabled || mode !== 'hover' || !onPageVisibility.showTranslateButton) {
       setActiveImg(null);
       return;
     }
@@ -2310,6 +2331,9 @@ function GlobalOverlay() {
     };
     document.addEventListener('mousemove', handleMouseMove, { passive: true });
     window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+    // Re-enabling the switch while the pointer already rests over an image must restore the
+    // button immediately; no new mouse event fires until the cursor moves.
+    resolveHoverAtCursor();
     return () => {
       cancelHide();
       cancelHoverRaf();
@@ -2319,7 +2343,7 @@ function GlobalOverlay() {
       document.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('scroll', handleScroll, { capture: true } as any);
     };
-  }, [isEnabled, mode]);
+  }, [isEnabled, mode, onPageVisibility.showTranslateButton]);
 
   /**
    * One control per surface: all images in Persistent mode, the hovered image in Hover mode,
@@ -2403,6 +2427,7 @@ function GlobalOverlay() {
       {onPageVisibility.showReaderPill && !isReaderOpen && !isPillDismissed && (
         <ChapterReaderFloatingPill
           pageCount={chapterPages.length}
+          opacity={onPageVisibility.readerPillOpacity}
           onOpen={() => {
             isCustomReaderRef.current = false;
             refreshChapterPages();

@@ -15,9 +15,10 @@ import { normalizeRenderFontPresetId } from '../shared/renderFontPresets';
 import { normalizeGlossaryEntries } from '../shared/glossary';
 import { DEFAULT_SFX_POLICY, isSfxPolicyId, type SfxPolicyId } from '../shared/sfx/sfxPolicy';
 import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '../shared/siteRules';
-import { clampTranslateButtonOpacity } from '../shared/onPageVisibility';
+import { clampOnPageOpacity } from '../shared/onPageVisibility';
 import { oAuthManager } from './auth/OAuthManager';
 import { registerReadingCommands } from './readingCommands';
+import { notifyTranslationStarted } from './translationEvents';
 import {
   classifyQueueAdmission,
   resolveQueueCapacity,
@@ -232,9 +233,10 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     completedState.historyRetention === 'never'
       ? completedState.historyRetention
       : DEFAULT_POPUP_STATE.historyRetention;
-  const showTranslateButton = completedState.showTranslateButton !== false;
-  const translateButtonOpacity = clampTranslateButtonOpacity(completedState.translateButtonOpacity);
-  const showReaderPill = completedState.showReaderPill !== false;
+  const translateButtonOpacity = clampOnPageOpacity(completedState.translateButtonOpacity);
+  const readerPillOpacity = clampOnPageOpacity(completedState.readerPillOpacity);
+  const showTranslateButton = completedState.showTranslateButton !== false && translateButtonOpacity > 0;
+  const showReaderPill = completedState.showReaderPill !== false && readerPillOpacity > 0;
   const state: PopupState = {
     ...completedState,
     webgpuSupported: completedState.webgpuSupported === true ? true : null,
@@ -263,6 +265,7 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     showTranslateButton,
     translateButtonOpacity,
     showReaderPill,
+    readerPillOpacity,
     customPrompt: typeof completedState.customPrompt === 'string'
       ? completedState.customPrompt.slice(0, 250)
       : '',
@@ -1096,6 +1099,9 @@ export async function queueTranslation(srcUrl: string, tabId?: number, isBatch =
     srcUrl: srcUrl,
     tabId: tabId
   });
+  if (typeof tabId === 'number' && !isBatch) {
+    notifyTranslationStarted(tabId, srcUrl);
+  }
   
   // Kick off the queue processor
   processQueue();

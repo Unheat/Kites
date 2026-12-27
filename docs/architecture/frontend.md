@@ -20,6 +20,14 @@ extension, not by per-symbol docs.
   only while Cloud Shared Pool is selected and collapses it to a one-line summary otherwise; the
   engine dropdown repeats the quota inline on the Cloud Shared Pool row and labels the no-quota
   engines.
+- **Floating controls**: Settings → Reading → **Floating Controls** renders two uniform cards
+  (Translate Button, Open Reader Pill) from the shared `ON_PAGE_FLOATING_CONTROLS` catalog. Each
+  card has an icon tile, name, help hint, switch, opacity row (state label, percentage, 0–100
+  step-5 slider) and a live preview tile. Effective visibility is `show && opacity > 0`: dragging
+  the slider to 0% turns the switch off and unmounts the control on the page; turning the switch on
+  while opacity is 0% restores 100%; turning the switch off keeps the stored opacity. The
+  background normalizer clamps both opacities and folds legacy `{ show: true, opacity: 0 }` into
+  off. The separate Reader section is gone.
 
 ## Content script (`src/content/`)
 
@@ -29,7 +37,9 @@ extension, not by per-symbol docs.
   `TRANSLATE_IMAGE` message with the stable original image URL → background queues the job →
   offscreen returns a baked data URL → same-origin blob swap with a reversion shield. Pending
   controls stay pinned to their own image while the pointer moves; hover and automatic queues
-  share the same state.
+  share the same state. Visibility preferences (`showTranslateButton`, `translateButtonOpacity`,
+  `showReaderPill`, `readerPillOpacity`) come from `PopupState`; 0% folds into off, and off gates
+  hover/persistent tracking as well as rendering.
 - **Entry point**: `index.tsx`; media discovery in `mediaTargets.ts`, overlay placement in
   `overlayPlacement.ts`.
 - **Known constraints**: clear `srcset` on swap; treat its own mutations as self-mutating; never run

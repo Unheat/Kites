@@ -427,11 +427,16 @@ describe('real content reading shortcut wiring', () => {
     media.targets = [target];
     state.showTranslateButton = false;
     await mount('persistent');
-    expect(media.discover).not.toHaveBeenCalled();
+    const callsWhileOff = media.discover.mock.calls.length;
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
 
+    // A resize would trigger the persistent observer's rescan if tracking were still active.
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(media.discover.mock.calls.length).toBe(callsWhileOff);
+
     await pushState({ showTranslateButton: true });
-    expect(media.discover).toHaveBeenCalled();
+    expect(media.discover.mock.calls.length).toBeGreaterThan(callsWhileOff);
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
   });
 
@@ -554,7 +559,7 @@ describe('real content reading shortcut wiring', () => {
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
   });
 
-  it('counts a menu-triggered job toward busy and clears it on completion', async () => {
+  it('counts a menu-triggered job toward busy and clears it on failure', async () => {
     const target = image('https://example.com/menu-busy.png');
     media.targets = [target];
     media.underPointer = target;
@@ -567,8 +572,8 @@ describe('real content reading shortcut wiring', () => {
     expect(sendMessage).not.toHaveBeenCalled();
 
     await deliver({
-      type: 'IMAGE_TRANSLATED',
-      payload: { originalUrl: target.srcUrl, bakedBase64: 'data:image/png;base64,AA==', jobId: 22 },
+      type: 'TRANSLATION_ERROR',
+      payload: { originalUrl: target.srcUrl, error: 'boom' },
     });
     await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
     expect(sendMessage).toHaveBeenCalledWith(

@@ -53,13 +53,13 @@ describe('resolveOnPageVisibilitySettings', () => {
         showTranslateButton: 'false' as unknown as boolean,
         translateButtonOpacity: 250,
         showReaderPill: 0 as unknown as boolean,
-        readerPillOpacity: -25,
+        readerPillOpacity: 250,
       })
     ).toEqual({
       showTranslateButton: true,
       translateButtonOpacity: 100,
       showReaderPill: true,
-      readerPillOpacity: 0,
+      readerPillOpacity: 100,
     });
 
     expect(
