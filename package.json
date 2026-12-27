@@ -89,7 +89,7 @@
     "playwright-core": "^1.66.1",
     "postcss": "^8.5.35",
     "pptxgenjs": "^4.0.1",
-    "puppeteer": "^24.43.1",
+    "puppeteer": "^26.3.0",
     "tailwindcss": "^4.3.2",
     "tsx": "^4.23.16",
     "typedoc": "^0.28.20",
