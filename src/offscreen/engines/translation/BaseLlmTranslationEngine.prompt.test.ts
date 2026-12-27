@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { BaseLlmTranslationEngine, AUTO_SOURCE_NAME } from './BaseLlmTranslationEngine';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
+import type { GlossaryEntry } from '../../../shared/glossary';
+import type { StoryContextPayload } from '../../../shared/storyContext';
 
 /** Engine that only needs the prompt, so the prompt rules can be asserted in isolation. */
 class PromptOnlyEngine extends BaseLlmTranslationEngine {
@@ -11,27 +13,68 @@ class PromptOnlyEngine extends BaseLlmTranslationEngine {
   /**
    * @param sourceLang - Source language name handed to the prompt.
    * @param targetLang - Target language name handed to the prompt.
+   * @param storyContext - Optional story context payload.
+   * @param glossary - Optional glossary entries.
    * @returns The system prompt a real request would carry.
    */
-  public promptFor(sourceLang: string, targetLang: string): string {
-    return this.buildSystemPrompt(sourceLang, targetLang, [], undefined);
+  public promptFor(
+    sourceLang: string,
+    targetLang: string,
+    storyContext?: StoryContextPayload,
+    glossary: readonly GlossaryEntry[] = []
+  ): string {
+    return this.buildSystemPrompt(sourceLang, targetLang, glossary, undefined, storyContext);
   }
 
   /**
    * @param sourceLang - Source language name handed to the prompt.
    * @param targetLang - Target language name handed to the prompt.
    * @param texts - Segment texts to encode into the SOURCE payload.
+   * @param storyContext - Optional story context payload.
+   * @param glossary - Optional glossary entries.
    * @returns The user turn a real request would carry.
    */
-  public userTurnFor(sourceLang: string, targetLang: string, texts: string[]): string {
+  public userTurnFor(
+    sourceLang: string,
+    targetLang: string,
+    texts: string[],
+    storyContext?: StoryContextPayload,
+    glossary: readonly GlossaryEntry[] = []
+  ): string {
     const messages = this.buildJsonMessages(
       texts.map((text) => ({ text })) as never,
       sourceLang,
       targetLang,
-      [],
-      undefined
+      glossary,
+      undefined,
+      storyContext
     );
     return messages[1].content;
+  }
+
+  /**
+   * @param sourceLang - Source language name handed to the prompt.
+   * @param targetLang - Target language name handed to the prompt.
+   * @param texts - Segment texts to encode into the SOURCE payload.
+   * @param storyContext - Optional story context payload.
+   * @param glossary - Optional glossary entries.
+   * @returns The legacy flat prompt a fallback request would carry.
+   */
+  public flatPromptFor(
+    sourceLang: string,
+    targetLang: string,
+    texts: string[],
+    storyContext?: StoryContextPayload,
+    glossary: readonly GlossaryEntry[] = []
+  ): string {
+    return this.buildPrompt(
+      texts.map((text) => ({ text })) as never,
+      sourceLang,
+      targetLang,
+      glossary,
+      undefined,
+      storyContext
+    );
   }
 
   /**
@@ -188,5 +231,65 @@ describe('what the prompt is told about the source language', () => {
     await engine.translate(['ああ、そうか', 'もう遅い', 'なぜだ'], 'auto', 'en');
 
     expect(engine.prompts.join('\n')).not.toContain('Japanese');
+  });
+});
+
+describe('story context prompt parity', () => {
+  const storyContext: StoryContextPayload = {
+    manualNote: 'Hero is a knight.',
+    previousPages: [{ page: 1, lines: ['Hello there.'] }],
+  };
+
+  it('appends the story block after SOURCE and before GLOSSARY_JSON in the user turn', () => {
+    const engine = new PromptOnlyEngine();
+    const userTurn = engine.userTurnFor(
+      'Japanese',
+      'Vietnamese',
+      ['こんにちは'],
+      storyContext,
+      [{ source: 'こんにちは', target: 'Xin chào' }]
+    );
+
+    expect(userTurn.startsWith('Translate SOURCE from Japanese to Vietnamese.\n\nSOURCE:\n{"b0":"こんにちは"}')).toBe(true);
+    expect(userTurn.indexOf('SOURCE:')).toBeLessThan(userTurn.indexOf('STORY_CONTEXT_JSON:'));
+    expect(userTurn.indexOf('STORY_CONTEXT_JSON:')).toBeLessThan(userTurn.indexOf('GLOSSARY_JSON:'));
+    expect(userTurn).toContain('"manual_note":"Hero is a knight."');
+    expect(userTurn).toContain('"previous_pages":[{"page":1,"lines":["Hello there."]}]');
+  });
+
+  it('keeps story rules in the system prompt and never the story data', () => {
+    const engine = new PromptOnlyEngine();
+    const system = engine.promptFor('Japanese', 'Vietnamese', storyContext, [
+      { source: 'こんにちは', target: 'Xin chào' },
+    ]);
+
+    expect(system).toContain('Story context:');
+    expect(system).toContain('If STORY_CONTEXT_JSON conflicts with GLOSSARY_JSON, follow GLOSSARY_JSON.');
+    expect(system).toContain('Terminology preferences:');
+    expect(system).not.toContain('Hero is a knight.');
+    expect(system).not.toContain('Hello there.');
+    // Story rules come before glossary rules.
+    expect(system.indexOf('Story context:')).toBeLessThan(system.indexOf('Terminology preferences:'));
+  });
+
+  it('renders the same rules and block in the legacy flat prompt', () => {
+    const engine = new PromptOnlyEngine();
+    const flat = engine.flatPromptFor('Japanese', 'Vietnamese', ['こんにちは'], storyContext, [
+      { source: 'こんにちは', target: 'Xin chào' },
+    ]);
+
+    expect(flat).toContain('Story context:');
+    expect(flat).toContain('STORY_CONTEXT_JSON:');
+    expect(flat.indexOf('SOURCE:')).toBeLessThan(flat.indexOf('STORY_CONTEXT_JSON:'));
+    expect(flat.indexOf('STORY_CONTEXT_JSON:')).toBeLessThan(flat.indexOf('GLOSSARY_JSON:'));
+    expect(flat).toContain('"manual_note":"Hero is a knight."');
+  });
+
+  it('leaves the user turn byte-identical when no story context is supplied', () => {
+    const engine = new PromptOnlyEngine();
+    expect(engine.userTurnFor('Japanese', 'Vietnamese', ['こんにちは'])).toBe(
+      'Translate SOURCE from Japanese to Vietnamese.\n\nSOURCE:\n{"b0":"こんにちは"}'
+    );
+    expect(engine.promptFor('Japanese', 'Vietnamese')).not.toContain('Story context:');
   });
 });

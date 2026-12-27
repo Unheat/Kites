@@ -1,0 +1,466 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '../db';
+import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../shared/types';
+import {
+  STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+  buildStoryContextPrompt,
+} from '../shared/storyContext';
+import { estimateTokenCount } from '../shared/translation/tokenEstimation';
+import {
+  anyEngineSupportsStoryContext,
+  buildProjectPreviousPages,
+  resolveStoryContextForJob,
+  resolveStoryContextForStudioOcr,
+  resolveStoryContextTokenBudget,
+} from './storyContextResolver';
+
+const NOW = 1729800000000;
+
+/**
+ * Adds a project folder and returns its numeric id.
+ *
+ * @param folder - Project folder row to persist.
+ * @returns Inserted folder id.
+ */
+async function addFolder(folder: { title: string; timestamp: number; isFavorite: boolean; storyContext?: string }): Promise<number> {
+  return (await db.projectFolders.add(folder))!;
+}
+
+/**
+ * Adds a translation job and returns its numeric id.
+ *
+ * @param job - Translation job row to persist.
+ * @returns Inserted job id.
+ */
+async function addJob(job: Parameters<typeof db.translationJobs.add>[0]): Promise<number> {
+  return (await db.translationJobs.add(job))!;
+}
+
+/**
+ * Adds an image record and returns its numeric id.
+ *
+ * @param image - Image row to persist.
+ * @returns Inserted image id.
+ */
+async function addImage(image: { jobId: number; rawImageBlob: Blob }): Promise<number> {
+  return (await db.images.add(image))!;
+}
+
+
+const optedInApi: CustomApiConfig = {
+  id: 'api-1',
+  provider: 'openai',
+  modelName: 'gpt-4o',
+  apiKey: 'key',
+  storyContextEnabled: true,
+};
+
+const optedOutApi: CustomApiConfig = {
+  id: 'api-2',
+  provider: 'openai',
+  modelName: 'gpt-4o',
+  apiKey: 'key',
+};
+
+/**
+ * Builds popup state with the supplied engine waterfall and custom APIs.
+ *
+ * @param activeEngineId - Primary engine id.
+ * @param fallbackChain - Ordered fallback engine ids.
+ * @param customApis - Saved custom API configurations.
+ * @returns Popup state fixture.
+ */
+function popupState(
+  activeEngineId: string,
+  fallbackChain: string[] = [],
+  customApis: CustomApiConfig[] = [],
+): PopupState {
+  return { ...DEFAULT_POPUP_STATE, activeEngineId, fallbackChain, customApis };
+}
+
+/**
+ * Clears every Kites table so each test starts in isolation.
+ *
+ * @returns Resolves after all table records are removed.
+ */
+async function clearDatabase(): Promise<void> {
+  await db.transaction('rw', db.translationJobs, db.projectFolders, db.images, db.textBlocks, db.fonts, async () => {
+    await Promise.all(db.tables.map((table) => table.clear()));
+  });
+}
+
+/**
+ * Adds a completed project job with one image and text blocks.
+ *
+ * @param folderId - Owning project id.
+ * @param projectOrder - Page order inside the project.
+ * @param blocks - Text block rows to persist for the job's image.
+ * @param status - Job status; defaults to completed.
+ * @returns The created job id.
+ */
+async function addProjectJob(
+  folderId: number,
+  projectOrder: number,
+  blocks: Array<{ translatedText: string; isSkipped?: boolean; isArtwork?: boolean }>,
+  status: 'completed' | 'processing' | 'error' = 'completed',
+): Promise<number> {
+  const jobId = await addJob({
+    timestamp: NOW + projectOrder,
+    completedAt: NOW + projectOrder,
+    status,
+    folderId,
+    projectOrder,
+  });
+  const imageId = await addImage({
+    jobId,
+    rawImageBlob: new Blob(['raw']),
+  });
+  for (const block of blocks) {
+    await db.textBlocks.add({
+      imageId,
+      originalText: 'source',
+      translatedText: block.translatedText,
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+      isSkipped: block.isSkipped,
+      isArtwork: block.isArtwork,
+    });
+  }
+  return jobId;
+}
+
+beforeEach(async () => {
+  await clearDatabase();
+});
+
+afterEach(async () => {
+  await clearDatabase();
+});
+
+describe('story context engine gating and budget', () => {
+  it('detects whether any waterfall engine supports story context', () => {
+    expect(anyEngineSupportsStoryContext(undefined)).toBe(false);
+    expect(anyEngineSupportsStoryContext(popupState('gg-translate'))).toBe(false);
+    expect(anyEngineSupportsStoryContext(popupState('api-1', [], [optedOutApi]))).toBe(false);
+    expect(anyEngineSupportsStoryContext(popupState('api-1', [], [optedInApi]))).toBe(true);
+    // A story-context-capable fallback still counts even when the primary engine cannot use it.
+    expect(anyEngineSupportsStoryContext(popupState('gg-translate', ['api-1'], [optedInApi]))).toBe(true);
+  });
+
+  it('resolves the largest configured budget among supporting engines', () => {
+    expect(resolveStoryContextTokenBudget(undefined)).toBe(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
+    expect(resolveStoryContextTokenBudget(popupState('gg-translate'))).toBe(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
+    expect(resolveStoryContextTokenBudget(popupState('api-1', [], [{ ...optedInApi, storyContextTokenBudget: 4096 }])))
+      .toBe(4096);
+    expect(resolveStoryContextTokenBudget(popupState('api-1', ['api-3'], [
+      { ...optedInApi, storyContextTokenBudget: 4096 },
+      { ...optedInApi, id: 'api-3', storyContextTokenBudget: 12288 },
+    ]))).toBe(12288);
+    // Opted-out APIs never contribute their budget.
+    expect(resolveStoryContextTokenBudget(popupState('api-2', [], [{ ...optedOutApi, storyContextTokenBudget: 12288 }])))
+      .toBe(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
+  });
+});
+
+describe('buildProjectPreviousPages', () => {
+  it('orders completed pages by projectOrder and excludes the current job', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    await addProjectJob(folderId, 0, [{ translatedText: 'Page one line.' }]);
+    await addProjectJob(folderId, 1, [{ translatedText: 'Page two line.' }]);
+    const currentJobId = await addProjectJob(folderId, 2, [{ translatedText: 'Current page line.' }]);
+
+    const pages = await buildProjectPreviousPages(folderId, currentJobId);
+
+    expect(pages).toEqual([
+      { page: 1, lines: ['Page one line.'] },
+      { page: 2, lines: ['Page two line.'] },
+    ]);
+  });
+
+  it('keeps only pages before the current job when it sits mid-project', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    await addProjectJob(folderId, 0, [{ translatedText: 'Page one line.' }]);
+    const currentJobId = await addProjectJob(folderId, 1, [{ translatedText: 'Current page line.' }]);
+    await addProjectJob(folderId, 2, [{ translatedText: 'Later page line.' }]);
+
+    const pages = await buildProjectPreviousPages(folderId, currentJobId);
+
+    expect(pages).toEqual([{ page: 1, lines: ['Page one line.'] }]);
+  });
+
+  it('excludes skipped, artwork, blank, and non-completed pages', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    await addProjectJob(folderId, 0, [
+      { translatedText: 'Kept line.' },
+      { translatedText: 'Skipped line.', isSkipped: true },
+      { translatedText: 'Artwork line.', isArtwork: true },
+      { translatedText: '   ' },
+    ]);
+    await addProjectJob(folderId, 1, [{ translatedText: 'Failed page line.' }], 'error');
+    await addProjectJob(folderId, 2, [{ translatedText: 'Processing page line.' }], 'processing');
+    const currentJobId = await addProjectJob(folderId, 3, [{ translatedText: 'Current page line.' }]);
+
+    const pages = await buildProjectPreviousPages(folderId, currentJobId);
+
+    expect(pages).toEqual([{ page: 1, lines: ['Kept line.'] }]);
+  });
+
+  it('caps the window to the newest pages before the current job', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    for (let order = 0; order < 5; order += 1) {
+      await addProjectJob(folderId, order, [{ translatedText: `Page ${order + 1} line.` }]);
+    }
+    const currentJobId = await addProjectJob(folderId, 5, [{ translatedText: 'Current page line.' }]);
+
+    const pages = await buildProjectPreviousPages(folderId, currentJobId, { maxPages: 2 });
+
+    expect(pages.map((entry) => entry.page)).toEqual([4, 5]);
+    expect(pages.map((entry) => entry.lines[0])).toEqual(['Page 4 line.', 'Page 5 line.']);
+  });
+
+  it('falls back to completion order when the current job has no projectOrder', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    const firstId = await addJob({
+      timestamp: NOW + 1,
+      completedAt: NOW + 1,
+      status: 'completed',
+      folderId,
+    });
+    await addImage({ jobId: firstId, rawImageBlob: new Blob(['raw']) });
+    const firstImage = await db.images.where('jobId').equals(firstId).first();
+    await db.textBlocks.add({
+      imageId: firstImage!.id!,
+      originalText: 'source',
+      translatedText: 'First completed line.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const secondId = await addJob({
+      timestamp: NOW + 2,
+      completedAt: NOW + 2,
+      status: 'completed',
+      folderId,
+    });
+    await addImage({ jobId: secondId, rawImageBlob: new Blob(['raw']) });
+    const secondImage = await db.images.where('jobId').equals(secondId).first();
+    await db.textBlocks.add({
+      imageId: secondImage!.id!,
+      originalText: 'source',
+      translatedText: 'Second completed line.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const currentId = await addJob({
+      timestamp: NOW + 3,
+      completedAt: NOW + 3,
+      status: 'processing',
+      folderId,
+    });
+
+    const pages = await buildProjectPreviousPages(folderId, currentId);
+
+    expect(pages).toEqual([
+      { page: 1, lines: ['First completed line.'] },
+      { page: 2, lines: ['Second completed line.'] },
+    ]);
+  });
+
+  it('excludes jobs without projectOrder when the current job has a known order', async () => {
+    const folderId = await addFolder({ title: 'Chapter 1', timestamp: NOW, isFavorite: false });
+    const orderedJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Ordered page line.' }]);
+    const unorderedJobId = await addJob({
+      timestamp: NOW + 1,
+      completedAt: NOW + 1,
+      status: 'completed',
+      folderId,
+    });
+    await addImage({ jobId: unorderedJobId, rawImageBlob: new Blob(['raw']) });
+    const unorderedImage = await db.images.where('jobId').equals(unorderedJobId).first();
+    await db.textBlocks.add({
+      imageId: unorderedImage!.id!,
+      originalText: 'source',
+      translatedText: 'Unordered page line.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const currentJobId = await addProjectJob(folderId, 1, [{ translatedText: 'Current page line.' }]);
+
+    const pages = await buildProjectPreviousPages(folderId, currentJobId);
+
+    expect(pages).toEqual([{ page: 1, lines: ['Ordered page line.'] }]);
+    expect(orderedJobId).toBeDefined();
+  });
+});
+
+describe('resolveStoryContextForJob', () => {
+  it('returns the project note and previous-pages window for an opted-in Custom API', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: '  Hero is a knight.  ',
+    });
+    await addProjectJob(folderId, 0, [{ translatedText: 'Earlier dialogue.' }]);
+    const currentJobId = await addProjectJob(folderId, 1, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 1 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    });
+  });
+
+  it('returns undefined when no engine supports story context, the job is unassigned, or the project is empty', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    });
+    const currentJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Current dialogue.' }]);
+
+    expect(await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 0 },
+      popupState('gg-translate'),
+    )).toBeUndefined();
+    expect(await resolveStoryContextForJob(
+      { id: currentJobId, folderId: undefined, projectOrder: 0 },
+      popupState('api-1', [], [optedInApi]),
+    )).toBeUndefined();
+
+    const emptyFolderId = await addFolder({ title: 'Empty', timestamp: NOW, isFavorite: false });
+    const emptyJobId = await addProjectJob(emptyFolderId, 0, [{ translatedText: 'Current dialogue.' }]);
+    expect(await resolveStoryContextForJob(
+      { id: emptyJobId, folderId: emptyFolderId, projectOrder: 0 },
+      popupState('api-1', [], [optedInApi]),
+    )).toBeUndefined();
+  });
+
+  it('bounds the resolved payload by the configured story-context budget', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'word '.repeat(1200).trim(),
+    });
+    for (let order = 0; order < 12; order += 1) {
+      await addProjectJob(folderId, order, [
+        { translatedText: `Page ${order + 1} dialogue line one.` },
+        { translatedText: `Page ${order + 1} dialogue line two.` },
+      ]);
+    }
+    const currentJobId = await addProjectJob(folderId, 12, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 12 },
+      popupState('api-1', [], [{ ...optedInApi, storyContextTokenBudget: 512 }]),
+    );
+
+    expect(payload).toBeDefined();
+    expect(estimateTokenCount(payload!.manualNote!)).toBeLessThanOrEqual(Math.floor(512 / 4));
+    expect(estimateTokenCount(buildStoryContextPrompt(payload))).toBeLessThanOrEqual(512);
+  });
+});
+
+describe('resolveStoryContextForStudioOcr', () => {
+  it('resolves project context from projectId and excludes the current job', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    });
+    await addProjectJob(folderId, 0, [{ translatedText: 'Earlier dialogue.' }]);
+    const currentJobId = await addProjectJob(folderId, 1, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForStudioOcr(
+      { projectId: folderId, jobId: currentJobId },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    });
+  });
+
+  it('looks up the project from jobId when projectId is omitted', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    });
+    const currentJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForStudioOcr(
+      { jobId: currentJobId },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({ manualNote: 'Hero is a knight.' });
+  });
+
+  it('returns undefined without project identity or without a supporting engine', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    });
+
+    expect(await resolveStoryContextForStudioOcr({}, popupState('api-1', [], [optedInApi]))).toBeUndefined();
+    expect(await resolveStoryContextForStudioOcr(
+      { projectId: folderId },
+      popupState('gg-translate'),
+    )).toBeUndefined();
+  });
+
+  it('gates on the Studio-selected engine when the global active engine is unsupported', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    });
+    const currentJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Current dialogue.' }]);
+    const globalUnsupported = popupState('gg-translate', [], [{ ...optedInApi, storyContextTokenBudget: 512 }]);
+
+    const payload = await resolveStoryContextForStudioOcr(
+      { projectId: folderId, jobId: currentJobId, translationEngineId: 'api-1' },
+      globalUnsupported,
+    );
+
+    expect(payload).toEqual({ manualNote: 'Hero is a knight.' });
+    // An opted-out Studio engine still gets nothing even when another API opted in.
+    expect(await resolveStoryContextForStudioOcr(
+      { projectId: folderId, jobId: currentJobId, translationEngineId: 'api-2' },
+      popupState('gg-translate', [], [optedInApi, optedOutApi]),
+    )).toBeUndefined();
+  });
+});

@@ -115,4 +115,48 @@ describe('Studio OCR initial layout boundary', () => {
       strokeColor: '#ffffff',
     });
   });
+
+  it('forwards project and job identity so background can resolve Studio story context', async () => {
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((...args: any[]) => {
+      args[1]({
+        status: 'success',
+        inpaintedPatchBase64: 'data:image/png;base64,clean',
+        textObjects: [{ id: 'ocr', x: 0, y: 0, width: 100, height: 80, text: 'OCR', originalText: 'src' }],
+      });
+    });
+
+    await requestStudioOcr(
+      { toDataURL: () => 'source' } as HTMLCanvasElement,
+      { x: 0, y: 0, width: 100, height: 80 },
+      { projectId: 7, jobId: 42, translationEngineId: 'api-1' },
+    );
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'STUDIO_OCR',
+      payload: expect.objectContaining({
+        projectId: 7,
+        jobId: 42,
+        translationEngineId: 'api-1',
+      }),
+    }), expect.any(Function));
+  });
+
+  it('omits project and job identity when the caller does not provide them', async () => {
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((...args: any[]) => {
+      args[1]({
+        status: 'success',
+        inpaintedPatchBase64: 'data:image/png;base64,clean',
+        textObjects: [{ id: 'ocr', x: 0, y: 0, width: 100, height: 80, text: 'OCR', originalText: 'src' }],
+      });
+    });
+
+    await requestStudioOcr(
+      { toDataURL: () => 'source' } as HTMLCanvasElement,
+      { x: 0, y: 0, width: 100, height: 80 },
+    );
+
+    const payload = (chrome.runtime.sendMessage as any).mock.calls[0][0].payload;
+    expect(payload).not.toHaveProperty('projectId');
+    expect(payload).not.toHaveProperty('jobId');
+  });
 });

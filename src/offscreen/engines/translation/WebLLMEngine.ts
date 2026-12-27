@@ -202,6 +202,8 @@ export class WebLLMEngine extends BaseLlmTranslationEngine {
     this.batchSize = DEFAULT_WEBLLM_BATCH_SIZE;
     this.maxInputTokens = DEFAULT_WEBLLM_MAX_INPUT_TOKENS;
     this.maxContextWindow = 1024;
+    // Local WebGPU models keep a strict 1024-token window; story context is Custom API only.
+    this.supportsStoryContext = false;
     this.throwOnCountMismatch = false;
     // Recovery re-asks one line at a time on the local model. A batch made entirely of very short
     // lines (站住！/不许动/快点) is the case that copies itself back, and asking for one line per

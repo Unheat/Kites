@@ -27,6 +27,9 @@ import {
   type QueueAdmission,
 } from './queueAdmission';
 import { buildRefererRule } from './dnrRefererRule';
+import { resolveStoryContextForJob, resolveStoryContextForStudioOcr } from './storyContextResolver';
+import type { StoryContextPayload } from '../shared/storyContext';
+import { resolveTranslationEngineKind } from '../shared/translationEngines';
 
 registerReadingCommands();
 
@@ -192,12 +195,25 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
   const webLlmIds = new Set(modelsRegistryData
     .filter((model) => model.engine === 'webllm')
     .map((model) => model.id));
-  const customApiIds = new Set(uniqueCustomApis.map((api) => api.id));
-  const isSupportedEngine = (engineId: string): boolean =>
-    engineId === 'gg-translate' ||
-    (engineId === 'cloudflare-translate' ? Boolean(completedState.userAccount?.signedIn) : false) ||
-    webLlmIds.has(engineId) ||
-    customApiIds.has(engineId);
+  const registryById = new Map(modelsRegistryData.map((model) => [model.id, model]));
+  const isSupportedEngine = (engineId: string): boolean => {
+    const kind = resolveTranslationEngineKind(engineId, uniqueCustomApis, registryById.get(engineId));
+    if (!kind) return false;
+    switch (kind) {
+      case 'gg-translate':
+        return true;
+      case 'cloudflare-translate':
+        return Boolean(completedState.userAccount?.signedIn);
+      case 'webllm':
+        return webLlmIds.has(engineId);
+      case 'custom-api':
+        return true;
+      default: {
+        const unreachable: never = kind;
+        return unreachable;
+      }
+    }
+  };
 
   const activeEngineId = isSupportedEngine(completedState.activeEngineId)
     ? completedState.activeEngineId
@@ -707,7 +723,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // these route guards or forward the original unaddressed message. See devlog 015.
   if (message.target === 'background' && message.request === true && (message.type === 'PROCESS_JOB' || message.type === 'START_MODEL_DOWNLOAD' || message.type === 'DELETE_MODEL' || message.type === 'CHECK_MODEL_STATUS' || message.type === 'GET_MODEL_STATUSES' || message.type === 'CHECK_WEBGPU_SUPPORT' || message.type === 'PRELOAD_ACTIVE_ENGINE' || message.type === 'GET_ACTIVE_DOWNLOADS' || message.type === 'VALIDATE_CUSTOM_API' || message.type === 'STUDIO_INPAINT' || message.type === 'STUDIO_OCR' || message.type === 'STUDIO_COLORIZE')) {
     console.log(`[Background] Received ${message.type}. Forwarding to Offscreen...`);
-    sendMessageToOffscreen(message)
+    enrichStudioOcrMessage(message)
+      .then((forwarded) => sendMessageToOffscreen(forwarded))
       .then((res) => sendResponse(res))
       .catch((err) => {
         console.error(`[Background] Failed to send ${message.type} to offscreen:`, err);
@@ -716,6 +733,31 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true; // Keep message channel open for async response
   }
 });
+
+/**
+ * Enriches a Studio OCR request with project story context before forwarding to offscreen.
+ *
+ * The offscreen document has no popup-state access for story context and must receive an explicit
+ * payload; resolution failures degrade to forwarding the original message unchanged.
+ *
+ * @param message - Incoming Studio OCR message.
+ * @returns The original message, or a copy whose payload carries resolved story context.
+ */
+async function enrichStudioOcrMessage<T extends { type?: string; payload?: any }>(message: T): Promise<T> {
+  if (message.type !== 'STUDIO_OCR' || !message.payload) return message;
+  try {
+    const stateData = await chrome.storage.local
+      .get(STORAGE_KEYS.POPUP_STATE)
+      .catch(() => ({} as Record<string, unknown>));
+    const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
+    const storyContext = await resolveStoryContextForStudioOcr(message.payload, popupState);
+    if (!storyContext) return message;
+    return { ...message, payload: { ...message.payload, storyContext } };
+  } catch (error) {
+    console.warn('[Background] Failed to resolve Studio story context:', error);
+    return message;
+  }
+}
 
 /**
  * Fails any jobs left in-flight ('processing'/'downloading') from a previous
@@ -1532,11 +1574,27 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     const auditSetting = await chrome.storage.local
       .get(STORAGE_KEYS.DEBUG_PIPELINE_AUDIT)
       .catch(() => ({}) as Record<string, unknown>);
+    // Studio project jobs carry the project's story context; live chapter sessions are PR 2.
+    // Resolution is best-effort: a Dexie failure must never fail the job itself.
+    let storyContext: StoryContextPayload | undefined;
+    try {
+      const jobRow = await db.translationJobs.get(jobId);
+      if (jobRow?.folderId !== undefined) {
+        const stateData = await chrome.storage.local
+          .get(STORAGE_KEYS.POPUP_STATE)
+          .catch(() => ({} as Record<string, unknown>));
+        const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
+        storyContext = await resolveStoryContextForJob(jobRow, popupState);
+      }
+    } catch (error) {
+      console.warn('[Background] Failed to resolve story context for job:', error);
+    }
     const message: ProcessJobMessage = {
       type: 'PROCESS_JOB',
       payload: {
         jobId: jobId,
         debugPipelineAudit: auditSetting[STORAGE_KEYS.DEBUG_PIPELINE_AUDIT] === true,
+        ...(storyContext ? { storyContext } : {}),
       }
     };
     

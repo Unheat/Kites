@@ -15,6 +15,7 @@ import { pipelineOrchestrator } from './services/PipelineOrchestrator';
 import { translationManager } from './services/TranslationManager';
 import { bubbleManager } from './services/BubbleManager';
 import { STORAGE_KEYS } from '../shared/constants';
+import { normalizeStoryContextPayload, type StoryContextPayload } from '../shared/storyContext';
 
 import { ensureFontsRegistered } from '../shared/fontLibrary';
 import { setPipelineAuditFlag } from './services/pipelineAudit';
@@ -73,6 +74,8 @@ chrome.runtime.onMessage.addListener((message: ProcessJobMessage | any, _sender:
     console.log(`[Offscreen] Received project processing request for ID: ${jobId}`);
     // The audit gate reads this in the pipeline; storage is not reachable from here.
     setPipelineAuditFlag(message.payload.debugPipelineAudit === true);
+    // Parse story context once at the messaging boundary; core services receive a frozen snapshot.
+    const storyContext = normalizeStoryContextPayload(message.payload.storyContext);
 
     // The background abandons a job it has heard nothing about for a minute, and this pipeline can
     // legitimately run for minutes (OCR, inpainting, a first-run weight download). Until now the
@@ -85,7 +88,7 @@ chrome.runtime.onMessage.addListener((message: ProcessJobMessage | any, _sender:
     }, JOB_HEARTBEAT_INTERVAL_MS);
 
     // We run this asynchronously so we don't block the listener
-    runTranslationPipeline(jobId)
+    runTranslationPipeline(jobId, storyContext)
       .then((bakedBase64) => sendResponse({ status: 'success', bakedBase64 }))
       .catch((err) => sendResponse({ status: 'error', error: err.message }))
       .finally(() => clearInterval(heartbeat));
@@ -655,8 +658,12 @@ async function handleGetModelStatuses(modelIds: string[]): Promise<{
 
 /**
  * Executes the Translation Pipeline Orchestrator for a given job.
+ *
+ * @param jobId - Translation job identifier from the background queue.
+ * @param storyContext - Optional story context resolved by the background for this job.
+ * @returns Base64 data URL of the page with translated text burned in.
  */
-async function runTranslationPipeline(jobId: number): Promise<string> {
+async function runTranslationPipeline(jobId: number, storyContext?: StoryContextPayload): Promise<string> {
   /**
    * Sends an addressed model-initialization lifecycle event to background.
    *
@@ -682,7 +689,7 @@ async function runTranslationPipeline(jobId: number): Promise<string> {
     });
   };
 
-  return await pipelineOrchestrator.runPipeline(jobId, reportInitialization);
+  return await pipelineOrchestrator.runPipeline(jobId, reportInitialization, storyContext);
 }
 
 // Background owns startup downloads so they share queueing, deduplication, and error reporting.
@@ -814,7 +821,9 @@ async function handleStudioColorize(payload: StudioColorizePayload): Promise<{ c
  * @returns Page-space text objects and cleaned or unchanged patch; failures reach the RPC caller.
  */
 async function handleStudioOcr(payload: StudioOcrPayload): Promise<StudioOcrResponse> {
-  return runStudioOcr(payload, {
+  // Parse story context once at the messaging boundary; core services receive a frozen snapshot.
+  const storyContext = normalizeStoryContextPayload(payload.storyContext);
+  return runStudioOcr({ ...payload, ...(storyContext ? { storyContext } : {}) }, {
     getPopupState: () => new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({
         type: 'GET_POPUP_STATE', target: 'background', source: 'offscreen', request: true,

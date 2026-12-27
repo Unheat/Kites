@@ -326,4 +326,25 @@ describe('ApiManagerPanel editing', () => {
     expect(container.querySelector('select')).toBeNull();
     expect(container.textContent).toContain('deepseek-chat');
   });
+
+  it('shows the story context badge only for APIs that opted in', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={buildState([SAVED_API, { ...SAVED_API, id: 'api_story', modelName: 'story-model', storyContextEnabled: true }])}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+
+    const badges = Array.from(container.querySelectorAll('span')).filter(
+      (span) => span.textContent?.trim() === 'Story context',
+    );
+    expect(badges).toHaveLength(1);
+    expect(badges[0].getAttribute('title')).toBe('Story context is sent to this API');
+  });
 });

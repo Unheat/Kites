@@ -118,6 +118,14 @@ An engine that throws — initialization failure, network error, protocol failur
 and the loop advances. Only the exhaustion of the whole sequence raises
 `All engines in the waterfall chain failed`.
 
+**Story context gating.** `processTranslation()` accepts an explicit 6th argument
+`providedStoryContext` (normalized and frozen before awaits). It forwards
+`{ storyContextEnabled: true, storyContext }` only to engines where
+`engineSupportsStoryContext(engineId, popupState.customApis)` is true — Custom API with
+`storyContextEnabled === true`. WebLLM, Google Translate and the Cloudflare shared pool are stripped
+by the manager even when a fallback chain contains an opted-in Custom API. See
+[story-context.md](story-context.md).
+
 ## 3. WebLLM initialization (`WebLLMEngine.init`)
 
 `src/offscreen/engines/translation/WebLLMEngine.ts`. Guards run in a fixed order:
@@ -160,21 +168,32 @@ budget constants.
    a full 512-char glossary plus the system prompt can still exceed WebLLM's 550-token soft input
    target and shrink bubble headroom. WebLLM bypasses a custom prompt above
    `MAX_WEBLLM_CUSTOM_PROMPT_TOKENS` (80) rather than risk KV exhaustion.
-5. **Chunking.** `partitionIntoChunks` bounds each request by segment count and an estimated token
+5. **Story context (Custom API opt-in only).** `resolveStoryContext(options)` snapshots the payload
+   before any await; only `CustomApiEngine` with `storyContextEnabled === true` returns one. Base
+   overhead is computed without story context, then `storyHeadroom = max(0, maxInputTokens -
+   baseOverhead - 1024)` bounds `fitStoryContextToBudget(raw, { tokenBudget:
+   storyContextTokenBudget, maxTokens: storyHeadroom })`. The fitted payload adds
+   `STORY_CONTEXT_PROMPT_RULES` to the system prompt and `STORY_CONTEXT_JSON` to the user message
+   after `SOURCE` and before `GLOSSARY_JSON`. A drop-when-tight loop drops previous pages, then the
+   summary, then truncates the manual note, then drops all story context; glossary is never dropped.
+   The kept payload is reused by every chunk and recovery request. See
+   [story-context.md](story-context.md).
+6. **Chunking.** `partitionIntoChunks` bounds each request by segment count and an estimated token
    budget. WebLLM: 8 segments (`DEFAULT_WEBLLM_BATCH_SIZE`) and 550 input tokens
    (`DEFAULT_WEBLLM_MAX_INPUT_TOKENS`) against a 1024-token planner window. Remote engines keep the
    base 15-segment default (`DEFAULT_LLM_BATCH_SIZE`) — the small budgets exist because measured
    tokenizers run high, and a prompt that crosses the hard window throws
-   `ContextWindowSizeExceededError`, losing the whole batch.
-6. **Keyed JSON request.** Each chunk asks for slots `b0..bN` and passes a strict JSON schema to
+   `ContextWindowSizeExceededError`, losing the whole batch. `dynamicOverhead` includes the story
+   rules and block, so story context shrinks chunks instead of overflowing the window.
+7. **Keyed JSON request.** Each chunk asks for slots `b0..bN` and passes a strict JSON schema to
    `response_format: { type: 'json_object', schema }` — XGrammar-constrained generation on WebLLM.
-7. **Transport (`requestLlm`).** Sampling: temperature 0.7, `top_p` 0.8, `top_k` 20,
+8. **Transport (`requestLlm`).** Sampling: temperature 0.7, `top_p` 0.8, `top_k` 20,
    `presence_penalty` 1.5 (measured echo-suppression lever: 0 → 75 % of short-line slots came back
    unchanged, 1.5 → 41.7 %, 2.0 → 59.4 %). Streaming is requested so the `ProgressWatchdog` sees
    per-token progress: 15 s of token silence (`WEBLLM_IDLE_DEADLINE_MS`) or a 120 s ceiling
    (`WEBLLM_MAX_GENERATION_MS`) triggers `interruptGenerate()`. Abort signals map to the same
    interrupt.
-8. **Slot validation and recovery.** A slot that returns its source text unchanged counts as failed.
+9. **Slot validation and recovery.** A slot that returns its source text unchanged counts as failed.
    Failed slots get a recovery pass: one line per request (`WEBLLM_RECOVERY_SEGMENT_LIMIT` = 1) with
    a budget of 8 requests per `translate()` call (`WEBLLM_RECOVERY_REQUEST_BUDGET`) at temperature
    0.9 (`WEBLLM_RECOVERY_TEMPERATURE`). Measured on an eight-line short-line chunk, single-line
@@ -293,5 +312,15 @@ Every threshold in this page, with its definition site:
 | `MIN_PAGE_LATIN_SHARE_FOR_ORACLE` | 0.5 | `targetLanguageOracle.ts` | Oracle skips 0/186 lines on CJK fixtures; parse costs ~585 ms |
 | `MIN_LATIN_LETTERS_FOR_ORACLE` | 4 | `targetLanguageOracle.ts` | `Yes` 0.80 / `Ah` 0.68 false positives below it |
 | `TARGET_LANGUAGE_CONFIDENCE` | 0.6 | `targetLanguageOracle.ts` | 22/22 English skipped, 0 false across 5 fixture languages; 0.8 halves recall |
+| `STORY_CONTEXT_DEFAULT_TOKEN_BUDGET` | 8192 | `storyContext.ts` | Default per-API story budget; bounded by model input headroom |
+| `STORY_CONTEXT_MIN_TOKEN_BUDGET` / `MAX_TOKEN_BUDGET` | 512 / 65536 | `storyContext.ts` | Clamp for `CustomApiConfig.storyContextTokenBudget` |
+| `STORY_CONTEXT_MANUAL_NOTE_MAX_TOKENS` | 2048 | `storyContext.ts` | Manual note cap `min(2048, floor(budget/4))` |
+| `MAX_STORY_CONTEXT_CHARS` | 4000 | `storyContext.ts` | Stored note/summary character cap |
+| `PREVIOUS_PAGES_WINDOW_MAX` / `LINES_PER_PAGE` / `MAX_LINE_CHARS` | 30 / 8 / 200 | `storyContext.ts` | Previous-pages window bounds |
+| `STORY_CONTEXT_BUBBLE_RESERVE_TOKENS` / `MIN_BUBBLE_HEADROOM_TOKENS` | 1024 / 64 | `storyContext.ts` | Bubble headroom kept before story context is dropped |
+| `CUSTOM_API_DEFAULT_CONTEXT_WINDOW` | 8192 | `customApi.ts` | Default when `CustomApiConfig.contextWindow` is unset |
+| `CUSTOM_API_MIN_CONTEXT_WINDOW` / `MAX_CONTEXT_WINDOW` | 2048 / 131072 | `customApi.ts` | Clamp for explicit `contextWindow` |
+| `CUSTOM_API_OUTPUT_RESERVE_TOKENS` / `MIN_INPUT_TOKENS` / `MIN_COMPLETION_TOKENS` | 4096 / 512 / 512 | `CustomApiEngine.ts` | Explicit-window derivation; `maxInputTokens = max(512, window - reserve - 16)` |
+| `CHATML_FRAMING_TOKENS` | 16 | `BaseLlmTranslationEngine.ts` | ChatML framing subtracted from input/output budgets |
 
 Dependencies: `@mlc-ai/web-llm` 0.2.89, `eld` ^2.1.1 (`package.json`).

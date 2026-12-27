@@ -1,5 +1,6 @@
 import type { Engine } from '../components/EngineDropdown';
 import modelsRegistryData from '../../shared/models-registry.json';
+import { TRANSLATION_ENGINE_CAPABILITIES } from '../../shared/translationEngines';
 
 export class ModelRegistry {
   /**
@@ -23,25 +24,22 @@ export class ModelRegistry {
   /**
    * Returns the translation engines that the popup may present to the user.
    *
-   * @returns Google Translate followed by supported local WebLLM models.
+   * API engine ids and labels come from the shared capability catalog so a new engine kind cannot
+   * drift between the popup list and the background validator.
+   *
+   * @returns Hosted API engines followed by supported local WebLLM models.
    */
   public static async getAvailableEngines(): Promise<Engine[]> {
     const staticModels = await this.fetchModels();
+    const apiEngines: Engine[] = TRANSLATION_ENGINE_CAPABILITIES
+      .filter((capability) => capability.id === 'gg-translate' || capability.id === 'cloudflare-translate')
+      .map((capability) => ({
+        id: capability.id,
+        name: capability.label,
+        type: 'api',
+        isDownloaded: true,
+      }));
 
-    return [
-      {
-        id: 'gg-translate',
-        name: 'Google Translate',
-        type: 'api',
-        isDownloaded: true,
-      },
-      {
-        id: 'cloudflare-translate',
-        name: 'Cloud Shared Pool',
-        type: 'api',
-        isDownloaded: true,
-      },
-      ...staticModels,
-    ];
+    return [...apiEngines, ...staticModels];
   }
 }

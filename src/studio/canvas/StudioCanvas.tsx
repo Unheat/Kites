@@ -1262,6 +1262,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           translate: ocrSettings.translate,
           inpaint: ocrSettings.inpaint,
           backgroundPatchBase64: ocrSettings.inpaint ? crops.background.toDataURL('image/png') : undefined,
+          jobId,
         });
         if (jobIdRef.current !== jobId) {
           console.log('[StudioCanvas] Page switched during OCR; discarding stale result.');

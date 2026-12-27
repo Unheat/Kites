@@ -268,4 +268,35 @@ describe('translation job cleanup', () => {
     expect(await db.translationJobs.get(sixDayOld)).toBeDefined();
     expect(await db.translationJobs.get(eightDayOld)).toBeUndefined();
   });
+
+  it('round-trips project story context fields without a schema version bump', async () => {
+    expect(db.verno).toBe(6);
+    const folderId = await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextUpdatedAt: NOW + 5,
+    });
+
+    const folder = await db.projectFolders.get(folderId);
+
+    expect(folder?.storyContext).toBe('Hero is a knight.');
+    expect(folder?.storyContextUpdatedAt).toBe(NOW + 5);
+  });
+
+  it('round-trips chapter scope fields on translation jobs without a schema version bump', async () => {
+    expect(db.verno).toBe(6);
+    const jobId = await db.translationJobs.add({
+      timestamp: NOW,
+      status: 'queued',
+      chapterScopeKey: 'chapter:https%3A%2F%2Fexample.com%2Fmanga%2F1::ja::en',
+      chapterPageIndex: 3,
+    });
+
+    const job = await db.translationJobs.get(jobId);
+
+    expect(job?.chapterScopeKey).toBe('chapter:https%3A%2F%2Fexample.com%2Fmanga%2F1::ja::en');
+    expect(job?.chapterPageIndex).toBe(3);
+  });
 });

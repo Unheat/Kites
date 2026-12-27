@@ -366,4 +366,48 @@ describe('normalizePopupState', () => {
     expect(result.state.showReaderPill).toBe(true);
     expect(result.changed).toBe(true);
   });
+
+  it('preserves custom API story-context opt-in and clamps its context window and budget', () => {
+    const saved: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      customApis: [
+        {
+          id: 'api-1',
+          provider: 'openai',
+          modelName: 'gpt-4o',
+          apiKey: 'key',
+          storyContextEnabled: true,
+          contextWindow: 4096,
+          storyContextTokenBudget: 2048,
+        },
+        {
+          id: 'api-2',
+          provider: 'openai',
+          modelName: 'gpt-4o',
+          apiKey: 'key',
+          storyContextEnabled: false,
+          contextWindow: 999999,
+          storyContextTokenBudget: 10,
+        },
+      ],
+    };
+    const result = normalizePopupState(saved);
+
+    expect(result.state.customApis[0]).toMatchObject({
+      storyContextEnabled: true,
+      contextWindow: 4096,
+      storyContextTokenBudget: 2048,
+    });
+    // Explicit false is dropped so the default-off opt-in stays absent on disk.
+    expect(result.state.customApis[1].storyContextEnabled).toBeUndefined();
+    expect(result.state.customApis[1].contextWindow).toBe(131072);
+    expect(result.state.customApis[1].storyContextTokenBudget).toBe(512);
+  });
+
+  it('keeps story context out of the global popup state', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE });
+
+    expect(result.state).not.toHaveProperty('storyContext');
+    expect(result.state).not.toHaveProperty('storyContextEnabled');
+  });
 });

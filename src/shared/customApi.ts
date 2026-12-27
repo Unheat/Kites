@@ -1,4 +1,5 @@
 import type { CustomApiConfig } from './types';
+import { clampStoryContextTokenBudget } from './storyContext';
 
 const SUPPORTED_PROVIDERS = new Set<CustomApiConfig['provider']>(['openai', 'openai-compatible', 'gemini', 'claude']);
 
@@ -10,6 +11,24 @@ const SUPPORTED_PROVIDERS = new Set<CustomApiConfig['provider']>(['openai', 'ope
  */
 export function isCustomApiProvider(value: unknown): value is CustomApiConfig['provider'] {
   return typeof value === 'string' && SUPPORTED_PROVIDERS.has(value as CustomApiConfig['provider']);
+}
+
+/** Default Custom API context window in tokens when the user does not configure one. */
+export const CUSTOM_API_DEFAULT_CONTEXT_WINDOW = 8192;
+/** Minimum configurable Custom API context window in tokens. */
+export const CUSTOM_API_MIN_CONTEXT_WINDOW = 2048;
+/** Maximum configurable Custom API context window in tokens. */
+export const CUSTOM_API_MAX_CONTEXT_WINDOW = 131072;
+
+/**
+ * Clamps a configured Custom API context window into the supported range.
+ *
+ * @param value - Unknown configured context window.
+ * @returns Integer window clamped to 2048..131072, or undefined when the value is not a finite number.
+ */
+export function clampCustomApiContextWindow(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(CUSTOM_API_MAX_CONTEXT_WINDOW, Math.max(CUSTOM_API_MIN_CONTEXT_WINDOW, Math.round(value)));
 }
 
 export {
@@ -174,6 +193,19 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
   const outputMode = supportsStructuredOutputSelection(provider) && isStructuredOutputModeId(config.outputMode)
     ? config.outputMode
     : undefined;
+  // Story context is opt-in: only an explicit true survives; false and absent stay omitted so
+  // configurations saved before the field existed keep their exact shape.
+  const storyContextEnabled = config.storyContextEnabled === true;
+  const contextWindow = clampCustomApiContextWindow(config.contextWindow);
+  const storyContextTokenBudget = typeof config.storyContextTokenBudget === 'number'
+    && Number.isFinite(config.storyContextTokenBudget)
+    ? clampStoryContextTokenBudget(config.storyContextTokenBudget)
+    : undefined;
+  const storyContextFields = {
+    ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(storyContextTokenBudget !== undefined ? { storyContextTokenBudget } : {}),
+  };
 
   if (provider === 'openai-compatible') {
     if (typeof config.baseUrl !== 'string') return undefined;
@@ -187,6 +219,7 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
       baseUrl: normalized,
       ...(customPrompt ? { customPrompt } : {}),
       ...(outputMode ? { outputMode } : {}),
+      ...storyContextFields,
     };
   }
   return {
@@ -196,5 +229,6 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
     apiKey: config.apiKey.trim(),
     ...(customPrompt ? { customPrompt } : {}),
     ...(outputMode ? { outputMode } : {}),
+    ...storyContextFields,
   };
 }

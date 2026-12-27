@@ -628,7 +628,7 @@ export const Studio: React.FC<StudioProps> = ({
       const result = await requestStudioOcr(
         patchCanvas,
         { x: 0, y: 0, width: imageWidth, height: imageHeight },
-        { ...operationOverrides, translate: true, inpaint: true }
+        { ...operationOverrides, translate: true, inpaint: true, projectId, jobId }
       );
 
       // Staleness guard: never apply another page's retranslation to this page's

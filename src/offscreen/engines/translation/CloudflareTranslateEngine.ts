@@ -24,6 +24,7 @@ import {
 } from '../../../shared/translation/poolContract';
 import { buildSchema } from '../../../shared/translation/keyedJson';
 import type { GlossaryEntry } from '../../../shared/glossary';
+import type { StoryContextPayload } from '../../../shared/storyContext';
 import {
   CloudflarePayloadLimitError,
   splitCloudflareBatch,
@@ -64,6 +65,8 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
     super();
     this.endpoint = endpoint;
     this.batchSize = DEFAULT_CLOUDFLARE_BATCH_SIZE;
+    // Shared community pool with a 2048-char message budget; story context is never sent here.
+    this.supportsStoryContext = false;
     this.throwOnCountMismatch = false; // Graceful fallback to original text if upstream LLM drops tags
     this.strictKeyedParsing = true;
   }
@@ -80,6 +83,7 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
       targetLang?: string;
       glossary?: readonly GlossaryEntry[];
       customPrompt?: string;
+      storyContext?: StoryContextPayload;
     }
   ): LlmTranslationSegment[][] {
     return splitCloudflareBatch(

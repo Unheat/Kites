@@ -11,8 +11,10 @@ import {
   reorderProjectPages,
   getProjectStats,
   getStorageQuota,
+  updateProjectStoryContext,
 } from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
+import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
 
 const NOW = 1729800000000;
 
@@ -239,5 +241,36 @@ describe('projectStore database operations', () => {
     expect(quota).toBeDefined();
     expect(typeof quota.usedMB).toBe('number');
     expect(typeof quota.quotaMB).toBe('number');
+  });
+
+  it('updates the project story context with normalized text, timestamps, and a library notification', async () => {
+    const projectId = await createProject('Chapter 1');
+    const revisionBefore = getProjectLibraryRevision();
+
+    await updateProjectStoryContext(projectId, '  Hero is a knight.\r\nVillain is a duke.  ');
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.storyContext).toBe('Hero is a knight.\nVillain is a duke.');
+    expect(project?.storyContextUpdatedAt).toBe(NOW);
+    expect(project?.updatedAt).toBe(NOW);
+    expect(getProjectLibraryRevision()).toBeGreaterThan(revisionBefore);
+  });
+
+  it('caps the stored story context at MAX_STORY_CONTEXT_CHARS', async () => {
+    const projectId = await createProject('Chapter 1');
+
+    await updateProjectStoryContext(projectId, 'a'.repeat(MAX_STORY_CONTEXT_CHARS + 500));
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.storyContext).toHaveLength(MAX_STORY_CONTEXT_CHARS);
+  });
+
+  it('removes the story context with the deleted project row', async () => {
+    const projectId = await createProject('Chapter 1');
+    await updateProjectStoryContext(projectId, 'Hero is a knight.');
+
+    await deleteProject(projectId, false);
+
+    expect(await db.projectFolders.get(projectId)).toBeUndefined();
   });
 });

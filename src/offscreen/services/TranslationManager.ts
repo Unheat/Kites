@@ -1,5 +1,7 @@
 import type { ITranslationEngine, TranslationOptions } from '../engines/translation/BaseEngine';
 import { getEnabledGlossary } from '../../shared/glossary';
+import { normalizeStoryContextPayload, type StoryContextPayload } from '../../shared/storyContext';
+import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../shared/translationEngines';
 import { normalizeSourceCasingForMt, normalizeTargetCasing } from '../../shared/utils/casingNormalization';
 import { hasNativeScriptForLang, isSourceScriptEcho, isUntranslatedEcho } from '../../shared/utils/textCleaning';
 import { isDeterministicPassthrough } from '../../shared/translation/tokenEstimation';
@@ -111,6 +113,8 @@ export class TranslationManager {
    * @param onInitialization - Optional WebLLM cold-initialization lifecycle callback.
    * @param providedPopupState - Optional state already read by pipeline/Studio to avoid duplicate IPC;
    * terminology is detached and frozen before engine initialization or fallback awaits.
+   * @param providedStoryContext - Optional story context resolved by the background for this job;
+   * detached and frozen before awaits and forwarded only to engines that support it.
    * @returns Translated strings from the first successful engine.
    */
   async processTranslation(
@@ -119,6 +123,7 @@ export class TranslationManager {
     targetLang: string = 'English',
     onInitialization?: InitializationLifecycleCallback,
     providedPopupState?: PopupState,
+    providedStoryContext?: StoryContextPayload,
   ): Promise<string[]> {
     console.log('[TranslationManager] Starting translation process...');
 
@@ -132,8 +137,10 @@ export class TranslationManager {
       throw new Error('No popup state found. Cannot determine which translation engine to use.');
     }
 
-    // Freeze request terminology before engine initialization or fallback awaits. No engine cache state.
+    // Freeze request terminology and story context before engine initialization or fallback awaits.
+    // No engine cache state.
     const glossaryEntries = getEnabledGlossary(popupState);
+    const storyContext = normalizeStoryContextPayload(providedStoryContext);
     const globalPrompt = popupState.customPrompt?.trim();
     const baseOptions: TranslationOptions | undefined = (glossaryEntries.length > 0 || globalPrompt)
       ? Object.freeze({
@@ -163,12 +170,20 @@ export class TranslationManager {
         lease = await this.acquireEngine(engineId, undefined, customApi, onInitialization);
         const loadMs = import.meta.env.DEV ? performance.now() - loadStart : 0;
 
+        // Story context is opt-in per Custom API and never leaks to WebLLM, Google Translate, or
+        // the Cloudflare shared pool: each engine in the waterfall gets its own gated options.
+        const storyOptions = engineSupportsStoryContext(engineId, popupState.customApis) && storyContext
+          ? { storyContextEnabled: true as const, storyContext }
+          : undefined;
         const options = (customApi?.customPrompt?.trim() && customApi.customPrompt.trim() !== globalPrompt)
           ? Object.freeze({
               ...(glossaryEntries.length > 0 ? { glossaryEnabled: true, glossaryEntries } : {}),
               customPrompt: customApi.customPrompt.trim(),
+              ...(storyOptions ?? {}),
             })
-          : baseOptions;
+          : storyOptions
+            ? Object.freeze({ ...(baseOptions ?? {}), ...storyOptions })
+            : baseOptions;
 
         const inferStart = import.meta.env.DEV ? performance.now() : 0;
         const rawResults = await lease.engine.translate(normalizedTexts, sourceLang, targetLang, options);
@@ -326,18 +341,25 @@ export class TranslationManager {
   ): Promise<void> {
     console.log(`[TranslationManager] Factory creating engine for ID: ${engineId}`);
     const registryEntry = modelsRegistryData.find((model) => model.id === engineId);
+    const engineKind = resolveTranslationEngineKind(engineId, customApi ? [customApi] : [], registryEntry);
 
     let engine: ITranslationEngine;
-    if (customApi) {
-      engine = new CustomApiEngine(customApi);
-    } else if (engineId === 'gg-translate') {
-      engine = new GoogleTranslateEngine();
-    } else if (engineId === 'cloudflare-translate') {
-      engine = new CloudflareTranslateEngine();
-    } else if (registryEntry?.engine === 'webllm' || engineId.endsWith('-MLC')) {
-      engine = new WebLLMEngine(engineId);
-    } else {
-      throw new Error(`Unsupported translation engine: ${engineId}`);
+    switch (engineKind) {
+      case 'custom-api':
+        if (!customApi) throw new Error(`Unsupported translation engine: ${engineId}`);
+        engine = new CustomApiEngine(customApi);
+        break;
+      case 'gg-translate':
+        engine = new GoogleTranslateEngine();
+        break;
+      case 'cloudflare-translate':
+        engine = new CloudflareTranslateEngine();
+        break;
+      case 'webllm':
+        engine = new WebLLMEngine(engineId);
+        break;
+      default:
+        throw new Error(`Unsupported translation engine: ${engineId}`);
     }
 
     const loadStart = performance.now();

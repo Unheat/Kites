@@ -63,7 +63,10 @@ function sameDraftValues(value: unknown, draft: CustomApiFormDraftInput): boolea
     candidate.baseUrl === draft.baseUrl &&
     candidate.customPrompt === draft.customPrompt &&
     candidate.showAdvanced === draft.showAdvanced &&
-    candidate.outputModeOverride === draft.outputModeOverride
+    candidate.outputModeOverride === draft.outputModeOverride &&
+    candidate.storyContextEnabled === draft.storyContextEnabled &&
+    candidate.contextWindow === draft.contextWindow &&
+    candidate.storyContextTokenBudget === draft.storyContextTokenBudget
   );
 }
 
@@ -100,7 +103,18 @@ export function useCustomApiDraft(
   const onRestoreRef = useRef(onRestore);
   const lastEditAtRef = useRef(0);
   const lastSavedAtRef = useRef(0);
-  const { provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride } = draft;
+  const {
+    provider,
+    modelName,
+    apiKey,
+    baseUrl,
+    customPrompt,
+    showAdvanced,
+    outputModeOverride,
+    storyContextEnabled,
+    contextWindow,
+    storyContextTokenBudget,
+  } = draft;
 
   // Layout effect keeps the snapshot current before any pagehide that follows an input event.
   useLayoutEffect(() => {
@@ -161,6 +175,9 @@ export function useCustomApiDraft(
         customPrompt: stored.customPrompt,
         showAdvanced: stored.showAdvanced,
         outputModeOverride: stored.outputModeOverride,
+        storyContextEnabled: stored.storyContextEnabled,
+        contextWindow: stored.contextWindow,
+        storyContextTokenBudget: stored.storyContextTokenBudget,
       };
       onRestoreRef.current(stored);
       setRestored(true);
@@ -184,7 +201,19 @@ export function useCustomApiDraft(
     return () => {
       cancelTimer(saveTimerRef);
     };
-  }, [provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride, target]);
+  }, [
+    provider,
+    modelName,
+    apiKey,
+    baseUrl,
+    customPrompt,
+    showAdvanced,
+    outputModeOverride,
+    storyContextEnabled,
+    contextWindow,
+    storyContextTokenBudget,
+    target,
+  ]);
 
   // Flush the pending draft when the popup unloads or the form unmounts mid-edit.
   useEffect(() => {

@@ -40,6 +40,9 @@ export interface CustomApiFormDraft {
   customPrompt: string;
   showAdvanced: boolean;
   outputModeOverride: StructuredOutputModeId | null;
+  storyContextEnabled: boolean;
+  contextWindow: string;
+  storyContextTokenBudget: string;
   updatedAt: number;
 }
 
@@ -76,7 +79,10 @@ export function isCustomApiDraftBlank(draft: CustomApiFormDraftInput): boolean {
     !draft.baseUrl.trim() &&
     !draft.customPrompt.trim() &&
     !draft.showAdvanced &&
-    draft.outputModeOverride === null
+    draft.outputModeOverride === null &&
+    !draft.storyContextEnabled &&
+    !draft.contextWindow.trim() &&
+    !draft.storyContextTokenBudget.trim()
   );
 }
 
@@ -106,6 +112,10 @@ export function normalizeCustomApiDraft(value: unknown): CustomApiFormDraft | un
         : '',
     showAdvanced: draft.showAdvanced === true,
     outputModeOverride,
+    storyContextEnabled: draft.storyContextEnabled === true,
+    contextWindow: typeof draft.contextWindow === 'string' ? draft.contextWindow : '',
+    storyContextTokenBudget:
+      typeof draft.storyContextTokenBudget === 'string' ? draft.storyContextTokenBudget : '',
     updatedAt:
       typeof draft.updatedAt === 'number' && Number.isFinite(draft.updatedAt) ? draft.updatedAt : 0,
   };

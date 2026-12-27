@@ -243,9 +243,18 @@ export async function runStudioOcr(
       ? { ...popupState, activeEngineId: payload.translationEngineId }
       : popupState;
     // TranslationManager owns fallback chains. Exhausted chains must reach Studio as errors.
-    const translated = await dependencies.translationManager.processTranslation(
-      translatablePositions.map(position => originalTexts[position]), popupState.sourceLang || 'auto', popupState.targetLang || 'en', undefined, effectiveState,
-    );
+    // Story context travels explicitly from the background-resolved payload; offscreen never reads
+    // it from popup state (entry-point parity with the page pipeline).
+    const translationArgs = [
+      translatablePositions.map(position => originalTexts[position]),
+      popupState.sourceLang || 'auto',
+      popupState.targetLang || 'en',
+      undefined,
+      effectiveState,
+    ] as const;
+    const translated = payload.storyContext
+      ? await dependencies.translationManager.processTranslation(...translationArgs, payload.storyContext)
+      : await dependencies.translationManager.processTranslation(...translationArgs);
     if (!Array.isArray(translated) || translated.length !== translatablePositions.length || translated.some(text => typeof text !== 'string' || !text.trim())) {
       throw new Error('Studio OCR translation returned incomplete text regions.');
     }

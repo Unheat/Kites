@@ -262,3 +262,15 @@ This document preserves the complete technical background, rationale, and implem
   The Worker must accept both project clients. `getAcceptedClientIds(env)` builds the list from `GOOGLE_CLIENT_ID` (Web Application, primary) plus `GOOGLE_EXTENSION_CLIENT_ID` (Chrome Extension, refresh), and `normalizeAndMatchAudience()` / `verifyGoogleIdToken()` accept `string | readonly string[]` while still failing closed on malformed claims or an unlisted audience. Keep both bindings in sync with `GOOGLE_WEB_CLIENT_ID` and `manifest.json`; rotating either client without updating its Worker binding silently reintroduces a `401 invalid_token` after the first hour of a session.
 * **Never diagnose an auth 401 from the client message alone:**
   The client response is deliberately generic (`Authentication failed: Invalid or expired token`), and the same shape covers expiry, revocation, and audience mismatch. `auth-guard.ts` logs `{"event":"auth_rejected", "requestId", "reason"}` server-side (error string only, never the token); use `npx wrangler tail --cwd worker` and read the `reason` field before changing client code.
+
+## 18. Story Context Storage Boundaries: `chrome.storage.session` and the Offscreen Document
+
+**Affected Files:** [`src/shared/constants.ts`](../../src/shared/constants.ts), [`src/background/index.ts`](../../src/background/index.ts), [`src/background/storyContextResolver.ts`](../../src/background/storyContextResolver.ts), [`src/offscreen/index.ts`](../../src/offscreen/index.ts), [`src/offscreen/services/StudioOcr.ts`](../../src/offscreen/services/StudioOcr.ts)
+**Related Devlog:** [`134_phase134_story_context_core.md`](../dev-history/devlog/134_phase134_story_context_core.md)
+
+* **`chrome.storage.session` is not available to every extension context:**
+  Content scripts and the offscreen document cannot read session storage reliably (the offscreen document has no `chrome.storage` at all in this build). The background service worker therefore owns every `SESSION_STORAGE_KEYS.STORY_CONTEXT_SESSION` read and write; content scripts and popup route through messages, and PR 2's live chapter session handlers live in the background.
+* **Offscreen never reads story context from popup state:**
+  `TranslationManager.processTranslation()` takes story context as an explicit 6th argument, and `PipelineOrchestrator.runPipeline()` / `StudioOcr` forward the payload resolved by the background. Offscreen parses `payload.storyContext` once at the message boundary (`src/offscreen/index.ts`) and never substitutes global popup state for a setting the caller already passed. This keeps the page pipeline and Studio retranslate on the same explicit contract and prevents a stale popup snapshot from leaking context to an engine that did not opt in.
+* **Resolution failures degrade, never fail the job:**
+  `processImageTranslation` and `enrichStudioOcrMessage` wrap story-context resolution in `try/catch` and log a warning; a Dexie or storage failure forwards the job/OCR message without story context instead of failing the translation.

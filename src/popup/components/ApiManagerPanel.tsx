@@ -79,6 +79,14 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                 <span className="font-mono text-[var(--color-ink)] truncate max-w-[200px]" title={api.modelName}>
                   {api.modelName}
                 </span>
+                {api.storyContextEnabled === true && (
+                  <span
+                    className="mt-0.5 inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-[var(--color-dust)] text-[var(--color-ink)]"
+                    title="Story context is sent to this API"
+                  >
+                    Story context
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1">
                 <button 
