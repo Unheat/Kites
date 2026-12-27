@@ -13,6 +13,12 @@ import {
 } from './chapterZip';
 import ChapterReaderModal, { type ChapterReaderPage } from './ChapterReaderModal';
 import ChapterReaderFloatingPill from './ChapterReaderFloatingPill';
+import {
+  DEFAULT_ON_PAGE_VISIBILITY_SETTINGS,
+  resolveOnPageVisibilitySettings,
+  type OnPageVisibilitySettings,
+} from './onPageVisibility';
+import { isTranslateButtonInteractive, translateButtonOpacityFraction } from '../shared/onPageVisibility';
 import { scanChapterPages, fastScrollPreload } from './scanner';
 import { handleReadingKeydown, handleReadingKeyup, handleReadingCommand, type ReadingShortcutActions } from './readingShortcuts';
 import {
@@ -332,6 +338,7 @@ function getOverlayId(element: HTMLElement): string {
  * @param props.srcUrl - Image URL to translate.
  * @param props.anchorElement - The anchor element whose viewport rect drives the scroll clamp.
  * @param props.isTranslating - Whether this image has a pending translation job.
+ * @param props.opacity - Opacity percentage (0–100) applied to the control.
  * @param props.onTranslate - Queues translation for this image.
  * @returns Floating translate button.
  */
@@ -340,12 +347,14 @@ function TranslateButton({
   srcUrl,
   anchorElement,
   isTranslating,
+  opacity,
   onTranslate,
 }: {
   target: OverlayImage;
   srcUrl: string;
   anchorElement: HTMLElement;
   isTranslating: boolean;
+  opacity: number;
   onTranslate: (srcUrl: string) => void;
 }) {
   const buttonRef = useRef<HTMLDivElement>(null);
@@ -365,6 +374,8 @@ function TranslateButton({
   // toggle its local state while the image stayed translated.
   const registryUrl = image.sourceElement.getAttribute('data-kites-orig-src') || srcUrl;
   const activeTranslating = isTranslating || localTranslating;
+  const buttonOpacity = translateButtonOpacityFraction(opacity);
+  const buttonInteractive = isTranslateButtonInteractive(opacity);
 
   const isElementTranslated = useCallback(() => {
     // 1. Direct registry check (primary ground truth for current session)
@@ -683,6 +694,7 @@ function TranslateButton({
       className="kites-translate-control"
       data-kites-translate-control="true"
       data-kites-src-url={registryUrl}
+      aria-hidden={buttonInteractive ? undefined : true}
       style={{
         position: 'fixed',
         zIndex: 999999,
@@ -691,7 +703,9 @@ function TranslateButton({
         gap: '8px',
         left: 0,
         top: 0,
-        pointerEvents: 'auto',
+        opacity: buttonOpacity,
+        pointerEvents: buttonInteractive ? 'auto' : 'none',
+        transition: 'opacity 0.15s ease',
       }}
     >
       <button
@@ -711,7 +725,8 @@ function TranslateButton({
           setLocalTranslating(true);
           onTranslate(registryUrl);
         }}
-        disabled={activeTranslating}
+        disabled={activeTranslating || !buttonInteractive}
+        tabIndex={buttonInteractive ? undefined : -1}
         className={`kites-translate-btn ${activeTranslating ? 'kites-anim-spin' : ''}`}
         style={{
           width: '32px',
@@ -728,7 +743,7 @@ function TranslateButton({
           color: '#ffffff',
           boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
           flexShrink: 0,
-          pointerEvents: 'auto',
+          pointerEvents: buttonInteractive ? 'auto' : 'none',
           transition: 'all 0.15s ease',
         }}
         onMouseEnter={handleMouseEnter}
@@ -796,12 +811,15 @@ function TranslateButton({
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
+            pointerEvents: buttonInteractive ? 'auto' : 'none',
           }}
         >
           <button
             type="button"
             data-kites-toggle-btn="true"
             onClick={handleToggleOriginal}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
@@ -829,6 +847,8 @@ function TranslateButton({
             type="button"
             data-kites-download-btn="true"
             onClick={handleDownload}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
@@ -856,6 +876,8 @@ function TranslateButton({
             type="button"
             data-kites-edit-btn="true"
             onClick={handleEditInStudio}
+            disabled={!buttonInteractive}
+            tabIndex={buttonInteractive ? undefined : -1}
             className="kites-action-btn"
             style={{
               width: '28px',
@@ -1188,6 +1210,9 @@ function GlobalOverlay() {
   const [activeImg, setActiveImg] = useState<OverlayImage | null>(null);
   const [consistentImages, setConsistentImages] = useState<OverlayImage[]>([]);
   const [mode, setMode] = useState<'hover' | 'persistent'>('hover');
+  const [onPageVisibility, setOnPageVisibility] = useState<OnPageVisibilitySettings>(
+    DEFAULT_ON_PAGE_VISIBILITY_SETTINGS
+  );
   const [autoTranslate, setAutoTranslate] = useState(false);
   // Tracks every URL with a pending translation job. A Set (not a single slot) keeps
   // concurrent jobs from clobbering each other's UI state: with a single value, finishing
@@ -1730,6 +1755,7 @@ function GlobalOverlay() {
       const disabled = isDomainDisabled(currentHost, state.disabledDomains);
       setIsEnabled((state.isExtensionEnabled ?? true) && !disabled);
       setMode(state.manualMode || 'hover');
+      setOnPageVisibility(resolveOnPageVisibilitySettings(state));
       setAutoTranslate(state.isAuto || false);
     };
 
@@ -2334,13 +2360,14 @@ function GlobalOverlay() {
         />
       ))}
 
-      {overlayImages.map((image) => (
+      {onPageVisibility.showTranslateButton && overlayImages.map((image) => (
         <TranslateButton
           key={image.overlayId}
           target={image}
           srcUrl={image.srcUrl}
           anchorElement={image.surfaceElement}
           isTranslating={translatingUrls.has(image.srcUrl)}
+          opacity={onPageVisibility.translateButtonOpacity}
           onTranslate={(srcUrl) => requestTranslation(srcUrl, image)}
         />
       ))}
@@ -2373,7 +2400,7 @@ function GlobalOverlay() {
       />
 
       {/* Floating Reader Launch Pill */}
-      {!isReaderOpen && !isPillDismissed && (
+      {onPageVisibility.showReaderPill && !isReaderOpen && !isPillDismissed && (
         <ChapterReaderFloatingPill
           pageCount={chapterPages.length}
           onOpen={() => {

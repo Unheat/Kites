@@ -27,6 +27,7 @@ import {
   SETTINGS_ROW_BUTTON_CLASS,
 } from './SettingsSection';
 import HelpTooltip from './HelpTooltip';
+import { TranslateButtonControls, ReaderPillControls } from './OnPageVisibilityControls';
 
 interface SettingsViewProps {
   state: PopupState;
@@ -211,7 +212,10 @@ export default function SettingsView({ state, updateState }: SettingsViewProps) 
                   : 'translate button is pinned to every detectable image'}
               </p>
             </div>
+            <TranslateButtonControls state={state} updateState={updateState} />
           </SettingsSection>
+
+          <ReaderPillControls state={state} updateState={updateState} />
 
           <SettingsSection title="History">
             <SettingsRow

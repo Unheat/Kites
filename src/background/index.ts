@@ -15,6 +15,7 @@ import { normalizeRenderFontPresetId } from '../shared/renderFontPresets';
 import { normalizeGlossaryEntries } from '../shared/glossary';
 import { DEFAULT_SFX_POLICY, isSfxPolicyId, type SfxPolicyId } from '../shared/sfx/sfxPolicy';
 import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '../shared/siteRules';
+import { clampTranslateButtonOpacity } from '../shared/onPageVisibility';
 import { oAuthManager } from './auth/OAuthManager';
 import { registerReadingCommands } from './readingCommands';
 import {
@@ -231,6 +232,9 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     completedState.historyRetention === 'never'
       ? completedState.historyRetention
       : DEFAULT_POPUP_STATE.historyRetention;
+  const showTranslateButton = completedState.showTranslateButton !== false;
+  const translateButtonOpacity = clampTranslateButtonOpacity(completedState.translateButtonOpacity);
+  const showReaderPill = completedState.showReaderPill !== false;
   const state: PopupState = {
     ...completedState,
     webgpuSupported: completedState.webgpuSupported === true ? true : null,
@@ -256,6 +260,9 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     bubbleMode,
     sfxPolicy,
     historyRetention,
+    showTranslateButton,
+    translateButtonOpacity,
+    showReaderPill,
     customPrompt: typeof completedState.customPrompt === 'string'
       ? completedState.customPrompt.slice(0, 250)
       : '',
