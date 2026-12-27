@@ -5,6 +5,7 @@ import '../index.css';
 import EngineDropdown from './components/EngineDropdown';
 import SettingsView from './components/SettingsView';
 import BatchScanPanel from './components/BatchScanPanel';
+import { PopupStateContext } from './services/PopupStateContext';
 
 import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon } from 'lucide-react';
 
@@ -297,7 +298,9 @@ function PopupApp() {
           ) : activeTab === 'batch' ? (
             <BatchScanPanel />
           ) : (
-            <SettingsView state={state} updateState={updateState} />
+            <PopupStateContext.Provider value={state}>
+              <SettingsView state={state} updateState={updateState} />
+            </PopupStateContext.Provider>
           )}
         </div>
       </div>

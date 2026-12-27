@@ -1,19 +1,41 @@
 import React, { useState } from 'react';
 import type { UserAccountInfo } from '../../shared/types';
 import { LogOut, Sparkles, CheckCircle2 } from 'lucide-react';
+import HelpTooltip from './HelpTooltip';
+import { usePopupState } from '../services/PopupStateContext';
+import {
+  CLOUD_PASS_DAILY_QUOTA,
+  CLOUD_SHARED_POOL_ENGINE_ID,
+  formatCloudQuota,
+} from '../services/cloudPass';
 
 interface AccountCardProps {
   userAccount?: UserAccountInfo;
   onAccountChange: (account?: UserAccountInfo) => void;
+  /** Selected translation engine id; falls back to the popup state context when omitted. */
+  activeEngineId?: string;
 }
 
-export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccountChange }) => {
+const CLOUD_POOL_TITLE = 'Cloud Shared Pool';
+const CLOUD_PASS_BADGE = 'Kites Cloud Pass';
+const CLOUD_QUOTA_SCOPE_HINT = 'Quota applies only to Cloud Shared Pool translations.';
+const CLOUD_QUOTA_SCOPE_TOOLTIP =
+  'Google Translate, WebGPU models, and custom APIs do not use your Cloud Pass quota.';
+
+export const AccountCard: React.FC<AccountCardProps> = ({
+  userAccount,
+  onAccountChange,
+  activeEngineId: activeEngineIdProp,
+}) => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const userAccountRef = React.useRef(userAccount);
   userAccountRef.current = userAccount;
   const onAccountChangeRef = React.useRef(onAccountChange);
   onAccountChangeRef.current = onAccountChange;
+  const popupState = usePopupState();
+  const activeEngineId = activeEngineIdProp ?? popupState?.activeEngineId;
+  const isCloudPoolSelected = activeEngineId === CLOUD_SHARED_POOL_ENGINE_ID;
 
   // Automatically refresh live quota from worker on mount when signed in
   React.useEffect(() => {
@@ -59,21 +81,43 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
     });
   };
 
+  const quotaRemaining = userAccount?.quotaRemaining ?? CLOUD_PASS_DAILY_QUOTA;
+
+  const scopeHint = (
+    <div className="flex items-start gap-1 text-[10px] text-[var(--color-muted)] leading-snug">
+      <span>{CLOUD_QUOTA_SCOPE_HINT}</span>
+      <HelpTooltip size="sm" width={200} content={CLOUD_QUOTA_SCOPE_TOOLTIP} />
+    </div>
+  );
+
   if (userAccount?.signedIn) {
     const initials = (userAccount.name || userAccount.email || 'U')
       .slice(0, 1)
       .toUpperCase();
 
+    if (!isCloudPoolSelected) {
+      return (
+        <div className="px-2.5 py-1.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md flex items-center gap-1.5 text-[11px] min-w-0">
+          <Sparkles className="w-3 h-3 text-[var(--color-editorial)] flex-shrink-0" />
+          <span className="truncate">
+            <span className="font-medium text-[var(--color-ink)]">{CLOUD_POOL_TITLE}</span>
+            <span className="text-[var(--color-muted)]"> — {quotaRemaining} / {CLOUD_PASS_DAILY_QUOTA} left</span>
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div className="p-2.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase text-[var(--color-muted)]">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)]" />
-            <span>Kites Cloud Pass</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
+            <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
+              {CLOUD_POOL_TITLE}
+            </span>
           </div>
-          <span className="flex items-center gap-1 text-[10px] font-medium text-[var(--color-success)] bg-emerald-500/10 px-1.5 py-0.5 rounded">
-            <CheckCircle2 className="w-3 h-3" />
-            Active
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--color-editorial)] bg-[var(--color-editorial)]/10 border border-[var(--color-editorial)]/20 px-1.5 py-0.5 rounded flex-shrink-0">
+            {CLOUD_PASS_BADGE}
           </span>
         </div>
 
@@ -99,11 +143,16 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
               {userAccount.email}
             </div>
           </div>
+
+          <span className="flex items-center gap-1 text-[10px] font-medium text-[var(--color-success)] bg-emerald-500/10 px-1.5 py-0.5 rounded flex-shrink-0">
+            <CheckCircle2 className="w-3 h-3" />
+            Active
+          </span>
         </div>
 
         <div className="pt-1 flex items-center justify-between">
           <span className="text-[10px] text-[var(--color-muted)] font-medium">
-            {userAccount.quotaRemaining !== undefined ? userAccount.quotaRemaining : 100} / 100 translations left
+            {formatCloudQuota(userAccount.quotaRemaining)}
           </span>
           <button
             type="button"
@@ -116,6 +165,37 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
           </button>
         </div>
 
+        {scopeHint}
+
+        {error && (
+          <div className="text-[11px] text-[var(--color-danger)] bg-red-500/10 px-2 py-1 rounded">
+            {error}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!isCloudPoolSelected) {
+    return (
+      <div className="space-y-1">
+        <div className="px-2.5 py-1.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md flex items-center justify-between gap-2 text-[11px] min-w-0">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3 h-3 text-[var(--color-editorial)] flex-shrink-0" />
+            <span className="truncate">
+              <span className="font-medium text-[var(--color-ink)]">{CLOUD_POOL_TITLE}</span>
+              <span className="text-[var(--color-muted)]"> — {CLOUD_PASS_DAILY_QUOTA} free/day</span>
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={handleSignIn}
+            disabled={isLoading}
+            className="flex-shrink-0 bg-[var(--color-paper)] text-[var(--color-ink)] border border-[var(--color-dust)] hover:border-[var(--color-editorial)] transition font-medium py-0.5 px-2 rounded text-[10px] disabled:opacity-60"
+          >
+            {isLoading ? 'Connecting...' : 'Sign in'}
+          </button>
+        </div>
         {error && (
           <div className="text-[11px] text-[var(--color-danger)] bg-red-500/10 px-2 py-1 rounded">
             {error}
@@ -127,13 +207,20 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
 
   return (
     <div className="p-2.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md space-y-2">
-      <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase text-[var(--color-muted)]">
-        <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)]" />
-        <span>Shared Translation Pool</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
+          <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
+            {CLOUD_POOL_TITLE}
+          </span>
+        </div>
+        <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--color-editorial)] bg-[var(--color-editorial)]/10 border border-[var(--color-editorial)]/20 px-1.5 py-0.5 rounded flex-shrink-0">
+          {CLOUD_PASS_BADGE}
+        </span>
       </div>
 
       <p className="text-[11px] text-[var(--color-muted)] leading-relaxed">
-        Sign in to unlock <strong className="text-[var(--color-ink)]">100 free cloud translations/day</strong> across Gemma, Mistral, and NVIDIA models.
+        Sign in to unlock <strong className="text-[var(--color-ink)]">{CLOUD_PASS_DAILY_QUOTA} free cloud translations/day</strong> across Gemma, Mistral, and NVIDIA models.
       </p>
 
       <button
@@ -163,6 +250,8 @@ export const AccountCard: React.FC<AccountCardProps> = ({ userAccount, onAccount
         </svg>
         <span>{isLoading ? 'Connecting Google...' : 'Sign in with Google'}</span>
       </button>
+
+      {scopeHint}
 
       {error && (
         <div className="text-[11px] text-red-500 bg-red-500/10 px-2 py-1 rounded">

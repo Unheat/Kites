@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
+import { DEFAULT_POPUP_STATE, type PopupState, type UserAccountInfo } from '../../shared/types';
 import { DEFAULT_OCR_TIER_ID } from '../../shared/ocrTiers';
 import EngineSelectionPanel, { BUBBLE_MODE_OPTIONS, orderChangedCatalog, type Engine } from './EngineSelectionPanel';
 
@@ -551,6 +551,106 @@ describe('WebLLM download control', () => {
     expect(container.querySelector('[aria-label="Delete PaddleOCR v6 Small (Default)"]')).toBeNull();
     expect(container.querySelector('[aria-label="Download PaddleOCR v6 Small (Default)"]')).toBeNull();
     expect(container.querySelector('[aria-label="Delete PaddleOCR v6 Medium"]')).not.toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});
+
+describe('Cloud Pass quota scope', () => {
+  const signedInAccount: UserAccountInfo = {
+    provider: 'google',
+    email: 'reader@example.com',
+    name: 'Manga Reader',
+    sub: 'user-1',
+    signedIn: true,
+    quotaRemaining: 73,
+  };
+
+  async function renderTranslationDropdown(state: PopupState) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<EngineSelectionPanel state={state} updateState={vi.fn()} />);
+    });
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]');
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger?.click();
+    });
+    const options = Array.from(container.querySelectorAll<HTMLButtonElement>('#translation-engine-options button'));
+    return { container, root, trigger, options };
+  }
+
+  it('shows the Cloud Pass quota inline on the Cloud Shared Pool option and free labels on no-quota engines', async () => {
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'gg-translate',
+      userAccount: signedInAccount,
+      webgpuSupported: true,
+    };
+    const { container, root, options } = await renderTranslationDropdown(state);
+
+    const cloudOption = options.find((option) => option.textContent?.includes('Cloud Shared Pool'));
+    expect(cloudOption?.textContent).toContain('73 / 100 translations left · Kites Cloud Pass');
+
+    const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
+    expect(googleOption?.textContent).toContain('Free · no quota');
+
+    const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
+    expect(webgpuOption).toBeDefined();
+    expect(webgpuOption?.textContent).toContain('Free · no quota');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('shows the Cloud Pass quota in the selected-engine display only when Cloud Shared Pool is selected', async () => {
+    const cloudState: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'cloudflare-translate',
+      userAccount: signedInAccount,
+    };
+    const cloudRender = await renderTranslationDropdown(cloudState);
+    expect(cloudRender.trigger?.textContent).toContain('Cloud Shared Pool');
+    expect(cloudRender.trigger?.textContent).toContain('73 / 100 translations left · Kites Cloud Pass');
+    await act(async () => {
+      cloudRender.root.unmount();
+    });
+    cloudRender.container.remove();
+
+    const googleState: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'gg-translate',
+      userAccount: signedInAccount,
+    };
+    const googleRender = await renderTranslationDropdown(googleState);
+    expect(googleRender.trigger?.textContent).toContain('Google Translate');
+    expect(googleRender.trigger?.textContent).not.toContain('translations left');
+    expect(googleRender.trigger?.textContent).not.toContain('Kites Cloud Pass');
+    await act(async () => {
+      googleRender.root.unmount();
+    });
+    googleRender.container.remove();
+  });
+
+  it('keeps the Cloud Shared Pool option sign-in gated without a quota when signed out', async () => {
+    const { container, root, options } = await renderTranslationDropdown(DEFAULT_POPUP_STATE);
+
+    const cloudOption = options.find((option) => option.textContent?.includes('Cloud Shared Pool'));
+    expect(cloudOption?.textContent).toContain('[Sign In Required]');
+    expect(cloudOption?.textContent).not.toContain('translations left');
+
+    const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
+    expect(googleOption?.textContent).toContain('Free · no quota');
+
+    const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
+    expect(webgpuOption?.textContent).toContain('Free · no quota');
 
     await act(async () => {
       root.unmount();
