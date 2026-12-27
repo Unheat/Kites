@@ -240,6 +240,49 @@ describe('TeleaInpaintEngine', () => {
       const paperIdx = (15 * width + 15) * 4;
       expect(maskData[paperIdx]).toBe(0);
     });
+
+    it('samples Otsu histogram and background polarity only inside a rotated text polygon', () => {
+      const width = 80;
+      const height = 80;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+
+      // Light gray speech bubble paper (luminance 150, still light)
+      ctx.fillStyle = 'rgb(150, 150, 150)';
+      ctx.fillRect(0, 0, width, height);
+
+      // Dark text glyph inside the rotated quad
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(38, 38, 4, 4);
+
+      // Dark art block in the bounding-box top-right corner, outside the rotated quad
+      ctx.fillRect(43, 23, 14, 14);
+
+      const platform = {
+        createCanvas: (w: number, h: number) => createCanvas(w, h),
+      };
+
+      // 40x8 rectangle rotated 45° around (40, 40); bbox is x=23..56, y=23..56
+      const poly: Point2D[] = [
+        { x: 51.3137, y: 56.9706 },
+        { x: 56.9706, y: 51.3137 },
+        { x: 28.6863, y: 23.0294 },
+        { x: 23.0294, y: 28.6863 },
+      ];
+
+      const maskCanvas = Binarizer.extractStrokeMask(platform, canvas, [poly]);
+      const maskCtx = maskCanvas.getContext('2d');
+      const maskData = maskCtx.getImageData(0, 0, width, height).data;
+
+      // Dark text inside the polygon is selected
+      expect(maskData[(40 * width + 40) * 4]).toBe(255);
+
+      // Light paper inside the polygon stays unmasked
+      expect(maskData[(30 * width + 30) * 4]).toBe(0);
+
+      // Dark corner block outside the polygon is excluded
+      expect(maskData[(30 * width + 50) * 4]).toBe(0);
+    });
   });
 
   describe('inpaint with mock platform', () => {

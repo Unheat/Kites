@@ -7,7 +7,7 @@ This guide walks you through setting up your local environment to develop, build
 
 | Requirement | Recommended Version | Notes |
 | :--- | :--- | :--- |
-| **Node.js** | **`v22.14.0 LTS`** | Pinned in `.nvmrc`. Node 20.19+ or 22.12+ is required by Vite 8. |
+| **Node.js** | **`v22.23.5 LTS`** | Pinned in `.nvmrc`. Node 22.19+ is required by the worker toolchain (wrangler 4); Vite 8 requires Node 20.19+ or 22.12+. |
 | **npm** | `v10.x` or later | Bundled with Node.js. |
 | **Chromium Browser** | Latest Google Chrome / Brave / Edge | Must support Manifest V3 and WebGPU. |
 | **Operating System** | macOS (Apple Silicon/Intel), Linux, Windows 11 | GPU hardware acceleration required for WebGPU tests. |
@@ -29,7 +29,7 @@ nvm use
 ```
 Or verify manually:
 ```bash
-node -v  # Should output v22.14.0 or compatible
+node -v  # Should output v22.23.5 or compatible
 ```
 
 ### 3. Install Dependencies

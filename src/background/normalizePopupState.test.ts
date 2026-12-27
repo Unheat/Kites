@@ -221,4 +221,65 @@ describe('normalizePopupState', () => {
 
     expect(result.state.customApis[0].customPrompt).toHaveLength(4000);
   });
+
+  it('defaults missing on-page visibility controls to enabled at full opacity', () => {
+    const {
+      showTranslateButton: _showTranslateButton,
+      translateButtonOpacity: _translateButtonOpacity,
+      showReaderPill: _showReaderPill,
+      ...legacyState
+    } = DEFAULT_POPUP_STATE;
+    const result = normalizePopupState(legacyState);
+
+    expect(result.state.showTranslateButton).toBe(true);
+    expect(result.state.translateButtonOpacity).toBe(100);
+    expect(result.state.showReaderPill).toBe(true);
+    expect(result.changed).toBe(true);
+  });
+
+  it('preserves explicit on-page visibility settings without flagging changed', () => {
+    const saved: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      showTranslateButton: false,
+      translateButtonOpacity: 0,
+      showReaderPill: false,
+    };
+    expect(normalizePopupState(saved)).toEqual({ state: saved, changed: false });
+  });
+
+  it.each([
+    [-20, 0],
+    [0, 0],
+    [37.6, 38],
+    [100, 100],
+    [150, 100],
+    [Number.NaN, 100],
+    ['50', 100],
+    [undefined, 100],
+  ])('normalizes translateButtonOpacity %s to %i', (translateButtonOpacity, expected) => {
+    const saved = { ...DEFAULT_POPUP_STATE, translateButtonOpacity } as unknown as PopupState;
+    const result = normalizePopupState(saved);
+
+    expect(result.state.translateButtonOpacity).toBe(expected);
+  });
+
+  it('flags changed when clamping an out-of-range translateButtonOpacity', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, translateButtonOpacity: 150 });
+
+    expect(result.state.translateButtonOpacity).toBe(100);
+    expect(result.changed).toBe(true);
+  });
+
+  it('defaults non-boolean on-page visibility switches to enabled', () => {
+    const saved = {
+      ...DEFAULT_POPUP_STATE,
+      showTranslateButton: 'false',
+      showReaderPill: 0,
+    } as unknown as PopupState;
+    const result = normalizePopupState(saved);
+
+    expect(result.state.showTranslateButton).toBe(true);
+    expect(result.state.showReaderPill).toBe(true);
+    expect(result.changed).toBe(true);
+  });
 });

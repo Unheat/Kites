@@ -4,6 +4,7 @@
 import { DEFAULT_OCR_TIER_ID } from './ocrTiers';
 import { DEFAULT_BUBBLE_MODE } from './bubbleTiers';
 import { DEFAULT_SFX_POLICY, type SfxPolicyId } from './sfx/sfxPolicy';
+import { DEFAULT_TRANSLATE_BUTTON_OPACITY } from './onPageVisibility';
 export type MessageType = 
   | 'TRANSLATE_IMAGE'    // Content -> Background
   | 'PROCESS_JOB'        // Background -> Offscreen (job queue dispatch)
@@ -256,6 +257,12 @@ export interface PopupState {
   isExtensionEnabled: boolean;
   isAuto: boolean;
   manualMode: 'hover' | 'persistent';
+  /** Whether the floating translate button renders on hovered or persistent images. */
+  showTranslateButton: boolean;
+  /** Opacity percentage (0–100) applied to the floating translate button. */
+  translateButtonOpacity: number;
+  /** Whether the floating Open Reader pill renders when translated pages are available. */
+  showReaderPill: boolean;
   concurrency: number;
   isDark: boolean;
   sourceLang: string;
@@ -305,6 +312,9 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   isExtensionEnabled: true,
   isAuto: false,
   manualMode: 'hover',
+  showTranslateButton: true,
+  translateButtonOpacity: DEFAULT_TRANSLATE_BUTTON_OPACITY,
+  showReaderPill: true,
   concurrency: 1,
   isDark: true,
   sourceLang: 'auto',

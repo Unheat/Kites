@@ -140,3 +140,4 @@ Skip: typo fixes, renames, single-file tweaks, exploratory questions, anything u
 `hindsight_capture_initiative` only when *starting* an initiative or its plan materially changes, never for task completion. Never ingest the same finding twice, never record something that contradicts the code — verify first.
 
 <!-- orchestrate:start --> For multi-lane work, follow `.agents/skills/orchestrate/SKILL.md`. <!-- orchestrate:end -->
+<!-- deps:start --> Dependency updates: follow docs/development/dependency-updates.md. <!-- deps:end -->

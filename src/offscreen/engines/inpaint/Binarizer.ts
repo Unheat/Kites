@@ -51,6 +51,10 @@ export class Binarizer {
 
     const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
 
+    // Reuse one growing scratch surface to rasterize each polygon for inside-polygon sampling.
+    const scratchCanvas = createCanvas(1, 1);
+    let scratchCtx = scratchCanvas.getContext('2d', { willReadFrequently: true });
+
     // Process each text region separately
     for (const poly of polygons) {
       // 1. Calculate axis-aligned bounding box for the polygon
@@ -74,9 +78,27 @@ export class Binarizer {
       const imgData = sourceCtx.getImageData(x, y, w, h);
       const data = imgData.data;
 
-      // 3. Convert crop to grayscale and construct luminance histogram
+      // Rasterize the polygon into the scratch canvas; non-zero red marks inside-polygon pixels.
+      if (w > scratchCanvas.width || h > scratchCanvas.height) {
+        scratchCanvas.width = Math.max(w, scratchCanvas.width);
+        scratchCanvas.height = Math.max(h, scratchCanvas.height);
+        scratchCtx = scratchCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      scratchCtx.clearRect(0, 0, w, h);
+      scratchCtx.fillStyle = '#FFFFFF';
+      scratchCtx.beginPath();
+      scratchCtx.moveTo(poly[0].x - x, poly[0].y - y);
+      for (let p = 1; p < poly.length; p++) {
+        scratchCtx.lineTo(poly[p].x - x, poly[p].y - y);
+      }
+      scratchCtx.closePath();
+      scratchCtx.fill();
+      const polyData = scratchCtx.getImageData(0, 0, w, h).data;
+
+      // 3. Convert crop to grayscale and construct luminance histogram from inside-polygon pixels
       const gray = new Uint8ClampedArray(w * h);
       const histogram = new Array(256).fill(0);
+      let insideCount = 0;
       let borderSum = 0;
       let borderCount = 0;
 
@@ -85,22 +107,33 @@ export class Binarizer {
         // Grayscale conversion using luminance formula
         const g = Math.round(0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]);
         gray[i] = g;
-        histogram[g]++;
 
-        // Sample border pixels to detect background color
+        if (polyData[idx] === 0) continue;
+
+        histogram[g]++;
+        insideCount++;
+
+        // Sample inside-polygon pixels adjacent to the polygon boundary to detect background color
         const pxX = i % w;
         const pxY = Math.floor(i / w);
-        if (pxX === 0 || pxX === w - 1 || pxY === 0 || pxY === h - 1) {
+        const touchesOutside =
+          pxX === 0 || polyData[(i - 1) * 4] === 0 ||
+          pxX === w - 1 || polyData[(i + 1) * 4] === 0 ||
+          pxY === 0 || polyData[(i - w) * 4] === 0 ||
+          pxY === h - 1 || polyData[(i + w) * 4] === 0;
+        if (touchesOutside) {
           borderSum += g;
           borderCount++;
         }
       }
 
+      if (insideCount === 0) continue;
+
       const avgBorderGray = borderCount > 0 ? borderSum / borderCount : 127;
       const isBgLight = avgBorderGray > 127;
 
       // 4. Calculate optimal binarization threshold using Otsu's method
-      const totalPixels = w * h;
+      const totalPixels = insideCount;
       let sum = 0;
       for (let t = 0; t < 256; t++) {
         sum += t * histogram[t];

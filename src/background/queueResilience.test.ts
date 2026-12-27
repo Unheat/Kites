@@ -20,6 +20,7 @@ const offscreenState = vi.hoisted(() => {
     hasDocument: false,
     createdCount: 0,
     closedCount: 0,
+    contextMenuClickHandler: null as null | ((info: any, tab?: any) => Promise<void> | void),
     reset(): void {
       state.sendMessageBehavior = 'hang';
       state.customError = '';
@@ -32,13 +33,18 @@ const offscreenState = vi.hoisted(() => {
     },
   };
   const stubListener = { addListener: vi.fn() };
+  const contextMenuClicked = {
+    addListener: vi.fn((handler: (info: any, tab?: any) => Promise<void> | void) => {
+      state.contextMenuClickHandler = handler;
+    }),
+  };
 
   (globalThis as any).chrome = {
     ...((globalThis as any).chrome || {}),
     contextMenus: {
       removeAll: vi.fn((cb?: () => void) => cb?.()),
       create: vi.fn(),
-      onClicked: stubListener,
+      onClicked: contextMenuClicked,
     },
     storage: {
       local: {
@@ -134,6 +140,8 @@ import {
   enqueueStudioJob,
 } from './index';
 import { db } from '../db';
+import { STORAGE_KEYS } from '../shared/constants';
+import { DEFAULT_POPUP_STATE } from '../shared/types';
 
 const STALE_WINDOW_MS = 2 * 60 * 1000;
 
@@ -670,5 +678,27 @@ describe('queue capacity limit', () => {
     await vi.advanceTimersByTimeAsync(MAX_JOB_WAIT_MS + 10_000);
     clearInterval(heartbeat);
     await expectation;
+  });
+});
+
+describe('context menu Translate Image', () => {
+  it('queues right-click translations even when the floating button is hidden', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
+      [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, showTranslateButton: false },
+    });
+    const handler = offscreenState.contextMenuClickHandler;
+    expect(handler).toBeTypeOf('function');
+
+    await handler!(
+      { menuItemId: 'translate-image', srcUrl: 'https://cdn.example.com/context-menu.webp' },
+      { id: 1 }
+    );
+
+    const job = await db.translationJobs
+      .where('srcUrl')
+      .equals('https://cdn.example.com/context-menu.webp')
+      .first();
+    expect(job?.status).toBe('queued');
+    expect(job?.tabId).toBe(1);
   });
 });
