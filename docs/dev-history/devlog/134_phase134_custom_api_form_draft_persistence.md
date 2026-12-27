@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Feature/Task:** KITE-58 — stop `AddApiForm` from losing every entered field when the extension popup closes on focus loss.
-- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `6d89bbf`; original base `bcc6750`).
+- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `38d7e434`; original base `bcc6750`).
 
 ## Objective
 
@@ -56,18 +56,19 @@ opened in a full browser tab where focus loss does not close it.
 
 ## Evidence
 
-**F2P reproduction (commit `ce0c0b0`):** `npx vitest run src/popup/components/AddApiForm.test.tsx`
+**F2P reproduction (commit `b8e4cab9`):** `npx vitest run src/popup/components/AddApiForm.test.tsx`
 exited 1 on untouched code — after typing every field, unmounting, and remounting, the provider
 select was `openai` instead of `openai-compatible`.
 
 **Commands (2026-12-27, Node 22.23.5):**
 
 - `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/popup/index.test.tsx` — exit 0, 6 files / 46 tests passed.
-- `npm test` — exit 0, 160 files / 1842 tests passed (155.60 s, rebased onto `6d89bbf`).
-- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 6.14 s).
+- `npm test` — exit 0, 160 files / 1845 tests passed (74.21 s, rebased onto `38d7e434`).
+- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 2.70 s).
 - `npm run lint` — exit 0, 0 errors, 79 warnings (pre-existing; touched files add none).
 - `npm run docs:check` — exit 0: 876 undocumented symbols (baseline 880, delta −4), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
 - `npm run docs:api` — exit 0, zero warnings.
+- `npm run e2e` — exit 0, 3/3 passed (smoke-load 2.6 s, gg-translate 16.0 s, settings-matrix 41.5 s) after #121 migrated `PaddleOcrEngine` to the `ppu-paddle-ocr` 6.12 API.
 
 **What the unit tests cover:** debounced write, `pagehide` flush, remount restore of all fields,
 Cancel and successful-save clearing, per-target isolation, saved-key non-leakage, blank-draft
