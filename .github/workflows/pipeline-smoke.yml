@@ -24,10 +24,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -39,7 +39,7 @@ jobs:
         run: npm run build
 
       - name: Cache Neural Model Weights
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: src/test/models
           key: kites-smoke-models-v1
@@ -52,7 +52,7 @@ jobs:
 
       - name: Upload Baked Smoke and Pipeline Images
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pipeline-smoke-and-visual-results
           path: |
