@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { STORAGE_KEYS } from '../../shared/constants';
 import {
   CUSTOM_API_DRAFT_SAVE_DELAY_MS,
   NEW_CUSTOM_API_DRAFT_TARGET,
@@ -61,6 +62,7 @@ export function useCustomApiDraft(
   const draftRef = useRef<CustomApiFormDraftInput>(draft);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onRestoreRef = useRef(onRestore);
+  const { provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride } = draft;
 
   // Layout effect keeps the snapshot current before any pagehide that follows an input event.
   useLayoutEffect(() => {
@@ -68,10 +70,38 @@ export function useCustomApiDraft(
     onRestoreRef.current = onRestore;
   });
 
+  // Another mounted form (or tab) can save or cancel the same target; stop this instance
+  // from resurrecting its stale snapshot on the next re-render, pagehide, or unmount.
+  useEffect(() => {
+    const onChanged = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : undefined;
+    if (!onChanged?.addListener) return;
+    const handleChange = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string
+    ) => {
+      if (areaName !== 'local') return;
+      const change = changes[STORAGE_KEYS.CUSTOM_API_DRAFT];
+      if (!change) return;
+      const oldDrafts = change.oldValue as Record<string, unknown> | undefined;
+      const newDrafts = change.newValue as Record<string, unknown> | undefined;
+      const hadTarget = Boolean(oldDrafts && typeof oldDrafts === 'object' && target in oldDrafts);
+      const hasTarget = Boolean(newDrafts && typeof newDrafts === 'object' && target in newDrafts);
+      if (!hadTarget || hasTarget) return;
+      dirtyRef.current = false;
+      clearedRef.current = true;
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+    onChanged.addListener(handleChange);
+    return () => onChanged.removeListener(handleChange);
+  }, [target]);
+
   useEffect(() => {
     let cancelled = false;
     void readCustomApiDraft(target).then((stored) => {
-      if (cancelled || !stored || dirtyRef.current) return;
+      if (cancelled || !stored || dirtyRef.current || clearedRef.current) return;
       dirtyRef.current = true;
       draftRef.current = {
         provider: stored.provider,
@@ -91,6 +121,7 @@ export function useCustomApiDraft(
   }, [target]);
 
   // Debounced autosave: Chrome can destroy the popup at any moment on focus loss.
+  // Depend on field values so unrelated parent re-renders do not reschedule the write.
   useEffect(() => {
     if (!dirtyRef.current) return;
     if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
@@ -104,7 +135,7 @@ export function useCustomApiDraft(
         saveTimerRef.current = null;
       }
     };
-  }, [draft, target]);
+  }, [provider, modelName, apiKey, baseUrl, customPrompt, showAdvanced, outputModeOverride, target]);
 
   // Flush the pending draft when the popup unloads or the form unmounts mid-edit.
   useEffect(() => {
@@ -125,6 +156,7 @@ export function useCustomApiDraft(
 
   const markDirty = () => {
     dirtyRef.current = true;
+    clearedRef.current = false;
   };
 
   const clear = async () => {
