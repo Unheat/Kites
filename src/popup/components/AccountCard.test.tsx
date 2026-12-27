@@ -102,7 +102,7 @@ describe('AccountCard Cloud Pass scope', () => {
       userAccount: undefined,
     });
 
-    expect(container.textContent).toContain('Cloud Shared Pool — 100 free translations/day');
+    expect(container.textContent).toContain('Cloud Shared Pool — 100 free/day');
     expect(container.textContent).not.toContain('translations left');
     expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
 

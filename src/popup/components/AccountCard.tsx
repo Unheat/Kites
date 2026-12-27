@@ -184,7 +184,7 @@ export const AccountCard: React.FC<AccountCardProps> = ({
             <Sparkles className="w-3 h-3 text-[var(--color-editorial)] flex-shrink-0" />
             <span className="truncate">
               <span className="font-medium text-[var(--color-ink)]">{CLOUD_POOL_TITLE}</span>
-              <span className="text-[var(--color-muted)]"> — {CLOUD_PASS_DAILY_QUOTA} free translations/day</span>
+              <span className="text-[var(--color-muted)]"> — {CLOUD_PASS_DAILY_QUOTA} free/day</span>
             </span>
           </span>
           <button
