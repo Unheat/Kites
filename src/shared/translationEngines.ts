@@ -22,7 +22,7 @@ export const TRANSLATION_ENGINE_CAPABILITIES: readonly {
 }[] = [
   { id: 'custom-api', label: 'Custom API (BYOK)', supportsStoryContext: true, supportsGlossary: true, supportsCustomPrompt: true },
   { id: 'webllm', label: 'WebLLM (local)', supportsStoryContext: false, supportsGlossary: true, supportsCustomPrompt: true },
-  { id: 'cloudflare-translate', label: 'Cloud Share Pool', supportsStoryContext: false, supportsGlossary: true, supportsCustomPrompt: true },
+  { id: 'cloudflare-translate', label: 'Cloud Shared Pool', supportsStoryContext: false, supportsGlossary: true, supportsCustomPrompt: true },
   { id: 'gg-translate', label: 'Google Translate', supportsStoryContext: false, supportsGlossary: false, supportsCustomPrompt: false },
 ] as const;
 
