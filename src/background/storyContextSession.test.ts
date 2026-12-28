@@ -5,21 +5,23 @@ import {
   buildStoryContextKey,
 } from '../shared/storyContext';
 import {
-  buildBatchPageIndexMap,
-  clearChapterLikeForTab,
-  getChapterLikeForTab,
   isStoryContextSessionAvailable,
   mutateStoryContextSession,
-  normalizeChapterPageIndex,
   normalizeStoryContextSessionEntry,
   normalizeStoryContextSessionMap,
-  parseStoryContextKey,
   readStoryContextSessionMap,
-  resolveChapterScopeKey,
-  setChapterLikeForTab,
   writeStoryContextSessionMap,
   type StoryContextSessionMap,
 } from './storyContextSession';
+import {
+  buildBatchPageIndexMap,
+  clearChapterLikeForTab,
+  getChapterLikeForTab,
+  normalizeChapterPageIndex,
+  parseStoryContextKey,
+  resolveChapterScopeKey,
+  setChapterLikeForTab,
+} from './storyContextScope';
 
 const originalChrome = (globalThis as any).chrome;
 const SESSION_KEY = 'kites_story_context_session';
@@ -73,7 +75,9 @@ describe('resolveChapterScopeKey', () => {
     expect(resolveChapterScopeKey('chrome://extensions', languages)).toBeUndefined();
     expect(resolveChapterScopeKey('file:///tmp/chapter.html', languages)).toBeUndefined();
     expect(resolveChapterScopeKey('about:blank', languages)).toBeUndefined();
-    expect(resolveChapterScopeKey('https://example.com/chapter-1', undefined)).toBeUndefined();
+    expect(resolveChapterScopeKey('https://example.com/chapter-1', undefined)).toBe(
+      buildStoryContextKey('https://example.com/chapter-1', 'auto', 'en'),
+    );
     expect(resolveChapterScopeKey('https://example.com/chapter-1', { sourceLang: '', targetLang: 'en' })).toBeUndefined();
   });
 });

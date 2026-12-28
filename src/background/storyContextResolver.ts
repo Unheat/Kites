@@ -1,9 +1,9 @@
 /**
  * storyContextResolver.ts
  *
- * Resolves Studio project story context (the project's "Story so far" note, tone/style directive,
- * and previous pages' translated dialogue from Dexie) for background job dispatch. Live chapter
- * sessions are PR 2.
+ * Resolves story context (the "Story so far" note, per-project tone/style directive, and previous
+ * pages' translated dialogue from Dexie) for background job dispatch, for both Studio projects and
+ * live chapter sessions.
  */
 
 import { db, type TranslationJob } from '../db';
@@ -14,6 +14,7 @@ import {
   resolveProjectStoryContextPreview,
   resolveStoryContextTokenBudget,
 } from '../shared/projectStoryContext';
+import { resolveLiveChapterStoryContext } from './storyContextLiveResolver';
 
 export {
   anyEngineSupportsStoryContext,
@@ -21,16 +22,21 @@ export {
   resolveStoryContextTokenBudget,
 } from '../shared/projectStoryContext';
 
-/** Minimal job fields needed to resolve project story context. */
-export type StoryContextJobRef = Pick<TranslationJob, 'id' | 'folderId' | 'projectOrder'>;
+/** Minimal job fields needed to resolve project or live chapter story context. */
+export type StoryContextJobRef = Pick<
+  TranslationJob,
+  'id' | 'folderId' | 'projectOrder' | 'chapterScopeKey' | 'chapterPageIndex'
+>;
 
 /**
- * Resolves project story context for a Studio job.
+ * Resolves story context for a translation job.
  *
- * Returns undefined when the job is not in a project, when no engine in the waterfall supports
- * story context, or when the project has no note, directive, or previous translated pages.
+ * Studio project jobs use the project note, directive, span, and project previous-pages window.
+ * Live chapter jobs use the live chapter session (and its linked Studio project, when present).
+ * Returns undefined when no engine in the waterfall supports story context or when nothing is
+ * available to send.
  *
- * @param job - Job reference carrying folder identity.
+ * @param job - Job reference carrying folder or chapter identity.
  * @param popupState - Saved popup state used for engine gating and budget selection.
  * @returns Fitted, frozen story-context payload, or undefined.
  */
@@ -38,17 +44,24 @@ export async function resolveStoryContextForJob(
   job: StoryContextJobRef | undefined,
   popupState: PopupState | undefined,
 ): Promise<StoryContextPayload | undefined> {
-  if (!job || job.folderId === undefined) return undefined;
+  if (!job) return undefined;
   if (!anyEngineSupportsStoryContext(popupState)) return undefined;
 
-  const project = await db.projectFolders.get(job.folderId);
-  if (!project) return undefined;
+  if (job.folderId !== undefined) {
+    const project = await db.projectFolders.get(job.folderId);
+    if (!project) return undefined;
 
-  const resolved = await resolveProjectStoryContextPreview(job.folderId, project, {
-    currentJobId: job.id,
-    tokenBudget: resolveStoryContextTokenBudget(popupState),
-  });
-  return resolved.payload;
+    const resolved = await resolveProjectStoryContextPreview(job.folderId, project, {
+      currentJobId: job.id,
+      tokenBudget: resolveStoryContextTokenBudget(popupState),
+    });
+    return resolved.payload;
+  }
+
+  if (job.chapterScopeKey) {
+    return resolveLiveChapterStoryContext(job, popupState);
+  }
+  return undefined;
 }
 
 /**

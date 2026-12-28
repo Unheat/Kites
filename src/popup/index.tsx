@@ -5,6 +5,7 @@ import '../index.css';
 import EngineDropdown from './components/EngineDropdown';
 import SettingsView from './components/SettingsView';
 import BatchScanPanel from './components/BatchScanPanel';
+import StoryContextPanel from './components/StoryContextPanel';
 import { PopupStateContext } from './services/PopupStateContext';
 
 import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon } from 'lucide-react';
@@ -58,6 +59,9 @@ export function PopupApp() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [state, setState] = useState<PopupState>(DEFAULT_POPUP_STATE);
   const [currentDomain, setCurrentDomain] = useState<string | null>(null);
+  const [activeTabId, setActiveTabId] = useState<number | undefined>(undefined);
+  const [activeTabTitle, setActiveTabTitle] = useState<string | undefined>(undefined);
+  const [activeTabUrl, setActiveTabUrl] = useState<string | undefined>(undefined);
   const [initialNav, setInitialNav] = useState<InitialCustomApiNav | null>(() =>
     explicitTarget ? { pane: 'advanced', panel: 'api', draftTarget: explicitTarget } : null
   );
@@ -102,7 +106,10 @@ export function PopupApp() {
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
       chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+        if (tab?.id !== undefined) setActiveTabId(tab.id);
+        if (tab?.title) setActiveTabTitle(tab.title);
         if (tab?.url) {
+          setActiveTabUrl(tab.url);
           try {
             const url = new URL(tab.url);
             if (url.protocol === 'http:' || url.protocol === 'https:') {
@@ -378,6 +385,13 @@ export function PopupApp() {
           {activeTab === 'home' ? (
             <div className="flex flex-col gap-3">
               <EngineDropdown state={state} updateState={updateState} />
+
+              <StoryContextPanel
+                state={state}
+                activeTabId={activeTabId}
+                activeTabTitle={activeTabTitle}
+                activeTabUrl={activeTabUrl}
+              />
 
               <div className="flex flex-col gap-2 pt-2">
                 <button

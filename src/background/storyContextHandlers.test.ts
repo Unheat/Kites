@@ -7,7 +7,7 @@ import {
   handleAddSelectionToStoryContext,
   handleStoryContextMessage,
 } from './storyContextHandlers';
-import { clearChapterLikeForTab } from './storyContextSession';
+import { clearChapterLikeForTab } from './storyContextScope';
 
 const SESSION_KEY = 'kites_story_context_session';
 const NOW = 1729800000000;
