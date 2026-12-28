@@ -132,6 +132,19 @@ once bubbles shorter than 4 Latin letters are excluded.
 - **Menu-triggered jobs count toward busy** while pending, like button-click, shortcut, and
   auto-translate jobs; they spin the mounted button only when it is visible.
 
+## Reader resume
+
+- **Progress is keyed by `getChapterScopeId(window.location.href)`**, which preserves URL hashes and
+  does not normalize `/chapter/1/2`-style paths. Hash-paginated readers therefore share one saved
+  position per chapter hash, and `/chapter/1/2`-style URLs save separately per page until per-site
+  URL rules land.
+- **Custom reader pages opened from the Batch Scan hub** are keyed by the active tab URL, not by the
+  first history page's chapter.
+- **Only the page index is remembered.** View mode, webtoon width, reading direction, and the
+  original/translated toggle reset when the reader reopens.
+- **Storage is bounded to the newest 50 chapters and 30 days**; older entries are pruned on save.
+  A storage read/write failure logs and skips persistence rather than interrupting reading.
+
 ## Verification caveats
 
 - **This machine cannot produce clean timings.** The harness and its helpers keep the GPU at
