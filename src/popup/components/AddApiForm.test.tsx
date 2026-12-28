@@ -439,9 +439,13 @@ describe('AddApiForm draft persistence', () => {
     );
   });
 
-  it('closes the side panel after a successful save and clears the draft', async () => {
+  it.each([
+    { action: 'save', button: 'Save API' },
+    { action: 'cancel', button: 'Cancel' },
+  ])('closes the side panel after $action and clears the draft', async ({ action, button }) => {
     const { store, sidePanel } = installFakeChrome();
     const onSave = vi.fn();
+    const onCancel = vi.fn();
     window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
     (globalThis as any).chrome.runtime.sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
       callback({ status: 'success' });
@@ -449,54 +453,32 @@ describe('AddApiForm draft persistence', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm onSave={onSave} onCancel={onCancel} />);
     });
     const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
     const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
     await act(async () => {
       typeInto(modelInput, 'gpt-4o');
-      typeInto(apiKeyInput, 'sk-save-secret');
+      if (action === 'save') typeInto(apiKeyInput, 'sk-save-secret');
     });
     await settle(DRAFT_SETTLE_MS);
     expect(storedDrafts(store)?.new?.modelName).toBe('gpt-4o');
 
     await act(async () => {
-      findButton(container, 'Save API')?.click();
+      findButton(container, button)?.click();
       await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();
     });
     await settle(20);
 
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(storedDrafts(store)).toBeUndefined();
-    expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
-  });
-
-  it('closes the side panel after cancel and clears the draft', async () => {
-    const { store, sidePanel } = installFakeChrome();
-    const onCancel = vi.fn();
-    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
-
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AddApiForm onSave={vi.fn()} onCancel={onCancel} />);
-    });
-    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
-    await act(async () => {
-      typeInto(modelInput, 'gpt-4o');
-    });
-    await settle(DRAFT_SETTLE_MS);
-    expect(storedDrafts(store)?.new?.modelName).toBe('gpt-4o');
-
-    await act(async () => {
-      findButton(container, 'Cancel')?.click();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    await settle(20);
-
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    if (action === 'save') {
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onCancel).not.toHaveBeenCalled();
+    } else {
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onSave).not.toHaveBeenCalled();
+    }
     expect(storedDrafts(store)).toBeUndefined();
     expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
   });
@@ -900,6 +882,429 @@ describe('AddApiForm draft persistence', () => {
 
     expect(findButton(container, 'Open in sidebar')).toBeUndefined();
     expect(sidePanel.setOptions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      caseName: 'a new API without a model name',
+      initialApi: undefined,
+      modelName: '',
+      apiKey: '',
+      expectedError: 'Model name and API key are required.',
+    },
+    {
+      caseName: 'an edit without a model name',
+      initialApi: SAVED_API,
+      modelName: '   ',
+      apiKey: '',
+      expectedError: 'Model name is required.',
+    },
+    {
+      caseName: 'a new API without an API key',
+      initialApi: undefined,
+      modelName: 'gpt-4o',
+      apiKey: '',
+      expectedError: 'Model name and API key are required.',
+    },
+  ])('rejects $caseName without sending a validation request', async ({ initialApi, modelName, apiKey, expectedError }) => {
+    installFakeChrome();
+    const sendMessage = vi.fn();
+    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+    const onSave = vi.fn();
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm initialApi={initialApi} onSave={onSave} onCancel={vi.fn()} />);
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      if (modelName) typeInto(modelInput, modelName);
+      if (apiKey) typeInto(apiKeyInput, apiKey);
+    });
+
+    await act(async () => {
+      findButton(container, initialApi ? 'Save Changes' : 'Save API')?.click();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(expectedError);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid openai-compatible base URL without sending a validation request', async () => {
+    installFakeChrome();
+    const sendMessage = vi.fn();
+    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      selectOption(container.querySelector('select') as HTMLSelectElement, 'openai-compatible');
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const baseUrlInput = container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'gpt-4o');
+      typeInto(baseUrlInput, 'not-a-url');
+      typeInto(apiKeyInput, 'sk-secret');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Base URL must be an absolute HTTP(S) URL.');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows the runtime lastError when the validation message fails', async () => {
+    installFakeChrome();
+    const onSave = vi.fn();
+    (globalThis as any).chrome.runtime.sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      (globalThis as any).chrome.runtime.lastError = { message: 'Receiving end does not exist.' };
+      callback(undefined);
+      (globalThis as any).chrome.runtime.lastError = undefined;
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'gpt-4o');
+      typeInto(apiKeyInput, 'sk-secret');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Receiving end does not exist.');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('shows a fallback error when the validator returns no response', async () => {
+    installFakeChrome();
+    const onSave = vi.fn();
+    (globalThis as any).chrome.runtime.sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback(undefined);
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'gpt-4o');
+      typeInto(apiKeyInput, 'sk-secret');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('No response from background validator.');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { error: 'response_format is not supported', hinted: true },
+    { error: 'json_schema rejected by provider', hinted: true },
+    { error: 'json_object unavailable', hinted: true },
+    { error: 'Structured output disabled', hinted: true },
+    { error: 'Invalid API key', hinted: false },
+  ])('appends the structured-output hint only for structured-output rejections: $error', async ({ error, hinted }) => {
+    installFakeChrome();
+    (globalThis as any).chrome.runtime.sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'error', error });
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'gpt-4o');
+      typeInto(apiKeyInput, 'sk-secret');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    const alert = container.querySelector('[role="alert"]')?.textContent ?? '';
+    const hint = 'This endpoint rejected structured output; switch Output Constraints to JSON Object or Prompt Only and retry.';
+    expect(alert).toContain(error);
+    if (hinted) {
+      expect(alert).toContain(hint);
+    } else {
+      expect(alert).not.toContain(hint);
+    }
+  });
+
+  it('saves trimmed fields with a normalized base URL and detected output mode', async () => {
+    installFakeChrome();
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      selectOption(container.querySelector('select') as HTMLSelectElement, 'openai-compatible');
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const baseUrlInput = container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, '  deepseek-chat  ');
+      typeInto(baseUrlInput, 'https://api.deepseek.com/v1/chat/completions/');
+      typeInto(apiKeyInput, '  sk-key  ');
+    });
+    await act(async () => {
+      findButton(container, '▸ Custom Prompt Override (Optional)')?.click();
+    });
+    const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(promptArea, '  Translate tersely.  ');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    const expectedConfig = {
+      id: expect.stringMatching(/^api_/),
+      provider: 'openai-compatible',
+      modelName: 'deepseek-chat',
+      apiKey: 'sk-key',
+      baseUrl: 'https://api.deepseek.com/v1',
+      customPrompt: 'Translate tersely.',
+      outputMode: 'json-object',
+    };
+    expect(sendMessage.mock.calls[0][0]).toMatchObject({
+      type: 'VALIDATE_CUSTOM_API',
+      payload: { config: expectedConfig },
+    });
+    expect(onSave).toHaveBeenCalledWith(expectedConfig);
+  });
+
+  it('omits outputMode and baseUrl for providers without structured-output selection', async () => {
+    installFakeChrome();
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      selectOption(container.querySelector('select') as HTMLSelectElement, 'claude');
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'claude-3-5-sonnet');
+      typeInto(apiKeyInput, 'sk-ant');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    const config = (sendMessage.mock.calls[0][0] as any).payload.config;
+    expect(config.provider).toBe('claude');
+    expect(config).not.toHaveProperty('outputMode');
+    expect(config).not.toHaveProperty('baseUrl');
+    expect(config).not.toHaveProperty('customPrompt');
+  });
+
+  it('keeps the saved API key and omits a blank custom prompt when editing', async () => {
+    installFakeChrome();
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm initialApi={SAVED_API} onSave={onSave} onCancel={vi.fn()} />);
+    });
+    const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(promptArea, '   ');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save Changes')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    const config = (sendMessage.mock.calls[0][0] as any).payload.config;
+    expect(config).toMatchObject({
+      id: 'api_saved',
+      provider: 'openai-compatible',
+      modelName: 'deepseek-chat',
+      apiKey: 'sk-original-secret',
+      baseUrl: 'https://api.deepseek.com/v1',
+      outputMode: 'json-object',
+    });
+    expect(config).not.toHaveProperty('customPrompt');
+    expect(onSave).toHaveBeenCalledWith(config);
+  });
+
+  it('hides Base URL and Output Constraints when switching to a provider without them', async () => {
+    installFakeChrome();
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    const providerSelect = container.querySelector('select') as HTMLSelectElement;
+    expect(container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]')).toBeNull();
+    expect(container.textContent).toContain('Output Constraints');
+
+    await act(async () => {
+      selectOption(providerSelect, 'openai-compatible');
+    });
+    expect(container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]')).not.toBeNull();
+    expect(container.textContent).toContain('Output Constraints');
+
+    await act(async () => {
+      selectOption(providerSelect, 'claude');
+    });
+    expect(container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]')).toBeNull();
+    expect(container.textContent).not.toContain('Output Constraints');
+  });
+
+  it('pins an output mode override and resets to the auto-detected mode', async () => {
+    installFakeChrome();
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    expect(container.textContent).toContain('Auto-detected: JSON Schema');
+    expect(findButton(container, 'JSON Schema')?.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      findButton(container, 'Prompt Only')?.click();
+    });
+    expect(findButton(container, 'Prompt Only')?.getAttribute('aria-pressed')).toBe('true');
+    expect(findButton(container, 'JSON Schema')?.getAttribute('aria-pressed')).toBe('false');
+    expect(container.textContent).toContain('Manual · reset to auto');
+
+    await act(async () => {
+      findButton(container, 'Manual · reset to auto')?.click();
+    });
+    expect(container.textContent).toContain('Auto-detected: JSON Schema');
+    expect(findButton(container, 'JSON Schema')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('truncates the custom prompt at 4000 characters', async () => {
+    installFakeChrome();
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      findButton(container, '▸ Custom Prompt Override (Optional)')?.click();
+    });
+    const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(promptArea, 'a'.repeat(4050));
+    });
+
+    expect(promptArea.value).toHaveLength(4000);
+    expect(container.textContent).toContain('4000/4000');
+  });
+
+  it('falls back to window.close when the side panel close API rejects', async () => {
+    const { sidePanel } = installFakeChrome();
+    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
+    const closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sidePanel.close.mockRejectedValueOnce(new Error('close failed'));
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      findButton(container, 'Cancel')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('queries the active tab for a window id when opening the sidebar before capture', async () => {
+    const { sidePanel } = installFakeChrome();
+    const query = vi.fn()
+      .mockImplementationOnce((_query: unknown, callback: (tabs: unknown[]) => void) => callback([{}]))
+      .mockImplementationOnce((_query: unknown, callback: (tabs: unknown[]) => void) => callback([{ windowId: 77 }]));
+    (globalThis as any).chrome.tabs.query = query;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+    await act(async () => {
+      findButton(container, 'Open in sidebar')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settle(20);
+
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(sidePanel.open).toHaveBeenCalledWith({ windowId: 77 });
   });
 });
 

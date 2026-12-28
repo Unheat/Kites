@@ -23,24 +23,14 @@ import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { normalizePopupState } from './index';
 
 describe('normalizePopupState', () => {
-  it('normalizes missing or invalid renderFontPresetId to standard and flags changed', () => {
-    const legacyState = {
+  it.each([undefined, 'comic-sans-fake'])('normalizes invalid renderFontPresetId %s to standard and flags changed', (renderFontPresetId) => {
+    const result = normalizePopupState({
       ...DEFAULT_POPUP_STATE,
-      renderFontPresetId: undefined as any,
-    } as PopupState;
+      renderFontPresetId: renderFontPresetId as any,
+    } as PopupState);
 
-    const result = normalizePopupState(legacyState);
     expect(result.changed).toBe(true);
     expect(result.state.renderFontPresetId).toBe('standard');
-
-    const invalidState = {
-      ...DEFAULT_POPUP_STATE,
-      renderFontPresetId: 'comic-sans-fake' as any,
-    } as PopupState;
-
-    const invalidResult = normalizePopupState(invalidState);
-    expect(invalidResult.changed).toBe(true);
-    expect(invalidResult.state.renderFontPresetId).toBe('standard');
   });
 
   it('completes legacy state and deep-merges WebGPU overrides', () => {
@@ -55,13 +45,12 @@ describe('normalizePopupState', () => {
     expect(result.state.customApis).toEqual([]);
   });
 
-  it('normalizes missing or invalid activeColorId to none', () => {
-    const invalidState = {
+  it.each([undefined, '', 'invalid-color'])('normalizes missing or invalid activeColorId %j to none', (activeColorId) => {
+    const result = normalizePopupState({
       ...DEFAULT_POPUP_STATE,
-      activeColorId: 'invalid-color' as any,
-    } as PopupState;
+      activeColorId: activeColorId as any,
+    } as PopupState);
 
-    const result = normalizePopupState(invalidState);
     expect(result.changed).toBe(true);
     expect(result.state.activeColorId).toBe('none');
   });
@@ -77,46 +66,21 @@ describe('normalizePopupState', () => {
     expect(result.state.renderFontPresetId).toBe('comic');
   });
 
-  it('normalizes missing or invalid bubbleMode to neural', () => {
-    const legacyState = {
+  it.each([undefined, 'invalid-mode'])('normalizes missing or invalid bubbleMode %j to neural', (bubbleMode) => {
+    const result = normalizePopupState({
       ...DEFAULT_POPUP_STATE,
-      bubbleMode: undefined as any,
-    } as PopupState;
+      bubbleMode: bubbleMode as any,
+    } as PopupState);
 
-    const result = normalizePopupState(legacyState);
     expect(result.changed).toBe(true);
     expect(result.state.bubbleMode).toBe('neural');
-
-    const invalidState = {
-      ...DEFAULT_POPUP_STATE,
-      bubbleMode: 'invalid-mode' as any,
-    } as PopupState;
-
-    const invalidResult = normalizePopupState(invalidState);
-    expect(invalidResult.changed).toBe(true);
-    expect(invalidResult.state.bubbleMode).toBe('neural');
   });
 
-  it('preserves an explicitly saved off bubble mode', () => {
-    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, bubbleMode: 'off' });
+  it.each(['off', 'heuristic', 'neural'] as const)('preserves valid bubbleMode %s without flagging changed', (bubbleMode) => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, bubbleMode });
+
     expect(result.changed).toBe(false);
-    expect(result.state.bubbleMode).toBe('off');
-  });
-
-  it('preserves valid bubbleMode options without flagging changed', () => {
-    const heuristicState: PopupState = {
-      ...DEFAULT_POPUP_STATE,
-      bubbleMode: 'heuristic',
-    };
-    expect(normalizePopupState(heuristicState).changed).toBe(false);
-    expect(normalizePopupState(heuristicState).state.bubbleMode).toBe('heuristic');
-
-    const neuralState: PopupState = {
-      ...DEFAULT_POPUP_STATE,
-      bubbleMode: 'neural',
-    };
-    expect(normalizePopupState(neuralState).changed).toBe(false);
-    expect(normalizePopupState(neuralState).state.bubbleMode).toBe('neural');
+    expect(result.state.bubbleMode).toBe(bubbleMode);
   });
 
   it.each([undefined, null, 'invalid', '', 0, 7, 'toString'])('defaults invalid or missing historyRetention %s to 1week', (historyRetention) => {
@@ -223,14 +187,6 @@ describe('normalizePopupState', () => {
     expect(result.changed).toBe(true);
   });
 
-  it('migrates legacy settings without historyRetention to the seven-day default', () => {
-    const { historyRetention: _historyRetention, ...legacyState } = DEFAULT_POPUP_STATE;
-    const result = normalizePopupState(legacyState);
-
-    expect(result.state.historyRetention).toBe('1week');
-    expect(result.changed).toBe(true);
-  });
-
   it('normalizes customPrompt and clamps to 250 characters', () => {
     const longPrompt = 'A'.repeat(300);
     const result = normalizePopupState({
@@ -300,42 +256,28 @@ describe('normalizePopupState', () => {
   });
 
   it.each([
-    [-20, 0],
-    [0, 0],
-    [37.6, 38],
-    [100, 100],
-    [150, 100],
-    [Number.NaN, 100],
-    ['50', 100],
-    [undefined, 100],
-  ])('normalizes translateButtonOpacity %s to %i', (translateButtonOpacity, expected) => {
-    const saved = { ...DEFAULT_POPUP_STATE, translateButtonOpacity } as unknown as PopupState;
+    ['translateButtonOpacity', -20, 0, true],
+    ['translateButtonOpacity', 0, 0, true],
+    ['translateButtonOpacity', 37.6, 38, true],
+    ['translateButtonOpacity', 100, 100, false],
+    ['translateButtonOpacity', 150, 100, true],
+    ['translateButtonOpacity', Number.NaN, 100, true],
+    ['translateButtonOpacity', '50', 100, true],
+    ['translateButtonOpacity', undefined, 100, true],
+    ['readerPillOpacity', -20, 0, true],
+    ['readerPillOpacity', 0, 0, true],
+    ['readerPillOpacity', 37.6, 38, true],
+    ['readerPillOpacity', 100, 100, false],
+    ['readerPillOpacity', 150, 100, true],
+    ['readerPillOpacity', Number.NaN, 100, true],
+    ['readerPillOpacity', '50', 100, true],
+    ['readerPillOpacity', undefined, 100, true],
+  ] as const)('normalizes %s %s to %i (changed: %s)', (field, value, expected, changed) => {
+    const saved = { ...DEFAULT_POPUP_STATE, [field]: value } as unknown as PopupState;
     const result = normalizePopupState(saved);
 
-    expect(result.state.translateButtonOpacity).toBe(expected);
-  });
-
-  it.each([
-    [-20, 0],
-    [0, 0],
-    [37.6, 38],
-    [100, 100],
-    [150, 100],
-    [Number.NaN, 100],
-    ['50', 100],
-    [undefined, 100],
-  ])('normalizes readerPillOpacity %s to %i', (readerPillOpacity, expected) => {
-    const saved = { ...DEFAULT_POPUP_STATE, readerPillOpacity } as unknown as PopupState;
-    const result = normalizePopupState(saved);
-
-    expect(result.state.readerPillOpacity).toBe(expected);
-  });
-
-  it('flags changed when clamping an out-of-range translateButtonOpacity', () => {
-    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, translateButtonOpacity: 150 });
-
-    expect(result.state.translateButtonOpacity).toBe(100);
-    expect(result.changed).toBe(true);
+    expect(result.state[field]).toBe(expected);
+    expect(result.changed).toBe(changed);
   });
 
   it('folds zero opacity into off for both controls', () => {
@@ -424,5 +366,161 @@ describe('normalizePopupState', () => {
 
     expect(result.state).not.toHaveProperty('storyContext');
     expect(result.state).not.toHaveProperty('storyContextEnabled');
+  });
+
+  it('returns defaults with changed true for undefined input', () => {
+    const result = normalizePopupState(undefined);
+
+    expect(result.state).toEqual(DEFAULT_POPUP_STATE);
+    expect(result.changed).toBe(true);
+  });
+
+  it('falls back to the default engine when activeEngineId is unsupported', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, activeEngineId: 'unknown-engine' });
+
+    expect(result.state.activeEngineId).toBe(DEFAULT_POPUP_STATE.activeEngineId);
+    expect(result.changed).toBe(true);
+  });
+
+  it('allows cloudflare-translate only when the user is signed in', () => {
+    const signedOut = normalizePopupState({ ...DEFAULT_POPUP_STATE, activeEngineId: 'cloudflare-translate' });
+    expect(signedOut.state.activeEngineId).toBe(DEFAULT_POPUP_STATE.activeEngineId);
+
+    const signedIn = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'cloudflare-translate',
+      userAccount: { provider: 'google', email: 'a@b.c', name: 'A', sub: 's', signedIn: true },
+    });
+    expect(signedIn.state.activeEngineId).toBe('cloudflare-translate');
+  });
+
+  it('keeps a custom API engine id that exists in customApis', () => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'api_1',
+      customApis: [{ id: 'api_1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key-1' }],
+    });
+
+    expect(result.state.activeEngineId).toBe('api_1');
+  });
+
+  it('filters fallbackChain to supported engines excluding the active engine and duplicates', () => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'gg-translate',
+      fallbackChain: [
+        'gg-translate',
+        'cloudflare-translate',
+        'unknown-engine',
+        'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+        'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+      ],
+    });
+
+    expect(result.state.fallbackChain).toEqual(['Llama-3.2-1B-Instruct-q4f16_1-MLC']);
+  });
+
+  it.each([
+    ['lama-base', 'lama-manga'],
+    ['lama-manga-fast', 'lama-manga'],
+    ['aot', 'aotgan'],
+  ])('migrates legacy activeInpaintId %s to %s', (legacyId, expected) => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, activeInpaintId: legacyId as any });
+
+    expect(result.state.activeInpaintId).toBe(expected);
+    expect(result.changed).toBe(true);
+  });
+
+  it('falls back to the default inpaint tier for an unsupported id', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, activeInpaintId: 'unknown-inpaint' as any });
+
+    expect(result.state.activeInpaintId).toBe(DEFAULT_POPUP_STATE.activeInpaintId);
+  });
+
+  it('migrates legacy neural-mask bubbleMode to neural', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, bubbleMode: 'neural-mask' as any });
+
+    expect(result.state.bubbleMode).toBe('neural');
+    expect(result.changed).toBe(true);
+  });
+
+  it('falls back to the default OCR tier for an unsupported activeOcrId', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, activeOcrId: 'unknown-ocr' as any });
+
+    expect(result.state.activeOcrId).toBe(DEFAULT_POPUP_STATE.activeOcrId);
+  });
+
+  it('falls back to the default sfxPolicy for an unsupported value', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, sfxPolicy: 'explode' as any });
+
+    expect(result.state.sfxPolicy).toBe(DEFAULT_POPUP_STATE.sfxPolicy);
+  });
+
+  it('normalizes an invalid renderFontAlignment to auto', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, renderFontAlignment: 'justify' as any });
+
+    expect(result.state.renderFontAlignment).toBe('auto');
+  });
+
+  it.each([
+    [4, 4],
+    [24, 24],
+    [3, 6],
+    [25, 6],
+    [Number.NaN, 6],
+    ['12', 6],
+  ])('normalizes renderFontMinSize %s to %i', (renderFontMinSize, expected) => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      renderFontMinSize: renderFontMinSize as any,
+    });
+
+    expect(result.state.renderFontMinSize).toBe(expected);
+  });
+
+  it('normalizes non-true render font flags to false', () => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      renderFontBold: 1 as any,
+      renderFontItalic: 'true' as any,
+      renderFontStrokeDisabled: null as any,
+    });
+
+    expect(result.state.renderFontBold).toBe(false);
+    expect(result.state.renderFontItalic).toBe(false);
+    expect(result.state.renderFontStrokeDisabled).toBe(false);
+  });
+
+  it('drops invalid custom API entries and deduplicates by id', () => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      customApis: [
+        { id: 'api_1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key-1' },
+        { id: 'api_bad', provider: 'openai', modelName: 'gpt-4o', apiKey: '' },
+        { id: 'api_1', provider: 'openai', modelName: 'gpt-4o-mini', apiKey: 'key-2' },
+      ] as any,
+    });
+
+    expect(result.state.customApis).toEqual([
+      { id: 'api_1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key-1' },
+    ]);
+  });
+
+  it('defaults non-array customApis to an empty list', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, customApis: 'not-an-array' as any });
+
+    expect(result.state.customApis).toEqual([]);
+  });
+
+  it('defaults non-string customPrompt to an empty string', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, customPrompt: 123 as any });
+
+    expect(result.state.customPrompt).toBe('');
+  });
+
+  it('normalizes non-true webgpuSupported to null', () => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, webgpuSupported: 'yes' as any });
+
+    expect(result.state.webgpuSupported).toBeNull();
   });
 });

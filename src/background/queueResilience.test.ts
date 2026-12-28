@@ -7,7 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const offscreenState = vi.hoisted(() => {
   const state = {
     // Behavior of the offscreen document for job messages.
-    sendMessageBehavior: 'hang' as 'hang' | 'pong' | 'no-receiver' | 'respond-after-first' | 'gpu-crash',
+    sendMessageBehavior: 'hang' as
+      | 'hang'
+      | 'pong'
+      | 'no-receiver'
+      | 'respond-after-first'
+      | 'gpu-crash'
+      | 'last-error'
+      | 'undefined-response'
+      | 'error-empty'
+      | 'complete-then-stall-error'
+      | 'manual',
     // Custom error response when simulating pipeline/GPU crash
     customError: '',
     // Whether the document answers the OFFSCREEN_PING health probe.
@@ -16,6 +26,8 @@ const offscreenState = vi.hoisted(() => {
     jobMessageCount: 0,
     // When > 0, a job message is answered after this many milliseconds instead of never.
     answerAfterMs: 0,
+    // Responder captured in 'manual' mode so a test controls when the job answers.
+    manualCallback: null as null | ((response: any) => void),
     // Mirrors chrome.offscreen's view of the document lifecycle.
     hasDocument: false,
     createdCount: 0,
@@ -27,6 +39,7 @@ const offscreenState = vi.hoisted(() => {
       state.pingBehavior = 'pong';
       state.jobMessageCount = 0;
       state.answerAfterMs = 0;
+      state.manualCallback = null;
       state.hasDocument = false;
       state.createdCount = 0;
       state.closedCount = 0;
@@ -104,6 +117,39 @@ const offscreenState = vi.hoisted(() => {
           respond({ status: 'success', bakedBase64: 'data:image/png;base64,mock' });
           return;
         }
+        if (behavior === 'error-empty') {
+          respond({ status: 'error', error: '' });
+          return;
+        }
+        if (behavior === 'last-error') {
+          if (callback) {
+            (globalThis as any).chrome.runtime.lastError = { message: 'Extension context invalidated.' };
+            callback(undefined);
+            delete (globalThis as any).chrome.runtime.lastError;
+          }
+          return;
+        }
+        if (behavior === 'undefined-response') {
+          if (callback) callback(undefined);
+          return;
+        }
+        if (behavior === 'complete-then-stall-error') {
+          const hook = (globalThis as any).__kitesOnStallError as (() => Promise<void>) | undefined;
+          Promise.resolve(hook?.()).then(() => {
+            if (callback) {
+              (globalThis as any).chrome.runtime.lastError = {
+                message: 'PROCESS_JOB made no progress for 60s (stall limit 60s)',
+              };
+              callback(undefined);
+              delete (globalThis as any).chrome.runtime.lastError;
+            }
+          });
+          return;
+        }
+        if (behavior === 'manual') {
+          state.manualCallback = respond;
+          return;
+        }
         if (behavior === 'respond-after-first' && state.jobMessageCount > 1) {
           // Later attempts reach the fully booted document.
           respond({ status: 'success' });
@@ -116,6 +162,7 @@ const offscreenState = vi.hoisted(() => {
               message: 'Could not establish connection. Receiving end does not exist.',
             };
             callback(undefined);
+            delete (globalThis as any).chrome.runtime.lastError;
           }
           return;
         }
@@ -163,14 +210,54 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers();
+  delete (globalThis as any).__kitesOnStallError;
   await clearDatabase();
 });
 
 describe('Studio upload queue routing', () => {
-  it('rejects invalid jobs and missing uploaded images', async () => {
-    await expect(enqueueStudioJob(NaN)).rejects.toThrow('Invalid Studio upload job ID');
+  it.each([
+    ['NaN', NaN],
+    ['zero', 0],
+    ['negative', -3],
+    ['fractional', 1.5],
+  ])('rejects an invalid %s job id', async (_label, jobId) => {
+    await expect(enqueueStudioJob(jobId)).rejects.toThrow('Invalid Studio upload job ID');
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('rejects a missing job record', async () => {
     await expect(enqueueStudioJob(99)).rejects.toThrow('Studio upload is not queued');
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('rejects a job whose status is error', async () => {
+    const jobId = await db.translationJobs.add({ timestamp: Date.now(), status: 'error', srcUrl: 'page.png' });
+    await expect(enqueueStudioJob(jobId!)).rejects.toThrow('Studio upload is not queued');
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('rejects a job without a status', async () => {
+    const jobId = await db.translationJobs.add({ timestamp: Date.now(), srcUrl: 'page.png' } as any);
+    await expect(enqueueStudioJob(jobId!)).rejects.toThrow('Studio upload is not queued');
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('acknowledges a completed job without dispatching it again', async () => {
+    const jobId = await db.translationJobs.add({ timestamp: Date.now(), status: 'completed', srcUrl: 'page.png' });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image']) as unknown as Blob });
+    await expect(enqueueStudioJob(jobId!)).resolves.toBeUndefined();
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('rejects a queued job without image data', async () => {
     const jobId = await db.translationJobs.add({ timestamp: Date.now(), status: 'queued', srcUrl: 'page.png' });
+    await expect(enqueueStudioJob(jobId!)).rejects.toThrow('Studio upload has no image data');
+    expect(offscreenState.jobMessageCount).toBe(0);
+  });
+
+  it('rejects a queued job whose image blob is empty', async () => {
+    const jobId = await db.translationJobs.add({ timestamp: Date.now(), status: 'queued', srcUrl: 'page.png' });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob([]) as unknown as Blob });
     await expect(enqueueStudioJob(jobId!)).rejects.toThrow('Studio upload has no image data');
     expect(offscreenState.jobMessageCount).toBe(0);
   });
@@ -320,6 +407,60 @@ describe('sendMessageToOffscreen timeout', () => {
     await vi.advanceTimersByTimeAsync(300);
     await expect(pending).resolves.toEqual({ status: 'success' });
   });
+
+  it('retries a progress-budget wait while the offscreen is still booting, then succeeds', async () => {
+    offscreenState.sendMessageBehavior = 'respond-after-first';
+
+    const pending = sendMessageToOffscreen({ type: 'PROCESS_JOB', payload: { jobId: 1 } }, 1000, {
+      stallTimeoutMs: 30_000,
+      maxTotalMs: 60_000,
+      readActivityAt: () => Date.now(),
+    });
+
+    await expect(pending).resolves.toEqual({ status: 'success' });
+    expect(offscreenState.jobMessageCount).toBe(2);
+  });
+
+  it('throws immediately on a non-retryable lastError during a progress-budget wait', async () => {
+    offscreenState.sendMessageBehavior = 'last-error';
+
+    await expect(
+      sendMessageToOffscreen({ type: 'PROCESS_JOB', payload: { jobId: 1 } }, 1000, {
+        stallTimeoutMs: 30_000,
+        maxTotalMs: 60_000,
+        readActivityAt: () => Date.now(),
+      })
+    ).rejects.toThrow('Extension context invalidated.');
+    expect(offscreenState.jobMessageCount).toBe(1);
+  });
+
+  it('throws when the offscreen returns no response during a progress-budget wait', async () => {
+    offscreenState.sendMessageBehavior = 'undefined-response';
+
+    await expect(
+      sendMessageToOffscreen({ type: 'PROCESS_JOB', payload: { jobId: 1 } }, 1000, {
+        stallTimeoutMs: 30_000,
+        maxTotalMs: 60_000,
+        readActivityAt: () => Date.now(),
+      })
+    ).rejects.toThrow('Offscreen returned no response for PROCESS_JOB');
+  });
+
+  it('throws when the offscreen returns no response on the non-budget path', async () => {
+    offscreenState.sendMessageBehavior = 'undefined-response';
+
+    await expect(sendMessageToOffscreen({ type: 'PROCESS_JOB', payload: { jobId: 1 } }, 1000))
+      .rejects.toThrow('Offscreen returned no response for PROCESS_JOB');
+    expect(offscreenState.jobMessageCount).toBe(1);
+  });
+
+  it('throws immediately on a non-retryable lastError on the non-budget path', async () => {
+    offscreenState.sendMessageBehavior = 'last-error';
+
+    await expect(sendMessageToOffscreen({ type: 'PROCESS_JOB', payload: { jobId: 1 } }, 1000))
+      .rejects.toThrow('Extension context invalidated.');
+    expect(offscreenState.jobMessageCount).toBe(1);
+  });
 });
 
 describe('stale job reclamation', () => {
@@ -394,6 +535,87 @@ describe('stale job reclamation', () => {
     expect((await db.translationJobs.get(downloadingId))?.status).toBe('downloading');
     expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
   });
+
+  it('keeps a job whose last activity is exactly at the stale cutoff and reclaims one millisecond older', async () => {
+    const fixedNow = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+    try {
+      await db.translationJobs.add({
+        id: 8001,
+        timestamp: fixedNow - STALE_WINDOW_MS,
+        status: 'processing',
+        srcUrl: 'https://cdn.example.com/exact-cutoff.webp',
+        tabId: 1,
+      });
+      await db.translationJobs.add({
+        id: 8002,
+        timestamp: fixedNow - STALE_WINDOW_MS - 1,
+        status: 'processing',
+        srcUrl: 'https://cdn.example.com/past-cutoff.webp',
+        tabId: 1,
+      });
+
+      await reclaimStaleJobs();
+
+      expect((await db.translationJobs.get(8001))?.status).toBe('processing');
+      expect((await db.translationJobs.get(8002))?.status).toBe('error');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('reclaims a stale job without a tab or source URL without notifying any tab', async () => {
+    await db.translationJobs.add({
+      id: 8003,
+      timestamp: Date.now() - STALE_WINDOW_MS - 1000,
+      status: 'processing',
+    });
+
+    await reclaimStaleJobs();
+
+    expect((await db.translationJobs.get(8003))?.status).toBe('error');
+    expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
+  });
+
+  it('logs a database failure without throwing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const whereSpy = vi.spyOn(db.translationJobs, 'where').mockImplementation(() => {
+      throw new Error('database unavailable');
+    });
+    try {
+      await expect(reclaimStaleJobs()).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledWith('[Background] Failed to reclaim stale jobs:', expect.any(Error));
+    } finally {
+      whereSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('announces a reclaimed job error only once even when it is reclaimed again', async () => {
+    await db.translationJobs.add({
+      id: 8004,
+      timestamp: Date.now() - STALE_WINDOW_MS - 1000,
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/announce-once.webp',
+      tabId: 1,
+    });
+
+    await reclaimStaleJobs();
+    await db.translationJobs.update(8004, {
+      status: 'processing',
+      timestamp: Date.now() - STALE_WINDOW_MS - 1000,
+    });
+    await reclaimStaleJobs();
+
+    const announcements = vi
+      .mocked((globalThis as any).chrome.runtime.sendMessage)
+      .mock.calls.filter(([message]: [any]) => message?.type === 'JOB_STATUS_CHANGED' && message?.payload?.jobId === 8004);
+    expect(announcements).toHaveLength(1);
+    expect(announcements[0][0]).toEqual({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId: 8004, status: 'error' },
+    });
+  });
 });
 
 describe('orphaned in-flight job reset', () => {
@@ -434,6 +656,38 @@ describe('orphaned in-flight job reset', () => {
       payload: { originalUrl: 'https://cdn.example.com/page_005.webp', error: expect.any(String) },
     });
   });
+
+  it('notifies a capture job with CAPTURE_TRANSLATION_ERROR', async () => {
+    await db.translationJobs.add({
+      id: 8101,
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'kites-capture:req9',
+      tabId: 7,
+    });
+
+    await resetOrphanedInFlightJobs();
+
+    expect((await db.translationJobs.get(8101))?.status).toBe('error');
+    expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).toHaveBeenCalledWith(7, {
+      type: 'CAPTURE_TRANSLATION_ERROR',
+      payload: { requestId: 'req9', error: expect.any(String) },
+    });
+  });
+
+  it('resets an orphaned job without a tab without notifying any tab', async () => {
+    await db.translationJobs.add({
+      id: 8102,
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/no-tab.webp',
+    });
+
+    await resetOrphanedInFlightJobs();
+
+    expect((await db.translationJobs.get(8102))?.status).toBe('error');
+    expect(vi.mocked((globalThis as any).chrome.tabs.sendMessage)).not.toHaveBeenCalled();
+  });
 });
 
 async function waitForJobTerminalStatus(jobId: number, timeoutMs = 2000): Promise<string> {
@@ -449,9 +703,19 @@ async function waitForJobTerminalStatus(jobId: number, timeoutMs = 2000): Promis
   return job?.status || 'unknown';
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start >= timeoutMs) {
+      throw new Error('Timed out waiting for condition');
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 describe('sequential queue processing', () => {
   it('processes jobs strictly sequentially, running at most one active job in offscreen', async () => {
-    offscreenState.sendMessageBehavior = 'pong';
+    offscreenState.sendMessageBehavior = 'manual';
 
     // Pre-seed image blob so fetch is bypassed
     const mockBlob = new Blob(['mock'], { type: 'image/png' });
@@ -472,14 +736,32 @@ describe('sequential queue processing', () => {
     })) as number;
     await db.images.add({ jobId: job2Id, rawImageBlob: mockBlob });
 
-    // Calling processQueue should pull job 1 and process it
     await processQueue();
-    const status1 = await waitForJobTerminalStatus(job1Id);
-    expect(status1).toBe('completed');
+    await waitFor(() => offscreenState.manualCallback !== null);
+    expect((await db.translationJobs.get(job1Id))?.status).toBe('processing');
+    expect((await db.translationJobs.get(job2Id))?.status).toBe('queued');
+    expect(offscreenState.jobMessageCount).toBe(1);
 
-    // After job 1 completes, processQueue will have pulled job 2
-    const status2 = await waitForJobTerminalStatus(job2Id);
-    expect(status2).toBe('completed');
+    const respondFirst = offscreenState.manualCallback!;
+    offscreenState.manualCallback = null;
+    respondFirst({ status: 'success', bakedBase64: 'data:image/png;base64,mock' });
+
+    await waitFor(() => offscreenState.manualCallback !== null);
+    expect((await db.translationJobs.get(job1Id))?.status).toBe('completed');
+    expect((await db.translationJobs.get(job2Id))?.status).toBe('processing');
+    expect(offscreenState.jobMessageCount).toBe(2);
+
+    const respondSecond = offscreenState.manualCallback!;
+    offscreenState.manualCallback = null;
+    respondSecond({ status: 'success', bakedBase64: 'data:image/png;base64,mock' });
+
+    expect(await waitForJobTerminalStatus(job1Id)).toBe('completed');
+    expect(await waitForJobTerminalStatus(job2Id)).toBe('completed');
+    const dispatchedJobIds = vi
+      .mocked((globalThis as any).chrome.runtime.sendMessage)
+      .mock.calls.filter(([message]: [any]) => message?.type === 'PROCESS_JOB')
+      .map(([message]: [any]) => message.payload.jobId);
+    expect(dispatchedJobIds).toEqual([job1Id, job2Id]);
   });
 });
 
@@ -544,7 +826,6 @@ describe('WebGPU crash recovery', () => {
     const status2 = await waitForJobTerminalStatus(job2Id);
     expect(status2).toBe('completed');
   });
-});
 
   it('keeps a live offscreen document when a job merely ran out of budget', async () => {
     const mockBlob = new Blob(['mock'], { type: 'image/png' });
@@ -567,11 +848,200 @@ describe('WebGPU crash recovery', () => {
     // Tearing it down here would discard a partially downloaded model and restart the download.
     expect(offscreenState.closedCount).toBe(0);
   });
+});
+
+describe('processImageTranslation delivery and recovery', () => {
+  it('delivers a completed capture job with CAPTURE_TRANSLATED', async () => {
+    offscreenState.sendMessageBehavior = 'pong';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'kites-capture:req1',
+      tabId: 5,
+    });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob });
+
+    await processQueue();
+
+    expect(await waitForJobTerminalStatus(jobId!)).toBe('completed');
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(5, {
+      type: 'CAPTURE_TRANSLATED',
+      payload: { requestId: 'req1', jobId, bakedBase64: 'data:image/png;base64,mock' },
+    });
+  });
+
+  it('delivers a failed capture job with CAPTURE_TRANSLATION_ERROR', async () => {
+    offscreenState.sendMessageBehavior = 'gpu-crash';
+    offscreenState.customError = 'plain pipeline failure';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'kites-capture:req2',
+      tabId: 6,
+    });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob });
+
+    await processQueue();
+
+    expect(await waitForJobTerminalStatus(jobId!)).toBe('error');
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(6, {
+      type: 'CAPTURE_TRANSLATION_ERROR',
+      payload: { requestId: 'req2', error: 'plain pipeline failure' },
+    });
+  });
+
+  it('does not recreate the offscreen document for a non-GPU error', async () => {
+    offscreenState.sendMessageBehavior = 'gpu-crash';
+    offscreenState.customError = 'plain failure';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/plain-error.webp',
+      tabId: 14,
+    });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob });
+
+    await processQueue();
+
+    expect(await waitForJobTerminalStatus(jobId!)).toBe('error');
+    expect(offscreenState.closedCount).toBe(0);
+    expect(offscreenState.createdCount).toBe(1);
+  });
+
+  it('marks a job error and notifies the tab when the image fetch returns a non-OK response', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 404 } as Response);
+    try {
+      const jobId = await db.translationJobs.add({
+        timestamp: Date.now(),
+        status: 'queued',
+        srcUrl: 'https://cdn.example.com/missing.webp',
+        tabId: 15,
+      });
+
+      await processQueue();
+
+      expect(await waitForJobTerminalStatus(jobId!)).toBe('error');
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(15, {
+        type: 'TRANSLATION_ERROR',
+        payload: { originalUrl: 'https://cdn.example.com/missing.webp', error: 'HTTP error! status: 404' },
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('uses the default error message when the offscreen error response has no error text', async () => {
+    offscreenState.sendMessageBehavior = 'error-empty';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/empty-error.webp',
+      tabId: 16,
+    });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob });
+
+    await processQueue();
+
+    expect(await waitForJobTerminalStatus(jobId!)).toBe('error');
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(16, {
+      type: 'TRANSLATION_ERROR',
+      payload: { originalUrl: 'https://cdn.example.com/empty-error.webp', error: 'Offscreen translation pipeline failed' },
+    });
+    await waitFor(() => offscreenState.createdCount >= 2);
+  });
+
+  it('delivers the stored page when a stalled wait finds the job already completed', async () => {
+    offscreenState.sendMessageBehavior = 'complete-then-stall-error';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/recovered.webp',
+      tabId: 17,
+    });
+    await db.images.add({
+      jobId: jobId!,
+      rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob,
+      bakedImageBlob: new NodeBlob(['baked'], { type: 'image/png' }) as unknown as Blob,
+    });
+    (globalThis as any).__kitesOnStallError = async () => {
+      await db.translationJobs.update(jobId!, { status: 'completed' });
+    };
+
+    await processQueue();
+
+    await waitFor(() =>
+      vi.mocked(chrome.tabs.sendMessage).mock.calls.some(
+        ([tabId, message]: any[]) => tabId === 17 && message?.type === 'IMAGE_TRANSLATED'
+      )
+    );
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(17, {
+      type: 'IMAGE_TRANSLATED',
+      payload: {
+        jobId,
+        originalUrl: 'https://cdn.example.com/recovered.webp',
+        bakedBase64: expect.stringMatching(/^data:image\/png;base64,/),
+      },
+    });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      17,
+      expect.objectContaining({ type: 'TRANSLATION_ERROR' })
+    );
+    expect((await db.translationJobs.get(jobId!))?.status).toBe('completed');
+  });
+});
+
+describe('processQueue guards', () => {
+  it('does nothing when the queue is empty', async () => {
+    await expect(processQueue()).resolves.toBeUndefined();
+    expect(offscreenState.jobMessageCount).toBe(0);
+    expect(
+      vi.mocked(chrome.runtime.sendMessage).mock.calls.some(([message]: any[]) => message?.type === 'PROCESS_JOB')
+    ).toBe(false);
+  });
+
+  it('ignores a re-entrant call while the first call is still running', async () => {
+    offscreenState.sendMessageBehavior = 'manual';
+    const jobId = await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/reentrant.webp',
+      tabId: 18,
+    });
+    await db.images.add({ jobId: jobId!, rawImageBlob: new NodeBlob(['image'], { type: 'image/png' }) as unknown as Blob });
+
+    const first = processQueue();
+    const second = processQueue();
+    await Promise.all([first, second]);
+    await waitFor(() => offscreenState.manualCallback !== null);
+
+    expect((await db.translationJobs.get(jobId!))?.status).toBe('processing');
+    expect(offscreenState.jobMessageCount).toBe(1);
+
+    const respond = offscreenState.manualCallback!;
+    offscreenState.manualCallback = null;
+    respond({ status: 'success', bakedBase64: 'data:image/png;base64,mock' });
+    expect(await waitForJobTerminalStatus(jobId!)).toBe('completed');
+  });
+
+  it('logs a database failure without throwing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const whereSpy = vi.spyOn(db.translationJobs, 'where').mockImplementation(() => {
+      throw new Error('db down');
+    });
+    try {
+      await expect(processQueue()).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledWith('[Background] Error inside processQueue loop:', expect.any(Error));
+    } finally {
+      whereSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+});
 
 describe('queue capacity limit', () => {
   it('rejects additional requests when the queue reaches configured maximum capacity', async () => {
     // Set popupState concurrency to 2
-    (globalThis as any).chrome.storage.local.get.mockResolvedValue({
+    (globalThis as any).chrome.storage.local.get.mockResolvedValueOnce({
       popupState: { concurrency: 2 },
     });
 
@@ -634,7 +1104,225 @@ describe('queue capacity limit', () => {
       .count();
     expect(count).toBe(1);
   });
+});
 
+describe('queueTranslation admission', () => {
+  it('re-queues a stale in-flight job for the same URL', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['image'], { type: 'image/png' }),
+    } as Response);
+    try {
+      offscreenState.sendMessageBehavior = 'pong';
+      const url = 'https://cdn.example.com/stale.webp';
+      const staleId = await db.translationJobs.add({
+        timestamp: Date.now() - 3 * 60 * 1000,
+        status: 'processing',
+        srcUrl: url,
+        tabId: 1,
+      });
+
+      const admission = await queueTranslation(url, 1);
+
+      expect(admission).toEqual({ status: 'queued' });
+      const rows = await db.translationJobs.where('srcUrl').equals(url).toArray();
+      expect(rows).toHaveLength(2);
+      const newJob = rows.find((row) => row.id !== staleId)!;
+      expect(await waitForJobTerminalStatus(newJob.id!)).toBe('completed');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('returns duplicate without adding a row while a fresh job is processing', async () => {
+    const url = 'https://cdn.example.com/fresh.webp';
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: url,
+      tabId: 1,
+    });
+
+    const admission = await queueTranslation(url, 1);
+
+    expect(admission).toEqual({ status: 'duplicate' });
+    expect(await db.translationJobs.where('srcUrl').equals(url).count()).toBe(1);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
+    );
+  });
+
+  it('admits a batch request above the interactive capacity up to the batch cap', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/active.webp',
+      tabId: 1,
+    });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/q1.webp',
+      tabId: 1,
+    });
+
+    const admission = await queueTranslation('https://cdn.example.com/batch.webp', 1, true);
+
+    expect(admission).toEqual({ status: 'queued' });
+    expect(
+      await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/batch.webp').count()
+    ).toBe(1);
+  });
+
+  it('rejects a request at capacity without notifying any tab when no tabId is given', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/active.webp',
+      tabId: 1,
+    });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/q1.webp',
+      tabId: 1,
+    });
+
+    const admission = await queueTranslation('https://cdn.example.com/rejected.webp');
+
+    expect(admission).toEqual({ status: 'rejected', reason: expect.stringContaining('full') });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('stores an empty source URL as queued and never dispatches it to offscreen', async () => {
+    const admission = await queueTranslation('', 1);
+
+    expect(admission).toEqual({ status: 'queued' });
+    const rows = await db.translationJobs.where('srcUrl').equals('').toArray();
+    expect(rows).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(offscreenState.jobMessageCount).toBe(0);
+    expect((await db.translationJobs.get(rows[0].id!))?.status).toBe('queued');
+  });
+});
+
+describe('context menu Translate Image', () => {
+  it('queues right-click translations even when the floating button is hidden and notifies the tab', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
+      [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, showTranslateButton: false },
+    });
+    const handler = offscreenState.contextMenuClickHandler;
+    expect(handler).toBeTypeOf('function');
+
+    await handler!(
+      { menuItemId: 'translate-image', srcUrl: 'https://cdn.example.com/context-menu.webp' },
+      { id: 1 }
+    );
+
+    const job = await db.translationJobs
+      .where('srcUrl')
+      .equals('https://cdn.example.com/context-menu.webp')
+      .first();
+    expect(job?.status).toBe('queued');
+    expect(job?.tabId).toBe(1);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(1, {
+      type: 'TRANSLATION_STARTED',
+      payload: { originalUrl: 'https://cdn.example.com/context-menu.webp' },
+    });
+  });
+
+  it.each([
+    ['batch', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+      try {
+        await queueTranslation('https://cdn.example.com/batch.webp', 1, true);
+        const job = await db.translationJobs
+          .where('srcUrl')
+          .equals('https://cdn.example.com/batch.webp')
+          .first();
+        await waitForJobTerminalStatus(job!.id!);
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    }],
+    ['rejected', async () => {
+      (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
+      await db.translationJobs.add({
+        timestamp: Date.now(),
+        status: 'processing',
+        srcUrl: 'https://cdn.example.com/active.webp',
+        tabId: 1,
+      });
+      await db.translationJobs.add({
+        timestamp: Date.now(),
+        status: 'queued',
+        srcUrl: 'https://cdn.example.com/q1.webp',
+        tabId: 1,
+      });
+      await queueTranslation('https://cdn.example.com/rejected.webp', 1);
+    }],
+  ])('does not notify the tab for a %s queue admission', async (_label, admit) => {
+    await admit();
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
+    );
+  });
+
+  it('ignores a translate-image click when the extension is disabled', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
+      [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, isExtensionEnabled: false },
+    });
+
+    await offscreenState.contextMenuClickHandler!(
+      { menuItemId: 'translate-image', srcUrl: 'https://cdn.example.com/disabled.webp' },
+      { id: 1, url: 'https://example.com/page' }
+    );
+
+    expect(await db.translationJobs.count()).toBe(0);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('ignores a translate-image click on a disabled domain', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
+      [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, disabledDomains: ['example.com'] },
+    });
+
+    await offscreenState.contextMenuClickHandler!(
+      { menuItemId: 'translate-image', srcUrl: 'https://cdn.example.com/blocked.webp' },
+      { id: 1, url: 'https://example.com/page' }
+    );
+
+    expect(await db.translationJobs.count()).toBe(0);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends START_AREA_SELECTION for the translate-area menu item', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({});
+
+    await offscreenState.contextMenuClickHandler!(
+      { menuItemId: 'translate-area' },
+      { id: 9, url: 'https://example.com/page' }
+    );
+
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(9, { type: 'START_AREA_SELECTION' });
+  });
+
+  it('ignores a translate-image click without a source URL', async () => {
+    await offscreenState.contextMenuClickHandler!(
+      { menuItemId: 'translate-image' },
+      { id: 1, url: 'https://example.com/page' }
+    );
+
+    expect(await db.translationJobs.count()).toBe(0);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('per-job progress budget', () => {
   it("keeps another job's progress out of this job's wait", async () => {
     // Progress is recorded per job. Without that, a busy job B kept a dead job A alive until the
     // overall ceiling, which is the mirror image of the false stall.
@@ -676,60 +1364,5 @@ describe('queue capacity limit', () => {
     await vi.advanceTimersByTimeAsync(MAX_JOB_WAIT_MS + 10_000);
     clearInterval(heartbeat);
     await expectation;
-  });
-});
-
-describe('context menu Translate Image', () => {
-  it('queues right-click translations even when the floating button is hidden and notifies the tab', async () => {
-    (chrome.storage.local.get as any).mockResolvedValueOnce({
-      [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, showTranslateButton: false },
-    });
-    const handler = offscreenState.contextMenuClickHandler;
-    expect(handler).toBeTypeOf('function');
-
-    await handler!(
-      { menuItemId: 'translate-image', srcUrl: 'https://cdn.example.com/context-menu.webp' },
-      { id: 1 }
-    );
-
-    const job = await db.translationJobs
-      .where('srcUrl')
-      .equals('https://cdn.example.com/context-menu.webp')
-      .first();
-    expect(job?.status).toBe('queued');
-    expect(job?.tabId).toBe(1);
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(1, {
-      type: 'TRANSLATION_STARTED',
-      payload: { originalUrl: 'https://cdn.example.com/context-menu.webp' },
-    });
-  });
-
-  it('does not notify the tab for batch or rejected queue admissions', async () => {
-    await queueTranslation('https://cdn.example.com/batch.webp', 1, true);
-    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
-    );
-
-    (chrome.storage.local.get as any).mockResolvedValueOnce({
-      popupState: { concurrency: 1 },
-    });
-    await db.translationJobs.add({
-      timestamp: Date.now(),
-      status: 'processing',
-      srcUrl: 'https://cdn.example.com/active.webp',
-      tabId: 1,
-    });
-    await db.translationJobs.add({
-      timestamp: Date.now(),
-      status: 'queued',
-      srcUrl: 'https://cdn.example.com/q1.webp',
-      tabId: 1,
-    });
-    await queueTranslation('https://cdn.example.com/rejected.webp', 1);
-    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
-    );
   });
 });

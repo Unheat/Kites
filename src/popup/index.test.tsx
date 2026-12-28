@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { PopupApp } from './index';
+import { completePopupState, PopupApp } from './index';
 import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { applyUiLanguageSetting } from '../shared/i18n';
@@ -289,7 +289,10 @@ describe('PopupApp Custom API draft reopen', () => {
     ).toBe('deepseek-chat');
   });
 
-  it('does not reopen a stale draft after cancel in the side panel', async () => {
+  it.each([
+    { action: 'cancel', button: 'Cancel' },
+    { action: 'save', button: 'Save API' },
+  ])('does not reopen a stale draft after $action in the side panel', async ({ action, button }) => {
     window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
     const { store, sidePanel } = installFakeChrome(
       { ...DEFAULT_POPUP_STATE, customApis: [] },
@@ -317,53 +320,7 @@ describe('PopupApp Custom API draft reopen', () => {
 
     await act(async () => {
       Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent?.trim() === 'Cancel')
-        ?.click();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-
-    expect(store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
-    expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
-
-    await act(async () => {
-      root!.unmount();
-    });
-    root = undefined;
-    window.history.replaceState({}, '', '/');
-    root = await renderPopup(container);
-    expect(container.textContent).toContain('Crop & Translate Area');
-    expect(container.textContent).not.toContain('Manage Custom APIs');
-  });
-
-  it('does not reopen a stale draft after save in the side panel', async () => {
-    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
-    const { store, sidePanel } = installFakeChrome(
-      { ...DEFAULT_POPUP_STATE, customApis: [] },
-      {
-        [STORAGE_KEYS.WEBGPU_SUPPORTED]: true,
-        [STORAGE_KEYS.CUSTOM_API_DRAFT]: {
-          new: {
-            provider: 'openai',
-            modelName: 'gpt-4o',
-            apiKey: 'sk-draft-secret',
-            baseUrl: '',
-            customPrompt: '',
-            showAdvanced: false,
-            outputModeOverride: null,
-            updatedAt: 1,
-          },
-        },
-      }
-    );
-
-    root = await renderPopup(container);
-    await act(async () => {
-      Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent?.trim() === 'Save API')
+        .find((candidate) => candidate.textContent?.trim() === button)
         ?.click();
       await Promise.resolve();
       await Promise.resolve();
@@ -374,7 +331,9 @@ describe('PopupApp Custom API draft reopen', () => {
     });
 
     expect(store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
-    expect((store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
+    if (action === 'save') {
+      expect((store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
+    }
     expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
 
     await act(async () => {
@@ -479,6 +438,406 @@ describe('PopupApp Custom API draft reopen', () => {
     expect(events).toEqual(['set:start', 'set:done', 'close']);
     expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
     expect(fake.store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
+  });
+
+  it('shows the current domain pill and toggles disabling and re-enabling the site', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, disabledDomains: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    (chrome.tabs.query as any).mockImplementation((_query: unknown, callback?: (tabs: unknown[]) => void) =>
+      callback?.([{ windowId: 42, url: 'https://MangaDex.org/chapter/1' }])
+    );
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('mangadex.org');
+    expect(container.textContent).toContain('Disable on site');
+
+    const disableButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Disable on site'
+    )!;
+    await act(async () => {
+      disableButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState).disabledDomains).toEqual(['mangadex.org']);
+    expect(container.textContent).toContain('PAUSED');
+    expect(container.textContent).toContain('Disabled · Enable');
+    const main = container.querySelector('.flex-1.flex.flex-col.transition-opacity')!;
+    expect(main.className).toContain('opacity-40');
+
+    const enableButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Disabled · Enable'
+    )!;
+    await act(async () => {
+      enableButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState).disabledDomains).toEqual([]);
+    expect(container.textContent).not.toContain('PAUSED');
+    expect(container.textContent).toContain('Disable on site');
+  });
+
+  it('shows the OFF badge and dims content when the extension is disabled', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, isExtensionEnabled: false },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('OFF');
+    const main = container.querySelector('.flex-1.flex.flex-col.transition-opacity')!;
+    expect(main.className).toContain('opacity-40');
+
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Enable Kites"]')!;
+    await act(async () => {
+      powerButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState).isExtensionEnabled).toBe(true);
+    expect(container.textContent).not.toContain('OFF');
+    expect(container.querySelector('button[title="Disable Kites"]')).not.toBeNull();
+  });
+
+  it('toggles dark mode classes on html and body', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, isDark: true },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+
+    root = await renderPopup(container);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.body.classList.contains('dark')).toBe(true);
+
+    const lightButton = container.querySelector<HTMLButtonElement>('button[title="Switch to Light Mode"]')!;
+    await act(async () => {
+      lightButton.click();
+    });
+
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(document.body.classList.contains('dark')).toBe(false);
+    expect(container.querySelector('button[title="Switch to Dark Mode"]')).not.toBeNull();
+  });
+
+  it('sends START_AREA_SELECTION and closes the popup from Crop & Translate Area', async () => {
+    installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+    (chrome.tabs.query as any).mockImplementation((_query: unknown, callback?: (tabs: unknown[]) => void) => {
+      const tabs = [{ id: 55, windowId: 42, url: 'https://mangadex.org/chapter/1' }];
+      callback?.(tabs);
+      return Promise.resolve(tabs);
+    });
+    const sendMessage = vi.fn(async () => undefined);
+    (chrome.tabs as any).sendMessage = sendMessage;
+    const closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
+
+    root = await renderPopup(container);
+    const cropButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Crop & Translate Area')
+    )!;
+    await act(async () => {
+      cropButton.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(55, { type: 'START_AREA_SELECTION' });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore();
+  });
+
+  it('opens the edit studio in a new tab', async () => {
+    installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+
+    root = await renderPopup(container);
+    const studioButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Open Edit Studio')
+    )!;
+    await act(async () => {
+      studioButton.click();
+    });
+
+    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/index.html' });
+  });
+
+  it('navigates between Home, Batch, and Settings tabs', async () => {
+    installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.getAttribute('title') === 'Chapter Page Scanner & Batch Translate')!
+        .click();
+    });
+    expect(container.textContent).toContain('Current Page');
+
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[role="tablist"][aria-label="Settings sections"]')).not.toBeNull();
+
+    await act(async () => {
+      (container.querySelector('button[title="Home"]') as HTMLButtonElement).click();
+    });
+    expect(container.textContent).toContain('Crop & Translate Area');
+  });
+
+  it.each([
+    {
+      caseName: 'lastError',
+      respond: (callback: (state: any) => void) => {
+        (chrome.runtime as any).lastError = { message: 'state unavailable' };
+        callback(undefined);
+        (chrome.runtime as any).lastError = undefined;
+      },
+    },
+    {
+      caseName: 'a non-object response',
+      respond: (callback: (state: any) => void) => callback('not-an-object'),
+    },
+  ])('falls back to defaults when GET_POPUP_STATE returns $caseName', async ({ respond }) => {
+    const fake = installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+    const original = fake.sendMessage.getMockImplementation()!;
+    fake.sendMessage.mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message?.type === 'GET_POPUP_STATE') {
+        respond(callback!);
+        return;
+      }
+      return original(message, callback);
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+    expect(container.textContent).not.toContain('OFF');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    warnSpy.mockRestore();
+  });
+
+  it('uses the cached WEBGPU_SUPPORTED value without probing', async () => {
+    const fake = installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+
+    root = await renderPopup(container);
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+
+    expect(container.textContent).toContain('Supported✓');
+    expect(fake.sendMessage.mock.calls.some(([message]) => message?.type === 'CHECK_WEBGPU_SUPPORT')).toBe(false);
+  });
+
+  it('sets webgpuSupported false in RAM when the WebGPU probe fails', async () => {
+    const fake = installFakeChrome(DEFAULT_POPUP_STATE);
+    const original = fake.sendMessage.getMockImplementation()!;
+    fake.sendMessage.mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message?.type === 'CHECK_WEBGPU_SUPPORT') {
+        callback?.({ status: 'error', error: 'no gpu' });
+        return;
+      }
+      return original(message, callback);
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    root = await renderPopup(container);
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+
+    expect(container.textContent).toContain('Unsupported✗');
+    expect(fake.store.has(STORAGE_KEYS.POPUP_STATE)).toBe(false);
+    warnSpy.mockRestore();
+  });
+
+  it('sets webgpuSupported false in RAM when the WebGPU probe times out', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = installFakeChrome(DEFAULT_POPUP_STATE);
+      const original = fake.sendMessage.getMockImplementation()!;
+      let probeCallback: ((response: any) => void) | undefined;
+      fake.sendMessage.mockImplementation((message: any, callback?: (response: any) => void) => {
+        if (message?.type === 'CHECK_WEBGPU_SUPPORT') {
+          probeCallback = callback;
+          return;
+        }
+        return original(message, callback);
+      });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      root = createRoot(container);
+      await act(async () => {
+        root!.render(<PopupApp />);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30);
+      });
+      expect(container.textContent).toContain('Crop & Translate Area');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      await act(async () => {
+        probeCallback?.({ status: 'success', supported: true });
+      });
+      await act(async () => {
+        (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+      });
+
+      expect(container.textContent).toContain('Unsupported✗');
+      expect(fake.store.has(STORAGE_KEYS.POPUP_STATE)).toBe(false);
+      warnSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('updates state when chrome.storage.onChanged reports a new popup state', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, isDark: true },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    let storageListener: ((changes: any, areaName: string) => void) | undefined;
+    (chrome.storage.onChanged.addListener as any).mockImplementation((listener: any) => {
+      storageListener = listener;
+    });
+
+    root = await renderPopup(container);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    await act(async () => {
+      storageListener?.(
+        { [STORAGE_KEYS.POPUP_STATE]: { newValue: { ...DEFAULT_POPUP_STATE, isDark: false } } },
+        'local'
+      );
+    });
+
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(document.body.classList.contains('dark')).toBe(false);
+  });
+
+  it.each([
+    { caseName: 'a whitespace target', target: '   ' },
+    { caseName: 'a non-string target', target: 123 },
+  ])('ignores side-panel messages with $caseName', async ({ target }) => {
+    window.history.replaceState({}, '', '/sidepanel.html');
+    const { emitMessage } = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [SAVED_API] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+
+    await act(async () => {
+      emitMessage({ type: 'OPEN_CUSTOM_API_SIDEPANEL', target });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('Crop & Translate Area');
+    expect(container.querySelector('#settings-panel-advanced')).toBeNull();
+  });
+
+  it('goes Home when the explicit side-panel deep link targets an unknown API', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=api_missing');
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [SAVED_API] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+
+    root = await renderPopup(container);
+
+    expect(container.textContent).toContain('Crop & Translate Area');
+    expect(container.querySelector('#settings-panel-advanced')).toBeNull();
+  });
+
+  it('persists webgpuSupported false as null when updating state', async () => {
+    const fake = installFakeChrome({ ...DEFAULT_POPUP_STATE, webgpuSupported: false });
+    const original = fake.sendMessage.getMockImplementation()!;
+    fake.sendMessage.mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message?.type === 'CHECK_WEBGPU_SUPPORT') {
+        callback?.({ status: 'success', supported: false });
+        return;
+      }
+      return original(message, callback);
+    });
+
+    root = await renderPopup(container);
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Disable Kites"]')!;
+    await act(async () => {
+      powerButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.webgpuSupported).toBeNull();
+    expect(persisted.isExtensionEnabled).toBe(false);
+  });
+
+  it('serializes rapid state writes so the last persisted state includes both updates', async () => {
+    const fake = installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+    const events: string[] = [];
+    let writeIndex = 0;
+    let inFlight = 0;
+    const originalSet = fake.local.set.getMockImplementation()!;
+    fake.local.set.mockImplementation(async (items: Record<string, unknown>) => {
+      const id = ++writeIndex;
+      inFlight += 1;
+      events.push(`start:${id}:${inFlight}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await originalSet(items);
+      inFlight -= 1;
+      events.push(`done:${id}:${inFlight}`);
+    });
+
+    root = await renderPopup(container);
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Disable Kites"]')!;
+    const lightButton = container.querySelector<HTMLButtonElement>('button[title="Switch to Light Mode"]')!;
+    await act(async () => {
+      powerButton.click();
+      lightButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    expect(events).toEqual(['start:1:1', 'done:1:0', 'start:2:1', 'done:2:0']);
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.isExtensionEnabled).toBe(false);
+    expect(persisted.isDark).toBe(false);
+  });
+
+  it('catches storage write failures without crashing the popup', async () => {
+    const fake = installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
+    fake.local.set.mockRejectedValue(new Error('quota exceeded'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    root = await renderPopup(container);
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Disable Kites"]')!;
+    await act(async () => {
+      powerButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith('[Popup] Failed to persist popup state:', expect.any(Error));
+    expect(container.textContent).toContain('OFF');
+    errorSpy.mockRestore();
+  });
+
+  it('completePopupState deep-merges webgpuOverrides and handles undefined', () => {
+    expect(completePopupState()).toEqual(DEFAULT_POPUP_STATE);
+    const partial = completePopupState({
+      isDark: false,
+      webgpuOverrides: { llm: false } as any,
+    });
+    expect(partial.isDark).toBe(false);
+    expect(partial.webgpuOverrides).toEqual({
+      ...DEFAULT_POPUP_STATE.webgpuOverrides,
+      llm: false,
+    });
   });
 });
 

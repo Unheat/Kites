@@ -1,18 +1,25 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import BatchScanPanel from './BatchScanPanel';
+import { db } from '../../db';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('BatchScanPanel UI & Controls', () => {
   let container: HTMLDivElement;
+  let closeSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
+    closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    closeSpy.mockRestore();
   });
 
   it('renders scanned chapter pages, allows selection, and dispatches batch queue', async () => {
@@ -210,6 +217,511 @@ describe('BatchScanPanel UI & Controls', () => {
       }),
       { frameId: 0 }
     );
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('marks rejected pages as error and reports the shared rejection reason', async () => {
+    const pages = [
+      { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+      { id: '2', url: 'https://example.com/2.jpg', width: 800, height: 1200, top: 1200, left: 0, isTranslated: false },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'BATCH_QUEUE_TRANSLATIONS') {
+        return Promise.resolve({
+          status: 'success',
+          queuedCount: 1,
+          queuedUrls: ['https://example.com/1.jpg'],
+          rejected: [{ url: 'https://example.com/2.jpg', error: 'Queue is full' }],
+        });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const translateBtn = container.querySelector('button.bg-\\[var\\(--color-accent-fill\\)\\]') as HTMLButtonElement;
+    await act(async () => {
+      translateBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('Queued 1 of 2 pages. 1 could not be queued: Queue is full');
+    expect(container.textContent).toContain('queued');
+    expect(container.textContent).toContain('Failed');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it.each([
+    {
+      caseName: 'a failure response',
+      queueResponse: () => Promise.resolve({ status: 'error', error: 'Background unavailable' }),
+      expectedMessage: 'Background unavailable',
+    },
+    {
+      caseName: 'a thrown error',
+      queueResponse: () => Promise.reject(new Error('boom')),
+      expectedMessage: 'Error sending translations to background queue.',
+    },
+  ])('shows a status message when queueing fails with $caseName', async ({ queueResponse, expectedMessage }) => {
+    const pages = [
+      { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'BATCH_QUEUE_TRANSLATIONS') {
+        return queueResponse();
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const translateBtn = container.querySelector('button.bg-\\[var\\(--color-accent-fill\\)\\]') as HTMLButtonElement;
+    await act(async () => {
+      translateBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain(expectedMessage);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    warnSpy.mockRestore();
+  });
+
+  it('shows the reload banner when the content script is unreachable', async () => {
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('Extension Updated');
+    expect(container.textContent).toContain('Please reload this tab to connect the updated extension.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    warnSpy.mockRestore();
+  });
+
+  it('shows an error message when fast scan fails', async () => {
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages: [] });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'FAST_SCROLL_PRELOAD') {
+        return Promise.reject(new Error('fast failed'));
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const fastScanBtn = container.querySelector('button[title*="Auto-scroll reader page"]') as HTMLButtonElement;
+    await act(async () => {
+      fastScanBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('Fast-scan encountered an error.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    warnSpy.mockRestore();
+  });
+
+  it('shows the empty state when no pages are detected', async () => {
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages: [] });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('No Comic Panels Detected');
+    expect(container.textContent).toContain('Try running Fast Scan');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('loads saved translation history from Dexie and renders completed history items', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    (URL as any).createObjectURL = vi.fn(() => 'blob:history-translated');
+    (URL as any).revokeObjectURL = vi.fn();
+
+    const jobId = (await db.translationJobs.add({
+      timestamp: 1700000000000,
+      status: 'completed',
+      srcUrl: 'https://example.com/history-page.jpg',
+    }))!;
+    await db.images.add({
+      jobId,
+      rawImageBlob: new Blob(['raw'], { type: 'image/jpeg' }),
+      translatedImageBlob: new Blob(['translated'], { type: 'image/jpeg' }),
+    });
+
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages: [] });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const historyTab = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('History')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      historyTab.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('History(1)');
+    expect(container.textContent).toContain('history');
+    expect(container.textContent).toContain('Translated');
+    const image = container.querySelector('img[alt="Page 1"]') as HTMLImageElement;
+    expect(image.getAttribute('src')).toBe('blob:history-translated');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    await db.images.clear();
+    await db.translationJobs.clear();
+    if (originalCreateObjectURL) (URL as any).createObjectURL = originalCreateObjectURL;
+    else delete (URL as any).createObjectURL;
+    if (originalRevokeObjectURL) (URL as any).revokeObjectURL = originalRevokeObjectURL;
+    else delete (URL as any).revokeObjectURL;
+  });
+
+  it('polls queue status and shows active job status on matching pages', async () => {
+    const pages = [
+      { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+    ];
+    let queueJobs: Array<{ srcUrl: string; status: string }> = [];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: queueJobs });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain('Ready');
+
+    queueJobs = [{ srcUrl: 'https://example.com/1.jpg', status: 'processing' }];
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(container.textContent).toContain('processing');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('deselects all pages and opens the reader with all items when none are selected', async () => {
+    const pages = [
+      { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+      { id: '2', url: 'https://example.com/2.jpg', width: 800, height: 1200, top: 1200, left: 0, isTranslated: false },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'OPEN_CHAPTER_READER') {
+        return Promise.resolve({ status: 'success' });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain('2 / 2 pages');
+
+    const selectAllCheckbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    await act(async () => {
+      selectAllCheckbox.click();
+    });
+    expect(container.textContent).toContain('0 / 2 pages');
+    expect(container.textContent).toContain('Open Reader (2)');
+
+    const readerBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Open Reader')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      readerBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      101,
+      expect.objectContaining({
+        type: 'OPEN_CHAPTER_READER',
+        payload: expect.objectContaining({
+          pages: expect.arrayContaining([
+            expect.objectContaining({ url: 'https://example.com/1.jpg' }),
+            expect.objectContaining({ url: 'https://example.com/2.jpg' }),
+          ]),
+        }),
+      }),
+      { frameId: 0 }
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('exports selected translated pages as a ZIP archive', async () => {
+    const pages = [
+      { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: true, translatedUrl: 'blob:1' },
+      { id: '2', url: 'https://example.com/2.jpg', width: 800, height: 1200, top: 1200, left: 0, isTranslated: true, translatedUrl: 'blob:2' },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'EXPORT_CHAPTER_ZIP') {
+        return Promise.resolve({ phase: 'done' });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain('Export ZIP (2)');
+
+    const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Export ZIP')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      exportBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      101,
+      expect.objectContaining({
+        type: 'EXPORT_CHAPTER_ZIP',
+        payload: {
+          records: [
+            {
+              originalUrl: 'https://example.com/1.jpg',
+              translatedUrl: 'blob:1',
+              sourcePage: 'https://mangadex.org/chapter/1',
+              documentPath: null,
+              documentY: 0,
+              sequence: 1,
+            },
+            {
+              originalUrl: 'https://example.com/2.jpg',
+              translatedUrl: 'blob:2',
+              sourcePage: 'https://mangadex.org/chapter/1',
+              documentPath: null,
+              documentY: 1000,
+              sequence: 2,
+            },
+          ],
+        },
+      }),
+      { frameId: 0 }
+    );
+    expect(container.textContent).toContain('ZIP Download started (2 pages).');
 
     await act(async () => {
       root.unmount();

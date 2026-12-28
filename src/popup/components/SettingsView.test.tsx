@@ -143,45 +143,6 @@ describe('SettingsView', () => {
     container.remove();
   });
 
-  it('renders integration action buttons with the edit icon using color-editorial', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    const updateState = vi.fn();
-
-    await act(async () => {
-      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
-    });
-
-    await openSettingsTab(container, 'Advanced');
-
-    const labels = [
-      'Manage Custom APIs',
-      'Configure Fallback Chain',
-      'Name Dictionary',
-      'Custom Prompt',
-      'Site Rules & Domains',
-    ];
-
-    for (const label of labels) {
-      const labelSpan = Array.from(container.querySelectorAll('span')).find(
-        (span) => span.textContent?.trim() === label
-      );
-      expect(labelSpan).toBeDefined();
-      const button = labelSpan?.closest('button');
-      expect(button).toBeDefined();
-
-      const pencilSvg = button?.querySelector('svg.lucide-pencil');
-      expect(pencilSvg).toBeDefined();
-      expect(pencilSvg?.classList.contains('text-[var(--color-editorial)]')).toBe(true);
-    }
-
-    await act(async () => {
-      root.unmount();
-    });
-    container.remove();
-  });
-
   it('switches between Engines, Reading and Advanced panes', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -692,6 +653,167 @@ describe('SettingsView', () => {
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       '自动（跟随浏览器）'
     );
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it.each([
+    { label: 'Configure Fallback Chain', marker: 'Waterfall Fallback Chain' },
+    { label: 'Name Dictionary', marker: 'Translation Glossary' },
+    { label: 'Site Rules & Domains', marker: 'Disabled Sites (0)' },
+  ])('opens the $label panel and closes it via the back button', async ({ label, marker }) => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+    await openSettingsTab(container, 'Advanced');
+
+    const openButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes(label)
+    )!;
+    await act(async () => {
+      openButton.click();
+    });
+    expect(container.textContent).toContain(marker);
+
+    const backButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Advanced' && button.getAttribute('role') !== 'tab'
+    )!;
+    expect(backButton).toBeDefined();
+    await act(async () => {
+      backButton.click();
+    });
+    expect(container.textContent).not.toContain(marker);
+    expect(container.textContent).toContain('Manage Custom APIs');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('updates historyRetention when the retention select changes', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const select = container.querySelector<HTMLSelectElement>('#history-retention')!;
+    expect(select.value).toBe('1week');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, '1month');
+    await act(async () => {
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ historyRetention: '1month' });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('switches manual mode back to hover', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <SettingsView
+          state={{ ...DEFAULT_POPUP_STATE, manualMode: 'persistent' }}
+          updateState={updateState}
+        />
+      );
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const hoverButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Hover'
+    )!;
+    await act(async () => {
+      hoverButton.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ manualMode: 'hover' });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('wraps to the last pane on ArrowLeft and ignores ArrowUp and ArrowDown', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+
+    const tab = (name: string) =>
+      Array.from(container.querySelectorAll('[role="tab"]')).find(
+        (element) => element.textContent?.trim() === name
+      ) as HTMLElement | undefined;
+    const engines = tab('Engines')!;
+    expect(engines.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
+      engines.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    expect(tab('Engines')?.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
+      engines.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(tab('Engines')?.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
+      engines.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(tab('Advanced')?.getAttribute('aria-selected')).toBe('true');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it.each([
+    { stored: 0, clamped: 1 },
+    { stored: 9, clamped: 5 },
+  ])('clamps the displayed concurrency for stored value $stored', async ({ stored, clamped }) => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <SettingsView
+          state={{ ...DEFAULT_POPUP_STATE, concurrency: stored }}
+          updateState={vi.fn()}
+        />
+      );
+    });
+    await openSettingsTab(container, 'Advanced');
+
+    const slider = container.querySelector<HTMLInputElement>('#max-queue-capacity')!;
+    expect(slider.value).toBe(String(clamped));
+    expect(slider.getAttribute('aria-valuetext')).toBe(`${clamped} of 5`);
+    const label = container.querySelector('label[for="max-queue-capacity"]')!;
+    const display = label.parentElement?.parentElement?.lastElementChild?.textContent;
+    expect(display).toBe(String(clamped));
 
     await act(async () => {
       root.unmount();

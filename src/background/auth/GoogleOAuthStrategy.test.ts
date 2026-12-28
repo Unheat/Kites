@@ -166,6 +166,74 @@ describe('GoogleOAuthStrategy', () => {
 
       await expect(strategy.signIn()).rejects.toThrow('Failed to fetch user profile: HTTP 401');
     });
+
+    it('throws when both launchWebAuthFlow and getAuthToken fail', async () => {
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = { message: 'redirect_uri_mismatch' };
+        cb(undefined);
+      });
+      (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = { message: 'Not signed in to Chrome' };
+        cb(undefined);
+      });
+
+      await expect(strategy.signIn()).rejects.toThrow('Not signed in to Chrome');
+    });
+
+    it('falls back to getAuthToken when the redirect carries no token', async () => {
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb('https://test-ext-id.chromiumapp.org/');
+      });
+      (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb('fallback-after-empty-redirect');
+      });
+      (globalThis.fetch as any).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ email: 'fallback@example.com', sub: 'sub-fallback' }),
+      });
+
+      const account = await strategy.signIn();
+      expect(account.email).toBe('fallback@example.com');
+      expect(mockStorage[AUTH_STORAGE_KEY]).toBe('fallback-after-empty-redirect');
+    });
+
+    it('treats an access_denied redirect error as user cancellation without fallback', async () => {
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb('https://test-ext-id.chromiumapp.org/#error=access_denied');
+      });
+
+      await expect(strategy.signIn()).rejects.toThrow('Google sign-in was cancelled');
+      expect(chrome.identity.getAuthToken).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the userinfo request fails at the network layer', async () => {
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb('https://test-ext-id.chromiumapp.org/#access_token=net-token&expires_in=3600');
+      });
+      (globalThis.fetch as any).mockRejectedValueOnce(new Error('Network down'));
+
+      await expect(strategy.signIn()).rejects.toThrow('Network down');
+    });
+
+    it('falls back to default scopes when the manifest declares none', async () => {
+      (chrome.runtime.getManifest as any).mockReturnValue({ oauth2: { client_id: 'id', scopes: [] } });
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((opts: any, cb: any) => {
+        expect(opts.url).toContain(encodeURIComponent('https://www.googleapis.com/auth/userinfo.profile'));
+        (chrome.runtime as any).lastError = null;
+        cb('https://test-ext-id.chromiumapp.org/#access_token=scope-token&expires_in=3600');
+      });
+      (globalThis.fetch as any).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ email: 'scope@example.com', sub: 'sub-scope' }),
+      });
+
+      await strategy.signIn();
+      expect(mockStorage[AUTH_STORAGE_KEY]).toBe('scope-token');
+    });
   });
 
   describe('signOut', () => {
@@ -192,6 +260,31 @@ describe('GoogleOAuthStrategy', () => {
       // Storage cleared
       expect(mockStorage[AUTH_STORAGE_KEY]).toBeUndefined();
       expect(mockStorage[AUTH_STORAGE_EXPIRES_KEY]).toBeUndefined();
+    });
+
+    it('clears storage without revoking when no token is stored', async () => {
+      (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = { message: 'Not signed in to Chrome' };
+        cb(undefined);
+      });
+
+      await strategy.signOut();
+
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(chrome.identity.removeCachedAuthToken).not.toHaveBeenCalled();
+      expect(mockStorage[AUTH_STORAGE_KEY]).toBeUndefined();
+    });
+
+    it('still clears local state when remote revocation fails', async () => {
+      mockStorage[AUTH_STORAGE_KEY] = 'token-to-delete';
+      mockStorage[AUTH_STORAGE_EXPIRES_KEY] = Date.now() + 3600_000;
+      (globalThis.fetch as any).mockRejectedValueOnce(new Error('offline'));
+
+      await strategy.signOut();
+
+      expect(mockStorage[AUTH_STORAGE_KEY]).toBeUndefined();
+      expect(mockStorage[AUTH_STORAGE_EXPIRES_KEY]).toBeUndefined();
+      expect(chrome.identity.removeCachedAuthToken).toHaveBeenCalled();
     });
   });
 
@@ -223,9 +316,11 @@ describe('GoogleOAuthStrategy', () => {
       expect(mockStorage[AUTH_STORAGE_KEY]).toBe('refreshed-chrome-token');
     });
 
-    it('returns undefined if cached token is expired and getAuthToken fails without launching conflicting web flows', async () => {
-      mockStorage[AUTH_STORAGE_KEY] = 'old-expired-token';
-      mockStorage[AUTH_STORAGE_EXPIRES_KEY] = Date.now() - 1000;
+    it.each([
+      ['an expired cached token', { [AUTH_STORAGE_KEY]: 'old-expired-token', [AUTH_STORAGE_EXPIRES_KEY]: Date.now() - 1000 }],
+      ['no cached token', {}],
+    ])('returns undefined when getAuthToken fails with %s without launching conflicting web flows', async (_label, storage) => {
+      Object.assign(mockStorage, storage);
 
       (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
         (chrome.runtime as any).lastError = { message: 'Not signed in to Chrome' };
@@ -238,13 +333,60 @@ describe('GoogleOAuthStrategy', () => {
       expect(chrome.identity.launchWebAuthFlow).not.toHaveBeenCalled();
     });
 
-    it('returns undefined when all silent refresh attempts fail', async () => {
+    it('refreshes a cached token that expires within the 60s safety buffer', async () => {
+      mockStorage[AUTH_STORAGE_KEY] = 'almost-expired-token';
+      mockStorage[AUTH_STORAGE_EXPIRES_KEY] = Date.now() + 30_000;
+
       (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
-        cb(undefined);
+        (chrome.runtime as any).lastError = null;
+        cb('refreshed-buffer-token');
       });
 
       const token = await strategy.getValidToken();
-      expect(token).toBeUndefined();
+      expect(token).toBe('refreshed-buffer-token');
+      expect(chrome.identity.getAuthToken).toHaveBeenCalledWith({ interactive: false }, expect.any(Function));
+    });
+
+    it('returns a cached token without expiresAt as valid', async () => {
+      mockStorage[AUTH_STORAGE_KEY] = 'no-expiry-token';
+
+      const token = await strategy.getValidToken();
+      expect(token).toBe('no-expiry-token');
+      expect(chrome.identity.getAuthToken).not.toHaveBeenCalled();
+    });
+
+    it('falls back to generic getAuthToken when reading popup state throws', async () => {
+      mockStorage[AUTH_STORAGE_KEY] = 'old-expired-token';
+      mockStorage[AUTH_STORAGE_EXPIRES_KEY] = Date.now() - 1000;
+      (chrome.storage.local.get as any)
+        .mockImplementationOnce(async () => ({
+          [AUTH_STORAGE_KEY]: 'old-expired-token',
+          [AUTH_STORAGE_EXPIRES_KEY]: Date.now() - 1000,
+        }))
+        .mockRejectedValueOnce(new Error('storage locked'));
+
+      (chrome.identity.getAuthToken as any).mockImplementation((opts: any, cb: any) => {
+        expect(opts).toEqual({ interactive: false });
+        (chrome.runtime as any).lastError = null;
+        cb('generic-after-storage-error');
+      });
+
+      const token = await strategy.getValidToken();
+      expect(token).toBe('generic-after-storage-error');
+    });
+
+    it('accepts an object token returned by getAuthToken', async () => {
+      mockStorage[AUTH_STORAGE_KEY] = 'old-expired-token';
+      mockStorage[AUTH_STORAGE_EXPIRES_KEY] = Date.now() - 1000;
+
+      (chrome.identity.getAuthToken as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb({ token: 'object-shape-token' });
+      });
+
+      const token = await strategy.getValidToken();
+      expect(token).toBe('object-shape-token');
+      expect(mockStorage[AUTH_STORAGE_KEY]).toBe('object-shape-token');
     });
 
     it('attempts targeted silent getAuthToken with account ID when userAccount.sub is present in popupState', async () => {
@@ -338,6 +480,22 @@ describe('GoogleOAuthStrategy', () => {
 
       await expect(strategy.signIn()).rejects.toThrow('An authentication window is already in progress');
       expect(chrome.identity.getAuthToken).not.toHaveBeenCalled();
+    });
+
+    it('starts a fresh flow after a completed sign-in', async () => {
+      (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
+        (chrome.runtime as any).lastError = null;
+        cb('https://test-ext-id.chromiumapp.org/#access_token=token-again&expires_in=3600');
+      });
+      (globalThis.fetch as any).mockResolvedValue({
+        ok: true,
+        json: async () => ({ email: 'again@example.com', sub: 'sub-again' }),
+      });
+
+      await strategy.signIn();
+      await strategy.signIn();
+
+      expect(chrome.identity.launchWebAuthFlow).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -117,7 +117,9 @@ export function normalizeCustomApiDraft(value: unknown): CustomApiFormDraft | un
     storyContextTokenBudget:
       typeof draft.storyContextTokenBudget === 'string' ? draft.storyContextTokenBudget : '',
     updatedAt:
-      typeof draft.updatedAt === 'number' && Number.isFinite(draft.updatedAt) ? draft.updatedAt : 0,
+      typeof draft.updatedAt === 'number' && Number.isFinite(draft.updatedAt) && draft.updatedAt >= 0
+        ? draft.updatedAt
+        : 0,
   };
 }
 

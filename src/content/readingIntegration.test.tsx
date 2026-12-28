@@ -140,6 +140,7 @@ beforeEach(() => {
   media.discover.mockClear();
   messages.clear();
   document.body.innerHTML = '';
+  sessionStorage.clear();
   state = {
     manualMode: 'persistent',
     isExtensionEnabled: true,
@@ -364,22 +365,11 @@ describe('real content reading shortcut wiring', () => {
     expect(first.imgElement!.src).toBe(first.srcUrl);
   });
 
-  it('clears persistent target when the pointer leaves the document', async () => {
+  it.each(['persistent', 'hover'] as const)('clears the %s target when the pointer leaves the document', async (mode) => {
     const target = image('https://example.com/page.png');
     media.targets = [target];
     media.underPointer = target;
-    await mount();
-    move();
-    target.sourceElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, clientX: 80, clientY: 90, relatedTarget: null }));
-    await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
-    expect(sendMessage).not.toHaveBeenCalled();
-  });
-
-  it('clears hover target when the pointer leaves the document', async () => {
-    const target = image('https://example.com/page.png');
-    media.targets = [target];
-    media.underPointer = target;
-    await mount('hover');
+    await mount(mode);
     move();
     target.sourceElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, clientX: 80, clientY: 90, relatedTarget: null }));
     await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
@@ -406,22 +396,6 @@ describe('real content reading shortcut wiring', () => {
     expect(target.sourceElement.getAttribute('data-kites-translated')).toBe('true');
   });
 
-  it('hides the floating translate button when the switch is off in persistent mode', async () => {
-    const first = image('https://example.com/first.png');
-    const second = image('https://example.com/second.png');
-    media.targets = [first, second];
-    media.underPointer = first;
-    state.showTranslateButton = false;
-    await mount('persistent');
-    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
-
-    await pushState({ showTranslateButton: true });
-    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(2);
-
-    await pushState({ showTranslateButton: false });
-    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
-  });
-
   it('skips persistent discovery while the translate button is off', async () => {
     const target = image('https://example.com/persistent-off.png');
     media.targets = [target];
@@ -440,20 +414,27 @@ describe('real content reading shortcut wiring', () => {
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
   });
 
-  it('hides the hover translate button when the switch is off and restores it when turned on', async () => {
-    const target = image('https://example.com/hover.png');
-    media.targets = [target];
-    media.underPointer = target;
-    state.showTranslateButton = false;
-    await mount('hover');
-    await hover(target);
-    expect(media.resolve).not.toHaveBeenCalled();
-    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  it.each(['persistent', 'hover'] as const)(
+    'hides the translate button when the switch is off in %s mode and restores it when turned on',
+    async (mode) => {
+      const first = image('https://example.com/first.png');
+      const second = image('https://example.com/second.png');
+      media.targets = mode === 'persistent' ? [first, second] : [first];
+      media.underPointer = first;
+      state.showTranslateButton = false;
+      await mount(mode);
+      if (mode === 'hover') await hover(first);
+      expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+      if (mode === 'hover') expect(media.resolve).not.toHaveBeenCalled();
 
-    await pushState({ showTranslateButton: true });
-    expect(media.resolve).toHaveBeenCalledWith(80, 90);
-    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
-  });
+      await pushState({ showTranslateButton: true });
+      if (mode === 'hover') expect(media.resolve).toHaveBeenCalledWith(80, 90);
+      expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(mode === 'persistent' ? 2 : 1);
+
+      await pushState({ showTranslateButton: false });
+      expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+    }
+  );
 
   it('applies translate button opacity and unmounts it at 0%', async () => {
     const target = image('https://example.com/opacity.png');
@@ -619,5 +600,216 @@ describe('real content reading shortcut wiring', () => {
       request: true,
       payload: { chapterLike: true },
     });
+  });
+
+  it('retries auto-translate on queue-full responses and stops after three retries', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = image('https://example.com/retry.png');
+      media.targets = [target];
+      state.isAuto = true;
+      vi.stubGlobal('IntersectionObserver', VisibleIntersectionObserver);
+      await mount('hover');
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+
+      const queueFull = {
+        status: 'error',
+        error: 'Translation queue is full. Please wait for current images to finish.',
+      };
+      const respond = async (response: unknown) => {
+        const callback = sendMessage.mock.calls[sendMessage.mock.calls.length - 1][1] as (res: unknown) => void;
+        await act(async () => { callback(response); });
+      };
+
+      await respond(queueFull);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+
+      await respond(queueFull);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(sendMessage).toHaveBeenCalledTimes(3);
+
+      await respond(queueFull);
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(sendMessage).toHaveBeenCalledTimes(4);
+
+      await respond(queueFull);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(sendMessage).toHaveBeenCalledTimes(4);
+      expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry auto-translate after a non-queue failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = image('https://example.com/fail.png');
+      media.targets = [target];
+      state.isAuto = true;
+      vi.stubGlobal('IntersectionObserver', VisibleIntersectionObserver);
+      await mount('hover');
+      const callback = sendMessage.mock.calls[0][1] as (res: unknown) => void;
+
+      await act(async () => { callback({ status: 'error', error: 'boom' }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips already-translated targets in auto mode', async () => {
+    const translated = image('https://example.com/already.png');
+    translated.sourceElement.setAttribute('data-kites-translated', 'true');
+    const fresh = image('https://example.com/fresh.png');
+    media.targets = [translated, fresh];
+    state.isAuto = true;
+    vi.stubGlobal('IntersectionObserver', VisibleIntersectionObserver);
+    await mount('hover');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: fresh.srcUrl }, expect.any(Function));
+  });
+
+  it('marks a crop completed when CAPTURE_TRANSLATED arrives', async () => {
+    const requestId = (0.5).toString(36).substring(2, 11);
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      await mount();
+      await deliver({ type: 'START_AREA_SELECTION' });
+      const backdrop = document.querySelector('.kites-snipper-backdrop')!;
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 50 })); });
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 250, clientY: 250 })); });
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 250, clientY: 250 })); });
+
+      await deliver({
+        type: 'CAPTURE_TRANSLATED',
+        payload: { requestId, bakedBase64: 'data:image/png;base64,AA==', jobId: 55 },
+      });
+
+      expect(document.querySelector<HTMLImageElement>('.kites-crop-overlay-img')?.src).toBe('blob:translated');
+      expect(document.querySelector('button[title="Reset crop"]')).not.toBeNull();
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('marks a crop failed when CAPTURE_TRANSLATION_ERROR arrives', async () => {
+    const requestId = (0.5).toString(36).substring(2, 11);
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      await mount();
+      await deliver({ type: 'START_AREA_SELECTION' });
+      const backdrop = document.querySelector('.kites-snipper-backdrop')!;
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 50 })); });
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 250, clientY: 250 })); });
+      await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 250, clientY: 250 })); });
+
+      await deliver({
+        type: 'CAPTURE_TRANSLATION_ERROR',
+        payload: { requestId, error: 'boom' },
+      });
+
+      expect(document.querySelector('.kites-crop-error-pill')?.textContent).toContain(
+        'Translation failed. Click Translate area to retry.'
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('opens the chapter reader when the OPEN_CHAPTER_READER command arrives', async () => {
+    await mount();
+
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+
+    expect(document.querySelector('.kites-reader-modal')).not.toBeNull();
+  });
+
+  it('repeats the last screen crop when the REPEAT_SCREEN_CROP command arrives', async () => {
+    sessionStorage.setItem('kites_last_screen_crop', JSON.stringify({ left: 30, top: 40, width: 200, height: 150 }));
+    await mount();
+
+    await deliver({ type: 'REPEAT_SCREEN_CROP' });
+
+    const overlay = document.querySelector<HTMLElement>('.kites-crop-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay?.style.left).toBe('30px');
+    expect(overlay?.style.top).toBe('40px');
+    expect(overlay?.style.width).toBe('200px');
+    expect(overlay?.style.height).toBe('150px');
+  });
+
+  it('removes controls and ignores commands when the extension is disabled', async () => {
+    const target = image('https://example.com/disabled.png');
+    media.targets = [target];
+    media.underPointer = target;
+    state.isExtensionEnabled = false;
+    await mount();
+
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+    await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await pushState({ isExtensionEnabled: true });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
+  });
+
+  it('starts auto-translating when storage enables isAuto', async () => {
+    const target = image('https://example.com/auto-toggle.png');
+    media.targets = [target];
+    vi.stubGlobal('IntersectionObserver', VisibleIntersectionObserver);
+    await mount('hover');
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await pushState({ isAuto: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }, expect.any(Function));
+  });
+
+  it('switches from persistent to hover mode when storage changes manualMode', async () => {
+    const first = image('https://example.com/mode-1.png');
+    const second = image('https://example.com/mode-2.png');
+    media.targets = [first, second];
+    media.underPointer = first;
+    await mount('persistent');
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(2);
+
+    await pushState({ manualMode: 'hover' });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+
+    await hover(first);
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
+  });
+
+  it.each([
+    ['lastError', (runtime: any) => {
+      runtime.lastError = { message: 'boom' };
+      return undefined;
+    }],
+    ['an error response', () => ({ status: 'error', error: 'boom' })],
+  ])('clears the spinner when TRANSLATE_IMAGE fails with %s', async (_label, makeFailure) => {
+    const target = image('https://example.com/fail.png');
+    media.targets = [target];
+    media.underPointer = target;
+    await mount('hover');
+    await hover(target);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-kites-translate-button]')!.click(); });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }, expect.any(Function));
+
+    const callback = sendMessage.mock.calls[sendMessage.mock.calls.length - 1][1] as (res: unknown) => void;
+    const runtime = (globalThis as any).chrome.runtime;
+    const response = makeFailure(runtime);
+    await act(async () => { callback(response); });
+    delete runtime.lastError;
+
+    await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
+    expect(sendMessage).toHaveBeenCalledTimes(2);
   });
 });

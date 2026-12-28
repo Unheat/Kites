@@ -67,6 +67,7 @@ describe('customApiDraft storage', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     delete (globalThis as any).chrome;
   });
 
@@ -205,6 +206,97 @@ describe('customApiDraft storage', () => {
     expect(normalizeCustomApiDraft({ provider: 'bogus' })).toBeUndefined();
     expect(normalizeCustomApiDraft(null)).toBeUndefined();
   });
+
+  it('returns an empty map when reading drafts rejects', async () => {
+    const { local } = installFakeChrome();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    local.get.mockRejectedValueOnce(new Error('storage locked'));
+
+    await expect(readCustomApiDrafts()).resolves.toEqual({});
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('swallows a storage set rejection when saving a draft', async () => {
+    const { local } = installFakeChrome();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    local.set.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await expect(saveCustomApiDraft('new', BASE_DRAFT)).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('swallows a storage remove rejection when clearing the last draft', async () => {
+    const { local } = installFakeChrome();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await saveCustomApiDraft('new', BASE_DRAFT);
+    local.remove.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await expect(clearCustomApiDraft('new')).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('swallows a storage set rejection when clearing one of several drafts', async () => {
+    const { local } = installFakeChrome();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await saveCustomApiDraft('new', BASE_DRAFT);
+    await saveCustomApiDraft('api_saved', BASE_DRAFT);
+    local.set.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await expect(clearCustomApiDraft('new')).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it.each([[], 'bad', null])('returns an empty map when the raw draft map is %j', async (raw) => {
+    installFakeChrome({ [STORAGE_KEYS.CUSTOM_API_DRAFT]: raw });
+
+    await expect(readCustomApiDrafts()).resolves.toEqual({});
+  });
+
+  it('clears a target that does not exist without writing storage', async () => {
+    const { local } = installFakeChrome();
+    await saveCustomApiDraft('new', BASE_DRAFT);
+    local.set.mockClear();
+    local.remove.mockClear();
+
+    await clearCustomApiDraft('missing');
+
+    expect(local.set).not.toHaveBeenCalled();
+    expect(local.remove).not.toHaveBeenCalled();
+    expect(await readCustomApiDraft('new')).toBeDefined();
+  });
+
+  it('overwrites a draft when the new updatedAt equals the stored one', async () => {
+    await saveCustomApiDraft('new', { ...BASE_DRAFT, modelName: 'first' }, 200);
+    await saveCustomApiDraft('new', { ...BASE_DRAFT, modelName: 'second' }, 200);
+
+    expect((await readCustomApiDraft('new'))?.modelName).toBe('second');
+  });
+
+  it('normalizes non-string fields and invalid output mode overrides', () => {
+    expect(normalizeCustomApiDraft({
+      provider: 'openai-compatible',
+      modelName: 7,
+      apiKey: 1,
+      baseUrl: [],
+      customPrompt: {},
+      showAdvanced: 'yes',
+      outputModeOverride: 'bogus',
+      updatedAt: 10,
+    })).toEqual({
+      provider: 'openai-compatible',
+      modelName: '',
+      apiKey: '',
+      baseUrl: '',
+      customPrompt: '',
+      showAdvanced: false,
+      outputModeOverride: null,
+      updatedAt: 10,
+    });
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NaN, -5])('normalizes updatedAt %s to 0', (updatedAt) => {
+    expect(normalizeCustomApiDraft({ provider: 'openai', updatedAt })?.updatedAt).toBe(0);
+  });
 });
 
 describe('customApiDraft helpers', () => {
@@ -227,9 +319,12 @@ describe('customApiDraft helpers', () => {
       storyContextTokenBudget: '',
     };
     expect(isCustomApiDraftBlank(blank)).toBe(true);
+    expect(isCustomApiDraftBlank({ ...blank, modelName: '   ', apiKey: '  ', baseUrl: ' ', customPrompt: '\n' })).toBe(true);
     expect(isCustomApiDraftBlank({ ...blank, provider: 'claude' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, modelName: 'gpt-4o' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, apiKey: 'sk-1' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, baseUrl: 'https://example.test/v1' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, customPrompt: 'Translate terse.' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, showAdvanced: true })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, outputModeOverride: 'prompt-only' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, storyContextEnabled: true })).toBe(false);
@@ -241,11 +336,14 @@ describe('customApiDraft helpers', () => {
     expect(parseCustomApiPanelLink('')).toBeNull();
     expect(parseCustomApiPanelLink('?panel=other')).toBeNull();
     expect(parseCustomApiPanelLink('?panel=custom-api')).toEqual({ target: null });
+    expect(parseCustomApiPanelLink('?panel=custom-api&draft=%20%20')).toEqual({ target: null });
+    expect(parseCustomApiPanelLink('?panel=custom-api&draft=%20api_saved%20')).toEqual({ target: 'api_saved' });
     expect(parseCustomApiPanelLink(`?${buildCustomApiSidePanelPath('api_saved').split('?')[1]}`)).toEqual({
       target: 'api_saved',
     });
     expect(buildCustomApiSidePanelPath('new')).toBe('sidepanel.html?panel=custom-api&draft=new');
     expect(isSidePanelPath('/sidepanel.html')).toBe(true);
+    expect(isSidePanelPath('/foo/sidepanel.html')).toBe(true);
     expect(isSidePanelPath('/popup.html')).toBe(false);
   });
 });

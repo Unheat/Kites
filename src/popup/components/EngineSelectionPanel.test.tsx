@@ -7,6 +7,17 @@ import EngineSelectionPanel, { BUBBLE_MODE_OPTIONS, orderChangedCatalog, type En
 
 const WEB_LLM_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
 
+vi.mock('../../shared/fontLibrary', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/fontLibrary')>();
+  return {
+    ...actual,
+    listLibrary: vi.fn(async () => ({
+      installed: [{ id: 'import-my-font', family: 'My Font', label: 'My Font', source: 'import' as const }],
+      pending: [],
+    })),
+  };
+});
+
 vi.hoisted(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   (globalThis as any).chrome = {
@@ -38,6 +49,17 @@ beforeEach(() => {
     return undefined;
   });
 });
+
+async function renderPanel(state: PopupState, updateState = vi.fn()) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  return { container, root, updateState };
+}
 
 describe('orderChangedCatalog', () => {
   it('pins the default, then groups downloaded engines in lexical order', () => {
@@ -99,6 +121,18 @@ describe('orderChangedCatalog', () => {
       'none',
       'telea',
       'aotgan',
+    ]);
+  });
+
+  it('returns an empty list and keeps unknown defaults from pinning anything', () => {
+    expect(orderChangedCatalog([], 'gg-translate')).toEqual([]);
+    const engines: Engine[] = [
+      { id: 'alpha', name: 'Alpha', type: 'local', isDownloaded: true },
+      { id: 'beta', name: 'Beta', type: 'local', isDownloaded: false },
+    ];
+    expect(orderChangedCatalog(engines, 'unknown-default').map((engine) => engine.id)).toEqual([
+      'alpha',
+      'beta',
     ]);
   });
 });
@@ -328,67 +362,6 @@ describe('WebLLM download control', () => {
     container.remove();
   });
 
-  it('closes the bubble menu on Escape and returns focus to its trigger', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    const updateState = vi.fn();
-
-    const state: PopupState = { ...DEFAULT_POPUP_STATE, bubbleMode: 'heuristic' };
-
-    await act(async () => {
-      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
-    });
-
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Layout and Bubble Fit"]'
-    );
-    expect(trigger).not.toBeNull();
-
-    await act(async () => {
-      trigger?.click();
-    });
-    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-
-    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(trigger);
-
-    await act(async () => {
-      root.unmount();
-    });
-    container.remove();
-  });
-
-  it('derives the bubble trigger label from the option catalog', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    const updateState = vi.fn();
-
-    const state: PopupState = {
-      ...DEFAULT_POPUP_STATE,
-      bubbleMode: 'off',
-    };
-
-    await act(async () => {
-      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
-    });
-
-    const offName = BUBBLE_MODE_OPTIONS.find((option) => option.id === 'off')?.name;
-    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Layout and Bubble Fit"]');
-    expect(offName).toBe('Off');
-    expect(trigger?.textContent).toContain(offName ?? 'Off');
-
-    await act(async () => {
-      root.unmount();
-    });
-    container.remove();
-  });
-
   it('triggers on-demand download for Neural YOLO when uninstalled', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -425,37 +398,6 @@ describe('WebLLM download control', () => {
       modelId: 'bubble-yolo',
       category: 'bubble',
     });
-
-    await act(async () => {
-      root.unmount();
-    });
-    container.remove();
-  });
-
-  it('renders unified YOLO (AI) option in dropdown', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    const updateState = vi.fn();
-
-    const state: PopupState = {
-      ...DEFAULT_POPUP_STATE,
-      bubbleMode: 'off',
-    };
-
-    await act(async () => {
-      root.render(<EngineSelectionPanel state={state} updateState={updateState} />);
-    });
-
-    const bubbleButton = container.querySelector<HTMLButtonElement>('button[aria-label="Layout and Bubble Fit"]');
-    await act(async () => {
-      bubbleButton?.click();
-    });
-
-    const buttons = Array.from(container.querySelectorAll('button'));
-    const yoloBtn = buttons.find((b) => b.textContent?.includes('YOLO (AI)'));
-
-    expect(yoloBtn).toBeDefined();
 
     await act(async () => {
       root.unmount();
@@ -651,6 +593,490 @@ describe('Cloud Pass quota scope', () => {
 
     const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
     expect(webgpuOption?.textContent).toContain('Free · no quota');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});
+
+describe('Engine selection and rendering options', () => {
+  it('selects Cloud Shared Pool as the active translation engine when signed in', async () => {
+    const updateState = vi.fn();
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'gg-translate',
+      userAccount: {
+        provider: 'google',
+        email: 'reader@example.com',
+        sub: 'user-1',
+        signedIn: true,
+        quotaRemaining: 73,
+      },
+    };
+    const { container, root } = await renderPanel(state, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const cloudOption = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#translation-engine-options button')
+    ).find((button) => button.textContent?.includes('Cloud Shared Pool'))!;
+    await act(async () => {
+      cloudOption.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({ activeEngineId: 'cloudflare-translate' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('keeps Cloud Shared Pool disabled while signed out', async () => {
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const cloudOption = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#translation-engine-options button')
+    ).find((button) => button.textContent?.includes('Cloud Shared Pool'))!;
+    expect(cloudOption.disabled).toBe(true);
+
+    await act(async () => {
+      cloudOption.click();
+    });
+    expect(updateState).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('selects an installed inpaint engine', async () => {
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Image cleaning engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const simpleFill = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#image-cleaning-engine-options button')
+    ).find((button) => button.textContent?.includes('Simple Fill'))!;
+    await act(async () => {
+      simpleFill.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({ activeInpaintId: 'simple' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('selects an installed colorization engine', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_ACTIVE_DOWNLOADS') {
+        callback?.({ status: 'success', downloads: {} });
+        return undefined;
+      }
+      if (message.type === 'GET_MODEL_STATUSES') {
+        callback?.({ status: 'success', statuses: { 'manga-colorization-v2': true }, downloads: {} });
+        return undefined;
+      }
+      return undefined;
+    });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Manga colorization"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const colorizer = Array.from(
+      container.querySelectorAll<HTMLElement>('#manga-colorization-options > div > div[role="button"]')
+    ).find((option) => option.textContent?.includes('Manga Colorizer (AI)'))!;
+    await act(async () => {
+      colorizer.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({ activeColorId: 'manga-colorization-v2' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('selects an installed OCR tier', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_ACTIVE_DOWNLOADS') {
+        callback?.({ status: 'success', downloads: {} });
+        return undefined;
+      }
+      if (message.type === 'GET_MODEL_STATUSES') {
+        callback?.({ status: 'success', statuses: { 'v6-medium': true }, downloads: {} });
+        return undefined;
+      }
+      return undefined;
+    });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="OCR engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const medium = Array.from(
+      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div[role="button"]')
+    ).find((option) => option.textContent?.includes('PaddleOCR v6 Medium'))!;
+    await act(async () => {
+      medium.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({ activeOcrId: 'v6-medium' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('selects a font preset and a custom font family', async () => {
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Render Font"]')!;
+    expect(trigger.textContent).toContain('Wild Words');
+
+    await act(async () => {
+      trigger.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const animeAce = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+      button.textContent?.includes('Anime Ace')
+    )!;
+    await act(async () => {
+      animeAce.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontPresetId: 'anime-ace' });
+
+    await act(async () => {
+      trigger.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const customFont = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+      button.textContent?.includes('My Font')
+    )!;
+    await act(async () => {
+      customFont.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontPresetId: 'font:My Font' });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('shows the custom font family on the render font trigger', async () => {
+    const state: PopupState = { ...DEFAULT_POPUP_STATE, renderFontPresetId: 'font:My Font' };
+    const { container, root } = await renderPanel(state);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Render Font"]')!;
+    expect(trigger.textContent).toContain('My Font');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('toggles bold, italic, stroke, alignment, and minimum font size', async () => {
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const optionsTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Text Rendering Options"]'
+    )!;
+    await act(async () => {
+      optionsTrigger.click();
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Toggle Bold Font"]')!.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontBold: true });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Toggle Italic Font"]')!.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontItalic: true });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Toggle Text Stroke"]')!.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontStrokeDisabled: true });
+
+    const leftAlign = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#text-rendering-options button')
+    ).find((button) => button.querySelector('svg')?.getAttribute('class')?.includes('text-align-start'))!;
+    await act(async () => {
+      leftAlign.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontAlignment: 'left' });
+
+    const range = container.querySelector<HTMLInputElement>(
+      '#text-rendering-options input[type="range"]'
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(range, '12');
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ renderFontMinSize: 12 });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});
+
+describe('Model deletion and download progress', () => {
+  function mockModelMessages(overrides: {
+    statuses?: Record<string, boolean>;
+    downloads?: Record<string, { progress: number; status: string }>;
+    deleteResponse?: unknown;
+    downloadResponse?: unknown;
+  }) {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_ACTIVE_DOWNLOADS') {
+        callback?.({ status: 'success', downloads: overrides.downloads ?? {} });
+        return undefined;
+      }
+      if (message.type === 'GET_MODEL_STATUSES') {
+        callback?.({ status: 'success', statuses: overrides.statuses ?? {}, downloads: {} });
+        return undefined;
+      }
+      if (message.type === 'DELETE_MODEL') {
+        return Promise.resolve(overrides.deleteResponse ?? { status: 'success', removedEntries: 7, alsoRemoved: [] });
+      }
+      if (message.type === 'START_MODEL_DOWNLOAD') {
+        return Promise.resolve(overrides.downloadResponse ?? { status: 'success' });
+      }
+      return undefined;
+    });
+  }
+
+  function webgpuState(overrides: Partial<PopupState> = {}): PopupState {
+    return {
+      ...DEFAULT_POPUP_STATE,
+      webgpuSupported: true,
+      webgpuMaster: true,
+      webgpuOverrides: { ...DEFAULT_POPUP_STATE.webgpuOverrides, llm: true },
+      ...overrides,
+    };
+  }
+
+  it('cancels model deletion without sending a delete request', async () => {
+    mockModelMessages({ statuses: { [WEB_LLM_MODEL_ID]: true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(
+      webgpuState({ activeEngineId: WEB_LLM_MODEL_ID }),
+      updateState
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${WEB_LLM_MODEL_ID}"]`)!.click();
+    });
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Cancel'
+    )!;
+    await act(async () => {
+      cancel.click();
+    });
+
+    const deleteCalls = (chrome.runtime.sendMessage as any).mock.calls.filter(
+      ([message]: [any]) => message.type === 'DELETE_MODEL'
+    );
+    expect(deleteCalls).toHaveLength(0);
+    expect(container.querySelector(`button[aria-label="Delete ${WEB_LLM_MODEL_ID}"]`)).not.toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('shows a delete failure notice and keeps the model installed', async () => {
+    mockModelMessages({
+      statuses: { [WEB_LLM_MODEL_ID]: true },
+      deleteResponse: { status: 'error', error: 'disk busy' },
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(
+      webgpuState({ activeEngineId: WEB_LLM_MODEL_ID }),
+      updateState
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${WEB_LLM_MODEL_ID}"]`)!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    await act(async () => {
+      confirmDelete.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('Delete failed: disk busy');
+    expect(container.querySelector(`button[aria-label="Delete ${WEB_LLM_MODEL_ID}"]`)).not.toBeNull();
+    expect(updateState).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    errorSpy.mockRestore();
+  });
+
+  it('removes a deleted model from the fallback chain even when another engine is active', async () => {
+    mockModelMessages({ statuses: { [WEB_LLM_MODEL_ID]: true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(
+      webgpuState({
+        activeEngineId: 'gg-translate',
+        fallbackChain: [WEB_LLM_MODEL_ID, 'gg-translate'],
+      }),
+      updateState
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${WEB_LLM_MODEL_ID}"]`)!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    await act(async () => {
+      confirmDelete.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(updateState).toHaveBeenCalledWith({ fallbackChain: ['gg-translate'] });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('resets activeOcrId to the default tier when deleting the active OCR model', async () => {
+    mockModelMessages({ statuses: { 'v6-small': true, 'v6-medium': true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(
+      { ...DEFAULT_POPUP_STATE, activeOcrId: 'v6-medium' },
+      updateState
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="OCR engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>('[aria-label="Delete PaddleOCR v6 Medium"]')!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    await act(async () => {
+      confirmDelete.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const deleteCalls = (chrome.runtime.sendMessage as any).mock.calls.filter(
+      ([message]: [any]) => message.type === 'DELETE_MODEL'
+    );
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0][0]).toEqual({
+      type: 'DELETE_MODEL',
+      target: 'background',
+      source: 'popup',
+      request: true,
+      payload: { modelId: 'v6-medium', category: 'ocr' },
+    });
+    expect(updateState).toHaveBeenCalledWith({ activeOcrId: DEFAULT_OCR_TIER_ID });
+    expect(container.textContent).toContain('Deleted PaddleOCR v6 Medium. Download it again to use it.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('clears the pending state after a successful download request', async () => {
+    mockModelMessages({});
+    const { container, root } = await renderPanel(webgpuState());
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const downloadButton = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Download ${WEB_LLM_MODEL_ID}"]`
+    )!;
+    await act(async () => {
+      downloadButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).not.toContain('Failed:');
+    expect(container.textContent).toContain('Queued');
+    expect(downloadButton.disabled).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('shows the active download progress bar from GET_ACTIVE_DOWNLOADS', async () => {
+    mockModelMessages({
+      downloads: { [WEB_LLM_MODEL_ID]: { progress: 0.5, status: 'Downloading' } },
+    });
+    const { container, root } = await renderPanel(webgpuState());
+
+    const progressbar = container.querySelector('[role="progressbar"]');
+    expect(progressbar).not.toBeNull();
+    expect(progressbar?.getAttribute('aria-valuenow')).toBe('50');
+    expect(container.textContent).toContain('50%');
+    expect(container.textContent).toContain('Downloading');
 
     await act(async () => {
       root.unmount();

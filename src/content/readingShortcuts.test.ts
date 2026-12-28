@@ -196,6 +196,13 @@ describe('action shortcut modifier matching', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyZ', bubbles: true }));
     expect(matched).toBe(false);
   });
+
+  it('rejects defaultPrevented events', () => {
+    const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyZ', cancelable: true });
+    event.preventDefault();
+
+    expect(matchesActionModifier(event)).toBe(false);
+  });
 });
 
 describe('action keydown dispatch', () => {
@@ -279,17 +286,127 @@ describe('action keydown dispatch', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it('ignores action shortcuts when disabled or busy', () => {
-    for (const context of [
-      { enabled: false, busy: false, target: 'page.png' },
-      { enabled: true, busy: true, target: 'page.png' },
-    ]) {
-      const actions = createActions({ getContext: () => context });
-      const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyX', cancelable: true });
-      expect(handleReadingKeydown(event, actions)).toBe(false);
-      expect(actions.startAreaSelection).not.toHaveBeenCalled();
-      expect(event.defaultPrevented).toBe(false);
+  it.each([
+    ['disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['busy', { enabled: true, busy: true, target: 'page.png' }],
+  ])('ignores action shortcuts when %s', (_label, context) => {
+    const actions = createActions({ getContext: () => context });
+    const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyX', cancelable: true });
+    expect(handleReadingKeydown(event, actions)).toBe(false);
+    expect(actions.startAreaSelection).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('returns false for KeyC when repeatLastScreenCrop is undefined', () => {
+    const actions = createActions({ repeatLastScreenCrop: undefined });
+    const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyC', key: 'C', cancelable: true });
+
+    expect(handleReadingKeydown(event, actions)).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('returns false for KeyM when openChapterReader is undefined', () => {
+    const actions = createActions({ openChapterReader: undefined });
+    const event = new KeyboardEvent('keydown', { ctrlKey: true, shiftKey: true, code: 'KeyM', key: 'M', cancelable: true });
+
+    expect(handleReadingKeydown(event, actions)).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('dispatches translation using the lowercase key when event.code is empty', () => {
+    const actions = createActions();
+    const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: '', key: 'z', cancelable: true });
+
+    expect(handleReadingKeydown(event, actions)).toBe(true);
+    expect(actions.translate).toHaveBeenCalledExactlyOnceWith('page.png');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('ignores unknown action codes', () => {
+    const actions = createActions();
+    const event = new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyQ', key: 'q', cancelable: true });
+
+    expect(handleReadingKeydown(event, actions)).toBe(false);
+    expect(actions.translate).not.toHaveBeenCalled();
+    expect(actions.startAreaSelection).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('does not revert on a keyup tap shorter than 200ms', () => {
+    const actions = createActions({ hasTranslation: () => true });
+    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 100);
+    try {
+      expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions)).toBe(false);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
     }
+  });
+
+  it('does not revert at exactly 200ms', () => {
+    const actions = createActions({ hasTranslation: () => true });
+    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 200);
+    try {
+      expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions)).toBe(false);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('ignores a keyup for an unrelated key', () => {
+    const actions = createActions({ hasTranslation: () => true });
+    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    try {
+      expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'g', cancelable: true }), actions)).toBe(false);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
+    } finally {
+      handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    ['disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['without a target', { enabled: true, busy: false, target: null }],
+  ])('does not revert on keyup when %s', (_label, context) => {
+    const actions = createActions({ hasTranslation: () => true });
+    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    try {
+      const blocked = createActions({ hasTranslation: () => true, getContext: () => context });
+      expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), blocked)).toBe(false);
+      expect(blocked.toggleOriginal).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('reverts a KeyZ hold-peek on keyup after 200ms', () => {
+    const actions = createActions({ hasTranslation: () => true });
+    handleReadingKeydown(
+      new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyZ', key: 'Z', cancelable: true }),
+      actions
+    );
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    try {
+      expect(
+        handleReadingKeyup(new KeyboardEvent('keyup', { altKey: true, shiftKey: true, code: 'KeyZ', key: 'Z', cancelable: true }), actions)
+      ).toBe(true);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('ignores a keyup without a prior keydown', () => {
+    const actions = createActions({ hasTranslation: () => true });
+
+    expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions)).toBe(false);
+    expect(actions.toggleOriginal).not.toHaveBeenCalled();
   });
 });
 
@@ -326,21 +443,38 @@ describe('content reading command dispatch', () => {
     expect(actions.getContext).not.toHaveBeenCalled();
   });
 
-  it.each(['TRANSLATE_HOVERED_IMAGE', 'START_AREA_SELECTION'])('blocks %s while disabled or busy', (type) => {
-    for (const context of [
-      { enabled: false, busy: false, target: 'page.png' },
-      { enabled: true, busy: true, target: 'page.png' },
-    ]) {
-      const actions = createActions({ getContext: () => context });
-      expect(handleReadingCommand({ type }, actions)).toBe(true);
-      expect(actions.translate).not.toHaveBeenCalled();
-      expect(actions.startAreaSelection).not.toHaveBeenCalled();
-    }
+  it.each([
+    ['TRANSLATE_HOVERED_IMAGE', 'disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['TRANSLATE_HOVERED_IMAGE', 'busy', { enabled: true, busy: true, target: 'page.png' }],
+    ['START_AREA_SELECTION', 'disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['START_AREA_SELECTION', 'busy', { enabled: true, busy: true, target: 'page.png' }],
+    ['REPEAT_SCREEN_CROP', 'disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['REPEAT_SCREEN_CROP', 'busy', { enabled: true, busy: true, target: 'page.png' }],
+    ['OPEN_CHAPTER_READER', 'disabled', { enabled: false, busy: false, target: 'page.png' }],
+    ['OPEN_CHAPTER_READER', 'busy', { enabled: true, busy: true, target: 'page.png' }],
+  ])('blocks %s while %s', (type, _label, context) => {
+    const actions = createActions({ getContext: () => context });
+    expect(handleReadingCommand({ type }, actions)).toBe(true);
+    expect(actions.translate).not.toHaveBeenCalled();
+    expect(actions.startAreaSelection).not.toHaveBeenCalled();
+    expect(actions.repeatLastScreenCrop).not.toHaveBeenCalled();
+    expect(actions.openChapterReader).not.toHaveBeenCalled();
   });
 
   it('ignores translate command without a hovered target', () => {
     const actions = createActions({ getContext: () => ({ enabled: true, busy: false, target: null }) });
     handleReadingCommand({ type: 'TRANSLATE_HOVERED_IMAGE' }, actions);
     expect(actions.translate).not.toHaveBeenCalled();
+  });
+
+  it('dispatches OPEN_CHAPTER_READER command', () => {
+    const actions = createActions();
+    expect(handleReadingCommand({ type: 'OPEN_CHAPTER_READER' }, actions)).toBe(true);
+    expect(actions.openChapterReader).toHaveBeenCalledOnce();
+  });
+
+  it.each(['REPEAT_SCREEN_CROP', 'OPEN_CHAPTER_READER'])('ignores %s command when its callback is undefined', (type) => {
+    const actions = createActions({ repeatLastScreenCrop: undefined, openChapterReader: undefined });
+    expect(handleReadingCommand({ type }, actions)).toBe(true);
   });
 });

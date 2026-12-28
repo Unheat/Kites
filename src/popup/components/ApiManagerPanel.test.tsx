@@ -19,6 +19,13 @@ const SAVED_API: CustomApiConfig = {
   outputMode: 'json-object',
 };
 
+const OTHER_API: CustomApiConfig = {
+  id: 'api_other',
+  provider: 'openai',
+  modelName: 'gpt-4o',
+  apiKey: 'sk-other-secret',
+};
+
 /** Builds the minimal popup state the panel reads. */
 function buildState(customApis: CustomApiConfig[]): PopupState {
   return { ...DEFAULT_POPUP_STATE, customApis, activeEngineId: 'gg-translate' };
@@ -346,5 +353,178 @@ describe('ApiManagerPanel editing', () => {
     );
     expect(badges).toHaveLength(1);
     expect(badges[0].getAttribute('title')).toBe('Story context is sent to this API');
+  });
+});
+
+  it('resets the active engine and removes the deleted API from the fallback chain', async () => {
+    const updateState = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+    const state: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      customApis: [SAVED_API, OTHER_API],
+      activeEngineId: 'api_saved',
+      fallbackChain: ['api_saved', 'api_other'],
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={state} updateState={updateState} onClose={vi.fn()} />);
+    });
+
+    await act(async () => {
+      (container.querySelector('button[title="Delete API"]') as HTMLButtonElement).click();
+    });
+    const confirm = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Delete'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({
+      customApis: [OTHER_API],
+      activeEngineId: 'gg-translate',
+      fallbackChain: ['api_other'],
+    });
+  });
+
+  it('adds a new API through the add form and appends it to customApis', async () => {
+    const updateState = vi.fn();
+    const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
+    });
+
+    await act(async () => {
+      (container.querySelector('button[title="Add New API"]') as HTMLButtonElement).click();
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'gpt-4o-mini');
+      typeInto(apiKeyInput, 'sk-new-secret');
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Save API'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveButton.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(updateState).toHaveBeenCalledTimes(1);
+    const saved = updateState.mock.calls[0][0].customApis;
+    expect(saved).toHaveLength(2);
+    expect(saved[0]).toEqual(SAVED_API);
+    expect(saved[1]).toMatchObject({
+      provider: 'openai',
+      modelName: 'gpt-4o-mini',
+      apiKey: 'sk-new-secret',
+    });
+    expect(saved[1].id).toMatch(/^api_/);
+    expect(container.querySelector('select')).toBeNull();
+  });
+
+  it.each(['add', 'edit'] as const)('returns to the API list when cancelling %s', async (mode) => {
+    const updateState = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
+    });
+    await act(async () => {
+      if (mode === 'add') {
+        (container.querySelector('button[title="Add New API"]') as HTMLButtonElement).click();
+      } else {
+        (container.querySelector('button[title="Edit API"]') as HTMLButtonElement).click();
+      }
+    });
+    expect(container.querySelector('select')).not.toBeNull();
+
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      cancel.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.textContent).toContain('deepseek-chat');
+    expect(updateState).not.toHaveBeenCalled();
+  });
+
+  it('shows the empty state when no custom APIs are configured', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([])} updateState={vi.fn()} onClose={vi.fn()} />);
+    });
+
+    expect(container.textContent).toContain('No custom APIs configured.');
+  });
+
+  it('calls onClose when the close button is clicked', async () => {
+    const onClose = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={vi.fn()} onClose={onClose} />);
+    });
+    await act(async () => {
+      (container.querySelector('button[title="Close Panel"]') as HTMLButtonElement).click();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves other saved APIs when editing one', async () => {
+    const updateState = vi.fn();
+    const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={buildState([SAVED_API, OTHER_API])}
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+    await act(async () => {
+      (container.querySelector('button[title="Edit API"]') as HTMLButtonElement).click();
+    });
+    const modelInput = container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement;
+    await act(async () => {
+      typeInto(modelInput, 'deepseek-reasoner');
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Save Changes'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveButton.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(updateState).toHaveBeenCalledTimes(1);
+    const saved = updateState.mock.calls[0][0].customApis;
+    expect(saved).toHaveLength(2);
+    expect(saved[0]).toMatchObject({ id: 'api_saved', modelName: 'deepseek-reasoner' });
+    expect(saved[1]).toEqual(OTHER_API);
   });
 });

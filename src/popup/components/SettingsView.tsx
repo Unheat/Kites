@@ -467,7 +467,7 @@ export default function SettingsView({
                       </FieldHint>
                     </div>
                     <span className="text-sm font-bold text-[var(--color-editorial)]">
-                      {state.concurrency}
+                      {concurrency}
                     </span>
                   </div>
                   <input
