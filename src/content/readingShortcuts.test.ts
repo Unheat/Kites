@@ -40,6 +40,20 @@ function matchAt(target: Element, init: KeyboardEventInit = {}): boolean {
   return matches;
 }
 
+/**
+ * Pins Date.now to a controllable clock so hold-duration boundaries are exact.
+ * @param startMs - Initial epoch milliseconds.
+ * @returns Clock with advance and restore helpers.
+ */
+function pinClock(startMs = 1_000): { advance: (ms: number) => void; restore: () => void } {
+  let now = startMs;
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  return {
+    advance: (ms) => { now += ms; },
+    restore: () => spy.mockRestore(),
+  };
+}
+
 beforeEach(() => { document.body.replaceChildren(); });
 
 describe('reading toggle matching', () => {
@@ -245,21 +259,20 @@ describe('action keydown dispatch', () => {
 
   it('handles hold-to-peek keyup reversion after prolonged hold', () => {
     const actions = createActions({ hasTranslation: () => true });
-    // Simulate keydown
-    const downEvent = new KeyboardEvent('keydown', { key: 'f', cancelable: true });
-    handleReadingKeydown(downEvent, actions);
-    expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
+    const clock = pinClock();
+    try {
+      const downEvent = new KeyboardEvent('keydown', { key: 'f', cancelable: true });
+      handleReadingKeydown(downEvent, actions);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
 
-    // Fast-forward 300ms
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+      clock.advance(300);
 
-    // Simulate keyup
-    const upEvent = new KeyboardEvent('keyup', { key: 'f', cancelable: true });
-    expect(handleReadingKeyup(upEvent, actions)).toBe(true);
-    // Toggled back to restore translated view
-    expect(actions.toggleOriginal).toHaveBeenCalledTimes(2);
-
-    vi.restoreAllMocks();
+      const upEvent = new KeyboardEvent('keyup', { key: 'f', cancelable: true });
+      expect(handleReadingKeyup(upEvent, actions)).toBe(true);
+      expect(actions.toggleOriginal).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.restore();
+    }
   });
 
   it('dispatches startAreaSelection on KeyX', () => {
@@ -334,38 +347,41 @@ describe('action keydown dispatch', () => {
 
   it('does not revert on a keyup tap shorter than 200ms', () => {
     const actions = createActions({ hasTranslation: () => true });
-    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 100);
+    const clock = pinClock();
     try {
+      handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+      clock.advance(100);
       expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions)).toBe(false);
       expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
     } finally {
-      vi.restoreAllMocks();
+      clock.restore();
     }
   });
 
   it('does not revert at exactly 200ms', () => {
     const actions = createActions({ hasTranslation: () => true });
-    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 200);
+    const clock = pinClock();
     try {
+      handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+      clock.advance(200);
       expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions)).toBe(false);
       expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
     } finally {
-      vi.restoreAllMocks();
+      clock.restore();
     }
   });
 
   it('ignores a keyup for an unrelated key', () => {
     const actions = createActions({ hasTranslation: () => true });
-    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    const clock = pinClock();
     try {
+      handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+      clock.advance(300);
       expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'g', cancelable: true }), actions)).toBe(false);
       expect(actions.toggleOriginal).toHaveBeenCalledTimes(1);
-    } finally {
       handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), actions);
-      vi.restoreAllMocks();
+    } finally {
+      clock.restore();
     }
   });
 
@@ -374,31 +390,33 @@ describe('action keydown dispatch', () => {
     ['without a target', { enabled: true, busy: false, target: null }],
   ])('does not revert on keyup when %s', (_label, context) => {
     const actions = createActions({ hasTranslation: () => true });
-    handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
-    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    const clock = pinClock();
     try {
+      handleReadingKeydown(new KeyboardEvent('keydown', { key: 'f', cancelable: true }), actions);
+      clock.advance(300);
       const blocked = createActions({ hasTranslation: () => true, getContext: () => context });
       expect(handleReadingKeyup(new KeyboardEvent('keyup', { key: 'f', cancelable: true }), blocked)).toBe(false);
       expect(blocked.toggleOriginal).not.toHaveBeenCalled();
     } finally {
-      nowSpy.mockRestore();
+      clock.restore();
     }
   });
 
   it('reverts a KeyZ hold-peek on keyup after 200ms', () => {
     const actions = createActions({ hasTranslation: () => true });
-    handleReadingKeydown(
-      new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyZ', key: 'Z', cancelable: true }),
-      actions
-    );
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300);
+    const clock = pinClock();
     try {
+      handleReadingKeydown(
+        new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyZ', key: 'Z', cancelable: true }),
+        actions
+      );
+      clock.advance(201);
       expect(
         handleReadingKeyup(new KeyboardEvent('keyup', { altKey: true, shiftKey: true, code: 'KeyZ', key: 'Z', cancelable: true }), actions)
       ).toBe(true);
       expect(actions.toggleOriginal).toHaveBeenCalledTimes(2);
     } finally {
-      vi.restoreAllMocks();
+      clock.restore();
     }
   });
 

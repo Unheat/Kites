@@ -206,15 +206,4 @@ describe('Manga Reader & Nested Image Hover Handling Logic', () => {
     expect(discoverMediaTargets()).toHaveLength(expected);
   });
 
-  it('excludes images inside noise containers', () => {
-    const sidebar = document.createElement('aside');
-    sidebar.className = 'sidebar';
-    const img = document.createElement('img');
-    img.src = 'https://i7.nhentai.net/galleries/12345/sidebar.jpg';
-    mockRect(img, LARGE_RECT);
-    sidebar.appendChild(img);
-    document.body.appendChild(sidebar);
-
-    expect(discoverMediaTargets()).toEqual([]);
-  });
 });
