@@ -105,13 +105,13 @@ describe('psdExport', () => {
     expect(String.fromCharCode(...new Uint8Array(buffer, 0, 4))).toBe('8BPS');
   });
 
-  it('skips hidden, skipped, artwork, and blank text layers', () => {
+  it('keeps hidden text layers hidden and omits skipped, artwork, and blank text layers', () => {
     const origCanvas = document.createElement('canvas');
     origCanvas.width = 100;
     origCanvas.height = 100;
     const blocks: TextBlock[] = [
       { imageId: 1, originalText: 'a', translatedText: 'Visible', posX: 10, posY: 20, width: 80, height: 30, fontSize: 16, fontFamily: 'Arial', color: '#ff0000', align: 'right' },
-      { imageId: 1, originalText: 'a', translatedText: '   ', posX: 10, posY: 20, width: 80, height: 30, fontSize: 16, fontFamily: 'Arial', color: '#ff0000', align: 'center' },
+      { imageId: 1, originalText: 'a', translatedText: '   ', posX: 20, posY: 30, width: 80, height: 30, fontSize: 16, fontFamily: 'Arial', color: '#ff0000', align: 'center' },
     ];
     const objects: TextObject[] = [
       { id: 'h', text: 'HiddenObj', x: 0, y: 0, width: 50, height: 20, fontSize: 12, fontFamily: 'Arial', color: '#000', isVisible: false },
@@ -120,7 +120,9 @@ describe('psdExport', () => {
     ];
     const psd = readPsd(buildPsdDocument(origCanvas, null, [...blocks, ...objects]), { skipCompositeImageData: true, skipThumbnail: true });
     const names = collectLayerNames(psd.children);
-    expect(names).toEqual(['Original Scan', 'Visible']);
+    expect(names).toEqual(['Original Scan', 'Visible', 'HiddenObj']);
+    const hiddenLayer = (psd.children ?? []).find((layer) => layer.name === 'HiddenObj');
+    expect(hiddenLayer?.hidden).toBe(true);
   });
 
   it('writes text layer font, color, alignment, and defaults', () => {
@@ -140,10 +142,10 @@ describe('psdExport', () => {
     expect(textLayers[1].text?.style?.font?.name).toBe('Arial');
     expect(textLayers[1].text?.style?.fontSize).toBe(18);
     expect(textLayers[1].text?.style?.fillColor).toEqual({ r: 0, g: 0, b: 0 });
-    expect(textLayers[1].text?.paragraphStyle?.justification).toBe('center');
+    expect(textLayers[1].text?.paragraphStyle?.justification).toBe('left');
   });
 
-  it('skips invisible or bitmap-less image layers and preserves opacity and position', () => {
+  it('keeps hidden image layers hidden and skips bitmap-less layers while preserving opacity and position', () => {
     const origCanvas = document.createElement('canvas');
     origCanvas.width = 100;
     origCanvas.height = 100;
@@ -157,11 +159,13 @@ describe('psdExport', () => {
     ];
     const psd = readPsd(buildPsdDocument(origCanvas, null, [], layers), { skipCompositeImageData: true, skipThumbnail: true });
     const names = collectLayerNames(psd.children);
-    expect(names).toEqual(['Original Scan', 'Layer 1']);
+    expect(names).toEqual(['Original Scan', 'Sticker 1', 'Sticker 2']);
     const layer = psd.children?.[1];
     expect(layer?.left).toBe(5);
     expect(layer?.top).toBe(7);
     expect(layer?.opacity).toBeCloseTo(0.5, 2);
+    expect(layer?.hidden).toBe(false);
+    expect(psd.children?.[2]?.hidden).toBe(true);
   });
 
   it('applies image layer flip and rotation transforms', () => {
@@ -296,10 +300,12 @@ describe('psdExport', () => {
     const layerNames = collectLayerNames(psd.children);
     // Sanity: the visible text layer is present, so the absence check below is real.
     expect(layerNames.join('\n')).toContain('Visible dialogue');
-    expect(layerNames.join('\n')).not.toContain('Hidden dialogue');
+    expect(layerNames.join('\n')).toContain('Hidden dialogue');
     expect(layerNames.join('\n')).not.toContain('Skipped dialogue');
     expect(layerNames.join('\n')).not.toContain('Preserved SFX');
-    expect(layerNames).toContain('Layer 1');
+    expect(layerNames).toContain('Sticker 1');
+    const hiddenLayer = (psd.children ?? []).find((layer) => layer.name === 'Hidden dialogue');
+    expect(hiddenLayer?.hidden).toBe(true);
   });
 
   it('writes hidden, locked, opacity and blend fields from the layer tree', () => {

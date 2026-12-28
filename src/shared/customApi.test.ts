@@ -36,7 +36,10 @@ describe('customApi validation', () => {
   it('accepts HTTP loopback variants and rejects malformed URLs', () => {
     expect(validateCompatibleBaseUrl('http://127.0.0.1:8080/v1')).toEqual({ normalized: 'http://127.0.0.1:8080/v1' });
     expect(validateCompatibleBaseUrl('http://[::1]:8080')).toEqual({ normalized: 'http://[::1]:8080' });
-    expect(validateCompatibleBaseUrl('not-a-url')).toEqual({ error: 'Base URL must be an absolute HTTP(S) URL.' });
+    expect(validateCompatibleBaseUrl('not-a-url')).toEqual({
+      error: 'Base URL must be an absolute HTTP(S) URL.',
+      errorCode: 'invalid-url',
+    });
   });
 
   it.each([
