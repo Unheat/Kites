@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { db } from '../../db';
 import { ProjectDetailsPane } from './ProjectDetailsPane';
-import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
+import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../../shared/storyContext';
 import type { PopupState } from '../../shared/types';
 import { DEFAULT_POPUP_STATE } from '../../shared/types';
 
@@ -22,6 +22,77 @@ const NOW = 1729800000000;
 function typeInto(element: HTMLTextAreaElement, value: string): void {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, value);
   element.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/**
+ * Writes through the native value setter so React's controlled-select tracker emits the change.
+ *
+ * @param element - The controlled select to update.
+ * @param value - The next option value.
+ */
+function selectValue(element: HTMLSelectElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(element, value);
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Waits for pending effects and IndexedDB reads to settle inside act().
+ *
+ * @returns Resolves after a short timer tick.
+ */
+async function flush(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+/**
+ * Reads the resolved story-context token estimate from the Story context header.
+ *
+ * @param container - Rendered pane container.
+ * @returns The displayed token estimate.
+ */
+function getResolvedTokenCount(container: HTMLElement): number {
+  const match = container.textContent?.match(/~(\d+) tokens/);
+  if (!match) throw new Error('Resolved token estimate not found');
+  return Number(match[1]);
+}
+
+/**
+ * Adds a completed project job with one image and translated text blocks.
+ *
+ * @param folderId - Owning project id.
+ * @param projectOrder - Page order inside the project.
+ * @param lines - Translated dialogue lines to persist.
+ * @returns The created job id.
+ */
+async function addProjectJob(folderId: number, projectOrder: number, lines: string[]): Promise<number> {
+  const jobId = (await db.translationJobs.add({
+    timestamp: NOW + projectOrder,
+    completedAt: NOW + projectOrder,
+    status: 'completed',
+    folderId,
+    projectOrder,
+  }))!;
+  const imageId = (await db.images.add({
+    jobId,
+    rawImageBlob: new Blob(['raw']),
+  }))!;
+  for (const line of lines) {
+    await db.textBlocks.add({
+      imageId,
+      originalText: 'source',
+      translatedText: line,
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+  }
+  return jobId;
 }
 
 /**
@@ -116,6 +187,167 @@ describe('ProjectDetailsPane story context', () => {
     expect(saved?.storyContext).toBe('Hero is a knight.\nVillain is a duke.');
     expect(saved?.storyContextUpdatedAt).toBeTypeOf('number');
     expect(container.textContent).toContain('Saved');
+  });
+
+  it('renders and saves the tone/style directive and context span', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextDirective: 'Formal tone.',
+      storyContextMaxPages: 5,
+      storyContextLinesPerPage: 3,
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    const directive = container.querySelector('textarea[aria-label="Tone / style directive"]') as HTMLTextAreaElement;
+    const maxPages = container.querySelector('select[aria-label="Previous pages"]') as HTMLSelectElement;
+    const linesPerPage = container.querySelector('select[aria-label="Lines per page"]') as HTMLSelectElement;
+    expect(directive.value).toBe('Formal tone.');
+    expect(maxPages.value).toBe('5');
+    expect(linesPerPage.value).toBe('3');
+
+    await act(async () => {
+      typeInto(directive, '  Casual tone.  ');
+      selectValue(maxPages, '2');
+      selectValue(linesPerPage, '1');
+    });
+    expect(container.textContent).toContain(`${'  Casual tone.  '.length}/${MAX_STORY_CONTEXT_DIRECTIVE_CHARS}`);
+
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Save story context',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const saved = await db.projectFolders.get(projectId);
+    expect(saved?.storyContext).toBe('Hero is a knight.');
+    expect(saved?.storyContextDirective).toBe('Casual tone.');
+    expect(saved?.storyContextMaxPages).toBe(2);
+    expect(saved?.storyContextLinesPerPage).toBe(1);
+    expect(container.textContent).toContain('Saved');
+  });
+
+  it('shows the resolved token estimate including previous pages and updates with span and directive', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    for (let order = 0; order < 3; order += 1) {
+      await addProjectJob(projectId, order, [`Page ${order + 1} line one.`, `Page ${order + 1} line two.`]);
+    }
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain('3 previous pages included');
+    const threePageTokens = getResolvedTokenCount(container);
+    expect(threePageTokens).toBeGreaterThan(0);
+
+    const maxPages = container.querySelector('select[aria-label="Previous pages"]') as HTMLSelectElement;
+    await act(async () => {
+      selectValue(maxPages, '1');
+    });
+    await flush();
+
+    expect(container.textContent).toContain('1 previous page included');
+    const onePageTokens = getResolvedTokenCount(container);
+    expect(onePageTokens).toBeLessThan(threePageTokens);
+
+    const directive = container.querySelector('textarea[aria-label="Tone / style directive"]') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(directive, 'Keep a formal tone and preserve honorifics throughout the chapter.');
+    });
+    expect(getResolvedTokenCount(container)).toBeGreaterThan(onePageTokens);
+  });
+
+  it('shows a trimmed-to-fit hint when the configured budget trims the payload', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'word '.repeat(600).trim(),
+    }))!;
+    await addProjectJob(projectId, 0, ['Earlier dialogue line.']);
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({
+            ...DEFAULT_POPUP_STATE,
+            customApis: [
+              {
+                id: 'api-1',
+                provider: 'openai',
+                modelName: 'gpt-4o',
+                apiKey: 'key',
+                storyContextEnabled: true,
+                storyContextTokenBudget: 512,
+              },
+            ],
+          });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain('budget 512 tokens');
+    expect(container.textContent).toContain('trimmed to fit budget');
   });
 
   it('shows the disabled hint when no Custom API has story context enabled', async () => {
