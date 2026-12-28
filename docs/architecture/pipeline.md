@@ -224,7 +224,9 @@ $$\text{WebLLM} \longrightarrow \text{Cloudflare Shared Pool} \longrightarrow \t
 
 The full request path through that waterfall — engine selection, WebLLM initialization and per-chunk
 inference, recovery, the echo guard, `auto` source resolution and the target-language oracle — is
-traced in [translation-waterfall.md](translation-waterfall.md).
+traced in [translation-waterfall.md](translation-waterfall.md). The Google Translate tier itself
+tries the Advanced (Gemini) `MkEWBc` endpoint first and falls back in-tier to `translate_a/single`;
+see [translation-waterfall.md](translation-waterfall.md).
 
 ---
 

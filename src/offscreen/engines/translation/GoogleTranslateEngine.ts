@@ -1,12 +1,12 @@
 import type { ITranslationEngine } from './BaseEngine';
 
 /**
- * Maximum character limit for a single Google Translate GTX request chunk.
+ * Maximum character limit for a single Google Translate request chunk.
  * Keeps payloads safely below Google Translate's ~2000 character web limit.
  */
 const MAX_CHUNK_CHAR_LIMIT = 1800;
 
-/** Maximum wait before one Google client attempt yields to fallback handling. */
+/** Maximum wait before one Google Translate attempt yields to fallback handling. */
 const GOOGLE_TRANSLATE_TIMEOUT_MS = 8_000;
 
 /**
@@ -21,10 +21,32 @@ const DELIMITER_SUFFIX = '⟧\n\n';
  */
 const DELIMITER_SPLIT_REGEX = /⟦\d+⟧/;
 
+/** Internal RPC id used by Google Translate's web Advanced (Gemini) text translation mode. */
+const GEMINI_RPC_ID = 'MkEWBc';
+
+/** Batchexecute endpoint that serves the MkEWBc RPC. */
+const GEMINI_TRANSLATE_URL = `https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=${GEMINI_RPC_ID}`;
+
+/** Model flag in the MkEWBc payload: 1 = Advanced (Gemini), 2 = Classic. */
+const GEMINI_ADVANCED_MODEL_FLAG = 1;
+
+/** Fixed fourth field the web app sends in the MkEWBc payload. */
+const GEMINI_REQUEST_CONSTANT = 1;
+
+/** Channel name the web app sends in the outer batchexecute record. */
+const GEMINI_RPC_CHANNEL = 'generic';
+
+/** Per-call fallback state: once Gemini fails, the rest of the page uses the classic endpoint. */
+interface TranslationAttemptState {
+  geminiUnavailable: boolean;
+}
+
 /**
- * Translation engine implementation using Google's public GTX API endpoint.
- * Batches multiple text blocks into single combined HTTP requests to prevent 429 rate limits
- * and maintain translation context across manga panels/text boxes.
+ * Translation engine implementation for the Google Translate tier.
+ * Tries the Advanced (Gemini) MkEWBc endpoint first and falls back in-tier to the classic
+ * translate_a/single endpoint when it fails. Batches multiple text blocks into single combined
+ * HTTP requests to prevent 429 rate limits and maintain translation context across manga
+ * panels/text boxes.
  */
 export class GoogleTranslateEngine implements ITranslationEngine {
   /**
@@ -50,10 +72,12 @@ export class GoogleTranslateEngine implements ITranslationEngine {
 
     console.log(`[GoogleTranslateEngine] Translating ${texts.length} text blocks from ${sourceLang} to ${targetLang}...`);
 
+    const state: TranslationAttemptState = { geminiUnavailable: false };
+
     // Handle single text block directly without delimiter overhead
     if (texts.length === 1) {
       try {
-        const singleResult = await this.translateSingle(texts[0], sourceLang, targetLang);
+        const singleResult = await this.translateSingle(texts[0], sourceLang, targetLang, state);
         return [singleResult];
       } catch (err) {
         console.error('[GoogleTranslateEngine] Single translation failed:', err);
@@ -91,7 +115,13 @@ export class GoogleTranslateEngine implements ITranslationEngine {
     // Process each chunk
     for (const chunk of chunks) {
       try {
-        const translatedCombinedText = await this.translateSingle(chunk.combinedText, sourceLang, targetLang);
+        const translatedCombinedText = await this.translateChunk(
+          chunk.combinedText,
+          chunk.indices.length,
+          sourceLang,
+          targetLang,
+          state
+        );
         
         // Split translated response back into individual block strings
         const parts = translatedCombinedText.split(DELIMITER_SPLIT_REGEX).map((str) => str.trim());
@@ -105,7 +135,7 @@ export class GoogleTranslateEngine implements ITranslationEngine {
           console.warn('[GoogleTranslateEngine] Delimiter mismatch in response. Executing individual fallback translation...');
           for (const idx of chunk.indices) {
             try {
-              finalResults[idx] = await this.translateSingle(texts[idx], sourceLang, targetLang);
+              finalResults[idx] = await this.translateSingle(texts[idx], sourceLang, targetLang, state);
             } catch (fallbackErr) {
               console.error('[GoogleTranslateEngine] Fallback translation failed:', fallbackErr);
               finalResults[idx] = texts[idx];
@@ -125,7 +155,199 @@ export class GoogleTranslateEngine implements ITranslationEngine {
   }
 
   /**
-   * Executes a single HTTP fetch request to the Google Translate endpoint.
+   * Translates one text block, trying the Advanced (Gemini) endpoint before the classic endpoint.
+   *
+   * @param {string} text - Payload string to translate.
+   * @param {string} sourceLang - Source language code or 'auto'.
+   * @param {string} targetLang - Target language code.
+   * @param {TranslationAttemptState} state - Per-call fallback state shared across chunks.
+   * @returns {Promise<string>} Translated string result.
+   */
+  private async translateSingle(
+    text: string,
+    sourceLang: string,
+    targetLang: string,
+    state: TranslationAttemptState
+  ): Promise<string> {
+    const geminiResult = await this.tryGemini(text, sourceLang, targetLang, state);
+    return geminiResult ?? this.translateViaClassic(text, sourceLang, targetLang);
+  }
+
+  /**
+   * Translates one combined chunk, accepting the Gemini result only when its delimiter count matches.
+   *
+   * @param {string} combinedText - Delimited text blocks combined into one request payload.
+   * @param {number} expectedParts - Number of text blocks the response must split back into.
+   * @param {string} sourceLang - Source language code or 'auto'.
+   * @param {string} targetLang - Target language code.
+   * @param {TranslationAttemptState} state - Per-call fallback state shared across chunks.
+   * @returns {Promise<string>} Translated combined string result.
+   */
+  private async translateChunk(
+    combinedText: string,
+    expectedParts: number,
+    sourceLang: string,
+    targetLang: string,
+    state: TranslationAttemptState
+  ): Promise<string> {
+    const geminiResult = await this.tryGemini(combinedText, sourceLang, targetLang, state, expectedParts);
+    return geminiResult ?? this.translateViaClassic(combinedText, sourceLang, targetLang);
+  }
+
+  /**
+   * Attempts the Advanced (Gemini) MkEWBc endpoint and validates the result.
+   * Any failure marks Gemini unavailable for the rest of the current translate() call so later
+   * chunks go straight to the classic endpoint instead of paying the timeout again.
+   *
+   * @param {string} text - Payload string to translate.
+   * @param {string} sourceLang - Source language code or 'auto'.
+   * @param {string} targetLang - Target language code.
+   * @param {TranslationAttemptState} state - Per-call fallback state shared across chunks.
+   * @param {number} [expectedParts] - Required delimiter split count for combined chunks.
+   * @returns {Promise<string | null>} Translated text, or null when the classic fallback should run.
+   */
+  private async tryGemini(
+    text: string,
+    sourceLang: string,
+    targetLang: string,
+    state: TranslationAttemptState,
+    expectedParts?: number
+  ): Promise<string | null> {
+    if (state.geminiUnavailable) return null;
+
+    try {
+      const geminiResult = await this.translateViaGemini(text, sourceLang, targetLang);
+      if (expectedParts === undefined || geminiResult.split(DELIMITER_SPLIT_REGEX).length === expectedParts) {
+        return geminiResult;
+      }
+      state.geminiUnavailable = true;
+      console.warn('[GoogleTranslateEngine] Gemini response delimiter mismatch; falling back to Classic endpoint.');
+    } catch (err) {
+      state.geminiUnavailable = true;
+      console.warn('[GoogleTranslateEngine] Gemini (Advanced) translation failed; falling back to Classic endpoint:', err);
+    }
+
+    return null;
+  }
+
+  /**
+   * Calls Google Translate's Advanced (Gemini) MkEWBc batchexecute RPC.
+   * Sends the minimal form POST (no cookies, f.sid, bl or _reqid) with model flag 1.
+   *
+   * @param {string} text - Payload string to translate.
+   * @param {string} sourceLang - Source language code or 'auto'.
+   * @param {string} targetLang - Target language code.
+   * @returns {Promise<string>} Translated string result.
+   */
+  private async translateViaGemini(text: string, sourceLang: string, targetLang: string): Promise<string> {
+    const sl = sourceLang === 'auto' ? 'auto' : sourceLang;
+    const innerPayload = JSON.stringify([
+      [text, sl, targetLang, GEMINI_REQUEST_CONSTANT, null, GEMINI_ADVANCED_MODEL_FLAG],
+      [],
+    ]);
+    const fReq = JSON.stringify([[[GEMINI_RPC_ID, innerPayload, null, GEMINI_RPC_CHANNEL]]]);
+    const body = new URLSearchParams({ 'f.req': fReq });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GOOGLE_TRANSLATE_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(GEMINI_TRANSLATE_URL, {
+        method: 'POST',
+        body,
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Google Translate Gemini API error: ${response.status} ${response.statusText}`);
+      }
+
+      const raw = await response.text();
+      const translated = this.parseGeminiResponse(raw);
+      if (!translated) {
+        throw new Error('Google Translate Gemini API returned an empty translation');
+      }
+      return translated;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Parses a batchexecute response body and extracts the MkEWBc translation text.
+   * Handles the `)]}'` prefix, byte-count lines, multiple frames and the segment separator flag.
+   *
+   * @param {string} raw - Raw batchexecute response body.
+   * @returns {string} Extracted translated text, or an empty string when no translation is present.
+   * @throws {Error} When the response contains no MkEWBc record.
+   */
+  private parseGeminiResponse(raw: string): string {
+    const body = raw.replace(/^\)\]\}'(?:\r?\n)?/, '');
+
+    for (const line of body.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('[')) continue;
+
+      let records: unknown;
+      try {
+        records = JSON.parse(trimmed);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(records)) continue;
+
+      for (const record of records) {
+        if (
+          !Array.isArray(record) ||
+          record[0] !== 'wrb.fr' ||
+          record[1] !== GEMINI_RPC_ID ||
+          typeof record[2] !== 'string'
+        ) {
+          continue;
+        }
+
+        let payload: unknown;
+        try {
+          payload = JSON.parse(record[2]);
+        } catch {
+          continue;
+        }
+
+        return this.extractGeminiTranslation(payload);
+      }
+    }
+
+    throw new Error('Google Translate Gemini API returned no MkEWBc translation');
+  }
+
+  /**
+   * Joins the translated segments from a parsed MkEWBc payload.
+   * A segment with its third field set to true needs a separating space before it.
+   *
+   * @param {unknown} payload - Parsed inner MkEWBc JSON payload.
+   * @returns {string} Joined translation, or an empty string when the payload shape is unexpected.
+   */
+  private extractGeminiTranslation(payload: unknown): string {
+    const translationGroups = Array.isArray(payload) ? payload[1] : undefined;
+    const firstGroup = Array.isArray(translationGroups) ? translationGroups[0] : undefined;
+    const firstTranslation = Array.isArray(firstGroup) ? firstGroup[0] : undefined;
+    const segments = Array.isArray(firstTranslation) ? firstTranslation[5] : undefined;
+    if (!Array.isArray(segments)) return '';
+
+    let translated = '';
+    for (const segment of segments) {
+      if (!Array.isArray(segment) || typeof segment[0] !== 'string') continue;
+      const text = segment[0];
+      if (translated.length > 0 && segment[2] === true && text.length > 0 && !/^\s/.test(text)) {
+        translated += ' ';
+      }
+      translated += text;
+    }
+    return translated;
+  }
+
+  /**
+   * Executes a single HTTP fetch request to the classic Google Translate endpoint.
    * Uses dict-chrome-ex as the primary client token with fallback to gtx.
    * 
    * @param {string} text - Payload string to translate.
@@ -133,7 +355,7 @@ export class GoogleTranslateEngine implements ITranslationEngine {
    * @param {string} targetLang - Target language code.
    * @returns {Promise<string>} Translated string result.
    */
-  private async translateSingle(text: string, sourceLang: string, targetLang: string): Promise<string> {
+  private async translateViaClassic(text: string, sourceLang: string, targetLang: string): Promise<string> {
     const sl = sourceLang === 'auto' ? 'auto' : sourceLang;
     const clients = ['dict-chrome-ex', 'gtx'];
     let lastError: Error | null = null;
@@ -198,4 +420,3 @@ export class GoogleTranslateEngine implements ITranslationEngine {
     // No-op for cloud API
   }
 }
-
