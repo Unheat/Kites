@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "Bối cảnh truyện",
-      "featureLabel": "Bật Bối cảnh truyện",
+      "featureLabel": "Đã bật",
+      "featureToggleAria": "Bật Bối cảnh truyện",
       "help": "Bối cảnh chương trực tiếp: ghi chú Tóm tắt đến giờ của bạn cùng các trang đã dịch trước đó, chỉ gửi tới các Custom API đã bật. Bảng thuật ngữ được ưu tiên khi có xung đột.",
       "unavailable": "Bối cảnh chương trực tiếp không khả dụng trong trình duyệt này.",
       "notChapterPage": "Không phải trang chương",
@@ -196,13 +197,11 @@
     "backToAdvanced": "Nâng cao",
     "language": {
       "section": "Ngôn ngữ",
-      "label": "Ngôn ngữ giao diện",
       "auto": "Tự động (theo trình duyệt)",
       "detected": "Đã nhận diện: {{language}}"
     },
     "selection": {
       "title": "Lựa chọn",
-      "manualMethod": "Phương thức chọn thủ công",
       "hover": "Rê chuột",
       "persistent": "Cố định",
       "hoverHint": "nút dịch xuất hiện khi rê chuột qua ảnh",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "Lịch sử",
-      "autoDelete": "Tự động xóa lịch sử",
+      "autoDelete": "Tự động xóa",
       "hintNever": "Tự động xóa đang tắt. Lịch sử được giữ cho đến khi bạn xóa thủ công.",
       "hintWindow": "Xóa các bản ghi tác vụ không hoạt động cùng ảnh và văn bản đã lưu đệm cũ hơn khoảng thời gian đã chọn. Tác vụ đang xếp hàng, đang tải và đang xử lý được giữ lại.",
       "oneDay": "1 ngày",
@@ -225,11 +224,9 @@
       "never": "Không bao giờ"
     },
     "sound": {
-      "title": "Âm thanh",
-      "sfx": "Hiệu ứng âm thanh"
+      "title": "Âm thanh"
     },
     "shortcuts": {
-      "title": "Phím tắt",
       "heading": "Phím tắt bàn phím",
       "translateLabel": "Dịch hoặc chuyển về bản gốc",
       "translateNote": "Dịch ảnh đang rê chuột, hoặc chuyển đổi giữa bản gốc/bản dịch nếu đã dịch.",
@@ -259,7 +256,7 @@
     },
     "queue": {
       "title": "Hàng đợi",
-      "maxCapacity": "Dung lượng hàng đợi tối đa",
+      "maxCapacity": "Dung lượng tối đa",
       "maxCapacityHint": "Số ảnh tối đa được phép trong hàng đợi dịch. Xử lý tuần tự để ổn định GPU.",
       "maxCapacityAria": "Dung lượng hàng đợi tối đa",
       "valueOfMax": "{{value}} / 5"
@@ -273,8 +270,8 @@
       "storyContextBadge": "[Bối cảnh truyện]",
       "signInRequired": "[Cần đăng nhập]",
       "gpuOffSuffix": " · GPU TẮT",
-      "freeNoQuota": "Miễn phí · không tính hạn mức",
-      "freeNoQuotaSuffix": " · Miễn phí · không tính hạn mức",
+      "freeNoQuota": "không tính hạn mức",
+      "freeNoQuotaSuffix": " · không tính hạn mức",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "Cục bộ",
       "noModels": "Không tìm thấy mô hình",
@@ -925,7 +922,7 @@
       },
       "exportTranscript": {
         "title": "Xuất bản ghi hội thoại",
-        "combined": "Kết hợp (Cả hai)",
+        "combined": "Kết hợp",
         "translatedOnly": "Chỉ bản dịch",
         "originalOnly": "Chỉ bản gốc",
         "separate": "Các phần riêng",
@@ -1290,8 +1287,8 @@
         "renderTypography": "Kết xuất kiểu chữ",
         "fontPreset": "Mẫu phông chữ",
         "defaultWeight": "Độ đậm mặc định",
-        "boldEnabled": "Đậm (Bật)",
-        "regularUnbold": "Thường (Không đậm)",
+        "boldEnabled": "Đậm",
+        "regularUnbold": "Thường",
         "pageContent": "Nội dung trang",
         "dimensions": "Kích thước",
         "dialogueBubbles": "Bong bóng hội thoại",
@@ -1307,7 +1304,7 @@
           "inpaintLamaBase": "LaMa Base Inpaint",
           "inpaintAotgan": "AOT-GAN Dynamic Inpaint",
           "inpaintSimple": "Inpaint đơn giản (Tô màu)",
-          "inpaintOff": "Tắt (Không inpaint)",
+          "inpaintOff": "Tắt",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

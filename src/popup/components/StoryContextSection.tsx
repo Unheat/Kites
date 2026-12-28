@@ -85,7 +85,7 @@ export default function StoryContextSection({
             type="button"
             role="switch"
             aria-checked={enabled}
-            aria-label={t('popup.storyContext.featureLabel')}
+            aria-label={t('popup.storyContext.featureToggleAria')}
             aria-describedby={helpId}
             data-state={enabled ? 'checked' : 'unchecked'}
             onClick={() => void updateState({ storyContextFeatureEnabled: !enabled })}
