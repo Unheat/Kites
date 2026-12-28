@@ -13,6 +13,12 @@ export const NEW_CUSTOM_API_DRAFT_TARGET = 'new';
 /** Delay before an edited form writes its draft to `chrome.storage.local`. */
 export const CUSTOM_API_DRAFT_SAVE_DELAY_MS = 250;
 
+/** Runtime message asking an already-open side panel to show the Custom API form. */
+export const OPEN_CUSTOM_API_SIDEPANEL_MESSAGE = 'OPEN_CUSTOM_API_SIDEPANEL';
+
+/** Extension-relative document that hosts the browser side panel UI. */
+const SIDE_PANEL_DOCUMENT = 'sidepanel.html';
+
 /** Maximum custom prompt length accepted by the form and saved configuration. */
 const CUSTOM_PROMPT_MAX_LENGTH = 4000;
 
@@ -251,23 +257,33 @@ export function findLatestCustomApiDraft(
 }
 
 /**
- * Builds the extension-relative URL that opens the Custom API form in a full tab.
+ * Checks whether an extension page pathname is the side panel document.
+ *
+ * @param pathname - `window.location.pathname` of the extension page.
+ * @returns True when the page is `sidepanel.html`.
+ */
+export function isSidePanelPath(pathname: string): boolean {
+  return pathname.endsWith(`/${SIDE_PANEL_DOCUMENT}`);
+}
+
+/**
+ * Builds the extension-relative URL that opens the Custom API form in the side panel.
  *
  * @param target - `new` or an existing API id.
- * @returns The `popup.html` path with panel and draft query parameters.
+ * @returns The `sidepanel.html` path with panel and draft query parameters.
  */
-export function buildCustomApiTabPath(target: string): string {
+export function buildCustomApiSidePanelPath(target: string): string {
   const params = new URLSearchParams({
     [CUSTOM_API_PANEL_QUERY]: CUSTOM_API_PANEL_VALUE,
     [CUSTOM_API_DRAFT_QUERY]: target,
   });
-  return `popup.html?${params.toString()}`;
+  return `${SIDE_PANEL_DOCUMENT}?${params.toString()}`;
 }
 
 /**
- * Parses the popup URL query that requests the Custom API panel.
+ * Parses the side panel URL query that requests the Custom API panel.
  *
- * @param search - `window.location.search` of the popup page.
+ * @param search - `window.location.search` of the side panel page.
  * @returns The requested draft target, or null when the query does not target the panel.
  */
 export function parseCustomApiPanelLink(search: string): { target: string | null } | null {

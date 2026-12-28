@@ -14,7 +14,10 @@ import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
 import {
+  NEW_CUSTOM_API_DRAFT_TARGET,
+  OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
   findLatestCustomApiDraft,
+  isSidePanelPath,
   parseCustomApiPanelLink,
   readCustomApiDrafts,
 } from './services/customApiDraft';
@@ -44,21 +47,27 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
 }
 
 export function PopupApp() {
-  const [customApiLink] = useState(() => parseCustomApiPanelLink(window.location.search));
+  const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
+  const [customApiLink] = useState(() =>
+    isSidePanelView ? parseCustomApiPanelLink(window.location.search) : null
+  );
+  const explicitTarget = customApiLink?.target ?? null;
   const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>(() =>
-    customApiLink ? 'settings' : 'home'
+    explicitTarget ? 'settings' : 'home'
   );
   const [isLoaded, setIsLoaded] = useState(false);
   const [state, setState] = useState<PopupState>(DEFAULT_POPUP_STATE);
   const [currentDomain, setCurrentDomain] = useState<string | null>(null);
   const [initialNav, setInitialNav] = useState<InitialCustomApiNav | null>(() =>
-    customApiLink ? { pane: 'advanced', panel: 'api', draftTarget: customApiLink.target } : null
+    explicitTarget ? { pane: 'advanced', panel: 'api', draftTarget: explicitTarget } : null
   );
+  const [navKey, setNavKey] = useState(0);
+  const explicitNavRef = useRef(false);
   const storageWriteQueue = useRef<Promise<void>>(Promise.resolve());
 
-  // popup.html pins the document to 320px for the toolbar popup; a full tab gets a centered column.
+  // popup.html pins the document to 320px for the toolbar popup; the side panel gets a centered column.
   useEffect(() => {
-    if (!customApiLink) return;
+    if (!isSidePanelView) return;
     for (const element of [document.documentElement, document.body]) {
       element.style.width = '100%';
       element.style.minWidth = '0';
@@ -69,7 +78,26 @@ export function PopupApp() {
       rootElement.style.maxWidth = '480px';
       rootElement.style.margin = '0 auto';
     }
-  }, [customApiLink]);
+  }, [isSidePanelView]);
+
+  // An already-open side panel receives this message when the popup requests a target.
+  useEffect(() => {
+    if (!isSidePanelView) return;
+    const onMessage = typeof chrome !== 'undefined' ? chrome.runtime?.onMessage : undefined;
+    if (!onMessage?.addListener) return;
+    const handleMessage = (message: unknown) => {
+      if (!message || typeof message !== 'object') return;
+      const candidate = message as { type?: unknown; target?: unknown };
+      if (candidate.type !== OPEN_CUSTOM_API_SIDEPANEL_MESSAGE) return;
+      if (typeof candidate.target !== 'string' || !candidate.target.trim()) return;
+      explicitNavRef.current = true;
+      setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: candidate.target });
+      setNavKey((key) => key + 1);
+      setActiveTab('settings');
+    };
+    onMessage.addListener(handleMessage);
+    return () => onMessage.removeListener(handleMessage);
+  }, [isSidePanelView]);
 
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -115,19 +143,32 @@ export function PopupApp() {
       }
       setState(nextState);
 
-      if (customApiLink) {
+      if (explicitNavRef.current) {
         setIsLoaded(true);
       } else {
-        // Reopen the form the user was editing before the popup lost focus.
-        void readCustomApiDrafts().then((drafts) => {
-          if (!isMounted) return;
-          const latest = findLatestCustomApiDraft(drafts, nextState.customApis);
-          if (latest) {
-            setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: latest.target });
-            setActiveTab('settings');
-          }
+        const targetIsValid = explicitTarget !== null && (
+          explicitTarget === NEW_CUSTOM_API_DRAFT_TARGET ||
+          nextState.customApis.some(api => api.id === explicitTarget)
+        );
+        if (targetIsValid) {
+          setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: explicitTarget });
+          setActiveTab('settings');
           setIsLoaded(true);
-        });
+        } else {
+          // Reopen the form the user was editing before the popup lost focus.
+          void readCustomApiDrafts().then((drafts) => {
+            if (!isMounted) return;
+            const latest = findLatestCustomApiDraft(drafts, nextState.customApis);
+            if (latest) {
+              setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: latest.target });
+              setActiveTab('settings');
+            } else if (explicitTarget !== null) {
+              setInitialNav(null);
+              setActiveTab('home');
+            }
+            setIsLoaded(true);
+          });
+        }
       }
 
       // WORKAROUND: Probe through offscreen only when hardware WebGPU capability is not
@@ -188,7 +229,7 @@ export function PopupApp() {
         chrome.storage.onChanged.removeListener(handleStorageChange);
       }
     };
-  }, [customApiLink]);
+  }, [customApiLink, explicitTarget]);
 
   // Apply dark mode to HTML and body tags
   useEffect(() => {
@@ -207,7 +248,11 @@ export function PopupApp() {
    * @param updates - Popup fields to update, including partial nested WebGPU overrides.
    * @returns Nothing.
    */
-  const updateState = (updates: Partial<PopupState>) => {
+  const updateState = (updates: Partial<PopupState>): Promise<void> => {
+    let resolveWrite!: () => void;
+    const writeDone = new Promise<void>((resolve) => {
+      resolveWrite = resolve;
+    });
     setState(prev => {
       const newState = completePopupState({
         ...prev,
@@ -231,9 +276,11 @@ export function PopupApp() {
         })
         .catch((error) => {
           console.error('[Popup] Failed to persist popup state:', error);
-        });
+        })
+        .finally(() => resolveWrite());
       return newState;
     });
+    return writeDone;
   };
 
   if (!isLoaded) return null;
@@ -358,6 +405,7 @@ export function PopupApp() {
           ) : (
             <PopupStateContext.Provider value={state}>
               <SettingsView
+                key={navKey}
                 state={state}
                 updateState={updateState}
                 initialPane={initialNav?.pane}

@@ -1,4 +1,4 @@
-# Devlog 134: Custom API form draft persistence and Open in tab
+# Devlog 134: Custom API form draft persistence and Open in sidebar
 
 - **Date:** 2026-12-27
 - **Feature/Task:** KITE-58 — stop `AddApiForm` from losing every entered field when the extension popup closes on focus loss.
@@ -8,7 +8,9 @@
 
 A user who clicks outside the popup to copy an API key, base URL, or model name must not have to
 retype the Custom API form. Reopening the popup restores the in-progress draft, and the form can be
-opened in a full browser tab where focus loss does not close it.
+opened in the browser side panel where focus loss does not close it. Saving or cancelling in the
+side panel clears the draft and closes the panel; validation failures keep the panel open with the
+error and draft intact; a manual close leaves the autosaved draft for the next open.
 
 ## Root causes
 
@@ -28,8 +30,10 @@ opened in a full browser tab where focus loss does not close it.
 2. **Draft service** — `src/popup/services/customApiDraft.ts` owns the draft shape, boundary
    normalization (`normalizeCustomApiDraft`), serialized read/save/clear of a
    `Record<target, draft>` map (`target` is `new` or the edited API id), latest-valid-draft
-   selection, and the tab deep-link build/parse helpers. Writes are chained so two forms cannot
-   drop each other's entries; malformed entries are dropped on read.
+   selection, the side panel deep-link build/parse helpers (`buildCustomApiSidePanelPath`,
+   `parseCustomApiPanelLink`, `isSidePanelPath`), and the `OPEN_CUSTOM_API_SIDEPANEL_MESSAGE`
+   runtime message constant. Writes are chained so two forms cannot drop each other's entries;
+   malformed entries are dropped on read.
 3. **Draft hook and form** — `src/popup/services/useCustomApiDraft.ts` owns restore on mount,
    250 ms debounced writes (depending on field values, not the inline draft object), `pagehide`/
    unmount flush, and clear; a layout effect keeps the snapshot current before any `pagehide` that
@@ -44,12 +48,23 @@ opened in a full browser tab where focus loss does not close it.
    draft instead of storing it.
 4. **Reopen path** — `src/popup/index.tsx` reads drafts after `GET_POPUP_STATE` and, when a valid
    draft exists, opens Settings → Advanced → Manage Custom APIs → the form for the newest draft.
-   The tab deep link initializes `activeTab` to `settings` so `?panel=custom-api&draft=<target>`
-   lands on the form directly. `SettingsView` and `ApiManagerPanel` accept optional initial
-   pane/panel/draft-target props; `PopupApp` is exported for integration tests.
-5. **Open in tab** — `AddApiForm` shows an "Open in tab" button (hidden when already in a tab) that
-   flushes the draft, then opens `popup.html?panel=custom-api&draft=<target>` via
-   `chrome.tabs.create`. The tab view widens the 320px popup column to a centered 480px column.
+   The side panel deep link initializes `activeTab` to `settings` so
+   `sidepanel.html?panel=custom-api&draft=<target>` lands on the form directly; an already-open side
+   panel listens for `OPEN_CUSTOM_API_SIDEPANEL_MESSAGE` and remounts `SettingsView` with the new
+   target. `SettingsView` and `ApiManagerPanel` accept optional initial pane/panel/draft-target
+   props; `PopupApp` is exported for integration tests.
+5. **Open in sidebar** — `manifest.json` adds the `sidePanel` permission and
+   `side_panel.default_path: "sidepanel.html"` while keeping `action.default_popup: "popup.html"`.
+   `sidepanel.html` loads the same popup app; `vite.config.ts` registers it as an entry. `AddApiForm`
+   captures the browser window id on mount, preconfigures
+   `chrome.sidePanel.setOptions({ path: 'sidepanel.html?panel=custom-api&draft=<target>', enabled: true })`,
+   and calls `chrome.sidePanel.open({ windowId })` synchronously from the click handler before
+   flushing the draft and messaging an already-open panel. The button is hidden inside the side
+   panel; the side panel widens the 320px popup column to a centered 480px column. After a
+   successful save or Cancel, the form clears its draft, waits for the popup-state write to finish,
+   and closes the side panel with `chrome.sidePanel.close({ windowId })` (falling back to
+   `window.close()`, then the API list). Validation failures keep the panel open with the error and
+   draft intact; a manual close flushes the draft on `pagehide`/unmount so the next open restores it.
 6. **Shared provider guard** — `isCustomApiProvider` exported from `src/shared/customApi.ts` with
    TSDoc and reused by `normalizeCustomApiConfig` and draft normalization.
 7. **Docs** — `docs/architecture/frontend.md` Custom APIs section updated; this devlog.
@@ -62,30 +77,41 @@ select was `openai` instead of `openai-compatible`.
 
 **Commands (2026-12-27, Node 22.23.5):**
 
-- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/popup/index.test.tsx` — exit 0, 6 files / 46 tests passed.
-- `npm test` — exit 0, 160 files / 1845 tests passed (74.21 s, rebased onto `38d7e434`).
-- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 2.70 s).
+- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/shared/manifest.test.ts src/popup/index.test.tsx` — exit 0, 7 files / 57 tests passed.
+- `npm test` — exit 0, 160 files / 1855 tests passed (22.61 s).
+- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.43 s); `dist/sidepanel.html` emitted and `dist/manifest.json` carries `side_panel.default_path: "sidepanel.html"`, the `sidePanel` permission, and `action.default_popup: "popup.html"`.
 - `npm run lint` — exit 0, 0 errors, 79 warnings (pre-existing; touched files add none).
 - `npm run docs:check` — exit 0: 876 undocumented symbols (baseline 880, delta −4), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
 - `npm run docs:api` — exit 0, zero warnings.
-- `npm run e2e` — exit 0, 3/3 passed (smoke-load 2.6 s, gg-translate 16.0 s, settings-matrix 41.5 s) after #121 migrated `PaddleOcrEngine` to the `ppu-paddle-ocr` 6.12 API.
+- `npm run e2e` — exit 0, 3/3 passed (smoke-load 1.9 s, gg-translate 14.4 s, settings-matrix 32.6 s).
+- Real Chrome 160 verification (`.workflow/verify-sidepanel.mjs`, 19/19 checks): popup shows "Open in sidebar" and no "Open in tab"; clicking it opens the real side panel at `sidepanel.html?panel=custom-api&draft=new` with the draft restored, widened layout, and button hidden; Save against a local mock OpenAI-compatible server persists the API, clears the draft, and closes the panel; popup reopens on Home; validation failure keeps the panel open with the error and draft intact; Cancel clears the draft and closes the panel; manual close leaves the draft autosaved and restores it on reopen; an already-open side panel switches to a new target from the popup.
 
 **What the unit tests cover:** debounced write, `pagehide` flush, remount restore of all fields,
 Cancel and successful-save clearing, per-target isolation, saved-key non-leakage, blank-draft
-suppression, Open-in-tab URL and flush, tab-view button hiding, malformed storage normalization,
-multi-form regression tests (a second mounted form cannot resurrect a cleared draft, editing
-resumes autosave, clearing another target keeps the new-API draft, a restored-only form cannot
-overwrite a newer edit, and the later edit wins when both forms are edited), and `PopupApp`
-integration tests for popup-reopen auto-open, the `?panel=custom-api&draft=<target>` deep link,
-and staying on Home when no valid draft exists. They do not open a real Chrome popup or
-tab; the focus-loss behaviour itself is Chrome's and is addressed by persistence plus the tab
-escape hatch.
+suppression, Open-in-sidebar path configuration/flush/open/message, side-panel button hiding,
+side-panel save/cancel close + clear, validation failure keeping the panel open with the error and
+draft intact, manual close keeping the draft autosaved, the `window.close()` fallback when
+`chrome.sidePanel.close` is unavailable, malformed storage normalization, multi-form regression
+tests (a second mounted form cannot resurrect a cleared draft, editing resumes autosave, clearing
+another target keeps the new-API draft, a restored-only form cannot overwrite a newer edit, and the
+later edit wins when both forms are edited), and `PopupApp` integration tests for popup-reopen
+auto-open, the `sidepanel.html?panel=custom-api&draft=<target>` deep link, runtime-message
+navigation of an already-open side panel, and staying on Home after save/cancel. They do not open a
+real Chrome popup or side panel; the real-browser script above covers that path.
 
 ## Roadblocks
 
-- **Side panel rejected** — `chrome.sidePanel` needs a `side_panel` manifest entry and the
-  `sidePanel` permission; `manifest.json` is outside this lane's write scope and the extension has
-  no side-panel UI. Opening `popup.html` in a full tab needs no manifest change.
+- **Side panel initially rejected** — `chrome.sidePanel` needs a `side_panel` manifest entry and the
+  `sidePanel` permission; `manifest.json` was outside this lane's write scope and the extension had
+  no side-panel UI. The user approved the manifest/build scope extension, so the escape hatch now
+  opens the side panel instead of a full tab.
+- **Side panel close API requires a window id** — `chrome.sidePanel.close({ windowId })` is Chrome
+  141+ and needs a window id; `AddApiForm` captures it on mount via
+  `chrome.tabs.query({ active: true, currentWindow: true })`, and falls back to `window.close()`
+  (then the API list) when the API is unavailable or rejects.
+- **Save could close the panel before the API persisted** — `PopupApp.updateState` now returns the
+  queued storage-write promise; `ApiManagerPanel` returns it from `onSave`, and `AddApiForm` awaits
+  it before closing the side panel.
 - **Single draft slot rejected** — one shared draft key would let an edit draft overwrite a new-API
   draft (or vice versa). A map keyed by target keeps both and lets reopen pick the newest valid one.
 - **Restored-only form overwrote a newer edit** — after the clear fix, a second mounted form that
@@ -110,5 +136,6 @@ escape hatch.
 
 Popup forms whose input cannot be recreated cheaply must persist an in-progress draft to
 `chrome.storage.local` under a centralized `STORAGE_KEYS` entry, keyed per form target, cleared on
-save/cancel, and flushed on unload; when a form is likely to need cross-window copying, also offer
-an "Open in tab" deep link that reuses the same draft and navigation props.
+save/cancel, and flushed on unload; when a form is likely to need cross-window copying, offer an
+"Open in sidebar" action that reuses the same draft and navigation props, keeps the popup as the
+toolbar entry, and closes the side panel after save/cancel.

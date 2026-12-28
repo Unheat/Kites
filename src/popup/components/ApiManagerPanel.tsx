@@ -6,7 +6,7 @@ import { NEW_CUSTOM_API_DRAFT_TARGET } from '../services/customApiDraft';
 
 interface ApiManagerPanelProps {
   state: PopupState;
-  updateState: (updates: Partial<PopupState>) => void;
+  updateState: (updates: Partial<PopupState>) => void | Promise<void>;
   onClose: () => void;
   /** Draft target (`new` or an API id) whose form should open on mount. */
   initialDraftTarget?: string | null;
@@ -63,10 +63,11 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
               key={api.id}
               initialApi={api}
               onSave={(updatedApi) => {
-                updateState({
+                const write = updateState({
                   customApis: state.customApis.map(candidate => candidate.id === api.id ? updatedApi : candidate)
                 });
                 setEditingId(null);
+                return write;
               }}
               onCancel={() => setEditingId(null)}
             />
@@ -145,8 +146,9 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
         {isAdding && (
           <AddApiForm 
             onSave={(api) => {
-              updateState({ customApis: [...state.customApis, api] });
+              const write = updateState({ customApis: [...state.customApis, api] });
               setIsAdding(false);
+              return write;
             }} 
             onCancel={() => setIsAdding(false)} 
           />

@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: {
       entries: [
         'popup.html',
+        'sidepanel.html',
         'index.html',
         'src/offscreen/offscreen.html',
         'src/content/index.tsx',
@@ -62,6 +63,7 @@ export default defineConfig(({ mode }) => {
         input: {
           offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
           popup: resolve(__dirname, 'popup.html'),
+          sidepanel: resolve(__dirname, 'sidepanel.html'),
           dashboard: resolve(__dirname, 'index.html'),
         },
       },

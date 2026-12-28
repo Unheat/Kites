@@ -75,7 +75,7 @@ export interface CustomApiDraftControls {
   markDirty: () => void;
   /** Stops autosave and removes this target's stored draft. */
   clear: () => Promise<void>;
-  /** Writes the latest snapshot immediately (used before opening a tab). */
+  /** Writes the latest snapshot immediately (used before opening the side panel). */
   flush: () => Promise<void>;
 }
 

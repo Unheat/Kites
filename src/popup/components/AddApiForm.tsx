@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomApiConfig } from '../../shared/types';
 import {
   STRUCTURED_OUTPUT_MODES,
@@ -8,9 +8,10 @@ import {
   type StructuredOutputModeId,
 } from '../../shared/customApi';
 import {
-  buildCustomApiTabPath,
+  OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
+  buildCustomApiSidePanelPath,
   customApiDraftTarget,
-  parseCustomApiPanelLink,
+  isSidePanelPath,
 } from '../services/customApiDraft';
 import { useCustomApiDraft } from '../services/useCustomApiDraft';
 
@@ -24,16 +25,42 @@ const STRUCTURED_OUTPUT_REJECTION_PATTERN = /response_format|json_schema|json_ob
 const STRUCTURED_OUTPUT_REJECTION_HINT =
   ' This endpoint rejected structured output; switch Output Constraints to JSON Object or Prompt Only and retry.';
 
+/**
+ * Points the browser side panel at the Custom API form for one draft target.
+ *
+ * @param target - `new` or an existing API id.
+ * @returns Nothing; logs configuration failures.
+ */
+function configureSidePanelPath(target: string): void {
+  const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+  if (!sidePanel?.setOptions) return;
+  try {
+    const result = sidePanel.setOptions({
+      path: buildCustomApiSidePanelPath(target),
+      enabled: true,
+    });
+    if (result && typeof result.catch === 'function') {
+      void result.catch((error) => {
+        console.error('[AddApiForm] Failed to configure side panel:', error);
+      });
+    }
+  } catch (error) {
+    console.error('[AddApiForm] Failed to configure side panel:', error);
+  }
+}
+
 interface AddApiFormProps {
   /** Existing configuration to edit; omitted when creating a new API. */
   initialApi?: CustomApiConfig;
-  onSave: (api: CustomApiConfig) => void;
-  onCancel: () => void;
+  onSave: (api: CustomApiConfig) => void | Promise<void>;
+  onCancel: () => void | Promise<void>;
 }
 
 export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormProps) {
   const draftTarget = customApiDraftTarget(initialApi);
-  const [isTabView] = useState(() => parseCustomApiPanelLink(window.location.search) !== null);
+  const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
+  const canOpenSidePanel = typeof chrome !== 'undefined' && typeof chrome.sidePanel?.open === 'function';
+  const windowIdRef = useRef<number | undefined>(undefined);
   const [provider, setProvider] = useState<CustomApiConfig['provider']>(initialApi?.provider ?? 'openai');
   const [newModelName, setNewModelName] = useState(initialApi?.modelName ?? '');
   // The stored key is never placed in a DOM value; blank means "keep the saved key".
@@ -68,6 +95,22 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     }
   );
   const markDirty = draftState.markDirty;
+
+  // Preconfigure the side panel path before the click so `sidePanel.open()` can run
+  // synchronously inside the user gesture and the panel lands on this exact target.
+  useEffect(() => {
+    if (isSidePanelView) return;
+    configureSidePanelPath(draftTarget);
+  }, [draftTarget, isSidePanelView]);
+
+  // Capture the browser window id while the form is idle so both opening and closing the
+  // side panel can use it without awaiting an API call inside the click handler.
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.tabs?.query) return;
+    chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+      if (tab?.windowId !== undefined) windowIdRef.current = tab.windowId;
+    });
+  }, []);
 
   const showOutputModeControl = supportsStructuredOutputSelection(provider);
   const detectedOutputMode = useMemo(
@@ -133,7 +176,8 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
 
       if (response.status === 'success') {
         await draftState.clear();
-        onSave(newApi);
+        await onSave(newApi);
+        closeSidePanel();
       } else {
         const message = response.error || 'Failed to connect to API with provided credentials.';
         setValidationError(
@@ -150,26 +194,83 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
   };
 
   /**
+   * Closes the browser side panel after the form finishes saving or cancelling.
+   *
+   * @returns Nothing; uses `chrome.sidePanel.close` when available and falls back to
+   * `window.close()`, leaving the API list visible when neither closes the panel.
+   */
+  const closeSidePanel = () => {
+    if (!isSidePanelView) return;
+    const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+    const windowId = windowIdRef.current;
+    if (sidePanel && typeof sidePanel.close === 'function' && windowId !== undefined) {
+      try {
+        const result = sidePanel.close({ windowId });
+        if (result && typeof result.catch === 'function') {
+          void result.catch((error) => {
+            console.warn('[AddApiForm] Failed to close side panel:', error);
+            window.close();
+          });
+        }
+        return;
+      } catch (error) {
+        console.warn('[AddApiForm] Failed to close side panel:', error);
+      }
+    }
+    window.close();
+  };
+
+  /**
    * Discards the in-progress draft and closes the form.
    *
    * @returns Nothing; clears the stored draft before invoking the cancel callback.
    */
   const handleCancel = async () => {
     await draftState.clear();
-    onCancel();
+    await onCancel();
+    closeSidePanel();
   };
 
   /**
-   * Flushes the draft and reopens the same form in a full browser tab, where focus loss
+   * Flushes the draft and opens the same form in the browser side panel, where focus loss
    * does not close the page while the user copies values from other windows.
    *
-   * @returns Nothing; opens the extension popup page in a new tab.
+   * @returns Nothing; opens the side panel and notifies an already-open panel of the target.
    */
-  const handleOpenInTab = async () => {
-    await draftState.flush();
-    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
-      chrome.tabs.create({ url: chrome.runtime.getURL(buildCustomApiTabPath(draftTarget)) });
+  const handleOpenInSidebar = () => {
+    const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+    if (!sidePanel || typeof sidePanel.open !== 'function') return;
+    // Another mounted form may have pointed the panel at a different target since mount.
+    configureSidePanelPath(draftTarget);
+    const openPanel = (windowId: number) => {
+      try {
+        const result = sidePanel.open({ windowId });
+        if (result && typeof result.catch === 'function') {
+          void result.catch((error) => {
+            console.error('[AddApiForm] Failed to open side panel:', error);
+          });
+        }
+      } catch (error) {
+        console.error('[AddApiForm] Failed to open side panel:', error);
+      }
+    };
+    const windowId = windowIdRef.current;
+    if (windowId !== undefined) {
+      openPanel(windowId);
+    } else if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+      chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+        if (tab?.windowId !== undefined) openPanel(tab.windowId);
+      });
     }
+    void (async () => {
+      await draftState.flush();
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage(
+          { type: OPEN_CUSTOM_API_SIDEPANEL_MESSAGE, target: draftTarget },
+          () => void chrome.runtime.lastError
+        );
+      }
+    })();
   };
 
   return (
@@ -178,15 +279,15 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
         <span className="text-[11px] text-[var(--color-muted)]">
           {draftState.restored ? 'Restored unsaved draft.' : 'Draft saves automatically.'}
         </span>
-        {!isTabView && (
+        {!isSidePanelView && canOpenSidePanel && (
           <button
             type="button"
-            onClick={() => void handleOpenInTab()}
+            onClick={handleOpenInSidebar}
             disabled={isValidating}
-            title="Open this form in a full browser tab so it stays open while you copy values from other windows"
+            title="Open this form in the browser side panel so it stays open while you copy values from other windows"
             className="text-[11px] text-[var(--color-editorial)] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
           >
-            Open in tab ↗
+            Open in sidebar
           </button>
         )}
       </div>

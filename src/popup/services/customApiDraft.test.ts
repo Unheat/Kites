@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../shared/constants';
 import {
   NEW_CUSTOM_API_DRAFT_TARGET,
-  buildCustomApiTabPath,
+  buildCustomApiSidePanelPath,
   clearCustomApiDraft,
   customApiDraftTarget,
   findLatestCustomApiDraft,
   isCustomApiDraftBlank,
+  isSidePanelPath,
   normalizeCustomApiDraft,
   parseCustomApiPanelLink,
   readCustomApiDraft,
@@ -218,13 +219,15 @@ describe('customApiDraft helpers', () => {
     expect(isCustomApiDraftBlank({ ...blank, outputModeOverride: 'prompt-only' })).toBe(false);
   });
 
-  it('round-trips the tab deep link and ignores unrelated queries', () => {
+  it('round-trips the side panel deep link and ignores unrelated queries', () => {
     expect(parseCustomApiPanelLink('')).toBeNull();
     expect(parseCustomApiPanelLink('?panel=other')).toBeNull();
     expect(parseCustomApiPanelLink('?panel=custom-api')).toEqual({ target: null });
-    expect(parseCustomApiPanelLink(`?${buildCustomApiTabPath('api_saved').split('?')[1]}`)).toEqual({
+    expect(parseCustomApiPanelLink(`?${buildCustomApiSidePanelPath('api_saved').split('?')[1]}`)).toEqual({
       target: 'api_saved',
     });
-    expect(buildCustomApiTabPath('new')).toBe('popup.html?panel=custom-api&draft=new');
+    expect(buildCustomApiSidePanelPath('new')).toBe('sidepanel.html?panel=custom-api&draft=new');
+    expect(isSidePanelPath('/sidepanel.html')).toBe(true);
+    expect(isSidePanelPath('/popup.html')).toBe(false);
   });
 });

@@ -67,23 +67,43 @@ function installFakeChrome(popupState: PopupState, initialStorage: Record<string
     }
     callback?.({ status: 'success' });
   });
+  const messageListeners = new Set<(message: unknown) => void>();
+  const onMessage = {
+    addListener: vi.fn((listener: (message: unknown) => void) => {
+      messageListeners.add(listener);
+    }),
+    removeListener: vi.fn((listener: (message: unknown) => void) => {
+      messageListeners.delete(listener);
+    }),
+  };
+  const sidePanel = {
+    open: vi.fn(async () => undefined),
+    setOptions: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined),
+  };
   (globalThis as any).chrome = {
     runtime: {
       lastError: undefined,
       sendMessage,
       getURL: vi.fn((path: string) => `chrome-extension://test/${path}`),
-      onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
+      onMessage,
     },
     tabs: {
-      query: vi.fn((_query: unknown, callback?: (tabs: unknown[]) => void) => callback?.([])),
+      query: vi.fn((_query: unknown, callback?: (tabs: unknown[]) => void) =>
+        callback?.([{ windowId: 42 }])
+      ),
       create: vi.fn(),
     },
+    sidePanel,
     storage: {
       local,
       onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
     },
   };
-  return { store, local, sendMessage };
+  const emitMessage = (message: unknown) => {
+    for (const listener of messageListeners) listener(message);
+  };
+  return { store, local, sendMessage, sidePanel, emitMessage };
 }
 
 /**
@@ -109,6 +129,7 @@ describe('PopupApp Custom API draft reopen', () => {
 
   beforeEach(() => {
     container = document.createElement('div');
+    container.id = 'root';
     document.body.appendChild(container);
   });
 
@@ -158,9 +179,9 @@ describe('PopupApp Custom API draft reopen', () => {
     expect((container.querySelector('input[type="password"]') as HTMLInputElement | null)?.value).toBe('sk-draft-secret');
   });
 
-  it('opens the edit form directly from the Open in tab deep link', async () => {
-    window.history.replaceState({}, '', '/?panel=custom-api&draft=api_saved');
-    installFakeChrome(
+  it('opens the edit form directly from the side panel deep link', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=api_saved');
+    const { sidePanel } = installFakeChrome(
       { ...DEFAULT_POPUP_STATE, customApis: [SAVED_API] },
       {
         [STORAGE_KEYS.WEBGPU_SUPPORTED]: true,
@@ -187,11 +208,134 @@ describe('PopupApp Custom API draft reopen', () => {
     ).toBe('deepseek-reasoner');
     // The saved key never reaches the DOM; the draft had no replacement key.
     expect((container.querySelector('input[type="password"]') as HTMLInputElement | null)?.value).toBe('');
-    // Already in a tab, so the escape hatch is hidden and the column is widened.
+    // Already in the side panel, so the escape hatch is hidden and the column is widened.
     expect(
-      Array.from(container.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Open in tab ↗')
+      Array.from(container.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Open in sidebar')
     ).toBe(false);
     expect(document.documentElement.style.maxWidth).toBe('none');
+    expect(container.style.maxWidth).toBe('480px');
+    expect(sidePanel.setOptions).not.toHaveBeenCalled();
+  });
+
+  it('opens the Custom API form in an already-open side panel when the popup sends the sidebar message', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html');
+    const { emitMessage } = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [SAVED_API] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+
+    await act(async () => {
+      emitMessage({ type: 'OPEN_CUSTOM_API_SIDEPANEL', target: 'api_saved' });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect((container.querySelector('#settings-panel-advanced') as HTMLElement | null)?.hidden).toBe(false);
+    expect(
+      (container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement | null)?.value
+    ).toBe('deepseek-chat');
+  });
+
+  it('does not reopen a stale draft after cancel in the side panel', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
+    const { store, sidePanel } = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      {
+        [STORAGE_KEYS.WEBGPU_SUPPORTED]: true,
+        [STORAGE_KEYS.CUSTOM_API_DRAFT]: {
+          new: {
+            provider: 'openai',
+            modelName: 'gpt-4o',
+            apiKey: 'sk-draft-secret',
+            baseUrl: '',
+            customPrompt: '',
+            showAdvanced: false,
+            outputModeOverride: null,
+            updatedAt: 1,
+          },
+        },
+      }
+    );
+
+    root = await renderPopup(container);
+    expect(
+      (container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement | null)?.value
+    ).toBe('gpt-4o');
+
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === 'Cancel')
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
+    expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
+
+    await act(async () => {
+      root!.unmount();
+    });
+    root = undefined;
+    window.history.replaceState({}, '', '/');
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+    expect(container.textContent).not.toContain('Manage Custom APIs');
+  });
+
+  it('does not reopen a stale draft after save in the side panel', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html?panel=custom-api&draft=new');
+    const { store, sidePanel } = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      {
+        [STORAGE_KEYS.WEBGPU_SUPPORTED]: true,
+        [STORAGE_KEYS.CUSTOM_API_DRAFT]: {
+          new: {
+            provider: 'openai',
+            modelName: 'gpt-4o',
+            apiKey: 'sk-draft-secret',
+            baseUrl: '',
+            customPrompt: '',
+            showAdvanced: false,
+            outputModeOverride: null,
+            updatedAt: 1,
+          },
+        },
+      }
+    );
+
+    root = await renderPopup(container);
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === 'Save API')
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
+    expect((store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
+    expect(sidePanel.close).toHaveBeenCalledWith({ windowId: 42 });
+
+    await act(async () => {
+      root!.unmount();
+    });
+    root = undefined;
+    window.history.replaceState({}, '', '/');
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('Crop & Translate Area');
+    expect(container.textContent).not.toContain('Manage Custom APIs');
   });
 
   it('stays on Home when no valid draft exists', async () => {
