@@ -44,6 +44,8 @@ another worker session. Never merge.
 Helper modes:
 
 - `subagent` or `registry`: start the helper with the harness helper tool.
+  Helper skills live at `.agents/skills/<helper>/SKILL.md`; pass the helper
+  skill instructions and the question, then read back the verdict or brief.
 - `session`: the orchestrator starts each helper as a fresh top-level session.
   Do not run the judge inline and do not start a helper process yourself. For
   each helper the profile lists, write one request JSON file to the
@@ -55,12 +57,17 @@ Helper modes:
   the lane brief. Write the request atomically, then poll the `Helper results
   dir` for the same file name. Do not send another request while one is
   pending. A judge result has `verdict` (`accept` or `reject`), `checks` and
-  `feedback`. If the result has an `error` field, or no result arrives before
-  your stop condition, stop and write a `blocked` report; never claim an
-  independent judge passed. Do not create or edit result files; the adapter
-  rejects a result that existed before the helper ran and writes the result
-  itself. A helper that changes the git-visible worktree (edits, staged
-  files, commits) loses its verdict and the result becomes an error.
+  `feedback`. A non-judge helper such as `research` returns `helper` and
+  `brief` (a cited research brief; no verdict); request it the same way, for
+  example `{"helper":"research","prompt":"<question and local versions>"}`.
+  Use `research` only when the task involves unfamiliar external libraries,
+  framework upgrades, or non-trivial design decisions; narrow tasks skip it.
+  If the result has an `error` field, or no result arrives before your stop
+  condition, stop and write a `blocked` report; never claim an independent
+  judge passed. Do not create or edit result files; the adapter rejects a
+  result that existed before the helper ran and writes the result itself. A
+  helper that changes the git-visible worktree (edits, staged files, commits)
+  loses its result and the result becomes an error.
 - `inline`: self-audit only. Say so in your evidence; never claim an
   independent judge.
 
