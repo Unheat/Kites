@@ -49,21 +49,18 @@ and add CI gates that fail on catalog drift or new hardcoded popup strings.
 4. **Popup extraction** — all popup components, `src/popup/index.tsx` and
    `src/shared/ui/FontPickerDropdown.tsx` use `useI18n`/`t`/`<Trans>`. Shared catalogs stay English
    canonical; popup translates through derived `catalog.*` keys with `defaultValue` fallback and
-   `src/popup/services/engineLabels.ts` (engine, inpaint/color/OCR tier, bubble mode, download
-   status). `formatCloudQuota` accepts `t`; `validateCompatibleBaseUrl` adds `errorCode`
-   (`invalid-url` | `insecure-url`) so validation errors translate without parsing English text.
-   `LanguageSelector.tsx` is intentionally untouched (it selects translation languages, not UI
-   language).
+   `src/popup/services/engineLabels.ts` (engine, tier, bubble mode, download status).
+   `formatCloudQuota` accepts `t`; `validateCompatibleBaseUrl` adds `errorCode` (`invalid-url` |
+   `insecure-url`). `LanguageSelector.tsx` is untouched (translation languages, not UI language).
 5. **Manifest locales** — `manifest.json` sets `default_locale: "en"` and `__MSG_*__` placeholders
    for `name`, `description` and the four command descriptions; `_locales/{en,vi,zh_CN}/messages.json`
    carry the six messages (underscore folder names per Chrome; catalogs keep `zh-CN.json`). CRXJS
    copies `_locales/**/messages.json` into `dist/_locales/` and leaves placeholders in the built
    manifest.
-6. **Gates and tests** — `src/shared/i18n/uiLanguages.test.ts` (51 tests), `src/shared/i18n/i18n.test.ts`
-   (8), `src/locales/i18nCatalogs.test.ts` (8: key parity, non-empty values, placeholder/tag parity,
-   shared catalog coverage, literal `t()`/`<Trans i18nKey>` key resolution, manifest locale parity +
-   `__MSG_*__` resolution, and an AST scan of `src/popup/**/*.tsx` + `FontPickerDropdown.tsx`
-   excluding `LanguageSelector.tsx`). Added cases to
+6. **Gates and tests** — `uiLanguages.test.ts` (51), `i18n.test.ts` (8), `i18nCatalogs.test.ts` (8:
+   key/placeholder/tag parity, shared catalog coverage, literal `t()`/`<Trans i18nKey>` key
+   resolution, manifest locale parity + `__MSG_*__` resolution, AST hardcoded-string scan of
+   `src/popup/**/*.tsx` + `FontPickerDropdown.tsx` excluding `LanguageSelector.tsx`). Added cases to
    `SettingsView.test.tsx` (+2), `src/popup/index.test.tsx` (+3), `normalizePopupState.test.ts`
    (+12) and `manifest.test.ts` (+1).
 7. **Docs** — new `docs/architecture/i18n.md`; linked from `docs/README.md` and
@@ -78,16 +75,15 @@ and add CI gates that fail on catalog drift or new hardcoded popup strings.
 | `npm test` | 183 files, 2332 tests passed (85 new tests over the 2247 baseline) |
 | `npm run lint` | 0 errors, 87 warnings (no new warnings in touched files) |
 | `npm run build` | exit 0; `dist/_locales/{en,vi,zh_CN}/messages.json` emitted; built manifest keeps `default_locale: "en"` and all `__MSG_*__` placeholders |
-| `npm run e2e` | 3/3 passed (smoke-load 1.8s, gg-translate 13.9s, settings-matrix 32.5s) |
-| `npm run e2e:check` | OK — 10 registered tests follow the e2e convention |
-| `npm run docs:check` | exit 0; undocumented symbols 862 (baseline 880, delta -18); docstring shape violations 0; legacy `param-tag-missing` 122 on 121 symbols (baseline 122, new 0, removed 1) |
-| `npm run docs:api` | exit 0; HTML generated at `./docs/api` |
+| `npm run e2e` / `e2e:check` | 3/3 passed (smoke-load 1.8s, gg-translate 13.9s, settings-matrix 32.5s); 10 registered tests OK |
+| `npm run docs:check` / `docs:api` | exit 0; undocumented symbols 862 (baseline 880, delta -18); shape violations 0; legacy `param-tag-missing` 122 on 121 symbols (baseline 122, new 0, removed 1); API HTML generated |
+| `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` | exit 0 |
+| `npm run gate:translation` | passed; fresh receipt recorded for fingerprint `e258ae868bfc` (37 pipeline files) from a 2-repeat WebLLM matrix; `auto-vi-zh` 17/36 vs 2-11 band (within the 25% rate floor), all other combos equal or improved |
 
-The unit tests prove catalog parity, locale resolution, synchronous language switching, English
-fallback, interpolation/plurals, the Settings dropdown, popup language application on load and
-storage change, and the hardcoded-string gate. The core e2e suite ran with the default English
-locale and proves the popup, Google Translate flow and settings matrix still work; it does not
-screenshot the Vietnamese or Chinese UI — language switching is covered in jsdom only.
+The unit tests prove catalog parity, locale resolution, synchronous switching, English fallback,
+interpolation/plurals, the Settings dropdown, popup language application and the hardcoded-string
+gate. The core e2e suite ran in the default English locale and proves the popup, Google Translate
+flow and settings matrix still work; it does not screenshot the Vietnamese or Chinese UI.
 
 ## Decision
 
@@ -105,7 +101,9 @@ gate and parity tests enforce it.
   catalogs defined `imported_*` / `replaced_*`; existing `GlossaryPanel` tests caught the raw keys.
   Fixed by mapping the mode to the catalog prefix in `glossaryPanelHelpers.ts`.
 - **Hook `t` inside a mount effect.** `EngineSelectionPanel`'s download listener used the hook `t`
-  inside a `[]` effect, adding an `exhaustive-deps` warning; the listener now uses the shared `t`
-  export so failure messages always follow the active language without re-subscribing.
-- **E2E opens a real Chrome window.** The harness keeps `HEADLESS=false`; the core suite ran on this
-  device and passed 3/3.
+  inside a `[]` effect, adding an `exhaustive-deps` warning; it now uses the shared `t` export.
+- **Worker tsconfig has no Chrome types.** `detectBrowserLanguage` read the `chrome` global directly,
+  failing the worker typecheck (`TS2304`); it now reads `chrome` off `globalThis` with a local type.
+- **`src/shared/types.ts` is in the translation-gate path list.** Adding the UI-only `uiLanguage`
+  field invalidated the pipeline fingerprint, so the gate required a fresh 2-repeat WebLLM matrix
+  and receipt (`docs/dev-history/receipts/translation-gate/latest.json`).

@@ -72,7 +72,8 @@ export function normalizeUiLanguage(raw: string | null | undefined): UiLanguage 
  */
 export function detectBrowserLanguage(): string {
   try {
-    const chromeLanguage = typeof chrome !== 'undefined' ? chrome.i18n?.getUILanguage?.() : undefined;
+    const chromeApi = (globalThis as { chrome?: { i18n?: { getUILanguage?: () => string } } }).chrome;
+    const chromeLanguage = chromeApi?.i18n?.getUILanguage?.();
     if (typeof chromeLanguage === 'string' && chromeLanguage.trim()) return chromeLanguage;
   } catch {
     // Fall through to navigator.language when the extension API is unavailable.
