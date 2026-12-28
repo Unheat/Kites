@@ -12,6 +12,7 @@ import {
   Type,
   Unlock,
 } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import { LAYER_KIND_BY_ID, type LayerKind } from './catalog';
@@ -43,6 +44,7 @@ const KIND_ICONS: Record<LayerKind, React.ComponentType<{ className?: string }>>
  * @returns Layers panel element.
  */
 export const LayersPanel: React.FC = () => {
+  const { t } = useI18n();
   const layerTree = useStudioStore((s) => s.layerTree);
   const textObjects = useStudioStore((s) => s.textObjects);
   const imageLayers = useStudioStore((s) => s.imageLayers);
@@ -126,7 +128,7 @@ export const LayersPanel: React.FC = () => {
       studioUndoStack.push({
         id: `delete-layer-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Delete Text Layer',
+        description: t('studio.undo.deleteTextLayer'),
         textObjects: { before: prev, after: next },
       });
       return;
@@ -148,7 +150,7 @@ export const LayersPanel: React.FC = () => {
       studioUndoStack.push({
         id: `delete-layer-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Delete Image Layer',
+        description: t('studio.undo.deleteImageLayer'),
         imageLayers: { before: prev, after: next },
       });
     }
@@ -182,11 +184,11 @@ export const LayersPanel: React.FC = () => {
   return (
     <div className="flex flex-col h-full min-h-0 text-xs text-slate-200" data-testid="layers-panel">
       <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-[#262a3b]">
-        <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">Layers</span>
+        <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">{t('studio.layers.title')}</span>
         <span className="text-[10px] text-[var(--color-studio-muted)]">{ordered.length}</span>
       </div>
 
-      <ul role="listbox" aria-label="Layers" className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+      <ul role="listbox" aria-label={t('studio.layers.listAria')} className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
         {ordered.map((node) => {
           const selected = node.id === selectedLayerId;
           const Icon = KIND_ICONS[node.kind];
@@ -213,8 +215,8 @@ export const LayersPanel: React.FC = () => {
               </span>
               <button
                 type="button"
-                aria-label={`${node.visible ? 'Hide' : 'Show'} ${node.name}`}
-                title={node.visible ? 'Hide layer' : 'Show layer'}
+                aria-label={t(node.visible ? 'studio.layers.hideAria' : 'studio.layers.showAria', { name: node.name })}
+                title={t(node.visible ? 'studio.layers.hideTitle' : 'studio.layers.showTitle')}
                 onClick={(event) => {
                   event.stopPropagation();
                   toggleVisible(node);
@@ -225,8 +227,8 @@ export const LayersPanel: React.FC = () => {
               </button>
               <button
                 type="button"
-                aria-label={`${node.locked ? 'Unlock' : 'Lock'} ${node.name}`}
-                title={node.locked ? 'Unlock layer' : 'Lock layer'}
+                aria-label={t(node.locked ? 'studio.layers.unlockAria' : 'studio.layers.lockAria', { name: node.name })}
+                title={t(node.locked ? 'studio.layers.unlockTitle' : 'studio.layers.lockTitle')}
                 onClick={(event) => {
                   event.stopPropagation();
                   toggleLocked(node);
@@ -240,7 +242,7 @@ export const LayersPanel: React.FC = () => {
               <Icon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               {isRenaming ? (
                 <input
-                  aria-label="Layer name"
+                  aria-label={t('studio.layers.layerNameAria')}
                   autoFocus
                   value={renameValue}
                   onChange={(event) => setRenameValue(event.target.value)}
@@ -264,7 +266,7 @@ export const LayersPanel: React.FC = () => {
                     event.stopPropagation();
                     startRename(node);
                   }}
-                  title="Double-click to rename"
+                  title={t('studio.layers.renameHint')}
                   className={`min-w-0 flex-1 truncate text-[11px] ${
                     node.visible ? 'text-slate-200' : 'text-slate-500 line-through'
                   }`}
@@ -275,8 +277,8 @@ export const LayersPanel: React.FC = () => {
               {!isRenaming && (
                 <button
                   type="button"
-                  aria-label={`Rename ${node.name}`}
-                  title={node.locked ? 'Unlock layer to rename' : 'Rename layer'}
+                  aria-label={t('studio.layers.renameAria', { name: node.name })}
+                  title={t(node.locked ? 'studio.layers.unlockToRename' : 'studio.layers.renameTitle')}
                   disabled={node.locked}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -290,8 +292,8 @@ export const LayersPanel: React.FC = () => {
               {definition.deletable && (
                 <button
                   type="button"
-                  aria-label={`Delete ${node.name}`}
-                  title={node.locked ? 'Unlock layer to delete' : 'Delete layer'}
+                  aria-label={t('studio.layers.deleteAria', { name: node.name })}
+                  title={t(node.locked ? 'studio.layers.unlockToDelete' : 'studio.layers.deleteTitle')}
                   disabled={node.locked}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -310,12 +312,12 @@ export const LayersPanel: React.FC = () => {
       {selectedNode && (
         <div className="mt-2 pt-2 border-t border-[#262a3b] space-y-1.5 shrink-0">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>Opacity</span>
+            <span>{t('studio.common.opacity')}</span>
             <span className="font-mono text-slate-200">{Math.round(selectedNode.opacity * 100)}%</span>
           </div>
           <input
             type="range"
-            aria-label="Layer opacity"
+            aria-label={t('studio.layers.opacityAria')}
             min="0"
             max="1"
             step="0.05"

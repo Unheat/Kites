@@ -3,7 +3,7 @@ import { X, ChevronDown, Plus } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import type { Engine } from './EngineDropdown';
 import { ModelRegistry } from '../services/ModelRegistry';
-import { translateEngineName } from '../services/engineLabels';
+import { translateEngineName } from '../../shared/i18n/engineLabels';
 import { isLlmGpuAvailable } from '../../shared/utils/hardwareUtils';
 import { useI18n } from '../../shared/i18n';
 

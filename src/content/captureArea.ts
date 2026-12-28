@@ -3,6 +3,7 @@
  */
 
 import type { ViewportSelection } from '../shared/types';
+import { t } from '../shared/i18n';
 
 export const MIN_CROP_SIZE_PX = 30;
 export const MAX_CAPTURE_DIMENSION_PX = 4096;
@@ -138,7 +139,7 @@ export async function cropCapturedDataUrl(dataUrl: string, sourceRect: SourceRec
       try {
         const { sx, sy, sw, sh } = sourceRect;
         if (sw <= 0 || sh <= 0) {
-          reject(new Error('Invalid source crop dimensions'));
+          reject(new Error(t('content.capture.invalidDimensions')));
           return;
         }
 
@@ -159,7 +160,7 @@ export async function cropCapturedDataUrl(dataUrl: string, sourceRect: SourceRec
         canvas.height = dh;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          reject(new Error('Failed to obtain 2D canvas context'));
+          reject(new Error(t('content.capture.contextFailed')));
           return;
         }
 
@@ -172,7 +173,7 @@ export async function cropCapturedDataUrl(dataUrl: string, sourceRect: SourceRec
     };
 
     img.onerror = () => {
-      reject(new Error('Failed to load captured image for cropping'));
+      reject(new Error(t('content.capture.loadFailed')));
     };
 
     img.src = dataUrl;

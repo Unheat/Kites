@@ -1,4 +1,5 @@
 import { db, deleteJobs, type ProjectFolder } from '../../db';
+import { t } from '../../shared/i18n';
 import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 import {
   clampStoryContextLinesPerPage,
@@ -6,9 +7,6 @@ import {
   normalizeStoryContextDirective,
   normalizeStoryContextNote,
 } from '../../shared/storyContext';
-
-/** Default fallback name for newly created manga projects. */
-export const DEFAULT_PROJECT_TITLE = 'Untitled Manga';
 
 /** Bytes per megabyte used for human-readable quota math. */
 const BYTES_PER_MB = 1024 * 1024;
@@ -40,11 +38,16 @@ export interface StorageQuotaInfo {
  *
  * @param title - Optional custom project title. When omitted, generates an incremented title.
  * @param description - Optional notes or summary for the project.
+ * @param defaultTitle - Localized fallback title prefix for generated names.
  * @returns Resolves with the newly generated ProjectFolder primary key ID.
  */
-export async function createProject(title?: string, description?: string): Promise<number> {
+export async function createProject(
+  title?: string,
+  description?: string,
+  defaultTitle: string = t('studio.projects.untitledManga')
+): Promise<number> {
   const existingCount = await db.projectFolders.count();
-  const safeTitle = (title && title.trim()) || `${DEFAULT_PROJECT_TITLE} ${existingCount + 1}`;
+  const safeTitle = (title && title.trim()) || `${defaultTitle} ${existingCount + 1}`;
   const now = Date.now();
 
   const projectId = await db.projectFolders.add({

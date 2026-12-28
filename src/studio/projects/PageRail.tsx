@@ -12,6 +12,7 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { db, type TranslationJob } from '../../db';
 import type { BatchExportFormat } from '../export/batchExport';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
@@ -42,6 +43,7 @@ export const PageRail: React.FC<PageRailProps> = ({
   onOpenAddFromLibrary,
   refreshToken = 0,
 }) => {
+  const { t } = useI18n();
   const [pages, setPages] = useState<PageItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const loadedProjectRef = useRef<number | null>(null);
@@ -122,12 +124,12 @@ export const PageRail: React.FC<PageRailProps> = ({
           type="button"
           onClick={() => setIsCollapsed(false)}
           className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer"
-          title="Expand Pages Rail"
+          title={t('studio.projects.rail.expand')}
         >
           <ChevronRight className="w-4 h-4" />
         </button>
         <div className="[writing-mode:vertical-rl] rotate-180 text-xs font-semibold text-slate-400 tracking-wider">
-          {pages.length} Pages
+          {t('studio.projects.rail.collapsedPages', { count: pages.length })}
         </div>
         <div />
       </div>
@@ -140,14 +142,14 @@ export const PageRail: React.FC<PageRailProps> = ({
       <div className="h-9 px-3 border-b border-[#262a3b] bg-[#141724] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
           <Layers className="w-3.5 h-3.5 text-[#e85c82]" />
-          <span>Pages ({pages.length})</span>
+          <span>{t('studio.projects.rail.pagesHeading', { count: pages.length })}</span>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={onOpenAddFromLibrary}
             className="p-1 rounded-md text-[#e85c82] hover:text-white hover:bg-[#d23360] transition cursor-pointer"
-            title="Add pages from library"
+            title={t('studio.projects.rail.addFromLibraryTitle')}
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -155,7 +157,7 @@ export const PageRail: React.FC<PageRailProps> = ({
             type="button"
             onClick={() => setIsCollapsed(true)}
             className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer"
-            title="Collapse rail"
+            title={t('studio.projects.rail.collapseTitle')}
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -171,7 +173,7 @@ export const PageRail: React.FC<PageRailProps> = ({
             ))}
           </div>
         )}
-        {isLoading && <span className="sr-only" role="status">Loading pages…</span>}
+        {isLoading && <span className="sr-only" role="status">{t('studio.projects.rail.loading')}</span>}
         {!isLoading && pages.map(({ job, thumbUrl }, index) => {
           const isActive = job.id === activeJobId;
           const isDone = job.status === 'completed';
@@ -183,7 +185,7 @@ export const PageRail: React.FC<PageRailProps> = ({
               role="button"
               tabIndex={0}
               aria-current={isActive ? 'page' : undefined}
-              aria-label={`Page ${job.pageName || index + 1}`}
+              aria-label={t('studio.projects.rail.pageAria', { name: job.pageName || index + 1 })}
               onClick={() => job.id && onSelectPage(job.id)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -208,7 +210,7 @@ export const PageRail: React.FC<PageRailProps> = ({
               {/* Page Number & Status */}
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-                  <span className="truncate">{job.pageName || `P.${index + 1}`}</span>
+                  <span className="truncate">{job.pageName || t('studio.projects.rail.pageFallback', { index: index + 1 })}</span>
                   {isDone ? (
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   ) : isError ? (
@@ -226,13 +228,13 @@ export const PageRail: React.FC<PageRailProps> = ({
         {!isLoading && pages.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center text-center p-4 text-xs text-[var(--color-studio-muted)]">
             <Layers className="w-6 h-6 mb-1 opacity-40 text-slate-600" />
-            <span>No pages in this project.</span>
+            <span>{t('studio.projects.rail.empty')}</span>
             <button
               type="button"
               onClick={onOpenAddFromLibrary}
               className="mt-2 text-xs text-[#e85c82] hover:underline font-semibold cursor-pointer"
             >
-              + Add pages
+              {t('studio.projects.rail.addPages')}
             </button>
           </div>
         )}
@@ -247,7 +249,7 @@ export const PageRail: React.FC<PageRailProps> = ({
           className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-lg bg-[#181a26] hover:bg-[#202436] disabled:opacity-40 text-slate-200 transition border border-[#262a3b] cursor-pointer"
         >
           <Download className="w-3.5 h-3.5 text-slate-400" />
-          <span>{isExporting ? 'Exporting...' : 'Export All'}</span>
+          <span>{t(isExporting ? 'studio.common.exporting' : 'studio.common.exportAll')}</span>
         </button>
 
         {exportMenuOpen && (
@@ -258,7 +260,7 @@ export const PageRail: React.FC<PageRailProps> = ({
               className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#262a3b] transition text-left cursor-pointer"
             >
               <Download className="w-3 h-3 text-[#e85c82]" />
-              <span>Standard ZIP</span>
+              <span>{t('studio.common.standardZip')}</span>
             </button>
             <button
               type="button"
@@ -266,7 +268,7 @@ export const PageRail: React.FC<PageRailProps> = ({
               className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#262a3b] transition text-left cursor-pointer"
             >
               <FileText className="w-3 h-3 text-emerald-400" />
-              <span>Comic CBZ</span>
+              <span>{t('studio.common.comicCbz')}</span>
             </button>
             <button
               type="button"
@@ -274,7 +276,7 @@ export const PageRail: React.FC<PageRailProps> = ({
               className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#262a3b] transition text-left cursor-pointer"
             >
               <FileCode className="w-3 h-3 text-[#e85c82]" />
-              <span>Layered PSD</span>
+              <span>{t('studio.common.layeredPsd')}</span>
             </button>
           </div>
         )}

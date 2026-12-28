@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import { createDefaultLayerTree } from '../layers/tree';
 import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
 import type { PageLayerTree } from '../layers/types';
@@ -65,7 +66,7 @@ export async function downloadCanvasAsFile(
     canvas.toBlob(
       (blob) => {
         if (!blob) {
-          reject(new Error('Failed to encode canvas to blob'));
+          reject(new Error(t('studio.export.composite.encodeFailed')));
           return;
         }
         const url = URL.createObjectURL(blob);

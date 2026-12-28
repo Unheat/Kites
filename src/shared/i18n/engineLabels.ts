@@ -1,11 +1,11 @@
 /**
- * Display-name helpers for engine and tier catalogs rendered in the popup.
+ * Display-name helpers for engine and tier catalogs rendered in the popup and Studio.
  *
  * Shared catalogs keep their English labels as the single source of truth for ids and
- * non-UI consumers; the popup translates those labels through catalog keys derived from
- * the stable ids, falling back to the catalog label when a key is missing.
+ * non-UI consumers; the popup and Studio translate those labels through catalog keys
+ * derived from the stable ids, falling back to the catalog label when a key is missing.
  */
-import type { TranslateFn } from '../../shared/i18n';
+import type { TranslateFn } from './index';
 
 /** Minimal engine shape needed to resolve a translated display name. */
 export interface EngineLabelSource {
@@ -65,6 +65,42 @@ export function translateColorTierName(id: string, fallback: string, t: Translat
  */
 export function translateOcrTierName(id: string, fallback: string, t: TranslateFn): string {
   return t(`catalog.ocrTiers.${id}.name`, { defaultValue: fallback });
+}
+
+/**
+ * Resolves the translated badge tag for an inpainting tier.
+ *
+ * @param id - Inpaint tier identifier.
+ * @param fallback - English catalog tag used when the key is missing.
+ * @param t - Active translator function.
+ * @returns Translated tier tag.
+ */
+export function translateInpaintTierTag(id: string, fallback: string, t: TranslateFn): string {
+  return t(`catalog.inpaintTiers.${id}.tag`, { defaultValue: fallback });
+}
+
+/**
+ * Resolves the translated badge tag for a colorization tier.
+ *
+ * @param id - Color tier identifier.
+ * @param fallback - English catalog tag used when the key is missing.
+ * @param t - Active translator function.
+ * @returns Translated tier tag.
+ */
+export function translateColorTierTag(id: string, fallback: string, t: TranslateFn): string {
+  return t(`catalog.colorTiers.${id}.tag`, { defaultValue: fallback });
+}
+
+/**
+ * Resolves the translated badge tag for an OCR tier.
+ *
+ * @param id - OCR tier identifier.
+ * @param fallback - English catalog tag used when the key is missing.
+ * @param t - Active translator function.
+ * @returns Translated tier tag.
+ */
+export function translateOcrTierTag(id: string, fallback: string, t: TranslateFn): string {
+  return t(`catalog.ocrTiers.${id}.tag`, { defaultValue: fallback });
 }
 
 /**

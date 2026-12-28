@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
 import type { PopupState } from '../../shared/types';
 import { ModelRegistry } from '../services/ModelRegistry';
-import { translateEngineName } from '../services/engineLabels';
+import { translateEngineName } from '../../shared/i18n/engineLabels';
 import type { Engine } from './EngineSelectionPanel';
 import HelpTooltip from './HelpTooltip';
 import { useI18n } from '../../shared/i18n';

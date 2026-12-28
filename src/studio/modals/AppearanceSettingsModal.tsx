@@ -1,5 +1,6 @@
 import React from 'react';
 import { Palette, RotateCcw, X } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import type { EditorAppearanceSettings } from '../types';
 
@@ -15,6 +16,7 @@ const DEFAULT_APPEARANCE: EditorAppearanceSettings = {
 };
 
 export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   const appearance = useStudioStore((s) => s.appearance);
 
   const updateSetting = (key: keyof EditorAppearanceSettings, value: string) => {
@@ -36,7 +38,7 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
         <div className="flex items-center justify-between pb-3 border-b border-[#282d3f]">
           <div className="flex items-center gap-2 font-medium text-sm text-slate-200">
             <Palette className="w-4 h-4 text-[#e85c82]" />
-            Editor Appearance
+            {t('studio.modals.appearance.title')}
           </div>
           <button
             onClick={onClose}
@@ -48,7 +50,7 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
 
         <div className="mt-4 space-y-3.5 text-xs">
           <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
-            <span className="text-slate-300">Selected Box Border</span>
+            <span className="text-slate-300">{t('studio.modals.appearance.selectedBoxBorder')}</span>
             <input
               type="color"
               value={appearance.selectedBoxBorderColor}
@@ -58,7 +60,7 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
           </div>
 
           <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
-            <span className="text-slate-300">Unselected Box Border</span>
+            <span className="text-slate-300">{t('studio.modals.appearance.unselectedBoxBorder')}</span>
             <input
               type="color"
               value={appearance.unselectedBoxBorderColor.startsWith('#') ? appearance.unselectedBoxBorderColor : '#888888'}
@@ -68,7 +70,7 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
           </div>
 
           <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
-            <span className="text-slate-300">Text Caret Color</span>
+            <span className="text-slate-300">{t('studio.modals.appearance.caretColor')}</span>
             <input
               type="color"
               value={appearance.caretColor}
@@ -78,7 +80,7 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
           </div>
 
           <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
-            <span className="text-slate-300">Brush Cursor Footprint</span>
+            <span className="text-slate-300">{t('studio.modals.appearance.brushCursor')}</span>
             <input
               type="color"
               value={appearance.brushCursorColor.startsWith('#') ? appearance.brushCursorColor : '#e85c82'}
@@ -94,13 +96,13 @@ export const AppearanceSettingsModal: React.FC<AppearanceSettingsModalProps> = (
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200 hover:bg-[#1c1f2e] transition"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset Defaults
+            {t('studio.modals.appearance.resetDefaults')}
           </button>
           <button
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#d23360] text-white hover:bg-[#bb2952] transition shadow-sm"
           >
-            Save
+            {t('common.save')}
           </button>
         </div>
       </div>

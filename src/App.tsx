@@ -30,6 +30,8 @@ import {
   type BatchUploadProgress,
 } from './shared/studioUpload';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from './shared/constants';
+import { useI18n } from './shared/i18n';
+import { useStoredUiLanguage } from './shared/i18n/useStoredUiLanguage';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
 import { loadOrMigratePageLayerTree, savePageRecords } from './studio/layers/persistence';
@@ -115,6 +117,7 @@ export function computeNewBounds(
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [jobs, setJobs] = useState<TranslationJob[]>([]);
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [imageRecord, setImageRecord] = useState<ImageRecord | null>(null);
@@ -168,6 +171,8 @@ export default function App() {
       activeBlobUrlsRef.current = [];
     };
   }, []);
+
+  useStoredUiLanguage();
 
   // Load jobs from Dexie
   const loadJobs = useCallback(async () => {
@@ -330,7 +335,7 @@ export default function App() {
         firstQueuedId = err.queuedJobIds[0];
       }
       setUploadError(
-        err instanceof Error ? err.message : 'Could not upload and queue selected pages.'
+        err instanceof Error ? err.message : t('studio.app.uploadErrorFallback')
       );
       await loadJobs();
       if (firstQueuedId !== null) {
@@ -368,7 +373,7 @@ export default function App() {
     event.currentTarget.value = '';
     if (uploadInFlightRef.current) return;
     if (selection.files.length === 0) {
-      setUploadError('No supported images found in the selected folder.');
+      setUploadError(t('studio.common.noSupportedImages'));
       return;
     }
     await handlePageUpload(selection.files);
@@ -450,7 +455,7 @@ export default function App() {
           {isLeftDrawerOpen && (
             <aside className="w-64 border-r border-[#282d3f] bg-[#12141c] flex flex-col z-40 shrink-0">
               <div className="flex items-center justify-between p-3 border-b border-[#282d3f]">
-                <span className="font-semibold text-xs text-slate-200">Library & Pages ({jobs.length})</span>
+                <span className="font-semibold text-xs text-slate-200">{t('studio.app.libraryPages', { count: jobs.length })}</span>
                 <button
                   onClick={() => setIsLeftDrawerOpen(false)}
                   className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition"
@@ -465,7 +470,7 @@ export default function App() {
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-[#e85c82]/40 bg-[#d23360]/10 hover:bg-[#d23360]/20 text-xs text-[#e85c82] font-semibold transition"
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>Manga Projects Hub</span>
+                  <span>{t('studio.app.mangaProjectsHub')}</span>
                 </button>
                 <button
                   onClick={() => fileInputRef.current?.click()}
@@ -480,10 +485,13 @@ export default function App() {
                     )}
                     <span>
                       {uploadProgress && uploadProgress.total > 1
-                        ? `Queueing ${uploadProgress.current}/${uploadProgress.total}…`
+                        ? t('studio.common.queueingProgress', {
+                            current: uploadProgress.current,
+                            total: uploadProgress.total,
+                          })
                         : isUploading
-                        ? 'Queueing page…'
-                        : 'Upload Images'}
+                        ? t('studio.common.queueingPage')
+                        : t('studio.app.uploadImages')}
                     </span>
                   </div>
                   {uploadProgress && uploadProgress.total > 1 && (
@@ -503,7 +511,7 @@ export default function App() {
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border border-dashed border-[#282d3f] hover:border-slate-500 bg-[#090a0f] text-xs text-slate-300 font-medium transition"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  <span>Upload Folder</span>
+                  <span>{t('studio.common.uploadFolder')}</span>
                 </button>
               </div>
 
@@ -522,12 +530,12 @@ export default function App() {
                     >
                       <div className="flex items-center gap-2 truncate">
                         <FileImage className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{job.srcUrl || `Page #${job.id}`}</span>
+                        <span className="truncate">{job.srcUrl || t('studio.app.pageHash', { id: job.id })}</span>
                       </div>
                       <button
                         onClick={(e) => handleDeleteJob(job.id!, e)}
                         className="p-1 rounded text-slate-500 hover:text-red-400 transition"
-                        title="Delete page"
+                        title={t('studio.app.deletePage')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -552,7 +560,7 @@ export default function App() {
                 cleanedImage={cleanedImageEl}
                 initialTextObjects={studioTextObjects}
                 initialLayerTree={layerTree}
-                jobTitle={activeJob?.srcUrl || `Manga Page #${activeJobId}`}
+                jobTitle={activeJob?.srcUrl || t('studio.app.mangaPageHash', { id: activeJobId })}
                 onUploadPage={handlePageUpload}
                 onUploadError={setUploadError}
                 isUploadingPage={isUploading}
@@ -575,16 +583,16 @@ export default function App() {
                 <div className="w-16 h-16 rounded-2xl border border-[#282d3f] bg-[#12141c] flex items-center justify-center mb-4 shadow-xl">
                   <Layers className="w-8 h-8 text-[#e85c82]" />
                 </div>
-                <h2 className="text-base font-semibold text-slate-100">Kites Manga Studio</h2>
+                <h2 className="text-base font-semibold text-slate-100">{t('studio.app.studioTitle')}</h2>
                 <p className="text-xs text-slate-400 max-w-sm mt-1">
-                  Upload a comic or manga page to edit inpainting, restore artwork, tweak CJK typography, or run local WebGPU translations.
+                  {t('studio.app.studioSubtitle')}
                 </p>
                 <div className="flex items-center gap-3 mt-4">
                   <button
                     onClick={() => setAppMode('dashboard')}
                     className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#181a26] hover:bg-[#282d3f] border border-[#282d3f] text-slate-200 text-xs font-semibold transition"
                   >
-                    <span>View Projects</span>
+                    <span>{t('studio.app.viewProjects')}</span>
                   </button>
                   <button
                     onClick={() => fileInputRef.current?.click()}
@@ -598,10 +606,13 @@ export default function App() {
                     )}
                     <span>
                       {uploadProgress && uploadProgress.total > 1
-                        ? `Queueing ${uploadProgress.current}/${uploadProgress.total}…`
+                        ? t('studio.common.queueingProgress', {
+                            current: uploadProgress.current,
+                            total: uploadProgress.total,
+                          })
                         : isUploading
-                        ? 'Queueing page…'
-                        : 'Upload Manga Pages'}
+                        ? t('studio.common.queueingPage')
+                        : t('studio.app.uploadMangaPages')}
                     </span>
                   </button>
                   <button
@@ -610,7 +621,7 @@ export default function App() {
                     className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#181a26] hover:bg-[#282d3f] border border-[#282d3f] text-slate-200 text-xs font-semibold transition"
                   >
                     <FolderOpen className="w-4 h-4" />
-                    <span>Upload Folder</span>
+                    <span>{t('studio.common.uploadFolder')}</span>
                   </button>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Search, ArrowUpDown, FolderPlus, Plus, ZoomIn, ZoomOut } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import type { ProjectFolder } from '../../db';
 import { ProjectCard } from './ProjectCard';
 
@@ -35,6 +36,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
   onExportProject,
   onCreateProject,
 }) => {
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [sortKey, setSortKey] = useState<ProjectSortKey>('modified');
   const [sortAsc, setSortAsc] = useState(false);
@@ -69,10 +71,10 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
         {/* Left: Breadcrumbs & Counter */}
         <div className="flex items-center gap-2 min-w-0">
           <span className="px-2.5 py-1 rounded-md bg-[#d23360]/15 text-[#e85c82] font-bold text-xs uppercase tracking-wider border border-[#e85c82]/30">
-            Projects
+            {t('studio.projects.grid.projects')}
           </span>
           <span className="text-xs text-[var(--color-studio-muted)] font-medium">
-            ({sortedProjects.length} {sortedProjects.length === 1 ? 'project' : 'projects'})
+            {t('studio.projects.grid.projectCount', { count: sortedProjects.length })}
           </span>
         </div>
 
@@ -85,7 +87,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search projects..."
+              placeholder={t('studio.projects.grid.searchPlaceholder')}
               className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#161924] border border-[#262a3b] text-slate-200 placeholder:text-[var(--color-studio-muted)] focus:border-[#e85c82] transition"
             />
           </div>
@@ -98,15 +100,15 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
               onChange={(e) => setSortKey(e.target.value as ProjectSortKey)}
               className="h-8 px-2 rounded-lg bg-[#161924] border border-[#262a3b] text-slate-300 text-xs focus:border-[#e85c82] transition cursor-pointer"
             >
-              <option value="modified">Date modified</option>
-              <option value="created">Date created</option>
-              <option value="name">Name</option>
+              <option value="modified">{t('studio.projects.grid.sortModified')}</option>
+              <option value="created">{t('studio.projects.grid.sortCreated')}</option>
+              <option value="name">{t('studio.projects.grid.sortName')}</option>
             </select>
             <button
               type="button"
               onClick={() => setSortAsc((v) => !v)}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161924] border border-transparent hover:border-[#262a3b] transition cursor-pointer"
-              title={sortAsc ? 'Ascending' : 'Descending'}
+              title={t(sortAsc ? 'studio.projects.grid.ascending' : 'studio.projects.grid.descending')}
             >
               <span className="text-[0.65rem] font-bold">{sortAsc ? 'ASC' : 'DESC'}</span>
             </button>
@@ -145,9 +147,9 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
             <div className="w-16 h-16 rounded-3xl bg-[#12141c] border border-[#262a3b] flex items-center justify-center text-slate-600 mb-4 shadow-inner">
               <FolderPlus className="w-8 h-8 text-[#e85c82]/60" />
             </div>
-            <h3 className="text-base font-semibold text-slate-200">No manga projects found</h3>
+            <h3 className="text-base font-semibold text-slate-200">{t('studio.projects.grid.noProjects')}</h3>
             <p className="text-xs text-[var(--color-studio-muted)] mt-1 max-w-sm leading-relaxed">
-              {searchQuery ? 'No projects match your search query.' : 'Create your first project or bundle translated pages together.'}
+              {t(searchQuery ? 'studio.projects.grid.noProjectsSearch' : 'studio.projects.grid.noProjectsHint')}
             </p>
             <button
               type="button"
@@ -155,7 +157,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
               className="mt-4 flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-white text-xs font-semibold shadow-md shadow-[rgba(210, 51, 96,0.25)] transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Create Project</span>
+              <span>{t('studio.projects.grid.createProject')}</span>
             </button>
           </div>
         )}
@@ -174,8 +176,8 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
             step={0.5}
             value={tileSizeRem}
             onChange={(e) => setTileSizeRem(parseFloat(e.target.value))}
-            title="Thumbnail size"
-            aria-label="Thumbnail size"
+            title={t('studio.projects.grid.thumbnailSize')}
+            aria-label={t('studio.projects.grid.thumbnailSize')}
             className="w-28 sm:w-44 h-1.5 bg-[#262a3b] rounded-lg appearance-none cursor-pointer accent-[#e85c82]"
           />
           <ZoomIn className="w-3.5 h-3.5 text-[var(--color-studio-muted)]" />
@@ -188,7 +190,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-white text-xs font-semibold shadow-md shadow-[rgba(210, 51, 96,0.25)] transition cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>New project</span>
+          <span>{t('studio.projects.grid.newProject')}</span>
         </button>
       </div>
     </main>

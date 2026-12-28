@@ -1,5 +1,7 @@
 import React from 'react';
 import { Palette, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
+import { Trans } from 'react-i18next';
+import { useI18n } from '../../shared/i18n';
 import { useStudioStore } from '../state/studioStore';
 import { StudioEngineSelector } from './StudioEngineSelector';
 import { resolveStudioColorTier } from '../../offscreen/services/studioColorizeTier';
@@ -15,6 +17,7 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
   isColorizing = false,
   isPageColorized = false,
 }) => {
+  const { t } = useI18n();
   const selectedColorId = useStudioStore((s) => s.selectedColorEngineId);
   const downloadedIds = useStudioStore((s) => s.downloadedModelIds);
   const resolvedColorTier = resolveStudioColorTier(selectedColorId, selectedColorId, selectedColorId);
@@ -26,10 +29,10 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
       <div className="pb-2">
         <div className="flex items-center gap-2">
           <Palette className="w-4 h-4 text-[#e85c82]" />
-          <h3 className="font-semibold text-sm text-slate-100">Manga Page Colorization</h3>
+          <h3 className="font-semibold text-sm text-slate-100">{t('studio.tools.color.title')}</h3>
         </div>
         <p className="text-[11px] text-slate-400 mt-1">
-          Deep learning neural network (SEResNeXt U-Net) adds rich colors to B&W manga pages while preserving 100% linework sharpness with CIELAB L* fusion.
+          {t('studio.tools.color.description')}
         </p>
       </div>
 
@@ -38,22 +41,22 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
 
       {/* Colorization Status Banner */}
       <div>
-        <label className="block text-slate-400 font-medium mb-1.5">Artwork Color Status</label>
+        <label className="block text-slate-400 font-medium mb-1.5">{t('studio.tools.color.statusLabel')}</label>
         {isPageColorized ? (
           <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="font-medium text-xs">Page is Colorized</span>
+              <span className="font-medium text-xs">{t('studio.tools.color.colorized')}</span>
             </div>
-            <span className="text-[10px] text-emerald-500/80">Ctrl+Z to undo</span>
+            <span className="text-[10px] text-emerald-500/80">{t('studio.tools.color.undoHint')}</span>
           </div>
         ) : (
           <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#090a0f] border border-[#262a3b] text-slate-300">
             <div className="flex items-center gap-2">
               <CircleDashed className="w-4 h-4 text-[var(--color-studio-muted)] shrink-0" />
-              <span className="font-medium text-xs">Black & White Scan</span>
+              <span className="font-medium text-xs">{t('studio.tools.color.bwScan')}</span>
             </div>
-            <span className="text-[10px] text-[var(--color-studio-muted)]">Uncolored</span>
+            <span className="text-[10px] text-[var(--color-studio-muted)]">{t('studio.tools.color.uncolored')}</span>
           </div>
         )}
       </div>
@@ -69,17 +72,17 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
           {isColorizing ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Colorizing Page…</span>
+              <span>{t('studio.tools.color.colorizing')}</span>
             </>
           ) : isPageColorized ? (
             <>
               <Palette className="w-4 h-4" />
-              <span>Re-colorize Page</span>
+              <span>{t('studio.tools.color.recolorize')}</span>
             </>
           ) : (
             <>
               <Palette className="w-4 h-4" />
-              <span>Colorize Manga Page</span>
+              <span>{t('studio.tools.color.colorize')}</span>
             </>
           )}
         </button>
@@ -87,13 +90,13 @@ export const ColorSettings: React.FC<ColorSettingsProps> = ({
 
       {/* Architecture & Linework Guarantee */}
       <div className="p-3 rounded-lg bg-[#d23360]/10 border border-[#e85c82]/30 text-[11px] text-[#e85c82] leading-relaxed">
-        ⚡ <strong>Linework Preservation:</strong> Luminance fusion retains original scan sharpness and screentones while WebGPU applies neural colors locally.
+        <Trans i18nKey="studio.tools.color.linework" components={{ strong: <strong /> }} />
       </div>
 
       {/* History Help */}
       <div className="p-2.5 rounded-lg bg-[#090a0f] border border-[#262a3b] text-[10px] text-slate-400 space-y-1">
-        <p>• <strong>Ctrl+Z</strong> undoes colorization and restores black & white artwork.</p>
-        <p>• <strong>Ctrl+Shift+Z</strong> restores the colorized plate instantly from cache.</p>
+        <p><Trans i18nKey="studio.tools.color.historyUndo" components={{ strong: <strong /> }} /></p>
+        <p><Trans i18nKey="studio.tools.color.historyRedo" components={{ strong: <strong /> }} /></p>
       </div>
     </div>
   );

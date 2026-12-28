@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Replace, X, Check } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import { applyTextObjectUpdates } from '../canvas/studioTypeset';
@@ -9,6 +10,7 @@ export interface FindReplaceModalProps {
 }
 
 export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   const textObjects = useStudioStore((s) => s.textObjects);
   const [searchTerm, setSearchTerm] = useState('');
   const [replaceTerm, setReplaceTerm] = useState('');
@@ -61,7 +63,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
     studioUndoStack.push({
       id: `replace-all-${Date.now()}`,
       timestamp: Date.now(),
-      description: `Replace "${searchTerm}" with "${replaceTerm}"`,
+      description: t('studio.undo.replace', { search: searchTerm, replace: replaceTerm }),
       textObjects: {
         before: previousObjects,
         after: updatedObjects,
@@ -77,7 +79,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
         <div className="flex items-center justify-between pb-3 border-b border-[#282d3f]">
           <div className="flex items-center gap-2 font-medium text-sm text-slate-200">
             <Search className="w-4 h-4 text-[#e85c82]" />
-            Find and Replace
+            {t('studio.modals.findReplace.title')}
           </div>
           <button
             onClick={onClose}
@@ -89,7 +91,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
 
         <div className="mt-4 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Find Text</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{t('studio.modals.findReplace.findText')}</label>
             <div className="relative">
               <input
                 type="text"
@@ -98,19 +100,19 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
                   setSearchTerm(e.target.value);
                   setReplacedCount(null);
                 }}
-                placeholder="Search dialogue..."
+                placeholder={t('studio.modals.findReplace.searchPlaceholder')}
                 className="w-full rounded-lg border border-[#282d3f] bg-[#090a0f] px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:border-[#e85c82]"
               />
               {searchTerm && (
                 <span className="absolute right-3 top-2.5 text-xs text-slate-400">
-                  {matchingIndices.length} {matchingIndices.length === 1 ? 'match' : 'matches'}
+                  {t('studio.modals.findReplace.matchCount', { count: matchingIndices.length })}
                 </span>
               )}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Replace With</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">{t('studio.modals.findReplace.replaceWith')}</label>
             <input
               type="text"
               value={replaceTerm}
@@ -118,7 +120,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
                 setReplaceTerm(e.target.value);
                 setReplacedCount(null);
               }}
-              placeholder="Replacement text..."
+              placeholder={t('studio.modals.findReplace.replacementPlaceholder')}
               className="w-full rounded-lg border border-[#282d3f] bg-[#090a0f] px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:border-[#e85c82]"
             />
           </div>
@@ -131,7 +133,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
                 onChange={(e) => setMatchCase(e.target.checked)}
                 className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0"
               />
-              Match case
+              {t('studio.modals.findReplace.matchCase')}
             </label>
             <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input
@@ -140,14 +142,14 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
                 onChange={(e) => setWholeWord(e.target.checked)}
                 className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0"
               />
-              Whole word
+              {t('studio.modals.findReplace.wholeWord')}
             </label>
           </div>
 
           {replacedCount !== null && (
             <div className="flex items-center gap-2 p-2 rounded-lg bg-emerald-950/40 border border-emerald-800/50 text-xs text-emerald-400">
               <Check className="w-3.5 h-3.5 shrink-0" />
-              Replaced {replacedCount} {replacedCount === 1 ? 'occurrence' : 'occurrences'}.
+              {t('studio.modals.findReplace.replaced', { count: replacedCount })}
             </div>
           )}
         </div>
@@ -157,7 +159,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] transition"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             onClick={handleReplaceAll}
@@ -165,7 +167,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#d23360] text-white hover:bg-[#bb2952] disabled:opacity-40 disabled:pointer-events-none transition shadow-sm"
           >
             <Replace className="w-3.5 h-3.5" />
-            Replace All ({matchingIndices.length})
+            {t('studio.modals.findReplace.replaceAll', { count: matchingIndices.length })}
           </button>
         </div>
       </div>

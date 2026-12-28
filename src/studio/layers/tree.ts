@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import type { ImageLayer, TextObject } from '../types';
 import {
   LAYER_KIND_BY_ID,
@@ -73,7 +74,7 @@ export function createLayerNode(kind: LayerKind, overrides: Partial<LayerNode> =
   const node: LayerNode = {
     id: overrides.id ?? nextLayerId(kind),
     kind,
-    name: overrides.name?.trim() || definition.defaultName,
+    name: overrides.name?.trim() || t(`studio.layers.defaultNames.${kind}`, { defaultValue: definition.defaultName }),
     visible: overrides.visible ?? definition.defaultVisible,
     locked: overrides.locked ?? definition.defaultLocked,
     opacity: clampLayerOpacity(overrides.opacity ?? definition.defaultOpacity),
@@ -95,7 +96,7 @@ export function createLayerNode(kind: LayerKind, overrides: Partial<LayerNode> =
  * @returns New text layer node.
  */
 export function createTextLayerNode(obj: TextObject, index = 0): LayerNode {
-  const name = obj.text?.trim().slice(0, 24) || `Text ${index + 1}`;
+  const name = obj.text?.trim().slice(0, 24) || t('studio.layers.defaultNames.textIndexed', { index: index + 1 });
   return createLayerNode('text', {
     id: textLayerId(obj.id),
     refId: obj.id,
@@ -128,7 +129,7 @@ export function createImageLayerNode(layer: ImageLayer, index = 0): LayerNode {
   return createLayerNode('image', {
     id: imageLayerId(layer.id),
     refId: layer.id,
-    name: layer.name?.trim() || `Sticker ${index + 1}`,
+    name: layer.name?.trim() || t('studio.layers.defaultNames.imageIndexed', { index: index + 1 }),
     visible: layer.isVisible !== false,
     locked: layer.isLocked === true,
     opacity: layer.opacity ?? DEFAULT_LAYER_OPACITY,
@@ -212,7 +213,9 @@ export function normalizeLayerTree(tree: PageLayerTree | null | undefined): Page
     const node: LayerNode = {
       id,
       kind: raw.kind,
-      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : definition.defaultName,
+      name: typeof raw.name === 'string' && raw.name.trim()
+        ? raw.name.trim()
+        : t(`studio.layers.defaultNames.${raw.kind}`, { defaultValue: definition.defaultName }),
       visible: typeof raw.visible === 'boolean' ? raw.visible : definition.defaultVisible,
       locked: typeof raw.locked === 'boolean' ? raw.locked : definition.defaultLocked,
       opacity: clampLayerOpacity(typeof raw.opacity === 'number' ? raw.opacity : definition.defaultOpacity),
@@ -384,7 +387,9 @@ export function setLayerBlendMode(tree: PageLayerTree, id: string, blendMode: La
 export function renameLayer(tree: PageLayerTree, id: string, name: string): PageLayerTree {
   const trimmed = name.trim();
   return updateLayer(tree, id, (node) => {
-    const nextName = trimmed || LAYER_KIND_BY_ID[node.kind].defaultName;
+    const nextName = trimmed || t(`studio.layers.defaultNames.${node.kind}`, {
+      defaultValue: LAYER_KIND_BY_ID[node.kind].defaultName,
+    });
     return node.name === nextName ? node : { ...node, name: nextName };
   });
 }

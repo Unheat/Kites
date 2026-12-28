@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { MAX_STORY_CONTEXT_CHARS } from '../shared/storyContext';
 import { estimateTokenCount } from '../shared/translation/tokenEstimation';
-import { READER_CONTEXT_PANEL_STYLE, READER_CONTEXT_PRIVACY_NOTE } from './chapterReaderContextStyles';
+import { useI18n } from '../shared/i18n';
+import { READER_CONTEXT_PANEL_STYLE } from './chapterReaderContextStyles';
 
 /** Story-context state passed from the content script to the reader modal. */
 export interface ChapterReaderStoryContext {
@@ -48,6 +49,7 @@ export default function ChapterReaderContextPanel({
   onCreateProject,
   onClose,
 }: ChapterReaderContextPanelProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(storyContext?.note ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
@@ -65,9 +67,9 @@ export default function ChapterReaderContextPanel({
     setStatus(null);
     try {
       await onSave(draft);
-      setStatus('Saved');
+      setStatus(t('content.contextPanel.saved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save story context.');
+      setError(err instanceof Error ? err.message : t('content.contextPanel.saveFailed'));
     } finally {
       setIsSaving(false);
     }
@@ -80,22 +82,22 @@ export default function ChapterReaderContextPanel({
     setStatus(null);
     try {
       await onCreateProject();
-      setStatus('Saved as Studio project');
+      setStatus(t('content.contextPanel.savedAsProject'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create Studio project.');
+      setError(err instanceof Error ? err.message : t('content.contextPanel.createProjectFailed'));
     } finally {
       setIsCreating(false);
     }
   };
 
   return (
-    <div role="region" aria-label="Story context editor" style={READER_CONTEXT_PANEL_STYLE}>
+    <div role="region" aria-label={t('content.contextPanel.editorAria')} style={READER_CONTEXT_PANEL_STYLE}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <strong style={{ fontSize: '12px' }}>Story context</strong>
+        <strong style={{ fontSize: '12px' }}>{t('content.contextPanel.title')}</strong>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close story context"
+          aria-label={t('content.contextPanel.closeAria')}
           style={{ background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', padding: '2px' }}
         >
           <X size={14} />
@@ -103,21 +105,21 @@ export default function ChapterReaderContextPanel({
       </div>
 
       {!storyContext ? (
-        <p style={{ margin: 0, color: 'rgba(255,255,255,0.6)' }}>Loading story context…</p>
+        <p style={{ margin: 0, color: 'rgba(255,255,255,0.6)' }}>{t('content.contextPanel.loading')}</p>
       ) : !storyContext.supported ? (
         <p role="status" style={{ margin: 0, color: 'rgba(255,255,255,0.75)' }}>
-          Live story context is unavailable in this browser.
+          {t('content.contextPanel.unavailable')}
         </p>
       ) : (
         <>
           {storyContext.projectTitle && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span style={{ color: 'rgba(255,255,255,0.75)' }}>
-                Linked Studio project: {storyContext.projectTitle}
+                {t('content.contextPanel.linkedProject', { title: storyContext.projectTitle })}
               </span>
               {storyContext.projectNote && (
                 <div
-                  aria-label="Project note preview"
+                  aria-label={t('content.contextPanel.projectNotePreview')}
                   style={{
                     maxHeight: '72px',
                     overflowY: 'auto',
@@ -136,8 +138,8 @@ export default function ChapterReaderContextPanel({
           )}
 
           <textarea
-            aria-label="Chapter story context"
-            placeholder="Story so far, names, relationships, tone…"
+            aria-label={t('content.contextPanel.noteAria')}
+            placeholder={t('content.contextPanel.notePlaceholder')}
             value={draft}
             maxLength={MAX_STORY_CONTEXT_CHARS}
             rows={4}
@@ -162,7 +164,7 @@ export default function ChapterReaderContextPanel({
           />
 
           <div style={{ display: 'flex', justifyContent: 'space-between', color: 'rgba(255,255,255,0.55)', fontSize: '11px' }}>
-            <span>~{estimateTokenCount(draft)} tokens</span>
+            <span>{t('content.contextPanel.tokens', { count: estimateTokenCount(draft) })}</span>
             <span>
               {draft.length}/{MAX_STORY_CONTEXT_CHARS}
             </span>
@@ -170,13 +172,16 @@ export default function ChapterReaderContextPanel({
 
           <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '11px' }}>
             {storyContext.previousPagesCount > 0
-              ? `Previous pages: ${storyContext.previousPagesCount} pages / ${storyContext.previousLinesCount ?? 0} lines will be included`
-              : 'No previous translated pages yet.'}
+              ? t('content.contextPanel.previousPages', {
+                pages: storyContext.previousPagesCount,
+                lines: storyContext.previousLinesCount ?? 0,
+              })
+              : t('content.contextPanel.noPreviousPages')}
           </span>
 
           {storyContext.activeEngineSupportsStoryContext === false && (
             <span style={{ color: '#fbbf24', fontSize: '11px' }}>
-              Story context is only sent to Custom APIs with &apos;Send story context&apos; enabled.
+              {t('content.contextPanel.engineHint')}
             </span>
           )}
 
@@ -197,7 +202,7 @@ export default function ChapterReaderContextPanel({
                 opacity: isSaving || !onSave || draft === (storyContext.note ?? '') ? 0.5 : 1,
               }}
             >
-              {isSaving ? 'Saving…' : 'Save'}
+              {isSaving ? t('content.contextPanel.saving') : t('common.save')}
             </button>
             {!storyContext.projectTitle && onCreateProject && (
               <button
@@ -215,7 +220,7 @@ export default function ChapterReaderContextPanel({
                   opacity: isCreating ? 0.5 : 1,
                 }}
               >
-                {isCreating ? 'Saving…' : 'Save as Studio project'}
+                {isCreating ? t('content.contextPanel.saving') : t('content.contextPanel.saveAsProject')}
               </button>
             )}
           </div>
@@ -232,7 +237,7 @@ export default function ChapterReaderContextPanel({
           )}
 
           <p style={{ margin: 0, color: 'rgba(255,255,255,0.5)', fontSize: '10px', lineHeight: 1.4 }}>
-            {READER_CONTEXT_PRIVACY_NOTE}
+            {t('content.contextPanel.privacyNote')}
           </p>
         </>
       )}

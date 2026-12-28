@@ -7,8 +7,8 @@
  */
 
 import { db, type TranslationJob } from '../db';
+import { t } from '../shared/i18n';
 import {
-  DEFAULT_PROJECT_TITLE,
   addJobsToProject,
   createProject,
   updateProjectStoryContext,
@@ -90,7 +90,7 @@ export async function createProjectFromChapter(
   const fallbackTitle = buildChapterProjectTitle(scopeKey);
   const projectId = await createProject(trimmedTitle || fallbackTitle || undefined, undefined);
   const created = await db.projectFolders.get(projectId);
-  const title = created?.title ?? trimmedTitle ?? fallbackTitle ?? DEFAULT_PROJECT_TITLE;
+  const title = created?.title ?? trimmedTitle ?? fallbackTitle ?? t('studio.projects.untitledManga');
 
   const jobs = await db.translationJobs
     .filter((job) => job.chapterScopeKey === scopeKey)

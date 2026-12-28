@@ -10,6 +10,7 @@ import {
   FolderPlus,
   ArrowLeft,
 } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import {
   getStorageQuota,
   requestPersistentStorage,
@@ -41,6 +42,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
   onCreateNewProject,
   onBackToEditor,
 }) => {
+  const { t } = useI18n();
   const [quota, setQuota] = useState<StorageQuotaInfo | null>(null);
   const [isPersisted, setIsPersisted] = useState(false);
 
@@ -74,29 +76,29 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             className="flex items-center gap-2 py-2 px-3 rounded-lg bg-[#181a26] hover:bg-[#202436] border border-[#262a3b] text-slate-200 text-xs font-semibold transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Back to Canvas Editor</span>
+            <span>{t('studio.projects.sidebar.backToEditor')}</span>
           </button>
         )}
 
         {/* Header */}
         <div>
           <div className="flex items-center justify-between">
-            <span className="text-[0.65rem] uppercase font-bold tracking-wider text-slate-400">Library</span>
+            <span className="text-[0.65rem] uppercase font-bold tracking-wider text-slate-400">{t('studio.projects.sidebar.library')}</span>
             <button
               type="button"
               onClick={onCreateNewProject}
               className="flex items-center gap-1 text-xs font-semibold text-[#e85c82] hover:text-[#f0819e] transition cursor-pointer"
             >
               <FolderPlus className="w-3.5 h-3.5" />
-              <span>New</span>
+              <span>{t('studio.projects.sidebar.new')}</span>
             </button>
           </div>
           <div className="mt-2 flex items-baseline gap-3 text-slate-200">
             <span className="text-xl font-bold">{totalProjects}</span>
-            <span className="text-xs text-slate-400">{totalProjects === 1 ? 'project' : 'projects'}</span>
+            <span className="text-xs text-slate-400">{t('studio.projects.sidebar.projectLabel', { count: totalProjects })}</span>
             <span className="text-slate-600">•</span>
             <span className="text-xl font-bold">{totalImages}</span>
-            <span className="text-xs text-slate-400">{totalImages === 1 ? 'page' : 'pages'}</span>
+            <span className="text-xs text-slate-400">{t('studio.projects.sidebar.pageLabel', { count: totalImages })}</span>
           </div>
         </div>
 
@@ -105,21 +107,21 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
           <div className="flex items-center justify-between text-xs font-medium text-slate-300">
             <div className="flex items-center gap-1.5">
               <HardDrive className="w-3.5 h-3.5 text-slate-400" />
-              <span>Storage</span>
+              <span>{t('studio.projects.sidebar.storage')}</span>
             </div>
             {isPersisted ? (
-              <span className="flex items-center gap-1 text-[0.65rem] text-emerald-400 font-semibold" title="Protected against browser eviction">
+              <span className="flex items-center gap-1 text-[0.65rem] text-emerald-400 font-semibold" title={t('studio.projects.sidebar.protectedTitle')}>
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Protected</span>
+                <span>{t('studio.projects.sidebar.protected')}</span>
               </span>
             ) : (
               <button
                 type="button"
                 onClick={handleRequestPersistence}
                 className="text-[0.65rem] text-[#e85c82] hover:text-[#f0819e] underline font-semibold cursor-pointer"
-                title="Lock browser from auto-clearing storage"
+                title={t('studio.projects.sidebar.protectTitle')}
               >
-                Protect
+                {t('studio.projects.sidebar.protect')}
               </button>
             )}
           </div>
@@ -138,14 +140,17 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
 
           <div className="text-[0.7rem] text-slate-400 tabular-nums">
             {quota
-              ? `${quota.usedMB} MB of ${quota.quotaMB >= 1000 ? `${(quota.quotaMB / 1000).toFixed(0)} GB` : `${quota.quotaMB} MB`} used`
-              : 'Calculating quota...'}
+              ? t('studio.projects.sidebar.quotaUsed', {
+                used: quota.usedMB,
+                quota: quota.quotaMB >= 1000 ? `${(quota.quotaMB / 1000).toFixed(0)} GB` : `${quota.quotaMB} MB`,
+              })
+              : t('studio.projects.sidebar.calculatingQuota')}
           </div>
 
           {/* Backup Advisory */}
           <div className="mt-1 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[0.7rem] text-amber-200/90 leading-tight flex items-start gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-            <span>Manga projects are saved in this browser. Download ZIP or CBZ backups to keep permanent copies.</span>
+            <span>{t('studio.projects.sidebar.backupAdvisory')}</span>
           </div>
         </div>
       </div>
@@ -153,9 +158,9 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
       {/* Bottom Section: Actions on Selected Project */}
       <div className="flex flex-col gap-2 pt-4">
         <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-          <span className="uppercase text-[0.65rem] tracking-wider font-bold">Actions</span>
+          <span className="uppercase text-[0.65rem] tracking-wider font-bold">{t('studio.projects.sidebar.actions')}</span>
           <span className="text-[0.65rem] truncate text-[var(--color-studio-muted)]">
-            {isSelected ? selectedProject.title : 'Select a project'}
+            {isSelected ? selectedProject.title : t('studio.projects.sidebar.selectProject')}
           </span>
         </div>
 
@@ -167,7 +172,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:bg-[#1c1f2e] disabled:text-[var(--color-studio-muted)] disabled:shadow-none disabled:pointer-events-none text-white transition shadow-md shadow-[rgba(210, 51, 96,0.25)] cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>Open</span>
+            <span>{t('studio.common.open')}</span>
           </button>
 
           <button
@@ -177,7 +182,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-[#181a26] hover:bg-[#202436] disabled:opacity-40 disabled:pointer-events-none text-slate-200 transition border border-[#262a3b] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export</span>
+            <span>{t('studio.common.export')}</span>
           </button>
 
           <button
@@ -187,7 +192,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-[#181a26] hover:bg-[#202436] disabled:opacity-40 disabled:pointer-events-none text-slate-200 transition border border-[#262a3b] cursor-pointer"
           >
             <Edit2 className="w-3.5 h-3.5" />
-            <span>Rename</span>
+            <span>{t('studio.common.rename')}</span>
           </button>
 
           <button
@@ -197,7 +202,7 @@ export const LibrarySidebar: React.FC<LibrarySidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-lg bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 disabled:pointer-events-none text-red-400 transition border border-red-500/20 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
+            <span>{t('common.delete')}</span>
           </button>
         </div>
       </div>

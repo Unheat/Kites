@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import type { BoundingBox, TextObject } from '../types';
 import type { OcrScanSource } from '../state/studioStore';
 import { StudioSourceSampler } from './StudioSourceSampler';
@@ -33,7 +34,7 @@ export function createStudioOcrCrops(
   const right = Math.min(background.width, Math.ceil(selection.x + selection.width + OCR_CROP_PADDING_PX));
   const bottom = Math.min(background.height, Math.ceil(selection.y + selection.height + OCR_CROP_PADDING_PX));
   const bounds = { x: left, y: top, width: right - left, height: bottom - top };
-  if (bounds.width <= 0 || bounds.height <= 0) throw new Error('Select an area inside the image for OCR.');
+  if (bounds.width <= 0 || bounds.height <= 0) throw new Error(t('studio.canvasErrors.selectAreaForOcr'));
 
   const bgCrop = StudioSourceSampler.extractCrop('background', bounds, {
     originalImage: original,

@@ -98,9 +98,9 @@ describe('UI translation catalogs', () => {
         engines: Record<string, string>;
         outputModes: Record<string, { label: string; description: string }>;
         bubbleModes: Record<string, { name: string; tooltip: string }>;
-        inpaintTiers: Record<string, { name: string }>;
-        colorTiers: Record<string, { name: string }>;
-        ocrTiers: Record<string, { name: string }>;
+        inpaintTiers: Record<string, { name: string; tag: string }>;
+        colorTiers: Record<string, { name: string; tag: string }>;
+        ocrTiers: Record<string, { name: string; tag: string }>;
       };
     };
 
@@ -128,12 +128,15 @@ describe('UI translation catalogs', () => {
     }
     for (const tier of INPAINT_TIER_CATALOG) {
       expect(english.catalog.inpaintTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.inpaintTiers[tier.id]?.tag).toBe(tier.tag);
     }
     for (const tier of COLOR_TIER_CATALOG) {
       expect(english.catalog.colorTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.colorTiers[tier.id]?.tag).toBe(tier.tag);
     }
     for (const tier of OCR_TIER_CATALOG) {
       expect(english.catalog.ocrTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.ocrTiers[tier.id]?.tag).toBe(tier.tag);
     }
   });
 });
@@ -185,11 +188,11 @@ describe('manifest locales', () => {
   });
 });
 
-describe('popup hardcoded-string gate', () => {
+describe('UI hardcoded-string gate', () => {
   const USER_FACING_ATTRS = new Set(['title', 'aria-label', 'placeholder', 'alt', 'aria-valuetext']);
-  const USER_FACING_PROPS = new Set(['label', 'title', 'message', 'description', 'hint', 'tooltip', 'placeholder', 'ariaLabel']);
+  const USER_FACING_PROPS = new Set(['label', 'title', 'message', 'description', 'hint', 'tooltip', 'placeholder', 'ariaLabel', 'key']);
   const SETTER_NAME = /^set(Error|Status|DeletionNotice|Notice|Message|Warning|Info|Feedback)$/;
-  const CONST_NAME = /(_TITLE|_LABEL|_HINT|_MESSAGE|_NOTE|_PLACEHOLDER|_DESCRIPTION|_TEXT|_ERROR)$/;
+  const CONST_NAME = /(_TITLE|_LABEL|_HINT|_MESSAGE|_NOTE|_PLACEHOLDER|_DESCRIPTION|_TEXT|_ERROR|Desc)$/;
   const LETTER = /\p{L}/u;
   const ALLOWED_LITERALS = new Set([
     'Kites',
@@ -199,27 +202,47 @@ describe('popup hardcoded-string gate', () => {
     '.ttf .otf .woff',
     '0 MB',
     'Ctrl / Alt + Shift',
+    'px',
+    'x',
+    'KB',
+    'MB',
+    'ASC',
+    'DESC',
+    'RTL',
+    'LTR',
+    'Esc',
+    'F',
   ]);
   const HTML_ENTITY = /^&[a-z0-9]+;$/i;
+  const TECHNICAL_TOKEN = /^[a-z0-9.:_-]+$/;
+  const TECHNICAL_CONSTANT = /^[A-Z0-9]+(_[A-Z0-9]+)+$/;
 
   /**
-   * Collects popup TSX files that render user-facing UI.
+   * Collects TS/TSX files that render or build user-facing UI across popup, Studio, content script
+   * and shared UI. Canonical English catalogs that are not rendered in the UI are excluded.
    * @returns Absolute paths of scanned files.
    */
-  function collectPopupFiles(): string[] {
+  function collectUiFiles(): string[] {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(full);
-        } else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx') && entry.name !== 'LanguageSelector.tsx') {
+        } else if (
+          /\.(ts|tsx)$/.test(entry.name) &&
+          !/\.test\.(ts|tsx)$/.test(entry.name) &&
+          entry.name !== 'LanguageSelector.tsx' &&
+          !full.endsWith('src/studio/layers/catalog.ts')
+        ) {
           files.push(full);
         }
       }
     };
-    walk(join(root, 'src/popup'));
-    files.push(join(root, 'src/shared/ui/FontPickerDropdown.tsx'));
+    for (const dir of ['src/popup', 'src/studio', 'src/content', 'src/shared/ui']) {
+      walk(join(root, dir));
+    }
+    files.push(join(root, 'src/App.tsx'));
     return files;
   }
 
@@ -229,35 +252,58 @@ describe('popup hardcoded-string gate', () => {
    * @returns True when the literal has letters and is not an allowlisted technical token.
    */
   function isUserFacingLiteral(text: string): boolean {
-    if (!LETTER.test(text)) return false;
-    if (ALLOWED_LITERALS.has(text)) return false;
-    if (HTML_ENTITY.test(text)) return false;
+    const trimmed = text.trim();
+    if (!LETTER.test(trimmed)) return false;
+    if (ALLOWED_LITERALS.has(trimmed)) return false;
+    if (HTML_ENTITY.test(trimmed)) return false;
+    const words = trimmed.split(/\s+/).filter((word) => LETTER.test(word));
+    if (words.length > 0 && words.every((word) =>
+      ALLOWED_LITERALS.has(word) || TECHNICAL_TOKEN.test(word) || TECHNICAL_CONSTANT.test(word)
+    )) {
+      return false;
+    }
     return true;
   }
 
   /**
-   * Extracts literal text from a string-like expression, or null when it is dynamic.
+   * Extracts literal text from a string-like expression, including conditional and logical
+   * branches, so fallback copy cannot hide behind a ternary or `||`.
    * @param node - Expression to inspect.
-   * @returns Literal text when the expression is a string or template literal.
+   * @returns Literal texts found in the expression.
    */
-  function literalText(node: ts.Node): string | null {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  function literalTexts(node: ts.Node): string[] {
+    if (ts.isParenthesizedExpression(node)) return literalTexts(node.expression);
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
     if (ts.isTemplateExpression(node)) {
-      return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(' ');
+      return [[node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('')];
     }
-    return null;
+    if (ts.isConditionalExpression(node)) {
+      return [...literalTexts(node.whenTrue), ...literalTexts(node.whenFalse)];
+    }
+    if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      if (
+        operator === ts.SyntaxKind.BarBarToken ||
+        operator === ts.SyntaxKind.QuestionQuestionToken ||
+        operator === ts.SyntaxKind.AmpersandAmpersandToken ||
+        operator === ts.SyntaxKind.PlusToken
+      ) {
+        return [...literalTexts(node.left), ...literalTexts(node.right)];
+      }
+    }
+    return [];
   }
 
-  it('finds no hardcoded user-facing strings in popup UI components', () => {
+  it('finds no hardcoded user-facing strings in UI components', () => {
     const findings: string[] = [];
 
-    for (const file of collectPopupFiles()) {
+    for (const file of collectUiFiles()) {
       const source = ts.createSourceFile(
         file,
         readFileSync(file, 'utf8'),
         ts.ScriptTarget.Latest,
         true,
-        ts.ScriptKind.TSX
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
       );
       const rel = relative(root, file);
       const report = (node: ts.Node, kind: string, text: string): void => {
@@ -276,16 +322,33 @@ describe('popup hardcoded-string gate', () => {
             report(node, 'jsx-attr', init.text);
           }
           if (init && ts.isJsxExpression(init) && init.expression) {
-            const text = literalText(init.expression);
-            if (text !== null && isUserFacingLiteral(text)) report(node, 'jsx-attr', text);
+            for (const text of literalTexts(init.expression)) {
+              if (isUserFacingLiteral(text)) report(node, 'jsx-attr', text);
+            }
+          }
+        }
+
+        if (
+          ts.isJsxExpression(node) &&
+          (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent)) &&
+          node.expression
+        ) {
+          const parentTag = ts.isJsxElement(node.parent)
+            ? node.parent.openingElement.tagName.getText(source)
+            : '';
+          if (parentTag !== 'style' && parentTag !== 'script') {
+            for (const text of literalTexts(node.expression)) {
+              if (isUserFacingLiteral(text)) report(node, 'jsx-expr', text);
+            }
           }
         }
 
         if (ts.isPropertyAssignment(node)) {
           const name = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : null;
           if (name && USER_FACING_PROPS.has(name)) {
-            const text = literalText(node.initializer);
-            if (text !== null && isUserFacingLiteral(text)) report(node, 'prop', text);
+            for (const text of literalTexts(node.initializer)) {
+              if (isUserFacingLiteral(text)) report(node, 'prop', text);
+            }
           }
         }
 
@@ -298,8 +361,11 @@ describe('popup hardcoded-string gate', () => {
               : '';
           if (SETTER_NAME.test(name) || name === 'Error') {
             const arg = node.arguments[0];
-            const text = arg ? literalText(arg) : null;
-            if (text !== null && isUserFacingLiteral(text)) report(node, name === 'Error' ? 'error' : 'setter', text);
+            if (arg) {
+              for (const text of literalTexts(arg)) {
+                if (isUserFacingLiteral(text)) report(node, name === 'Error' ? 'error' : 'setter', text);
+              }
+            }
           }
         }
 
@@ -309,8 +375,9 @@ describe('popup hardcoded-string gate', () => {
           CONST_NAME.test(node.name.text) &&
           node.initializer
         ) {
-          const text = literalText(node.initializer);
-          if (text !== null && isUserFacingLiteral(text)) report(node, 'const', text);
+          for (const text of literalTexts(node.initializer)) {
+            if (isUserFacingLiteral(text)) report(node, 'const', text);
+          }
         }
 
         ts.forEachChild(node, visit);
@@ -323,14 +390,14 @@ describe('popup hardcoded-string gate', () => {
   });
 });
 
-describe('popup translation key usage', () => {
+describe('UI translation key usage', () => {
   const PLURAL_SUFFIXES = ['_one', '_other'];
 
   /**
-   * Collects popup TS/TSX source files that call the translator.
+   * Collects TS/TSX source files that call the translator across popup, Studio, content script and shared UI.
    * @returns Absolute paths of scanned files.
    */
-  function collectCodeFiles(): string[] {
+  function collectUiCodeFiles(): string[] {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -346,9 +413,38 @@ describe('popup translation key usage', () => {
         }
       }
     };
-    walk(join(root, 'src/popup'));
-    files.push(join(root, 'src/shared/ui/FontPickerDropdown.tsx'));
+    for (const dir of ['src/popup', 'src/studio', 'src/content', 'src/shared/ui']) {
+      walk(join(root, dir));
+    }
+    files.push(join(root, 'src/App.tsx'));
+    files.push(join(root, 'src/shared/i18n/engineLabels.ts'));
+    files.push(join(root, 'src/shared/translationErrors.ts'));
     return files;
+  }
+
+  /**
+   * Collects literal key strings from a translator argument, including conditional and logical
+   * branches such as `t(flag ? 'a' : 'b')`.
+   * @param node - Argument expression to inspect.
+   * @returns Literal key strings found in the expression.
+   */
+  function literalKeys(node: ts.Node): string[] {
+    if (ts.isParenthesizedExpression(node)) return literalKeys(node.expression);
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+    if (ts.isConditionalExpression(node)) {
+      return [...literalKeys(node.whenTrue), ...literalKeys(node.whenFalse)];
+    }
+    if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      if (
+        operator === ts.SyntaxKind.BarBarToken ||
+        operator === ts.SyntaxKind.QuestionQuestionToken ||
+        operator === ts.SyntaxKind.AmpersandAmpersandToken
+      ) {
+        return [...literalKeys(node.left), ...literalKeys(node.right)];
+      }
+    }
+    return [];
   }
 
   it('resolves every literal t() and Trans i18nKey to an English catalog key', () => {
@@ -359,8 +455,12 @@ describe('popup translation key usage', () => {
         englishKeys.has(key) || PLURAL_SUFFIXES.some((suffix) => englishKeys.has(`${key}${suffix}`));
       if (!exists) missing.push(`${relative(root, file)}: ${key}`);
     };
+    const recordDynamicFamily = (file: string, prefix: string, suffix: string): void => {
+      const exists = [...englishKeys].some((key) => key.startsWith(prefix) && key.endsWith(suffix));
+      if (!exists) missing.push(`${relative(root, file)}: ${prefix}*${suffix}`);
+    };
 
-    for (const file of collectCodeFiles()) {
+    for (const file of collectUiCodeFiles()) {
       const source = ts.createSourceFile(
         file,
         readFileSync(file, 'utf8'),
@@ -376,13 +476,22 @@ describe('popup translation key usage', () => {
             : ts.isPropertyAccessExpression(callee)
               ? callee.name.text
               : '';
-          if (name === 't' && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
-            record(file, node.arguments[0].text);
+          const arg = node.arguments[0];
+          if (name === 't' && arg) {
+            for (const key of literalKeys(arg)) record(file, key);
+            if (ts.isTemplateExpression(arg)) {
+              const prefix = arg.head.text;
+              const suffix = arg.templateSpans[arg.templateSpans.length - 1]?.literal.text ?? '';
+              recordDynamicFamily(file, prefix, suffix);
+            }
           }
         }
         if (ts.isJsxAttribute(node) && node.name.getText(source) === 'i18nKey') {
           const init = node.initializer;
           if (init && ts.isStringLiteral(init)) record(file, init.text);
+          if (init && ts.isJsxExpression(init) && init.expression) {
+            for (const key of literalKeys(init.expression)) record(file, key);
+          }
         }
         ts.forEachChild(node, visit);
       };
@@ -390,5 +499,18 @@ describe('popup translation key usage', () => {
     }
 
     expect(missing, `Unknown translation keys:\n${missing.join('\n')}`).toEqual([]);
+  });
+
+  it('covers every dynamic key family variant used by UI templates', () => {
+    const families: Record<string, string[]> = {
+      'studio.layers.defaultNames.': ['background', 'raster', 'image', 'text', 'textIndexed', 'imageIndexed'],
+      'studio.tools.paint.modes.': ['color', 'pattern', 'blur', 'transparency'],
+      'studio.tools.pageInfo.status.': ['completed', 'error', 'processing', 'queued', 'downloading'],
+    };
+    for (const [prefix, ids] of Object.entries(families)) {
+      for (const id of ids) {
+        expect(catalogs.en[`${prefix}${id}`], `${prefix}${id}`).toBeTruthy();
+      }
+    }
   });
 });
