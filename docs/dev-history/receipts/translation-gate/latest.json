@@ -1,13 +1,13 @@
 {
-  "recordedAt": "2026-12-28T01:57:24.827Z",
-  "commit": "0b298fc7e2e1fa09284000b533aa6b5ca42aef67",
+  "recordedAt": "2026-12-28T02:18:12.981Z",
+  "commit": "2954bb1b3c06be4cc1d0daf351b3bf93a0a32c32",
   "dirty": false,
   "model": "Qwen3.5-0.8B-q4f16_1-MLC",
   "seed": null,
   "repeats": 2,
-  "label": "unlabelled",
+  "label": "gate",
   "resultFile": "../../../../../../tmp/kites-matrix-gate.json",
-  "pipelineFingerprint": "c18a4addaf53c64da19262ff322948a8a35f424def859a9395281aa0cb40833a",
+  "pipelineFingerprint": "2bf1e90e5b30c3f9156c0f2956f6b87ef0c6fa2f538bf00e8616f292c95d7148",
   "pipelineFiles": 37,
   "combos": {
     "auto-en-ja": {
@@ -16,43 +16,43 @@
     },
     "auto-en-zh": {
       "slots": 36,
-      "failed": 2
+      "failed": 1
     },
     "auto-en-zh-real": {
       "slots": 40,
-      "failed": 2
+      "failed": 3
     },
     "auto-vi-ja": {
       "slots": 52,
-      "failed": 2
+      "failed": 3
     },
     "auto-vi-zh": {
       "slots": 36,
-      "failed": 8
+      "failed": 5
     },
     "fr-en-fr": {
       "slots": 36,
-      "failed": 5
+      "failed": 7
     },
     "ja-en-ja": {
       "slots": 52,
-      "failed": 7
+      "failed": 4
     },
     "short-en-zh": {
       "slots": 16,
-      "failed": 1
+      "failed": 0
     },
     "short-vi-zh": {
       "slots": 16,
-      "failed": 8
+      "failed": 6
     },
     "zh-en-zh": {
       "slots": 36,
-      "failed": 8
+      "failed": 2
     },
     "zh-ru-zh": {
       "slots": 36,
-      "failed": 1
+      "failed": 0
     }
   }
 }
