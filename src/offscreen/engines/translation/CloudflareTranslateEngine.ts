@@ -32,7 +32,6 @@ import {
 
 export {
   CLOUDFLARE_TRANSLATE_DEFAULT_ENDPOINT,
-  CLOUDFLARE_TRANSLATE_MODEL,
   CloudflarePoolExhaustedError,
   CloudflarePayloadLimitError,
 };
@@ -47,12 +46,9 @@ const DEFAULT_CLOUDFLARE_BATCH_SIZE = 15;
 const DEFAULT_TEMPERATURE = 0;
 
 class CloudflarePoolExhaustedError extends Error {
-  readonly code: string;
-
-  constructor(message: string, code: string) {
+  constructor(message: string) {
     super(message);
     this.name = 'CloudflarePoolExhaustedError';
-    this.code = code;
   }
 }
 
@@ -243,7 +239,7 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
           errCode === 'quota_exhausted' ||
           errCode === 'global_daily_exhausted'
         ) {
-          throw new CloudflarePoolExhaustedError(errMessage, errCode);
+          throw new CloudflarePoolExhaustedError(errMessage);
         }
 
         throw new Error(`Cloudflare translate request failed (${response.status}): ${errMessage}`);

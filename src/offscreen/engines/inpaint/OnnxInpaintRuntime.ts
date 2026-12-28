@@ -58,14 +58,6 @@ export class OnnxInpaintRuntime {
     this.activeProvider = val;
   }
 
-  get modelBuffer(): ArrayBuffer | null {
-    return this.browserModelBuffer;
-  }
-
-  set modelBuffer(val: ArrayBuffer | null) {
-    this.browserModelBuffer = val;
-  }
-
   /**
    * Resolves the provider currently requested by user settings and hardware.
    *
