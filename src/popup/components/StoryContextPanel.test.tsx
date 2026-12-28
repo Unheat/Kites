@@ -1,0 +1,288 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import StoryContextPanel from './StoryContextPanel';
+import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../../shared/types';
+import { buildStoryContextKey } from '../../shared/storyContext';
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const originalChrome = (globalThis as any).chrome;
+const SCOPE_KEY = buildStoryContextKey('https://example.com/chapter-1', 'ja', 'en')!;
+
+const optedInApi: CustomApiConfig = {
+  id: 'api-1',
+  provider: 'openai',
+  modelName: 'gpt-4o',
+  apiKey: 'key',
+  storyContextEnabled: true,
+};
+
+/**
+ * Flushes pending React effects and promises.
+ *
+ * @returns Resolves after queued microtasks run.
+ */
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+/**
+ * Writes through the native value setter so React's controlled-input tracker emits the change.
+ *
+ * @param element - Controlled textarea or select.
+ * @param value - Next value.
+ */
+function setControlValue(element: HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+  const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}
+
+describe('StoryContextPanel', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+  let sendMessage: ReturnType<typeof vi.fn>;
+  let contextResponse: Record<string, any>;
+  let projectsResponse: Record<string, any>;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    contextResponse = {
+      status: 'success',
+      scopeKey: SCOPE_KEY,
+      chapterLike: true,
+      note: 'Hero is a knight.',
+      projectId: null,
+      previousPagesCount: 2,
+      previousLinesCount: 5,
+      supported: true,
+      activeEngineSupportsStoryContext: true,
+      updatedAt: 100,
+    };
+    projectsResponse = {
+      status: 'success',
+      projects: [
+        { id: 7, title: 'Chapter 1', hasStoryContext: true },
+        { id: 8, title: 'Chapter 2', hasStoryContext: false },
+      ],
+    };
+    sendMessage = vi.fn((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_STORY_CONTEXT') {
+        callback?.({ ...contextResponse });
+        return;
+      }
+      if (message.type === 'GET_STORY_CONTEXT_PROJECTS') {
+        callback?.({ ...projectsResponse });
+        return;
+      }
+      if (message.type === 'SET_STORY_CONTEXT') {
+        contextResponse = { ...contextResponse, note: message.payload.note, updatedAt: 200 };
+        callback?.({ ...contextResponse });
+        return;
+      }
+      if (message.type === 'CLEAR_STORY_CONTEXT_SESSION') {
+        contextResponse = { ...contextResponse, note: '', projectId: null, projectTitle: undefined, projectNote: undefined };
+        callback?.({ ...contextResponse });
+        return;
+      }
+      if (message.type === 'SET_CHAPTER_PROJECT') {
+        const project = projectsResponse.projects.find((candidate: any) => candidate.id === message.payload.projectId);
+        contextResponse = {
+          ...contextResponse,
+          projectId: message.payload.projectId,
+          projectTitle: project?.title,
+          projectNote: project ? 'Project note.' : undefined,
+        };
+        callback?.({ ...contextResponse });
+        return;
+      }
+      if (message.type === 'CREATE_PROJECT_FROM_CHAPTER') {
+        contextResponse = { ...contextResponse, projectId: 9, projectTitle: 'Created Chapter' };
+        callback?.({ status: 'success', projectId: 9, title: 'Created Chapter', adoptedJobCount: 3 });
+        return;
+      }
+      callback?.({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { lastError: undefined, sendMessage } };
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => root!.unmount());
+      root = undefined;
+    }
+    container.remove();
+    (globalThis as any).chrome = originalChrome;
+  });
+
+  /**
+   * Renders the panel with the supplied popup state.
+   *
+   * @param state - Popup state override.
+   * @returns Nothing.
+   */
+  async function renderPanel(state: Partial<PopupState> = {}): Promise<void> {
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <StoryContextPanel
+          state={{ ...DEFAULT_POPUP_STATE, sourceLang: 'ja', targetLang: 'en', activeEngineId: 'api-1', customApis: [optedInApi], ...state }}
+          activeTabId={9}
+          activeTabTitle="Chapter 1"
+          activeTabUrl="https://example.com/chapter-1"
+        />,
+      );
+    });
+    await flush();
+  }
+
+  it('renders the chapter scope, note, counters, previous pages, and privacy note', async () => {
+    await renderPanel();
+
+    expect(container.textContent).toContain('Story context');
+    expect(container.textContent).toContain('example.com/chapter-1');
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!;
+    expect(textarea.value).toBe('Hero is a knight.');
+    expect(container.textContent).toContain('Hero is a knight.'.length + '/4000');
+    expect(container.textContent).toContain('Previous pages: 2 pages / 5 lines will be included');
+    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Share Pool');
+    expect(container.textContent).not.toContain('only sent to Custom APIs with "Send story context" enabled');
+    expect(sendMessage).toHaveBeenCalledWith(
+      { type: 'GET_STORY_CONTEXT', target: 'background', source: 'popup', request: true, payload: { tabId: 9 } },
+      expect.any(Function),
+    );
+  });
+
+  it('saves and clears the chapter note through the background', async () => {
+    await renderPanel();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!;
+    await act(async () => {
+      setControlValue(textarea, 'Updated note.');
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Save')!;
+    await act(async () => {
+      saveButton.click();
+      await Promise.resolve();
+    });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: 'SET_STORY_CONTEXT',
+        target: 'background',
+        source: 'popup',
+        request: true,
+        payload: { note: 'Updated note.', tabId: 9 },
+      },
+      expect.any(Function),
+    );
+    expect(container.textContent).toContain('Saved');
+
+    const clearButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Clear')!;
+    await act(async () => {
+      clearButton.click();
+      await Promise.resolve();
+    });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: 'CLEAR_STORY_CONTEXT_SESSION',
+        target: 'background',
+        source: 'popup',
+        request: true,
+        payload: { tabId: 9 },
+      },
+      expect.any(Function),
+    );
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!.value).toBe('');
+  });
+
+  it('links and unlinks a Studio project and shows the project note preview', async () => {
+    await renderPanel();
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Linked Studio project"]')!;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['None', 'Chapter 1', 'Chapter 2']);
+
+    await act(async () => {
+      setControlValue(select, '7');
+    });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: 'SET_CHAPTER_PROJECT',
+        target: 'background',
+        source: 'popup',
+        request: true,
+        payload: { projectId: 7, tabId: 9 },
+      },
+      expect.any(Function),
+    );
+    expect(container.textContent).toContain('Linked: Chapter 1');
+    expect(container.textContent).toContain('Project note.');
+
+    const unlinkButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Unlink')!;
+    await act(async () => {
+      unlinkButton.click();
+      await Promise.resolve();
+    });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: 'SET_CHAPTER_PROJECT',
+        target: 'background',
+        source: 'popup',
+        request: true,
+        payload: { projectId: null, tabId: 9 },
+      },
+      expect.any(Function),
+    );
+  });
+
+  it('creates a Studio project from the chapter and reports the adopted page count', async () => {
+    await renderPanel();
+    const createButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Create Studio project from this chapter')
+    )!;
+    await act(async () => {
+      createButton.click();
+      await Promise.resolve();
+    });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(
+      {
+        type: 'CREATE_PROJECT_FROM_CHAPTER',
+        target: 'background',
+        source: 'popup',
+        request: true,
+        payload: { title: 'Chapter 1', tabId: 9 },
+      },
+      expect.any(Function),
+    );
+    expect(container.textContent).toContain('Created "Created Chapter" (3 pages adopted)');
+  });
+
+  it('shows the disabled hint when the active engine does not support story context', async () => {
+    contextResponse = { ...contextResponse, activeEngineSupportsStoryContext: false };
+    await renderPanel({ activeEngineId: 'gg-translate', customApis: [] });
+    expect(container.textContent).toContain('only sent to Custom APIs with "Send story context" enabled');
+  });
+
+  it('shows Not a chapter page and disables editing when the page has no chapter scope', async () => {
+    contextResponse = { ...contextResponse, scopeKey: undefined, chapterLike: false, note: '', previousPagesCount: 0 };
+    await renderPanel();
+    expect(container.textContent).toContain('Not a chapter page');
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!.disabled).toBe(true);
+  });
+
+  it('shows the unavailable message when session storage is unavailable', async () => {
+    contextResponse = { ...contextResponse, supported: false, note: '' };
+    await renderPanel();
+    expect(container.textContent).toContain('Live chapter context is unavailable in this browser.');
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')).toBeNull();
+  });
+});

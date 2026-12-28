@@ -4,6 +4,7 @@ import { db } from '../db';
 import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../shared/types';
 import {
   STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+  buildStoryContextKey,
   buildStoryContextPrompt,
 } from '../shared/storyContext';
 import { estimateTokenCount } from '../shared/translation/tokenEstimation';
@@ -14,8 +15,69 @@ import {
   resolveStoryContextForStudioOcr,
   resolveStoryContextTokenBudget,
 } from './storyContextResolver';
+import { buildChapterPreviousPages } from './storyContextChapterWindow';
 
 const NOW = 1729800000000;
+const SESSION_KEY = 'kites_story_context_session';
+const originalChrome = (globalThis as any).chrome;
+
+/**
+ * Installs an in-memory `chrome.storage.session` fake for live chapter resolution tests.
+ *
+ * @param map - Session map to store.
+ */
+function installSessionStorage(map: Record<string, unknown> = {}): void {
+  (globalThis as any).chrome = {
+    storage: {
+      session: {
+        get: vi.fn(async (key: string) => ({ [key]: key === SESSION_KEY ? map : undefined })),
+        set: vi.fn(async () => undefined),
+      },
+    },
+  };
+}
+
+/**
+ * Adds a chapter job with one image and translated text blocks.
+ *
+ * @param scopeKey - Chapter scope key.
+ * @param pageIndex - 1-based chapter page index.
+ * @param blocks - Text block rows to persist.
+ * @param status - Job status; defaults to completed.
+ * @returns The created job id.
+ */
+async function addChapterJob(
+  scopeKey: string,
+  pageIndex: number,
+  blocks: Array<{ translatedText: string; isSkipped?: boolean; isArtwork?: boolean }>,
+  status: 'completed' | 'processing' | 'error' = 'completed',
+): Promise<number> {
+  const jobId = await addJob({
+    timestamp: NOW + pageIndex,
+    completedAt: status === 'completed' ? NOW + pageIndex : undefined,
+    status,
+    chapterScopeKey: scopeKey,
+    chapterPageIndex: pageIndex,
+  });
+  const imageId = await addImage({ jobId, rawImageBlob: new Blob(['raw']) });
+  for (const block of blocks) {
+    await db.textBlocks.add({
+      imageId,
+      originalText: 'source',
+      translatedText: block.translatedText,
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+      isSkipped: block.isSkipped,
+      isArtwork: block.isArtwork,
+    });
+  }
+  return jobId;
+}
 
 /**
  * Adds a project folder and returns its numeric id.
@@ -136,10 +198,12 @@ async function addProjectJob(
 }
 
 beforeEach(async () => {
+  installSessionStorage();
   await clearDatabase();
 });
 
 afterEach(async () => {
+  (globalThis as any).chrome = originalChrome;
   await clearDatabase();
 });
 
@@ -570,5 +634,198 @@ describe('resolveStoryContextForStudioOcr', () => {
       { projectId: folderId, jobId: currentJobId, translationEngineId: 'api-2' },
       popupState('gg-translate', [], [optedInApi, optedOutApi]),
     )).toBeUndefined();
+  });
+});
+
+describe('buildChapterPreviousPages', () => {
+  const scopeKey = buildStoryContextKey('https://example.com/chapter-1', 'ja', 'en')!;
+
+  it('orders completed chapter pages by chapterPageIndex and excludes the current job', async () => {
+    await addChapterJob(scopeKey, 1, [{ translatedText: 'Page one line.' }]);
+    await addChapterJob(scopeKey, 2, [{ translatedText: 'Page two line.' }]);
+    const currentJobId = await addChapterJob(scopeKey, 3, [{ translatedText: 'Current page line.' }], 'processing');
+
+    const pages = await buildChapterPreviousPages(scopeKey, currentJobId);
+
+    expect(pages).toEqual([
+      { page: 1, lines: ['Page one line.'] },
+      { page: 2, lines: ['Page two line.'] },
+    ]);
+  });
+
+  it('excludes other chapters, non-completed jobs, skipped, artwork, and blank lines', async () => {
+    const otherScopeKey = buildStoryContextKey('https://example.com/chapter-2', 'ja', 'en')!;
+    await addChapterJob(scopeKey, 1, [
+      { translatedText: 'Kept line.' },
+      { translatedText: 'Skipped line.', isSkipped: true },
+      { translatedText: 'Artwork line.', isArtwork: true },
+      { translatedText: '   ' },
+    ]);
+    await addChapterJob(scopeKey, 2, [{ translatedText: 'Failed page line.' }], 'error');
+    await addChapterJob(scopeKey, 3, [{ translatedText: 'Processing page line.' }], 'processing');
+    await addChapterJob(otherScopeKey, 1, [{ translatedText: 'Other chapter line.' }]);
+    const currentJobId = await addChapterJob(scopeKey, 4, [{ translatedText: 'Current page line.' }], 'processing');
+
+    const pages = await buildChapterPreviousPages(scopeKey, currentJobId);
+
+    expect(pages).toEqual([{ page: 1, lines: ['Kept line.'] }]);
+  });
+
+  it('caps the window to the newest pages before the current job', async () => {
+    for (let pageIndex = 1; pageIndex <= 5; pageIndex += 1) {
+      await addChapterJob(scopeKey, pageIndex, [{ translatedText: `Page ${pageIndex} line.` }]);
+    }
+    const currentJobId = await addChapterJob(scopeKey, 6, [{ translatedText: 'Current page line.' }], 'processing');
+
+    const pages = await buildChapterPreviousPages(scopeKey, currentJobId, { maxPages: 2 });
+
+    expect(pages.map((entry) => entry.page)).toEqual([4, 5]);
+    expect(pages.map((entry) => entry.lines[0])).toEqual(['Page 4 line.', 'Page 5 line.']);
+  });
+
+  it('falls back to completion order when chapterPageIndex is absent', async () => {
+    const firstId = await addJob({ timestamp: NOW + 1, completedAt: NOW + 1, status: 'completed', chapterScopeKey: scopeKey });
+    const firstImage = await addImage({ jobId: firstId, rawImageBlob: new Blob(['raw']) });
+    await db.textBlocks.add({
+      imageId: firstImage,
+      originalText: 'source',
+      translatedText: 'First completed line.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const secondId = await addJob({ timestamp: NOW + 2, completedAt: NOW + 2, status: 'completed', chapterScopeKey: scopeKey });
+    const secondImage = await addImage({ jobId: secondId, rawImageBlob: new Blob(['raw']) });
+    await db.textBlocks.add({
+      imageId: secondImage,
+      originalText: 'source',
+      translatedText: 'Second completed line.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const currentId = await addJob({ timestamp: NOW + 3, status: 'processing', chapterScopeKey: scopeKey });
+
+    const pages = await buildChapterPreviousPages(scopeKey, currentId);
+
+    expect(pages).toEqual([
+      { page: 1, lines: ['First completed line.'] },
+      { page: 2, lines: ['Second completed line.'] },
+    ]);
+  });
+});
+
+describe('resolveStoryContextForJob live chapter sessions', () => {
+  const scopeKey = buildStoryContextKey('https://example.com/chapter-1', 'ja', 'en')!;
+
+  it('resolves the live chapter note and chapter previous pages', async () => {
+    installSessionStorage({
+      [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' },
+    });
+    await addChapterJob(scopeKey, 1, [{ translatedText: 'Earlier dialogue.' }]);
+    const currentJobId = await addChapterJob(scopeKey, 2, [{ translatedText: 'Current dialogue.' }], 'processing');
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 2 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    });
+  });
+
+  it('merges a linked project note first and prefers the project window', async () => {
+    const projectId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Project note.',
+    });
+    await addProjectJob(projectId, 0, [{ translatedText: 'Project page line.' }]);
+    installSessionStorage({
+      [scopeKey]: { note: 'Chapter note.', updatedAt: NOW, source: 'manual', projectId },
+    });
+    await addChapterJob(scopeKey, 1, [{ translatedText: 'Chapter page line.' }]);
+    const currentJobId = await addChapterJob(scopeKey, 2, [{ translatedText: 'Current dialogue.' }], 'processing');
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 2 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Project note.\n\nChapter note.',
+      previousPages: [{ page: 1, lines: ['Project page line.'] }],
+    });
+  });
+
+  it('falls back to the chapter window when the linked project has no completed pages', async () => {
+    const projectId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Project note.',
+    });
+    installSessionStorage({
+      [scopeKey]: { note: 'Chapter note.', updatedAt: NOW, source: 'manual', projectId },
+    });
+    await addChapterJob(scopeKey, 1, [{ translatedText: 'Chapter page line.' }]);
+    const currentJobId = await addChapterJob(scopeKey, 2, [{ translatedText: 'Current dialogue.' }], 'processing');
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 2 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Project note.\n\nChapter note.',
+      previousPages: [{ page: 1, lines: ['Chapter page line.'] }],
+    });
+  });
+
+  it('returns undefined without a session note, chapter pages, or a supporting engine', async () => {
+    const currentJobId = await addChapterJob(scopeKey, 1, [{ translatedText: 'Current dialogue.' }], 'processing');
+    expect(await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 1 },
+      popupState('api-1', [], [optedInApi]),
+    )).toBeUndefined();
+
+    installSessionStorage({ [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' } });
+    expect(await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 1 },
+      popupState('gg-translate'),
+    )).toBeUndefined();
+  });
+
+  it('bounds the live payload by the configured story-context budget', async () => {
+    installSessionStorage({
+      [scopeKey]: { note: 'word '.repeat(1200).trim(), updatedAt: NOW, source: 'manual' },
+    });
+    for (let pageIndex = 1; pageIndex <= 12; pageIndex += 1) {
+      await addChapterJob(scopeKey, pageIndex, [
+        { translatedText: `Page ${pageIndex} dialogue line one.` },
+        { translatedText: `Page ${pageIndex} dialogue line two.` },
+      ]);
+    }
+    const currentJobId = await addChapterJob(scopeKey, 13, [{ translatedText: 'Current dialogue.' }], 'processing');
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 13 },
+      popupState('api-1', [], [{ ...optedInApi, storyContextTokenBudget: 512 }]),
+    );
+
+    expect(payload).toBeDefined();
+    expect(estimateTokenCount(payload!.manualNote!)).toBeLessThanOrEqual(Math.floor(512 / 4));
+    expect(estimateTokenCount(buildStoryContextPrompt(payload))).toBeLessThanOrEqual(512);
   });
 });

@@ -604,4 +604,20 @@ describe('real content reading shortcut wiring', () => {
     expect(target.imgElement!.src).toBe('blob:translated');
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
   });
+
+  it('reports chapter-like status to background when a chapter is detected', async () => {
+    const first = image('https://example.com/chapter-page-1.png');
+    const second = image('https://example.com/chapter-page-2.png');
+    media.targets = [first, second];
+    await mount('persistent');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'STORY_CONTEXT_CHAPTER_ACTIVE',
+      target: 'background',
+      source: 'content',
+      request: true,
+      payload: { chapterLike: true },
+    });
+  });
 });
