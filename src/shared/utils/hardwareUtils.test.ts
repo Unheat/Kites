@@ -12,6 +12,8 @@ describe('hardwareUtils', () => {
       expect(isWebLlmModel('custom-openai')).toBe(false);
       expect(isWebLlmModel('simple')).toBe(false);
       expect(isWebLlmModel('v6-small')).toBe(false);
+      expect(isWebLlmModel('unknown-model')).toBe(false);
+      expect(isWebLlmModel('')).toBe(false);
     });
   });
 
@@ -34,6 +36,10 @@ describe('hardwareUtils', () => {
 
       // LLM specific override off
       expect(isLlmGpuAvailable({ ...state, webgpuOverrides: { ...state.webgpuOverrides, llm: false } })).toBe(false);
+
+      // Missing overrides default to enabled
+      expect(isLlmGpuAvailable({ ...state, webgpuOverrides: undefined } as unknown as PopupState)).toBe(true);
+      expect(isLlmGpuAvailable({ ...state, webgpuOverrides: {} } as unknown as PopupState)).toBe(true);
     });
   });
 
@@ -59,6 +65,31 @@ describe('hardwareUtils', () => {
         ...state,
         webgpuOverrides: { ...state.webgpuOverrides, color: false }
       })).toBe(false);
+    });
+
+    it('requires hardware support, master switch, and defaults missing overrides to enabled', () => {
+      const state = {
+        ...DEFAULT_POPUP_STATE,
+        webgpuSupported: true,
+        webgpuMaster: true,
+        webgpuOverrides: undefined,
+      } as unknown as PopupState;
+      expect(isInpaintGpuAvailable(state)).toBe(true);
+      expect(isOcrGpuAvailable(state)).toBe(true);
+      expect(isBubbleGpuAvailable(state)).toBe(true);
+      expect(isColorGpuAvailable(state)).toBe(true);
+
+      const unsupported = { ...state, webgpuSupported: false };
+      expect(isInpaintGpuAvailable(unsupported)).toBe(false);
+      expect(isOcrGpuAvailable(unsupported)).toBe(false);
+      expect(isBubbleGpuAvailable(unsupported)).toBe(false);
+      expect(isColorGpuAvailable(unsupported)).toBe(false);
+
+      const masterOff = { ...state, webgpuMaster: false };
+      expect(isInpaintGpuAvailable(masterOff)).toBe(false);
+      expect(isOcrGpuAvailable(masterOff)).toBe(false);
+      expect(isBubbleGpuAvailable(masterOff)).toBe(false);
+      expect(isColorGpuAvailable(masterOff)).toBe(false);
     });
   });
 });

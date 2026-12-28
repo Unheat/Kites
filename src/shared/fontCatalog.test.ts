@@ -20,6 +20,11 @@ describe('fontCatalog integrity', () => {
     expect(findCatalogEntryByFamily('Bangers')?.id).toBe('bangers');
     expect(findCatalogEntryByFamily('Not A Font')).toBeUndefined();
   });
+
+  it('matches catalog families case-sensitively without trimming', () => {
+    expect(findCatalogEntryByFamily('bangers')).toBeUndefined();
+    expect(findCatalogEntryByFamily(' Bangers ')).toBeUndefined();
+  });
 });
 
 describe('library font selection passthrough', () => {
@@ -37,7 +42,13 @@ describe('library font selection passthrough', () => {
 
   it('falls back to Standard when a font: selection has no usable family', () => {
     expect(normalizeRenderFontPresetId(`${CUSTOM_FONT_PREFIX}  `)).toBe('standard');
+    expect(normalizeRenderFontPresetId(`${CUSTOM_FONT_PREFIX}""`)).toBe('standard');
+    expect(normalizeRenderFontPresetId(`${CUSTOM_FONT_PREFIX};{}`)).toBe('standard');
     expect(resolveRenderFontFamily(`${CUSTOM_FONT_PREFIX}`)).toBe('sans-serif');
+  });
+
+  it('sanitizes the family when resolving a font: selection', () => {
+    expect(resolveRenderFontFamily(`${CUSTOM_FONT_PREFIX}Bad "Font"`)).toBe('Bad Font');
   });
 
   it('keeps preset resolution untouched', () => {

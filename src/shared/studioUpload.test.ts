@@ -110,6 +110,14 @@ describe('uploadStudioPage', () => {
     expect(await db.images.count()).toBe(1);
   });
 
+  it('rejects an unsupported format before persistence or messaging', async () => {
+    await expect(uploadStudioPage(new File(['<svg/>'], 'vector.svg', { type: 'image/svg+xml' }))).rejects.toThrow(
+      'Unsupported image format for "vector.svg". Only PNG, JPEG, WebP, and AVIF are supported.'
+    );
+    expect(await db.translationJobs.count()).toBe(0);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
   it.each([
     new File(['not image'], 'page.txt', { type: 'text/plain' }),
     new File([], 'empty.png', { type: 'image/png' }),
@@ -128,7 +136,10 @@ describe('isSupportedStudioImage', () => {
     ['AVIF MIME', new File(['x'], 'p.avif', { type: 'image/avif' })],
     ['empty MIME with valid .png ext', new File(['x'], 'page.png', { type: '' })],
     ['empty MIME with valid .jpeg ext', new File(['x'], 'page.jpeg', { type: '' })],
+    ['empty MIME with valid .webp ext', new File(['x'], 'page.webp', { type: '' })],
+    ['empty MIME with valid .avif ext', new File(['x'], 'page.avif', { type: '' })],
     ['uppercase .JPG ext', new File(['x'], 'PAGE.JPG', { type: '' })],
+    ['uppercase MIME', new File(['x'], 'p.png', { type: 'IMAGE/PNG' })],
   ])('accepts supported format: %s', (_label, file) => {
     expect(isSupportedStudioImage(file)).toBe(true);
   });
@@ -136,12 +147,16 @@ describe('isSupportedStudioImage', () => {
   it.each([
     ['SVG MIME', new File(['<svg/>'], 'icon.svg', { type: 'image/svg+xml' })],
     ['SVG ext with image/xml', new File(['<svg/>'], 'icon.svg', { type: 'image/xml' })],
+    ['SVG MIME with .png name', new File(['<svg/>'], 'page.png', { type: 'image/svg+xml' })],
     ['GIF MIME', new File(['GIF89a'], 'anim.gif', { type: 'image/gif' })],
+    ['GIF MIME with .png name', new File(['GIF89a'], 'page.png', { type: 'image/gif' })],
+    ['GIF ext with empty MIME', new File(['GIF89a'], 'anim.gif', { type: '' })],
     ['BMP MIME', new File(['BM'], 'pic.bmp', { type: 'image/bmp' })],
     ['Text file', new File(['hello'], 'doc.txt', { type: 'text/plain' })],
     ['Zero-byte PNG', new File([], 'empty.png', { type: 'image/png' })],
+    ['Null file', null],
   ])('rejects unsupported format: %s', (_label, file) => {
-    expect(isSupportedStudioImage(file)).toBe(false);
+    expect(isSupportedStudioImage(file as File)).toBe(false);
   });
 });
 
@@ -154,6 +169,11 @@ describe('compareNaturalPaths', () => {
     ['Page2.png', 'page10.png', -1],
     ['page01.png', 'page1.png', 1],
     ['page1.png', 'page1.png', 0],
+    ['page1.png', 'pageA.png', -1],
+    ['page1', 'page1/extra', -1],
+    ['Page.png', 'page.png', -1],
+    ['', '', 0],
+    ['', 'a', -1],
   ])('orders %s against %s as %i', (a, b, expected) => {
     expect(Math.sign(compareNaturalPaths(a, b))).toBe(expected);
   });
@@ -221,24 +241,31 @@ describe('collectFolderUploadFiles', () => {
     ]);
   });
 
-  it('returns an empty selection when a folder has no supported images', () => {
-    const files = [
+  it.each([
+    ['no supported images', [
       folderFile('Chapter 1/readme.txt', 'text/plain'),
       folderFile('Chapter 1/cover.svg', 'image/svg+xml'),
       folderFile('Chapter 1/empty.png', 'image/png', ''),
-    ];
-
-    expect(collectFolderUploadFiles(files)).toEqual({ files: [], skippedCount: 3 });
-  });
-
-  it('handles an empty folder selection', () => {
-    expect(collectFolderUploadFiles([])).toEqual({ files: [], skippedCount: 0 });
+    ], 3],
+    ['an empty selection', [], 0],
+  ])('returns an empty selection for %s', (_label, files, skippedCount) => {
+    expect(collectFolderUploadFiles(files)).toEqual({ files: [], skippedCount });
   });
 });
 
 describe('uploadStudioPagesBatch', () => {
   it('rejects empty file list', async () => {
     await expect(uploadStudioPagesBatch([])).rejects.toThrow('Choose a non-empty image file to upload.');
+    await expect(uploadStudioPagesBatch(null as any)).rejects.toThrow('Choose a non-empty image file to upload.');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['zero-byte file', new File([], 'empty.png', { type: 'image/png' })],
+    ['non-image file', new File(['hello'], 'doc.txt', { type: 'text/plain' })],
+  ])('rejects batch with a %s before persisting', async (_label, file) => {
+    await expect(uploadStudioPagesBatch([file])).rejects.toThrow('Choose a non-empty image file to upload.');
+    expect(await db.translationJobs.count()).toBe(0);
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
@@ -310,24 +337,7 @@ describe('uploadStudioPagesBatch', () => {
     expect(jobs[1].status).toBe('error');
   });
 
-  it('associates uploaded pages with project folder and sets projectOrder when folderId provided', async () => {
-    sendMessage.mockResolvedValue({ status: 'queued' });
-    const files = [
-      new File(['p1'], 'page1.png', { type: 'image/png' }),
-      new File(['p2'], 'page2.png', { type: 'image/png' }),
-    ];
-
-    const jobIds = await uploadStudioPagesBatch(files, undefined, { folderId: 99 });
-    expect(jobIds).toHaveLength(2);
-
-    const jobs = await db.translationJobs.toArray();
-    expect(jobs[0].folderId).toBe(99);
-    expect(jobs[0].projectOrder).toBe(0);
-    expect(jobs[1].folderId).toBe(99);
-    expect(jobs[1].projectOrder).toBe(1);
-  });
-
-  it('preserves folder-relative paths in srcUrl, progress, and project order', async () => {
+  it('associates uploaded pages with project folder, projectOrder, and folder-relative paths', async () => {
     sendMessage.mockResolvedValue({ status: 'queued' });
     const files = [
       folderFile('Chapter 2/page1.png'),
@@ -339,12 +349,42 @@ describe('uploadStudioPagesBatch', () => {
 
     expect(jobIds).toHaveLength(2);
     const jobs = await db.translationJobs.toArray();
-    expect(jobs.map((job) => job.srcUrl)).toEqual(['Chapter 2/page1.png', 'Chapter 2/page2.png']);
+    expect(jobs.map((job) => job.folderId)).toEqual([42, 42]);
     expect(jobs.map((job) => job.projectOrder)).toEqual([0, 1]);
+    expect(jobs.map((job) => job.srcUrl)).toEqual(['Chapter 2/page1.png', 'Chapter 2/page2.png']);
     expect(progressLog.map((p) => p.currentFileName)).toEqual([
       'Chapter 2/page1.png',
       'Chapter 2/page2.png',
     ]);
+  });
+
+  it('appends projectOrder after existing folder members and accepts folderId 0', async () => {
+    sendMessage.mockResolvedValue({ status: 'queued' });
+    await db.translationJobs.add({
+      timestamp: Date.now(), status: 'completed', srcUrl: 'existing.png', folderId: 7, projectOrder: 0,
+    });
+    await uploadStudioPagesBatch([new File(['p1'], 'page1.png', { type: 'image/png' })], undefined, { folderId: 7 });
+    const folderJobs = await db.translationJobs.where('folderId').equals(7).toArray();
+    expect(folderJobs.map((job) => job.projectOrder)).toEqual([0, 1]);
+
+    await uploadStudioPagesBatch([new File(['p2'], 'page2.png', { type: 'image/png' })], undefined, { folderId: 0 });
+    const zeroJobs = await db.translationJobs.where('folderId').equals(0).toArray();
+    expect(zeroJobs.map((job) => job.projectOrder)).toEqual([0]);
+  });
+
+  it('omits the queued-count suffix when the first page of a batch fails', async () => {
+    sendMessage.mockRejectedValueOnce(new Error('Port disconnected'));
+    await expect(uploadStudioPagesBatch([
+      new File(['data1'], 'page1.png', { type: 'image/png' }),
+      new File(['data2'], 'page2.png', { type: 'image/png' }),
+    ])).rejects.toThrow(/^Port disconnected$/);
+  });
+
+  it('wraps a non-Error rejection message in BatchUploadError', async () => {
+    sendMessage.mockRejectedValueOnce('plain string failure');
+    await expect(uploadStudioPagesBatch([
+      new File(['data1'], 'page1.png', { type: 'image/png' }),
+    ])).rejects.toThrow('plain string failure');
   });
 });
 

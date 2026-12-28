@@ -24,36 +24,24 @@ afterEach(() => {
 });
 
 describe('ColorSettings Component', () => {
-  it('renders title and uncolored status banner when isPageColorized is false', () => {
+  it.each([
+    [false, 'Black & White Scan', 'Colorize Manga Page'],
+    [true, 'Page is Colorized', 'Re-colorize Page'],
+  ])('renders the status banner and action label when isPageColorized is %s', (isPageColorized, banner, label) => {
     act(() => {
       root.render(
         <ColorSettings
           onColorize={vi.fn()}
           isColorizing={false}
-          isPageColorized={false}
+          isPageColorized={isPageColorized}
         />
       );
     });
 
     expect(container.textContent).toContain('Manga Page Colorization');
-    expect(container.textContent).toContain('Black & White Scan');
-    expect(container.textContent).toContain('Colorize Manga Page');
-  });
-
-  it('renders colorized status banner and re-colorize label when isPageColorized is true', () => {
-    act(() => {
-      root.render(
-        <ColorSettings
-          onColorize={vi.fn()}
-          isColorizing={false}
-          isPageColorized={true}
-        />
-      );
-    });
-
-    expect(container.textContent).toContain('Page is Colorized');
-    expect(container.textContent).toContain('Re-colorize Page');
-    expect(container.textContent).toContain('Ctrl+Z to undo');
+    expect(container.textContent).toContain(banner);
+    expect(container.textContent).toContain(label);
+    if (isPageColorized) expect(container.textContent).toContain('Ctrl+Z to undo');
   });
 
   it('renders loading state and disables button when isColorizing is true', () => {
@@ -111,5 +99,42 @@ describe('ColorSettings Component', () => {
     });
 
     expect(handleColorize).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables colorization when the selected model is not downloaded and ignores clicks', () => {
+    studioStore.setState({ selectedColorEngineId: 'manga-colorization-v2', downloadedModelIds: ['none'] });
+    const handleColorize = vi.fn();
+    act(() => {
+      root.render(
+        <ColorSettings
+          onColorize={handleColorize}
+          isColorizing={false}
+          isPageColorized={false}
+        />
+      );
+    });
+
+    const colorizeBtn = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Colorize Manga Page'))!;
+    expect(colorizeBtn.hasAttribute('disabled')).toBe(true);
+    act(() => {
+      colorizeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(handleColorize).not.toHaveBeenCalled();
+  });
+
+  it('renders an enabled button and tolerates clicks when onColorize is undefined', () => {
+    act(() => {
+      root.render(<ColorSettings isColorizing={false} isPageColorized={false} />);
+    });
+
+    const colorizeBtn = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Colorize Manga Page'))!;
+    expect(colorizeBtn.hasAttribute('disabled')).toBe(false);
+    expect(() => {
+      act(() => {
+        colorizeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    }).not.toThrow();
   });
 });

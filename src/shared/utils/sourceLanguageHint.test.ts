@@ -68,6 +68,32 @@ describe('resolvePageSourceLanguage', () => {
     expect(resolvePageSourceLanguage(['ドドドドド', 'ゴゴゴ']).langId).toBe('ja');
   });
 
+  it('treats the exact kana share floor as Japanese and just below as Chinese', () => {
+    expect(resolvePageSourceLanguage(['あ' + repeat('中', 99)])).toEqual({ langId: 'ja', evidence: 'kana' });
+    expect(resolvePageSourceLanguage(['あ' + repeat('中', 100)])).toEqual({ langId: 'zh', evidence: 'han-only' });
+  });
+
+  it('applies the katakana share floor when no hiragana is present', () => {
+    expect(resolvePageSourceLanguage([repeat('ゴ', 3) + repeat('中', 17)])).toEqual({ langId: 'ja', evidence: 'kana' });
+    expect(resolvePageSourceLanguage([repeat('ゴ', 3) + repeat('中', 18)])).toEqual({ langId: 'zh', evidence: 'han-only' });
+  });
+
+  it('resolves mixed-script pages by rule precedence', () => {
+    expect(resolvePageSourceLanguage(['안녕', '中文'])).toEqual({ langId: 'ko', evidence: 'hangul' });
+    expect(resolvePageSourceLanguage(['あ', '안녕'])).toEqual({ langId: 'ja', evidence: 'kana' });
+  });
+
+  it('counts halfwidth katakana and Hangul jamo as native script evidence', () => {
+    expect(resolvePageSourceLanguage(['ｺﾞｺﾞｺﾞ']).langId).toBe('ja');
+    expect(resolvePageSourceLanguage(['ㅋㅋㅋ']).langId).toBe('ko');
+    expect(resolvePageSourceLanguage(['\u1100\u1100']).langId).toBe('ko');
+  });
+
+  it('abstains on punctuation, number-only, and empty-string pages', () => {
+    expect(resolvePageSourceLanguage(['123', '……', '!?'])).toEqual({ langId: null, evidence: 'abstained' });
+    expect(resolvePageSourceLanguage([''])).toEqual({ langId: null, evidence: 'abstained' });
+  });
+
   it('resolves every matrix fixture page to the language the matrix assumes', () => {
     // The kana rule changed, so assert the shipped fixtures directly instead of inferring it from a
     // noisy browser run: these pages are the ones every measurement in the devlogs is scored on.

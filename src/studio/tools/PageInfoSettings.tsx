@@ -34,7 +34,7 @@ interface PageData {
  * @param t - Active translator function.
  * @returns Formatted label.
  */
-function resolveOcrLabel(id: string | undefined, t: TranslateFn): string {
+export function resolveOcrLabel(id: string | undefined, t: TranslateFn): string {
   const tier = OCR_TIER_CATALOG.find((entry) => entry.id === id);
   if (tier) return translateOcrTierName(tier.id, tier.name, t).replace(/ \(Default\)$/i, '');
   return id || t('studio.tools.pageInfo.labels.ocrFallback');
@@ -46,7 +46,7 @@ function resolveOcrLabel(id: string | undefined, t: TranslateFn): string {
  * @param t - Active translator function.
  * @returns Formatted label.
  */
-function resolveColorLabel(id: string | undefined, t: TranslateFn): string {
+export function resolveColorLabel(id: string | undefined, t: TranslateFn): string {
   if (!id || id === 'none') {
     return t('studio.tools.pageInfo.labels.colorOff');
   }
@@ -60,7 +60,7 @@ function resolveColorLabel(id: string | undefined, t: TranslateFn): string {
  * @param t - Active translator function.
  * @returns Formatted label.
  */
-function resolveInpaintLabel(id: string | undefined, t: TranslateFn): string {
+export function resolveInpaintLabel(id: string | undefined, t: TranslateFn): string {
   switch (id) {
     case 'lama-manga':
       return t('studio.tools.pageInfo.labels.inpaintLamaManga');
@@ -86,7 +86,7 @@ function resolveInpaintLabel(id: string | undefined, t: TranslateFn): string {
  * @param t - Active translator function.
  * @returns Formatted label.
  */
-function resolveTranslationLabel(id: string | undefined, t: TranslateFn): string {
+export function resolveTranslationLabel(id: string | undefined, t: TranslateFn): string {
   switch (id) {
     case 'gg-translate':
       return t('studio.tools.pageInfo.labels.translationGoogle');
@@ -121,7 +121,7 @@ export function resolveBubbleLabel(mode?: string, t: TranslateFn = translate): s
  * @param t - Active translator function.
  * @returns Formatted font preset name.
  */
-function resolveFontLabel(presetId: string | undefined, t: TranslateFn): string {
+export function resolveFontLabel(presetId: string | undefined, t: TranslateFn): string {
   const found = RENDER_FONT_PRESETS.find((p) => p.id === presetId);
   return found?.label || t('studio.tools.pageInfo.labels.fontFallback');
 }

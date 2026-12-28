@@ -1,28 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { COLOR_TIER_CATALOG } from '../../shared/colorTiers';
-import { resolveBubbleLabel } from './PageInfoSettings';
+import { t as translate } from '../../shared/i18n';
+import {
+  resolveBubbleLabel,
+  resolveColorLabel,
+  resolveFontLabel,
+  resolveInpaintLabel,
+  resolveOcrLabel,
+  resolveTranslationLabel,
+} from './PageInfoSettings';
 
 describe('PageInfoSettings Color Label Resolution', () => {
-  function resolveColorLabel(id?: string): string {
-    if (!id || id === 'none') {
-      return 'Off (Original B&W)';
-    }
-    const found = COLOR_TIER_CATALOG.find((t) => t.id === id);
-    return found ? found.name : id;
-  }
-
-  it('resolves none or undefined to Off (Original B&W)', () => {
-    expect(resolveColorLabel(undefined)).toBe('Off (Original B&W)');
-    expect(resolveColorLabel('none')).toBe('Off (Original B&W)');
-    expect(resolveColorLabel('')).toBe('Off (Original B&W)');
+  it('resolves none, empty, or undefined to Off (Original B&W)', () => {
+    expect(resolveColorLabel(undefined, translate)).toBe('Off (Original B&W)');
+    expect(resolveColorLabel('none', translate)).toBe('Off (Original B&W)');
+    expect(resolveColorLabel('', translate)).toBe('Off (Original B&W)');
   });
 
   it('resolves manga-colorization-v2 to Manga Colorizer (AI)', () => {
-    expect(resolveColorLabel('manga-colorization-v2')).toBe('Manga Colorizer (AI)');
+    expect(resolveColorLabel('manga-colorization-v2', translate)).toBe('Manga Colorizer (AI)');
   });
 
   it('falls back to raw id when unknown tier is passed', () => {
-    expect(resolveColorLabel('custom-color-v3')).toBe('custom-color-v3');
+    expect(resolveColorLabel('custom-color-v3', translate)).toBe('custom-color-v3');
   });
 });
 
@@ -35,5 +34,58 @@ describe('PageInfoSettings Bubble Label Resolution', () => {
   it('keeps the named bubble strategies', () => {
     expect(resolveBubbleLabel('neural')).toBe('Neural Balloon (YOLO)');
     expect(resolveBubbleLabel('heuristic')).toBe('Heuristic Geometry');
+  });
+
+  it('falls back to Off (Cotrans Box) for unknown or empty modes', () => {
+    expect(resolveBubbleLabel('mystery')).toBe('Off (Cotrans Box)');
+    expect(resolveBubbleLabel('')).toBe('Off (Cotrans Box)');
+  });
+});
+
+describe('PageInfoSettings OCR Label Resolution', () => {
+  it('resolves known OCR tiers and falls back to the raw id or Paddle OCR', () => {
+    expect(resolveOcrLabel('v6-small', translate)).toBe('PaddleOCR v6 Small');
+    expect(resolveOcrLabel('v6-medium', translate)).toBe('PaddleOCR v6 Medium');
+    expect(resolveOcrLabel('custom-ocr', translate)).toBe('custom-ocr');
+    expect(resolveOcrLabel(undefined, translate)).toBe('Paddle OCR');
+    expect(resolveOcrLabel('', translate)).toBe('Paddle OCR');
+  });
+});
+
+describe('PageInfoSettings Inpaint Label Resolution', () => {
+  it.each([
+    ['lama-manga', 'LaMa Manga Inpaint (WebGPU)'],
+    ['lama-manga-fast', 'LaMa Manga Fast'],
+    ['lama-base', 'LaMa Base Inpaint'],
+    ['aotgan', 'AOT-GAN Dynamic Inpaint'],
+    ['aot', 'AOT-GAN Dynamic Inpaint'],
+    ['simple', 'Simple Inpaint (Color Fill)'],
+    ['none', 'Off (No Inpaint)'],
+    ['custom-inpaint', 'custom-inpaint'],
+    [undefined, 'LaMa Manga'],
+    ['', 'LaMa Manga'],
+  ])('resolves %s to %s', (id, expected) => {
+    expect(resolveInpaintLabel(id, translate)).toBe(expected);
+  });
+});
+
+describe('PageInfoSettings Translation Label Resolution', () => {
+  it.each([
+    ['gg-translate', 'Google Translate'],
+    ['cloudflare-translate', 'Cloudflare AI Translator'],
+    ['custom-translate', 'custom-translate'],
+    [undefined, 'Google Translate'],
+    ['', 'Google Translate'],
+  ])('resolves %s to %s', (id, expected) => {
+    expect(resolveTranslationLabel(id, translate)).toBe(expected);
+  });
+});
+
+describe('PageInfoSettings Font Label Resolution', () => {
+  it('resolves known presets and falls back to CC Wild Words (Comic)', () => {
+    expect(resolveFontLabel('comic', translate)).toBe('Wild Words');
+    expect(resolveFontLabel('standard', translate)).toBe('Standard');
+    expect(resolveFontLabel('missing-preset', translate)).toBe('CC Wild Words (Comic)');
+    expect(resolveFontLabel(undefined, translate)).toBe('CC Wild Words (Comic)');
   });
 });

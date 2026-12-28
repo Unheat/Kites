@@ -57,7 +57,7 @@ export const MAX_POOL_OUTPUT_TOKENS = MAX_POOL_ANSWER_TOKENS + REASONING_OUTPUT_
  * @returns Budget clamped to the answer ceiling, plus reasoning headroom, never above the hard cap.
  */
 export function outputBudgetForRoute(answerTokens: number | undefined, thinking: boolean | undefined): number {
-  const answer = Math.min(answerTokens ?? MAX_POOL_ANSWER_TOKENS, MAX_POOL_ANSWER_TOKENS);
+  const answer = Math.max(0, Math.min(answerTokens ?? MAX_POOL_ANSWER_TOKENS, MAX_POOL_ANSWER_TOKENS));
   const withReasoning = thinking ? answer + REASONING_OUTPUT_HEADROOM : answer;
   return Math.min(withReasoning, MAX_POOL_OUTPUT_TOKENS);
 }
@@ -110,7 +110,7 @@ export const POOL_CLIENT_TIMEOUT_MAX_MS = 120_000;
  * @returns Waterfall deadline in milliseconds, clamped to [POOL_WATERFALL_LEGACY_MS, POOL_WATERFALL_MAX_MS].
  */
 export function resolveWaterfallBudgetMs(clientTimeoutMs: number | undefined): number {
-  if (clientTimeoutMs === undefined) return POOL_WATERFALL_LEGACY_MS;
+  if (clientTimeoutMs === undefined || Number.isNaN(clientTimeoutMs)) return POOL_WATERFALL_LEGACY_MS;
   const usable = clientTimeoutMs - POOL_CLIENT_RESPONSE_BUFFER_MS;
   return Math.min(Math.max(usable, POOL_WATERFALL_LEGACY_MS), POOL_WATERFALL_MAX_MS);
 }
