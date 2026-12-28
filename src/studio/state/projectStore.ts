@@ -1,6 +1,11 @@
-import { db, deleteJobs } from '../../db';
+import { db, deleteJobs, type ProjectFolder } from '../../db';
 import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
-import { normalizeStoryContextNote } from '../../shared/storyContext';
+import {
+  clampStoryContextLinesPerPage,
+  clampStoryContextMaxPages,
+  normalizeStoryContextDirective,
+  normalizeStoryContextNote,
+} from '../../shared/storyContext';
 
 /** Default fallback name for newly created manga projects. */
 export const DEFAULT_PROJECT_TITLE = 'Untitled Manga';
@@ -74,21 +79,49 @@ export async function renameProject(projectId: number, title: string): Promise<v
   notifyProjectLibraryChanged();
 }
 
+/** Optional story-context settings saved alongside the project note. */
+export interface ProjectStoryContextUpdate {
+  /** Tone/style directive text. */
+  directive?: string;
+  /** Maximum previous pages (clamped 1..30). */
+  maxPages?: number;
+  /** Maximum lines per previous page (clamped 1..8). */
+  linesPerPage?: number;
+}
+
 /**
- * Persists the project's "Story so far" note, normalized and capped.
+ * Persists the project's "Story so far" note, normalized and capped, plus optional directive and
+ * context span settings.
+ *
+ * When `options` omits a field, the stored value is left untouched.
  *
  * @param projectId - Target project ID.
  * @param text - Raw note text from the editor.
- * @returns Resolves once the note and timestamps are committed.
+ * @param options - Optional directive and span settings to save with the note.
+ * @returns Resolves once the note, settings, and timestamps are committed.
  */
-export async function updateProjectStoryContext(projectId: number, text: string): Promise<void> {
+export async function updateProjectStoryContext(
+  projectId: number,
+  text: string,
+  options: ProjectStoryContextUpdate = {},
+): Promise<void> {
   const normalized = normalizeStoryContextNote(text);
   const now = Date.now();
-  await db.projectFolders.update(projectId, {
+  const update: Partial<ProjectFolder> = {
     storyContext: normalized,
     storyContextUpdatedAt: now,
     updatedAt: now,
-  });
+  };
+  if (options.directive !== undefined) {
+    update.storyContextDirective = normalizeStoryContextDirective(options.directive);
+  }
+  if (options.maxPages !== undefined) {
+    update.storyContextMaxPages = clampStoryContextMaxPages(options.maxPages);
+  }
+  if (options.linesPerPage !== undefined) {
+    update.storyContextLinesPerPage = clampStoryContextLinesPerPage(options.linesPerPage);
+  }
+  await db.projectFolders.update(projectId, update);
 
   notifyProjectLibraryChanged();
 }

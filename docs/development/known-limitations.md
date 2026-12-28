@@ -150,19 +150,48 @@ once bubbles shorter than 4 Latin letters are excluded.
 - **Custom API only, opt-in default off.** WebLLM, Google Translate and the Cloudflare shared pool
   never receive story context; `TranslationManager` strips it for those engines even when a fallback
   chain contains an opted-in Custom API. A saved API must set `storyContextEnabled: true`.
-- **Studio project context only in PR 1.** The "Story so far" note and previous-pages window resolve
-  for Studio projects (`ProjectFolder.storyContext`, completed jobs in the same `folderId`). Live
-  chapter sessions, reader-mode editing, select-to-add, promote-to-project, auto-summary and term
-  suggestions are PR 2/v2 and are not available yet.
-- **Previous-pages ordering and fallback.** Pages are ordered by `projectOrder` (then
-  `completedAt ?? timestamp`, then id) and only completed jobs before the current job contribute.
-  When the current job's `projectOrder` is unknown, the fallback is the last N completed jobs in that
-  order. Jobs created before `chapterScopeKey` existed cannot contribute to live chapter windows
-  (PR 2); there is no backfill of pre-existing translations.
-- **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line,
-  newest-first within the remaining budget; manual note/summary capped at 4000 characters and
-  `min(2048, floor(budget/4))` tokens; default budget 8192 tokens (clamped 512..65536). Screen crops
-  are excluded in v1.
+- **Live chapter sessions are explicit and in-memory.** The chapter note lives in
+  `chrome.storage.session` (`kites_story_context_session`, newest 50 entries by `updatedAt`) and is
+  cleared when the browser restarts; it is not synced or persisted to IndexedDB until the user
+  promotes the chapter to a Studio project. Content scripts, popup, and offscreen never read session
+  storage directly; if `chrome.storage.session` is unavailable, live story context reports
+  `supported: false` and writes fail with an error.
+- **No automatic project linking.** A live chapter links to a Studio project only when the user
+  chooses one in the popup (or promotes the chapter). The linked project's note comes first, then
+  the chapter note; its directive and span apply, its previous-pages window is preferred, and the
+  chapter window is used only when the project has no completed pages.
+- **Chapter scope follows `getChapterScopeId`.** Live sessions are keyed by the top-level tab URL
+  plus the language pair. Hash-paginated readers share one session per hash, and `/chapter/1/2`-style
+  paths save separately per page until per-site URL rules land. The chapter-like flag is in-memory
+  per tab and is not cleared when a tab navigates to a page without the content script.
+- **Chapter page indexes are captured at queue time.** Single-image requests carry `pageIndex` only
+  when the URL is in the detected chapter list; context-menu image translations capture the scope
+  key but no page index. Jobs created before `chapterScopeKey` existed cannot contribute to live
+  chapter windows and are not adopted by promote-to-project; there is no backfill.
+- **Promote-to-project adopts only matching chapter jobs.** It creates one project, adopts jobs
+  with the same `chapterScopeKey` in page order, moves the chapter note into the project's
+  `storyContext`, and links the session with an empty chapter note. If the session is already
+  linked, promote returns the existing project without creating a duplicate.
+- **Select-to-add appends to the chapter note only.** The context-menu item skips empty selections
+  and exact duplicate lines, respects the extension/domain disabled checks, and caps the note at
+  4000 characters. It does not edit a linked project's note (edit that in Studio).
+- **Auto-summary and term suggestions are v2.** The session entry reserves `summary`,
+  `summaryThroughJobId`, and `summaryUpdatedAt`, but v1 never generates a summary or suggestions.
+- **Previous-pages ordering and fallback.** Studio project pages are ordered by `projectOrder`
+  (then `completedAt ?? timestamp`, then id); live chapter pages are ordered by `chapterPageIndex`
+  (then completion time and id). Only completed jobs before the current job contribute. When the
+  current job's order/index is unknown, the fallback is the last N completed jobs in that order.
+- **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line
+  (hard caps); a project can select a smaller span via `storyContextMaxPages` (1..30) and
+  `storyContextLinesPerPage` (1..8), still newest-first within the remaining budget. Manual
+  note/summary capped at 4000 characters and `min(2048, floor(budget/4))` tokens; per-project
+  directive capped at 1000 characters and `min(512, floor(budget/8))` tokens; default budget 8192
+  tokens (clamped 512..65536). Screen crops are excluded in v1.
+- **Span is per project, not per API.** `storyContextMaxPages` and `storyContextLinesPerPage` live on
+  the project row; changing the active API does not change the span.
+- **Directive stays in the data block.** The per-project tone/style directive is sent inside
+  `STORY_CONTEXT_JSON`, not the system prompt, and only reaches story-context-enabled Custom APIs.
+  It is not a replacement for the per-API `customPrompt`.
 - **Token counts are estimates.** `estimateTokenCount` is a heuristic, not the provider tokenizer, so
   the budget is a safety margin rather than an exact count. The engine still drops story layers when
   the prompt leaves less than 64 tokens for bubbles.

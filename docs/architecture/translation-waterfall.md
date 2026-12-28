@@ -175,7 +175,9 @@ budget constants.
    storyContextTokenBudget, maxTokens: storyHeadroom })`. The fitted payload adds
    `STORY_CONTEXT_PROMPT_RULES` to the system prompt and `STORY_CONTEXT_JSON` to the user message
    after `SOURCE` and before `GLOSSARY_JSON`. A drop-when-tight loop drops previous pages, then the
-   summary, then truncates the manual note, then drops all story context; glossary is never dropped.
+   summary, then drops the directive while truncating the manual note, then drops all story context;
+   glossary is never dropped. The directive cap and full drop order are applied earlier by
+   `fitStoryContextToBudget`.
    The kept payload is reused by every chunk and recovery request. See
    [story-context.md](story-context.md).
 6. **Chunking.** `partitionIntoChunks` bounds each request by segment count and an estimated token
@@ -315,8 +317,10 @@ Every threshold in this page, with its definition site:
 | `STORY_CONTEXT_DEFAULT_TOKEN_BUDGET` | 8192 | `storyContext.ts` | Default per-API story budget; bounded by model input headroom |
 | `STORY_CONTEXT_MIN_TOKEN_BUDGET` / `MAX_TOKEN_BUDGET` | 512 / 65536 | `storyContext.ts` | Clamp for `CustomApiConfig.storyContextTokenBudget` |
 | `STORY_CONTEXT_MANUAL_NOTE_MAX_TOKENS` | 2048 | `storyContext.ts` | Manual note cap `min(2048, floor(budget/4))` |
+| `STORY_CONTEXT_DIRECTIVE_MAX_TOKENS` | 512 | `storyContext.ts` | Directive cap `min(512, floor(budget/8))` |
 | `MAX_STORY_CONTEXT_CHARS` | 4000 | `storyContext.ts` | Stored note/summary character cap |
-| `PREVIOUS_PAGES_WINDOW_MAX` / `LINES_PER_PAGE` / `MAX_LINE_CHARS` | 30 / 8 / 200 | `storyContext.ts` | Previous-pages window bounds |
+| `MAX_STORY_CONTEXT_DIRECTIVE_CHARS` | 1000 | `storyContext.ts` | Stored per-project directive character cap |
+| `PREVIOUS_PAGES_WINDOW_MAX` / `LINES_PER_PAGE` / `MAX_LINE_CHARS` | 30 / 8 / 200 | `storyContext.ts` | Previous-pages hard caps; per-project span selects 1..30 pages / 1..8 lines per page |
 | `STORY_CONTEXT_BUBBLE_RESERVE_TOKENS` / `MIN_BUBBLE_HEADROOM_TOKENS` | 1024 / 64 | `storyContext.ts` | Bubble headroom kept before story context is dropped |
 | `CUSTOM_API_DEFAULT_CONTEXT_WINDOW` | 8192 | `customApi.ts` | Default when `CustomApiConfig.contextWindow` is unset |
 | `CUSTOM_API_MIN_CONTEXT_WINDOW` / `MAX_CONTEXT_WINDOW` | 2048 / 131072 | `customApi.ts` | Clamp for explicit `contextWindow` |

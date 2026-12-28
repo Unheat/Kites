@@ -14,7 +14,7 @@ import {
   updateProjectStoryContext,
 } from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
-import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
+import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../../shared/storyContext';
 
 const NOW = 1729800000000;
 
@@ -263,6 +263,55 @@ describe('projectStore database operations', () => {
 
     const project = await db.projectFolders.get(projectId);
     expect(project?.storyContext).toHaveLength(MAX_STORY_CONTEXT_CHARS);
+  });
+
+  it('saves a normalized directive and clamped span alongside the note', async () => {
+    const projectId = await createProject('Chapter 1');
+
+    await updateProjectStoryContext(projectId, 'Hero is a knight.', {
+      directive: '  Keep a formal tone.\r\nPreserve honorifics.  ',
+      maxPages: 99,
+      linesPerPage: 0,
+    });
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.storyContext).toBe('Hero is a knight.');
+    expect(project?.storyContextDirective).toBe('Keep a formal tone.\nPreserve honorifics.');
+    expect(project?.storyContextMaxPages).toBe(30);
+    expect(project?.storyContextLinesPerPage).toBe(1);
+    expect(project?.storyContextUpdatedAt).toBe(NOW);
+  });
+
+  it('caps the stored directive at MAX_STORY_CONTEXT_DIRECTIVE_CHARS', async () => {
+    const projectId = await createProject('Chapter 1');
+
+    await updateProjectStoryContext(projectId, 'Hero.', {
+      directive: 'a'.repeat(MAX_STORY_CONTEXT_DIRECTIVE_CHARS + 200),
+      maxPages: 0,
+      linesPerPage: 99,
+    });
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.storyContextDirective).toHaveLength(MAX_STORY_CONTEXT_DIRECTIVE_CHARS);
+    expect(project?.storyContextMaxPages).toBe(1);
+    expect(project?.storyContextLinesPerPage).toBe(8);
+  });
+
+  it('leaves the directive and span untouched when only the note is updated', async () => {
+    const projectId = await createProject('Chapter 1');
+    await updateProjectStoryContext(projectId, 'Hero.', {
+      directive: 'Formal tone.',
+      maxPages: 5,
+      linesPerPage: 3,
+    });
+
+    await updateProjectStoryContext(projectId, 'Updated note.');
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.storyContext).toBe('Updated note.');
+    expect(project?.storyContextDirective).toBe('Formal tone.');
+    expect(project?.storyContextMaxPages).toBe(5);
+    expect(project?.storyContextLinesPerPage).toBe(3);
   });
 
   it('removes the story context with the deleted project row', async () => {

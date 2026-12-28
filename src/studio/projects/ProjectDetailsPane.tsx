@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers,
   FolderOpen,
@@ -17,8 +17,23 @@ import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 import type { BatchExportFormat } from '../export/batchExport';
 import type { PopupState } from '../../shared/types';
-import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
-import { estimateTokenCount } from '../../shared/translation/tokenEstimation';
+import {
+  MAX_STORY_CONTEXT_CHARS,
+  MAX_STORY_CONTEXT_DIRECTIVE_CHARS,
+  PREVIOUS_PAGES_LINES_PER_PAGE,
+  PREVIOUS_PAGES_WINDOW_MAX,
+  STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+  clampStoryContextLinesPerPage,
+  clampStoryContextMaxPages,
+  type StoryContextPageDialogue,
+} from '../../shared/storyContext';
+import {
+  buildProjectPreviousPages,
+  fitProjectStoryContext,
+  resolveStoryContextTokenBudget,
+} from '../../shared/projectStoryContext';
+
+const EMPTY_PREVIOUS_PAGES: readonly StoryContextPageDialogue[] = [];
 
 export interface ProjectDetailsPaneProps {
   project: ProjectFolder | null;
@@ -37,9 +52,17 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [storyContextDraft, setStoryContextDraft] = useState('');
+  const [directiveDraft, setDirectiveDraft] = useState('');
+  const [maxPagesDraft, setMaxPagesDraft] = useState(PREVIOUS_PAGES_WINDOW_MAX);
+  const [linesPerPageDraft, setLinesPerPageDraft] = useState(PREVIOUS_PAGES_LINES_PER_PAGE);
   const [storyContextSaved, setStoryContextSaved] = useState(false);
   const [isSavingStoryContext, setIsSavingStoryContext] = useState(false);
   const [storyContextEngines, setStoryContextEngines] = useState<string[]>([]);
+  const [storyContextBudget, setStoryContextBudget] = useState(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
+  const [previousPagesState, setPreviousPagesState] = useState<{
+    folderId: number;
+    pages: StoryContextPageDialogue[];
+  } | null>(null);
 
   // Re-read on library writes directly instead of relying on the dashboard handing down a new
   // project object; memoizing that list later must not bring the stale pane back.
@@ -47,8 +70,17 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
 
   useEffect(() => {
     setStoryContextDraft(project?.storyContext ?? '');
+    setDirectiveDraft(project?.storyContextDirective ?? '');
+    setMaxPagesDraft(clampStoryContextMaxPages(project?.storyContextMaxPages));
+    setLinesPerPageDraft(clampStoryContextLinesPerPage(project?.storyContextLinesPerPage));
     setStoryContextSaved(false);
-  }, [project?.id, project?.storyContext]);
+  }, [
+    project?.id,
+    project?.storyContext,
+    project?.storyContextDirective,
+    project?.storyContextMaxPages,
+    project?.storyContextLinesPerPage,
+  ]);
 
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
@@ -62,6 +94,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             .filter((api) => api.storyContextEnabled === true)
             .map((api) => api.modelName),
         );
+        setStoryContextBudget(resolveStoryContextTokenBudget(state));
       },
     );
     return () => {
@@ -69,8 +102,63 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     };
   }, [project?.id]);
 
+  useEffect(() => {
+    if (!project?.id) return;
+    const folderId = project.id;
+    let isCancelled = false;
+    void buildProjectPreviousPages(folderId, undefined, {
+      maxPages: maxPagesDraft,
+      linesPerPage: linesPerPageDraft,
+    })
+      .then((pages) => {
+        if (!isCancelled) setPreviousPagesState({ folderId, pages });
+      })
+      .catch((error) => {
+        console.error('[ProjectDetailsPane] Failed to load previous story-context pages:', error);
+        if (!isCancelled) setPreviousPagesState({ folderId, pages: [] });
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [project?.id, maxPagesDraft, linesPerPageDraft, libraryRevision]);
+
+  const previousPages = previousPagesState && previousPagesState.folderId === project?.id
+    ? previousPagesState.pages
+    : EMPTY_PREVIOUS_PAGES;
+
+  const storyContextPreview = useMemo(() => {
+    if (!project?.id) return null;
+    return fitProjectStoryContext(
+      {
+        storyContext: storyContextDraft,
+        storyContextDirective: directiveDraft,
+        storyContextMaxPages: maxPagesDraft,
+        storyContextLinesPerPage: linesPerPageDraft,
+      },
+      previousPages,
+      storyContextBudget,
+    );
+  }, [
+    project?.id,
+    storyContextDraft,
+    directiveDraft,
+    maxPagesDraft,
+    linesPerPageDraft,
+    previousPages,
+    storyContextBudget,
+  ]);
+
+  const savedMaxPages = clampStoryContextMaxPages(project?.storyContextMaxPages);
+  const savedLinesPerPage = clampStoryContextLinesPerPage(project?.storyContextLinesPerPage);
+  const isStoryContextDirty =
+    storyContextDraft !== (project?.storyContext ?? '') ||
+    directiveDraft !== (project?.storyContextDirective ?? '') ||
+    maxPagesDraft !== savedMaxPages ||
+    linesPerPageDraft !== savedLinesPerPage;
+
   /**
-   * Persists the project's "Story so far" note through the project store.
+   * Persists the project's "Story so far" note, directive, and context span through the project
+   * store.
    *
    * @returns Resolves after the write and library notification complete.
    */
@@ -78,7 +166,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     if (!project?.id || isSavingStoryContext) return;
     setIsSavingStoryContext(true);
     try {
-      await updateProjectStoryContext(project.id, storyContextDraft);
+      await updateProjectStoryContext(project.id, storyContextDraft, {
+        directive: directiveDraft,
+        maxPages: maxPagesDraft,
+        linesPerPage: linesPerPageDraft,
+      });
       setStoryContextSaved(true);
     } finally {
       setIsSavingStoryContext(false);
@@ -251,8 +343,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
         <div className="flex flex-col gap-2 p-3 rounded-xl bg-[#161924] border border-[#262a3b]">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
             <span>Story context</span>
-            <span className="text-[0.65rem] font-normal text-[var(--color-studio-muted)] tabular-nums">
-              ~{estimateTokenCount(storyContextDraft)} tokens
+            <span
+              className="text-[0.65rem] font-normal text-[var(--color-studio-muted)] tabular-nums"
+              title="Estimated prompt tokens for the resolved story context payload"
+            >
+              ~{storyContextPreview?.tokens ?? 0} tokens
             </span>
           </div>
           <textarea
@@ -271,6 +366,66 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             <span>Sent only to Custom APIs with story context enabled.</span>
             <span className="tabular-nums">{storyContextDraft.length}/{MAX_STORY_CONTEXT_CHARS}</span>
           </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-[0.65rem] font-semibold text-slate-300">Tone / style directive</span>
+            <textarea
+              aria-label="Tone / style directive"
+              placeholder="Tone and style for this project: formal address, keep honorifics, preserve SFX..."
+              value={directiveDraft}
+              onChange={(e) => {
+                setDirectiveDraft(e.target.value.slice(0, MAX_STORY_CONTEXT_DIRECTIVE_CHARS));
+                setStoryContextSaved(false);
+              }}
+              rows={2}
+              maxLength={MAX_STORY_CONTEXT_DIRECTIVE_CHARS}
+              className="w-full p-2 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 placeholder:text-slate-600 resize-y focus:border-[#e85c82] focus:outline-none select-text"
+            />
+            <span className="self-end text-[0.65rem] text-[var(--color-studio-muted)] tabular-nums">
+              {directiveDraft.length}/{MAX_STORY_CONTEXT_DIRECTIVE_CHARS}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[0.65rem] font-semibold text-slate-300">Context span</span>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-[0.65rem] text-[var(--color-studio-muted)]">
+                <span>Previous pages</span>
+                <select
+                  aria-label="Previous pages"
+                  value={maxPagesDraft}
+                  onChange={(e) => {
+                    setMaxPagesDraft(Number(e.target.value));
+                    setStoryContextSaved(false);
+                  }}
+                  className="w-full p-1.5 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 focus:border-[#e85c82] focus:outline-none"
+                >
+                  {Array.from({ length: PREVIOUS_PAGES_WINDOW_MAX }, (_, index) => index + 1).map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[0.65rem] text-[var(--color-studio-muted)]">
+                <span>Lines per page</span>
+                <select
+                  aria-label="Lines per page"
+                  value={linesPerPageDraft}
+                  onChange={(e) => {
+                    setLinesPerPageDraft(Number(e.target.value));
+                    setStoryContextSaved(false);
+                  }}
+                  className="w-full p-1.5 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 focus:border-[#e85c82] focus:outline-none"
+                >
+                  {Array.from({ length: PREVIOUS_PAGES_LINES_PER_PAGE }, (_, index) => index + 1).map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="text-[0.65rem] leading-relaxed text-[var(--color-studio-muted)]">
+              {storyContextPreview
+                ? `${storyContextPreview.previousPageCount} previous page${storyContextPreview.previousPageCount === 1 ? '' : 's'} included · budget ${storyContextPreview.budget} tokens${storyContextPreview.dropped ? ' · trimmed to fit budget' : ''}`
+                : `Newest pages first, up to ${PREVIOUS_PAGES_WINDOW_MAX} pages and ${PREVIOUS_PAGES_LINES_PER_PAGE} lines per page.`}
+            </p>
+          </div>
           <p className="text-[0.65rem] leading-relaxed text-[var(--color-studio-muted)]">
             {storyContextEngines.length > 0
               ? `Story context will be sent to: ${storyContextEngines.join(', ')}.`
@@ -279,7 +434,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
           <button
             type="button"
             onClick={() => void handleSaveStoryContext()}
-            disabled={isSavingStoryContext || storyContextDraft === (project.storyContext ?? '')}
+            disabled={isSavingStoryContext || !isStoryContextDirty}
             className="w-full py-1.5 px-3 rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition cursor-pointer"
           >
             {isSavingStoryContext ? 'Saving…' : storyContextSaved ? 'Saved' : 'Save story context'}

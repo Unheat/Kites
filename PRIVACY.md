@@ -25,7 +25,7 @@ When you trigger a translation:
   - **Google Translate (Default):** Text is sent directly to Google Translate endpoints to retrieve translated strings.
   - **Kites Cloud Shared Pool:** Text is sent to our Cloudflare Worker backend to route through community AI inference models.
   - **Custom APIs (BYOK):** Text is sent directly to your configured provider (OpenAI, Anthropic, Google Gemini) using your private API key.
-- **Story context (optional, Custom APIs only):** If you explicitly enable "Send story context" on a saved Custom API, that API also receives your "Story so far" note, translated dialogue lines from earlier pages of the same Studio project, and the glossary (when enabled). Story context is **off by default**, is never sent to WebLLM, Google Translate, or the Kites Cloud Shared Pool, and never includes source text or images. You can turn it off per API at any time in the API settings.
+- **Story context (optional, Custom APIs only):** If you explicitly enable "Send story context" on a saved Custom API, that API also receives your "Story so far" note, your per-project tone/style directive, translated dialogue lines from earlier pages of the same Studio project, and the glossary (when enabled). Story context is **off by default**, is never sent to WebLLM, Google Translate, or the Kites Cloud Shared Pool, and never includes source text or images. You can turn it off per API at any time in the API settings.
 
 ### B. Authentication Information (Optional)
 - Signing in is **completely optional**. You can use Kites with Google Translate, WebLLM, and Custom APIs without any account.
@@ -37,7 +37,7 @@ When you trigger a translation:
 ## 3. Data Storage & Security
 
 - **Settings & API Keys:** Your preferred languages, engine selections, and private API keys are saved strictly in `chrome.storage.local` on your device.
-- **Story context:** Studio "Story so far" notes are stored locally in IndexedDB with the project. Previous-page dialogue is derived from locally stored translated text blocks in IndexedDB. Live chapter story-context sessions (when available) are kept only in `chrome.storage.session`, which is in-memory and cleared on browser restart or extension reload. Story context is never uploaded to Kites servers or included in logs.
+- **Story context:** Studio "Story so far" notes, per-project tone/style directives, and context span settings are stored locally in IndexedDB with the project. Previous-page dialogue is derived from locally stored translated text blocks in IndexedDB. Live chapter story-context sessions (when available) are kept only in `chrome.storage.session`, which is in-memory and cleared on browser restart or extension reload. Story context is never uploaded to Kites servers or included in logs.
 - **No Data Selling or Sharing:** We do not sell, rent, monetize, or share your personal data, reading habits, or translated text with any third-party advertisers or data brokers.
 - **No Telemetry or Tracking:** Kites contains zero analytics SDKs, tracking pixels, or diagnostic beacons.
 

@@ -457,4 +457,115 @@ describe('ChapterReaderModal UI & Controls', () => {
 
     expect(storageSet).not.toHaveBeenCalled();
   });
+
+  it('opens the story-context editor from the reader header with a selectable textarea', async () => {
+    const { container } = await renderReader({
+      storyContext: {
+        note: 'Hero is a knight.',
+        previousPagesCount: 2,
+        previousLinesCount: 5,
+        supported: true,
+        activeEngineSupportsStoryContext: true,
+      },
+      onSaveStoryContext: vi.fn(async () => undefined),
+      onCreateProjectFromChapter: vi.fn(async () => undefined),
+    });
+
+    const contextButton = container.querySelector<HTMLButtonElement>('button[aria-label="Story context"]');
+    expect(contextButton).not.toBeNull();
+    expect(contextButton?.textContent).toContain('Context (2)');
+
+    await act(async () => {
+      contextButton!.click();
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]');
+    expect(textarea).not.toBeNull();
+    expect(textarea?.value).toBe('Hero is a knight.');
+    expect(textarea?.style.userSelect).toBe('text');
+    expect(container.textContent).toContain('Previous pages: 2 pages / 5 lines will be included');
+    expect(container.textContent).toContain('Save as Studio project');
+    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Share Pool');
+  });
+
+  it('saves the chapter note and creates a Studio project from the reader panel', async () => {
+    const onSaveStoryContext = vi.fn(async () => undefined);
+    const onCreateProjectFromChapter = vi.fn(async () => undefined);
+    const { container } = await renderReader({
+      storyContext: {
+        note: 'Old note.',
+        previousPagesCount: 0,
+        supported: true,
+        activeEngineSupportsStoryContext: true,
+      },
+      onSaveStoryContext,
+      onCreateProjectFromChapter,
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Story context"]')!.click();
+    });
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'New note.');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Save');
+    await act(async () => {
+      saveButton!.click();
+      await Promise.resolve();
+    });
+    expect(onSaveStoryContext).toHaveBeenCalledWith('New note.');
+
+    const createButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Save as Studio project')
+    );
+    await act(async () => {
+      createButton!.click();
+      await Promise.resolve();
+    });
+    expect(onCreateProjectFromChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the linked project note and hides the create-project action when linked', async () => {
+    const { container } = await renderReader({
+      storyContext: {
+        note: 'Chapter note.',
+        projectTitle: 'Chapter 1',
+        projectNote: 'Project note.',
+        previousPagesCount: 1,
+        supported: true,
+        activeEngineSupportsStoryContext: true,
+      },
+      onSaveStoryContext: vi.fn(async () => undefined),
+      onCreateProjectFromChapter: vi.fn(async () => undefined),
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Story context"]')!.click();
+    });
+
+    expect(container.textContent).toContain('Linked Studio project: Chapter 1');
+    expect(container.textContent).toContain('Project note.');
+    expect(container.textContent).not.toContain('Save as Studio project');
+  });
+
+  it('disables the reader context editor when session storage is unavailable', async () => {
+    const { container } = await renderReader({
+      storyContext: {
+        note: '',
+        previousPagesCount: 0,
+        supported: false,
+        activeEngineSupportsStoryContext: false,
+      },
+      onSaveStoryContext: vi.fn(async () => undefined),
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Story context"]')!.click();
+    });
+
+    expect(container.textContent).toContain('Live story context is unavailable in this browser.');
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')).toBeNull();
+  });
 });
