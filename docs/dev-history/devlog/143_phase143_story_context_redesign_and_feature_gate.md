@@ -1,4 +1,4 @@
-# Devlog 142: Story context redesign — global feature toggle, narrative-only payload, Settings → Advanced → Integrations placement
+# Devlog 143: Story context redesign — global feature toggle, narrative-only payload, Settings → Advanced → Integrations placement
 
 - **Date:** 2026-12-28
 - **Feature/Task:** KITE-96 on base `f71229ac9` (draft PR against `main`).
@@ -63,8 +63,8 @@ directive so the payload is narrative only, add one-line scope labels, and keep 
    dropped.
 6. **i18n** — `src/locales/{en,vi,zh-CN}.json` add `popup.storyContext.featureLabel`,
    `settings.integrations.{storyContext,scopeAllImages,scopeStoryContext}`, compact narrative-only
-   help/placeholder/engine hint copy, and simplified `settings.api.form.advancedOptions`; 510 leaf
-   keys in each catalog (removed the now-unused `linked` and `projectFallback` keys).
+   help/placeholder/engine hint copy, and simplified `settings.api.form.advancedOptions`; 1308 leaf
+   keys in each catalog after merging main (removed unused `linked`, `projectFallback`, and directive keys).
 7. **Tests and docs** — new/updated coverage in `StoryContextPanel.test.tsx` (compact panel +
    section toggle/tooltip/close), `SettingsView.test.tsx` and `src/popup/index.test.tsx` (Advanced →
    Integrations placement, scope labels, default off), `normalizePopupState.test.ts`,
@@ -84,13 +84,13 @@ directive so the payload is narrative only, add one-line scope labels, and keep 
 | Check | Result |
 | --- | --- |
 | RED reproducer | `6f5bcb4a` (10 tests), `3caa1d29` (Advanced placement + narrative-only), `96358b4f` (engine directive tests) failed on the pre-implementation tree |
-| `npm test` | 183 files, 2362 tests passed |
-| `npm run lint` | 0 errors, 89 warnings |
+| `npm test` | 182 files, 3059 tests passed (after merging main) |
+| `npm run lint` | 0 errors, 87 warnings (after merging main) |
 | `npm run build` | exit 0 |
-| `npm run e2e` | 3/3 passed (smoke-load 9.1s, gg-translate 30.3s, settings-matrix 62.3s) |
-| `npm run docs:check` | exit 0; undocumented symbols 857 (baseline 880, delta -23); shape violations 0; legacy param-tag-missing 121 on 120 symbols (new 0, removed 2) |
+| `npm run e2e` | 3/3 passed after merging main (smoke-load 1.9s, gg-translate 13.9s, settings-matrix 33.4s) |
+| `npm run docs:check` | exit 0; undocumented symbols 784 (baseline 880, delta -96); shape violations 0; legacy param-tag-missing 118 on 117 symbols (new 0, removed 5) |
 | `npm run docs:api` | exit 0; HTML generated |
-| `npm run gate:translation` | passed; fresh receipt recorded for fingerprint `c2ace5150ab3` (37 pipeline files) from a 2-repeat WebLLM matrix; all combos equal or improved vs baseline (`auto-vi-zh` 8/36 vs 2-11 band, `ja-en-ja` 4/52 vs 4-5 band, `fr-en-fr` 3/36 vs 7-8 band) |
+| `npm run gate:translation` | passed; fresh receipt recorded after merging main for fingerprint `44686758bb2f` (36 pipeline files) from a 2-repeat WebLLM matrix; all combos equal or improved vs baseline (`auto-vi-zh` 8/36 vs 2-11 band, `ja-en-ja` 6/52 vs 4-5 band, `fr-en-fr` 2/36 vs 7-8 band, `zh-en-zh` 3/36 vs 0-6 band) |
 | Renders | 8 PNGs at 320px in `~/.capy/artifacts/captain-kites/renders/KITE-96/` (Home, Integrations list, Story context off/on × light/dark); inspected: Home shows only EngineDropdown + crop, Integrations shows scope labels, off shows toggle only, on shows compact panel with scope label and enabled editor |
 
 ## Decision
