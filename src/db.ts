@@ -3,6 +3,7 @@ import type { TypesetMode } from './shared/constants';
 import type { HistoryRetentionPeriod } from './shared/types';
 import { STORAGE_KEYS } from './shared/constants';
 import { notifyProjectLibraryChanged } from './shared/libraryRevision';
+import type { PageLayerTree } from './studio/layers/types';
 
 // Retention presets use elapsed 24-hour days; a month is a fixed 30-day window.
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -132,12 +133,20 @@ export interface FontRecord {
   addedAt: number;
 }
 
+/** Persisted per-page layer tree, keyed by the owning image record id. */
+export interface PageLayersRecord {
+  imageId: number;
+  tree: PageLayerTree;
+  updatedAt: number;
+}
+
 const db = new Dexie('KitesDatabase') as Dexie & {
   translationJobs: EntityTable<TranslationJob, 'id'>;
   projectFolders: EntityTable<ProjectFolder, 'id'>;
   images: EntityTable<ImageRecord, 'id'>;
   textBlocks: EntityTable<TextBlock, 'id'>;
   fonts: EntityTable<FontRecord, 'id'>;
+  pageLayers: EntityTable<PageLayersRecord, 'imageId'>;
 };
 
 db.version(4).stores({
@@ -162,6 +171,15 @@ db.version(6).stores({
   fonts: 'id, family'
 });
 
+db.version(7).stores({
+  translationJobs: '++id, timestamp, status, folderId, srcUrl, projectOrder',
+  projectFolders: '++id, title, timestamp, updatedAt, isFavorite',
+  images: '++id, jobId',
+  textBlocks: '++id, imageId',
+  fonts: 'id, family',
+  pageLayers: 'imageId'
+});
+
 /**
  * Deletes job rows with their image and text children, without opening a transaction.
  * Callers own the transaction and the project-library invalidation, so this stays safe to use
@@ -176,6 +194,7 @@ async function deleteJobRows(jobIds: number[]): Promise<void> {
 
   if (imageIds.length > 0) {
     await db.textBlocks.where('imageId').anyOf(imageIds).delete();
+    await db.pageLayers.bulkDelete(imageIds);
   }
   await db.images.where('jobId').anyOf(jobIds).delete();
   await db.translationJobs.bulkDelete(jobIds);
@@ -190,7 +209,7 @@ async function deleteJobRows(jobIds: number[]): Promise<void> {
 export async function deleteJobs(jobIds: number[]): Promise<void> {
   if (jobIds.length === 0) return;
 
-  await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, () => deleteJobRows(jobIds));
+  await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, db.pageLayers, () => deleteJobRows(jobIds));
 
   // The deleted job may have been a project member, so mounted project views must re-read.
   notifyProjectLibraryChanged();
@@ -257,7 +276,7 @@ export async function cleanupOldJobs(
     // Select and cascade under one write lock so an inactive job cannot become
     // active between the eligibility check and deletion in another context.
     let removedCount = 0;
-    await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, async () => {
+    await db.transaction('rw', db.translationJobs, db.images, db.textBlocks, db.pageLayers, async () => {
       const oldJobKeys = await db.translationJobs.where('timestamp').below(cutoffTime)
         .filter((job) => job.folderId === undefined && (job.status === undefined || job.status === 'completed' || job.status === 'error'))
         .primaryKeys();

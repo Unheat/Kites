@@ -126,6 +126,36 @@ extension, not by per-symbol docs.
   artwork rule as the reader. Anything that changes either must be changed in `src/offscreen/`, not
   copied into Studio.
 
+### Studio layers (Phase 1)
+
+- **Model**: `src/studio/layers/` owns the per-page layer tree (`PageLayerTree`, bottom-first
+  `LayerNode[]`). Kinds come from the `LAYER_KINDS` catalog (`background`, `raster`, `image`,
+  `text`); blend modes come from `LAYER_BLEND_MODES` (Canvas 2D composite + ag-psd blend mapping).
+  The tree is authoritative for layer order, visibility, lock, opacity, blend mode and name;
+  `TextObject`/`ImageLayer` stay authoritative for content and geometry, and `textBlocks` remains
+  the canonical text record (text layers reference text objects by id).
+- **Persistence**: Dexie v7 adds `pageLayers` (`imageId` key, `{ tree, updatedAt }`).
+  `App.loadJobDetails` loads the tree or migrates one from the page's text blocks
+  (`migratePageToLayerTree`: locked `Original Scan` → `Cleaned Background` → sticker image layers →
+  text layers). `savePageRecords` writes the clean plate, text blocks and reconciled tree in one
+  transaction; `deleteJobs`/`cleanupOldJobs` cascade `pageLayers`. Sticker bytes live on image
+  nodes; Studio builds runtime `ImageLayer`s synchronously from the tree on page load
+  (`imageLayersFromTree`) and decodes bitmaps asynchronously (`decodeImageLayerBitmaps`), so
+  stickers survive reload and stay scoped to their page.
+- **Shared renderer**: `resolveLayerRenderPlan` + `renderLayers`
+  (`src/studio/layers/renderLayers.ts`) resolve the tree against the live scene and paint visible
+  layers in tree order with per-layer opacity/blend. `StudioCanvas` (overlay layers),
+  `compositeExport`, `thumbnailRenderer` (now includes stickers; the base-blob fast path is used
+  only for a single full-opacity normal raster with no visible overlays or background above it)
+  and `psdExport` (same plan; hidden layers preserved with `hidden: true`, locked layers
+  `protected.all`, opacity/blend written) all consume it.
+- **Layers panel**: `LayersPanel` renders the topmost-first list with select, show/hide, lock,
+  opacity, drag reorder, rename and delete; selection stays in sync with canvas text/image
+  selection. Base layers are not deletable; locked layers block delete, rename, reorder and
+  opacity edits, and locked sticker layers disable edits in `ImageLayerSettings`. Undo/redo syncs
+  restored runtime properties back into the tree (`syncLayerTreeFromScene`) before reconciling.
+- **Phase 1 limits**: see `docs/development/known-limitations.md`.
+
 ## What this doc intentionally omits
 
 Component props, hook signatures, CSS tokens, and state-machine internals. Those are cheaper to read

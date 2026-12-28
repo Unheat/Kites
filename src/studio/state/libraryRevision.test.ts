@@ -40,7 +40,7 @@ const RETENTION_AGE_MS = 40 * MILLISECONDS_PER_DAY;
  * @returns Resolves once all tables are cleared.
  */
 async function clearDatabase(): Promise<void> {
-  await db.transaction('rw', db.translationJobs, db.projectFolders, db.images, db.textBlocks, db.fonts, async () => {
+  await db.transaction('rw', db.tables, async () => {
     await Promise.all(db.tables.map((table) => table.clear()));
   });
 }

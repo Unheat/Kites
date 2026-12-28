@@ -30,7 +30,9 @@ import {
 import { BrushEngine } from './BrushEngine';
 import { TextRenderer } from './TextRenderer';
 import { CanvasFurniture } from './CanvasFurniture';
-import { WarpMesh } from './WarpMesh';
+import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
+import { reconcileLayerTree } from '../layers/scene';
+import { setLayerOpacity, textLayerId } from '../layers/tree';
 import { createStudioOcrCrops } from './studioOcrCrop';
 import { StudioSourceSampler } from './StudioSourceSampler';
 import { ToolViewModePolicy } from './tools/ToolViewModePolicy';
@@ -115,6 +117,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const selectedInpaintEngineId = useStudioStore((s) => s.selectedInpaintEngineId);
   const imageLayers = useStudioStore((s) => s.imageLayers);
   const selectedImageLayerId = useStudioStore((s) => s.selectedImageLayerId);
+  const layerTree = useStudioStore((s) => s.layerTree);
   const appearance = useStudioStore((s) => s.appearance);
 
   const brushEngineRef = useRef<BrushEngine>(new BrushEngine());
@@ -198,62 +201,30 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       return;
     }
 
-    // 1. Render stickers / image layers
-    for (const layer of imageLayers) {
-      if (layer.isVisible === false) continue;
-      ctx.save();
-      ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-      if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
-      if (layer.flipH || layer.flipV) ctx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
-      ctx.globalAlpha = layer.opacity;
+    // 1. Render overlay layers (stickers + text) in page layer-tree order via the shared renderer.
+    const plan = resolveLayerRenderPlan(
+      layerTree,
+      { imageLayers, textObjects },
+      { viewMode: 'translated', overlayOnly: true }
+    );
+    renderLayers(ctx, plan, { scratchCanvas: warpScratchCanvasRef.current });
 
-      if (layer.imageBitmap) {
-        ctx.drawImage(layer.imageBitmap, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
-      }
-      ctx.restore();
-
-      if (!hideBoxes && layer.id === selectedImageLayerId) {
+    if (!hideBoxes && selectedImageLayerId) {
+      const selectedLayer = imageLayers.find((layer) => layer.id === selectedImageLayerId);
+      if (selectedLayer && selectedLayer.isVisible !== false) {
         ctx.save();
         ctx.strokeStyle = appearance.selectedBoxBorderColor;
         ctx.setLineDash([4, 4]);
-        ctx.strokeRect(layer.x, layer.y, layer.width, layer.height);
+        ctx.strokeRect(selectedLayer.x, selectedLayer.y, selectedLayer.width, selectedLayer.height);
         ctx.restore();
       }
     }
 
-    // 2. Render Text Objects
-    for (const obj of textObjects) {
-      if (obj.isVisible === false) continue;
-      // Preserved artwork was never erased, so painting its translation would double the text.
-      if (obj.isArtwork) continue;
-
-      if (obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints) {
-        let tempCanvas = warpScratchCanvasRef.current;
-        if (!tempCanvas) {
-          tempCanvas = document.createElement('canvas');
-          warpScratchCanvasRef.current = tempCanvas;
-        }
-        if (tempCanvas.width !== obj.width) tempCanvas.width = obj.width;
-        if (tempCanvas.height !== obj.height) tempCanvas.height = obj.height;
-        const tempCtx = tempCanvas.getContext('2d');
-        if (tempCtx) {
-          tempCtx.clearRect(0, 0, obj.width, obj.height);
-          TextRenderer.renderText(tempCtx, { ...obj, x: 0, y: 0, rotation: 0 });
-          ctx.save();
-          ctx.translate(obj.x, obj.y);
-          WarpMesh.renderWarpedMesh(ctx, tempCanvas, obj.quadPoints);
-          ctx.restore();
-        }
-      } else {
-        TextRenderer.renderText(ctx, obj);
-      }
-    }
-
-    // 3. Render transform furniture if not in hideBoxes mode
+    // 2. Render transform furniture if not in hideBoxes mode
     if (!hideBoxes) {
       // Draw subtle dashed grey outline for unselected skipped dialogue boxes
       for (const obj of textObjects) {
-        if (obj.isSkipped && obj.id !== selectedTextId) {
+        if (obj.isSkipped && obj.id !== selectedTextId && obj.isVisible !== false) {
           ctx.save();
           ctx.translate(obj.x, obj.y);
           if (obj.rotation) {
@@ -272,11 +243,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
 
       const selectedObj = textObjects.find((t) => t.id === selectedTextId);
-      if (selectedObj) {
+      if (selectedObj && selectedObj.isVisible !== false) {
         CanvasFurniture.drawSelectionFurniture(ctx, selectedObj, appearance.selectedBoxBorderColor);
       }
     }
-  }, [imageWidth, imageHeight, textObjects, imageLayers, selectedTextId, selectedImageLayerId, appearance, hideBoxes, viewMode]);
+  }, [imageWidth, imageHeight, textObjects, imageLayers, layerTree, selectedTextId, selectedImageLayerId, appearance, hideBoxes, viewMode]);
 
   useEffect(() => {
     redrawOverlay();
@@ -391,7 +362,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const updated = applyTextObjectUpdates(target, style, studioStore.getState().globalTypesetMode);
 
     const next = liveTexts.map((t) => (t.id === selectedTextId ? updated : t));
-    studioStore.setState({ textObjects: next });
+    const state = studioStore.getState();
+    let nextTree = state.layerTree;
+    if (style.opacity !== undefined) {
+      nextTree = setLayerOpacity(
+        reconcileLayerTree(state.layerTree, { textObjects: next, imageLayers: state.imageLayers }),
+        textLayerId(selectedTextId),
+        style.opacity
+      );
+    }
+    studioStore.setState({ textObjects: next, layerTree: nextTree });
     studioUndoStack.push({
       id: `paste-style-${Date.now()}`,
       timestamp: Date.now(),
@@ -557,6 +537,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const liveTexts = studioStore.getState().textObjects;
     let clicked: TextObject | null = null;
     for (let i = liveTexts.length - 1; i >= 0; i--) {
+      if (liveTexts[i].isVisible === false) continue;
       if (CanvasFurniture.hitTestBody(pt, liveTexts[i])) {
         clicked = liveTexts[i];
         break;
@@ -585,7 +566,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       originalImage,
       viewMode,
       imageLayers,
-      textObjects
+      textObjects,
+      layerTree
     );
     await downloadCanvasAsFile(compositeCanvas, `kites-translated.${format === 'jpeg' ? 'jpg' : 'png'}`, format);
     setContextMenu(null);
@@ -600,7 +582,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       originalImage,
       viewMode,
       imageLayers,
-      textObjects
+      textObjects,
+      layerTree
     );
     const ok = await copyCanvasToClipboard(compositeCanvas);
     setContextMenu(null);
@@ -912,6 +895,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
       let clickedObj: TextObject | null = null;
       for (let i = liveTexts.length - 1; i >= 0; i--) {
+        if (liveTexts[i].isVisible === false) continue;
         if (CanvasFurniture.hitTestBody(pt, liveTexts[i])) {
           clickedObj = liveTexts[i];
           break;
@@ -996,6 +980,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           }
         }
         for (let i = liveTexts.length - 1; i >= 0; i--) {
+          if (liveTexts[i].isVisible === false) continue;
           if (CanvasFurniture.hitTestBody(pt, liveTexts[i])) {
             setCanvasCursor('move');
             return;

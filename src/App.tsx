@@ -32,6 +32,8 @@ import {
 import { STUDIO_IMAGE_INPUT_ACCEPT } from './shared/constants';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
+import { loadOrMigratePageLayerTree, savePageRecords } from './studio/layers/persistence';
+import type { PageLayerTree } from './studio/layers/types';
 
 export type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -117,6 +119,7 @@ export default function App() {
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [imageRecord, setImageRecord] = useState<ImageRecord | null>(null);
   const [textBlocks, setTextBlocks] = useState<TextBlock[]>([]);
+  const [layerTree, setLayerTree] = useState<PageLayerTree | null>(null);
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState(false);
 
   const [originalImageEl, setOriginalImageEl] = useState<HTMLImageElement | null>(null);
@@ -196,6 +199,7 @@ export default function App() {
     const loadVersion = ++jobLoadVersionRef.current;
     setImageRecord(null);
     setTextBlocks([]);
+    setLayerTree(null);
     setOriginalImageEl(null);
     setCleanedImageEl(null);
     // Revoke prior page Blob URLs to prevent memory accumulation across page switches
@@ -208,8 +212,11 @@ export default function App() {
       if (loadVersion !== jobLoadVersionRef.current) return;
       const blocks = img?.id ? await db.textBlocks.where({ imageId: img.id }).toArray() : [];
       if (loadVersion !== jobLoadVersionRef.current) return;
+      const tree = img ? await loadOrMigratePageLayerTree(img, blocks) : null;
+      if (loadVersion !== jobLoadVersionRef.current) return;
       setImageRecord(img || null);
       setTextBlocks(blocks);
+      setLayerTree(tree);
 
       // Load original image element
       if (img?.rawImageBlob) {
@@ -376,47 +383,15 @@ export default function App() {
     }
   };
 
-  const handleSaveToDb = async (savedImageBlob: Blob, updatedObjects: TextObject[]) => {
+  const handleSaveToDb = async (
+    savedImageBlob: Blob,
+    updatedObjects: TextObject[],
+    savedLayerTree?: PageLayerTree
+  ) => {
     if (!activeJobId || !imageRecord?.id) return;
 
     try {
-      await db.transaction('rw', db.images, db.textBlocks, async () => {
-        // Update cleaned raster blob
-        await db.images.update(imageRecord.id!, {
-          translatedImageBlob: savedImageBlob,
-        });
-
-        // Delete old blocks and write updated blocks
-        await db.textBlocks.where({ imageId: imageRecord.id! }).delete();
-        const newBlocks: TextBlock[] = updatedObjects.map((obj) => ({
-          imageId: imageRecord.id!,
-          originalText: obj.originalText || '',
-          translatedText: obj.text,
-          posX: obj.x,
-          posY: obj.y,
-          width: obj.width,
-          height: obj.height,
-          fontSize: obj.fontSize,
-          fontFamily: obj.fontFamily,
-          bold: obj.bold,
-          italic: obj.italic,
-          align: obj.align,
-          color: obj.color,
-          strokeColor: obj.strokeColor,
-          direction: obj.isVertical ? 'v' : 'h',
-          lines: obj.lines,
-          lineSpacing: obj.lineSpacing,
-          positionedLines: obj.positionedLines,
-          typesetMode: obj.typesetMode,
-          borderRadius: obj.borderRadius,
-          isRounded: obj.isRounded,
-          contourPoints: obj.contourPoints,
-          isSkipped: obj.isSkipped,
-          isArtwork: obj.isArtwork,
-          angle: obj.rotation ?? 0,
-        }));
-        await db.textBlocks.bulkAdd(newBlocks);
-      });
+      await savePageRecords(imageRecord.id, savedImageBlob, updatedObjects, savedLayerTree);
 
       // Synchronize in-memory record without triggering loadJobDetails unmount/flicker
       setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: savedImageBlob } : prev));
@@ -576,6 +551,7 @@ export default function App() {
                 originalImage={originalImageEl}
                 cleanedImage={cleanedImageEl}
                 initialTextObjects={studioTextObjects}
+                initialLayerTree={layerTree}
                 jobTitle={activeJob?.srcUrl || `Manga Page #${activeJobId}`}
                 onUploadPage={handlePageUpload}
                 onUploadError={setUploadError}
@@ -592,7 +568,7 @@ export default function App() {
                   }
                 }}
                 onBack={() => setIsLeftDrawerOpen(true)}
-                onSave={async (blob, objs) => handleSaveToDb(blob, objs)}
+                onSave={async (blob, objs, tree) => handleSaveToDb(blob, objs, tree)}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">

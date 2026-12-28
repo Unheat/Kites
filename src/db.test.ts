@@ -12,17 +12,9 @@ const NOW = new Date('2026-09-07T12:00:00.000Z').getTime();
  * @returns Resolves after all table records are removed.
  */
 async function clearDatabase(): Promise<void> {
-  await db.transaction(
-    'rw',
-    db.translationJobs,
-    db.projectFolders,
-    db.images,
-    db.textBlocks,
-    db.fonts,
-    async () => {
-      await Promise.all(db.tables.map((table) => table.clear()));
-    }
-  );
+  await db.transaction('rw', db.tables, async () => {
+    await Promise.all(db.tables.map((table) => table.clear()));
+  });
 }
 
 beforeEach(async () => {
@@ -270,7 +262,7 @@ describe('translation job cleanup', () => {
   });
 
   it('round-trips project story context fields without a schema version bump', async () => {
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(7);
     const folderId = await db.projectFolders.add({
       title: 'Chapter 1',
       timestamp: NOW,
@@ -286,7 +278,7 @@ describe('translation job cleanup', () => {
   });
 
   it('round-trips chapter scope fields on translation jobs without a schema version bump', async () => {
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(7);
     const jobId = await db.translationJobs.add({
       timestamp: NOW,
       status: 'queued',

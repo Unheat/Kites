@@ -155,4 +155,45 @@ describe('ImageLayerSettings page upload', () => {
     expect(pageInput.disabled).toBe(true);
     expect(folderInput.disabled).toBe(true);
   });
+
+  it('disables sticker controls while the selected layer is locked', () => {
+    studioStore.setState({
+      imageLayers: [
+        {
+          id: 'sticker-1',
+          src: 'blob:sticker-1',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          rotation: 0,
+          opacity: 1,
+          flipH: false,
+          flipV: false,
+          isLocked: true,
+        },
+      ],
+      selectedImageLayerId: 'sticker-1',
+    });
+    renderSettings();
+
+    const deleteButton = container.querySelector(
+      'button[title="Unlock the layer to delete it"]'
+    ) as HTMLButtonElement | null;
+    const opacityInput = container.querySelector('input[type="range"]') as HTMLInputElement | null;
+    const flipButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Flip Horizontal')
+    ) as HTMLButtonElement | undefined;
+
+    expect(deleteButton?.disabled).toBe(true);
+    expect(opacityInput?.disabled).toBe(true);
+    expect(flipButton?.disabled).toBe(true);
+
+    act(() => {
+      deleteButton?.click();
+      flipButton?.click();
+    });
+    expect(studioStore.getState().imageLayers).toHaveLength(1);
+    expect(studioStore.getState().imageLayers[0].flipH).toBe(false);
+  });
 });
