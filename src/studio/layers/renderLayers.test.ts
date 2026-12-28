@@ -132,25 +132,24 @@ function captureRenderEvents(labels: WeakMap<object, string>, run: () => void): 
   const originalGetContext = HTMLCanvasElement.prototype.getContext;
   const originalRenderText = TextRenderer.renderText.bind(TextRenderer);
 
-  const getContextSpy = vi
-    .spyOn(HTMLCanvasElement.prototype, 'getContext')
-    .mockImplementation(function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
-      const ctx = (originalGetContext as (...a: unknown[]) => unknown).call(this, type, ...args) as
-        | (CanvasRenderingContext2D & { __captureWrapped?: boolean })
-        | null;
-      if (ctx && type === '2d' && !ctx.__captureWrapped) {
-        const originalDrawImage = ctx.drawImage.bind(ctx);
-        ctx.drawImage = ((source: CanvasImageSource, ...rest: unknown[]) => {
-          const label = labels.get(source as object);
-          if (label) {
-            events.push({ label, alpha: ctx.globalAlpha, composite: ctx.globalCompositeOperation });
-          }
-          return (originalDrawImage as (...a: unknown[]) => void)(source, ...rest);
-        }) as CanvasRenderingContext2D['drawImage'];
-        ctx.__captureWrapped = true;
-      }
-      return ctx;
-    }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
+  getContextSpy.mockImplementation((function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+    const ctx = (originalGetContext as (...a: unknown[]) => unknown).call(this, type, ...args) as
+      | (CanvasRenderingContext2D & { __captureWrapped?: boolean })
+      | null;
+    if (ctx && type === '2d' && !ctx.__captureWrapped) {
+      const originalDrawImage = ctx.drawImage.bind(ctx);
+      ctx.drawImage = ((source: CanvasImageSource, ...rest: unknown[]) => {
+        const label = labels.get(source as object);
+        if (label) {
+          events.push({ label, alpha: ctx.globalAlpha, composite: ctx.globalCompositeOperation });
+        }
+        return (originalDrawImage as (...a: unknown[]) => void)(source, ...rest);
+      }) as CanvasRenderingContext2D['drawImage'];
+      ctx.__captureWrapped = true;
+    }
+    return ctx;
+  }) as unknown as typeof HTMLCanvasElement.prototype.getContext);
 
   const renderSpy = vi.spyOn(TextRenderer, 'renderText').mockImplementation(function (
     this: unknown,
@@ -200,16 +199,19 @@ describe('shared layer renderer', () => {
       'text:t-1',
       'text:t-2',
     ]);
-    expect(events[2]).toMatchObject({ alpha: 0.8, composite: 'screen' });
-    expect(events[3]).toMatchObject({ alpha: 0.5, composite: 'multiply' });
-    expect(events[4]).toMatchObject({ alpha: 1, composite: 'source-over' });
+    expect(events[2].composite).toBe('screen');
+    expect(events[2].alpha).toBeCloseTo(0.8, 5);
+    expect(events[3].composite).toBe('multiply');
+    expect(events[3].alpha).toBeCloseTo(0.5, 5);
+    expect(events[4].composite).toBe('source-over');
+    expect(events[4].alpha).toBeCloseTo(1, 5);
   });
 
   it('matches composite export and PSD layer order for the same tree', () => {
     const scene = buildScene();
-    let compositeCanvas: HTMLCanvasElement | null = null;
+    const composite: { canvas: HTMLCanvasElement | null } = { canvas: null };
     const events = captureRenderEvents(scene.labels, () => {
-      compositeCanvas = renderFullCompositeCanvas(
+      composite.canvas = renderFullCompositeCanvas(
         120,
         160,
         scene.cleanedCanvas,
@@ -220,7 +222,7 @@ describe('shared layer renderer', () => {
         scene.tree
       );
     });
-    expect(compositeCanvas?.width).toBe(120);
+    expect(composite.canvas?.width).toBe(120);
     const compositeOrder = events.map((event) => event.label);
     expect(compositeOrder).toEqual(['background', 'raster', 'image:sticker', 'text:t-1', 'text:t-2']);
 

@@ -1,6 +1,8 @@
 import { db } from '../../db';
-import { TextRenderer } from './TextRenderer';
 import { restoreTextObject } from '../state/persistedTextObjects';
+import { hydrateImageLayersFromTree, loadOrMigratePageLayerTree } from '../layers/persistence';
+import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
+import { isBlobLike } from '../layers/tree';
 
 /** In-memory URL cache for composited translated page previews keyed by jobId. */
 const compositedThumbnailCache = new Map<number, string>();
@@ -17,7 +19,7 @@ const REVOKED_URL_GRACE_MS = 2_000;
  * Ensures an object deserialized from IndexedDB is a valid native Blob.
  */
 function toSafeBlob(blob: unknown): Blob {
-  if (blob instanceof Blob) return blob;
+  if (isBlobLike(blob)) return blob;
   try {
     return new Blob([blob as any], { type: (blob as any)?.type || 'image/png' });
   } catch {
@@ -50,8 +52,8 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
 
 /**
  * Generates or retrieves a composited translated preview thumbnail for a job.
- * Renders the clean inpainted plate with translated dialogue text blocks layered on top,
- * exactly matching the final translated appearance.
+ * Loads the page's layer tree (migrating when absent), hydrates persisted stickers,
+ * and paints the same layer plan as Studio and export through the shared renderer.
  *
  * @param jobId - Translation job primary key ID.
  * @param maxDimension - Maximum pixel bounding box for thumbnail scaling (default 600px).
@@ -80,19 +82,34 @@ export async function getTranslatedPageThumbnailUrl(
   }
 
   const textBlocks = await db.textBlocks.where({ imageId: imageRecord.id }).toArray();
+  const tree = await loadOrMigratePageLayerTree(imageRecord, textBlocks);
+  const hasVisibleOverlay =
+    textBlocks.length > 0 || tree.layers.some((layer) => layer.kind === 'image' && layer.visible);
+  const rasterVisible = tree.layers.some((layer) => layer.kind === 'raster' && layer.visible);
 
-  // If no dialogue blocks exist, use the base blob directly
-  if (textBlocks.length === 0) {
+  // Fast path: no visible overlays and the clean plate is visible, so the base blob is the preview.
+  if (!hasVisibleOverlay && rasterVisible) {
     const directUrl = URL.createObjectURL(baseBlob);
     compositedThumbnailCache.set(jobId, directUrl);
     return directUrl;
   }
 
-  // Composite clean plate + translated text objects
   try {
-    const img = await loadImageFromBlob(baseBlob);
-    const origW = img.naturalWidth || img.width || 800;
-    const origH = img.naturalHeight || img.height || 1200;
+    const imageLayers = await hydrateImageLayersFromTree(tree);
+    const textObjects = textBlocks.map((block) => restoreTextObject(block));
+    const rawImg = imageRecord.rawImageBlob ? await loadImageFromBlob(imageRecord.rawImageBlob) : null;
+    const cleanImg = imageRecord.translatedImageBlob
+      ? await loadImageFromBlob(imageRecord.translatedImageBlob)
+      : rawImg;
+    const baseImg = cleanImg || rawImg;
+    if (!baseImg) {
+      const fallback = URL.createObjectURL(baseBlob);
+      compositedThumbnailCache.set(jobId, fallback);
+      return fallback;
+    }
+
+    const origW = baseImg.naturalWidth || baseImg.width || 800;
+    const origH = baseImg.naturalHeight || baseImg.height || 1200;
 
     // Scale down proportionally to bounded thumbnail dimension to minimize memory
     const scale = Math.min(1.0, maxDimension / Math.max(origW, origH));
@@ -105,17 +122,19 @@ export async function getTranslatedPageThumbnailUrl(
     const ctx = canvas.getContext('2d');
     if (!ctx) return URL.createObjectURL(baseBlob);
 
-    // 1. Draw base raster plate
-    ctx.drawImage(img, 0, 0, thumbW, thumbH);
-
-    // 2. Draw scaled dialogue text objects
+    const plan = resolveLayerRenderPlan(
+      tree,
+      {
+        imageLayers,
+        textObjects,
+        originalImage: rawImg,
+        cleanedSource: cleanImg,
+      },
+      { viewMode: 'translated' }
+    );
     ctx.save();
     ctx.scale(scale, scale);
-    for (const block of textBlocks) {
-      if (block.isSkipped || block.isArtwork) continue;
-      const textObj = restoreTextObject(block);
-      TextRenderer.renderText(ctx, textObj);
-    }
+    renderLayers(ctx, plan);
     ctx.restore();
 
     return await new Promise<string>((resolve) => {

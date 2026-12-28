@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
+import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, deleteJobs, type ImageRecord, type TextBlock } from '../../db';
-import type { ImageLayer, TextObject } from '../types';
+import type { TextObject } from '../types';
 import {
   deletePageLayerTree,
   hydrateImageLayersFromTree,
@@ -32,24 +33,6 @@ function textObject(id: string, overrides: Partial<TextObject> = {}): TextObject
     fontSize: 16,
     fontFamily: 'sans-serif',
     color: '#000000',
-    ...overrides,
-  };
-}
-
-function sticker(id: string, blob: Blob, overrides: Partial<ImageLayer> = {}): ImageLayer {
-  return {
-    id,
-    name: `Sticker ${id}`,
-    src: `blob:${id}`,
-    blob,
-    x: 5,
-    y: 6,
-    width: 30,
-    height: 40,
-    rotation: 0,
-    opacity: 1,
-    flipH: false,
-    flipV: false,
     ...overrides,
   };
 }
@@ -96,9 +79,9 @@ afterEach(async () => {
 
 describe('page layer persistence', () => {
   it('saves and reloads a page layer tree with stickers across a reload', async () => {
-    const jobId = await db.translationJobs.add({ timestamp: 1, status: 'completed' });
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const image = await addPage(jobId);
-    const blob = new Blob(['sticker-png'], { type: 'image/png' });
+    const blob = new NodeBlob(['sticker-png'], { type: 'image/png' }) as unknown as Blob;
     const tree = treeWithSticker('sticker-1', blob, 't-1');
 
     await savePageRecords(image.id!, new Blob(['clean-v2'], { type: 'image/png' }), [textObject('t-1', { text: 'Hello' })], tree);
@@ -124,15 +107,15 @@ describe('page layer persistence', () => {
       opacity: 0.75,
       isVisible: true,
     });
-    expect(hydrated[0].blob).toBeInstanceOf(Blob);
+    expect(hydrated[0].blob?.size).toBe(11);
     expect(hydrated[0].imageBitmap).toMatchObject({ width: 30, height: 40 });
   });
 
   it('keeps stickers scoped to their own page across page switches', async () => {
-    const jobId = await db.translationJobs.add({ timestamp: 1, status: 'completed' });
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const pageOne = await addPage(jobId);
     const pageTwo = await addPage(jobId);
-    const blob = new Blob(['page-one-sticker'], { type: 'image/png' });
+    const blob = new NodeBlob(['page-one-sticker'], { type: 'image/png' }) as unknown as Blob;
 
     await savePageLayerTree(pageOne.id!, treeWithSticker('sticker-1', blob, 't-1'));
     await savePageLayerTree(pageTwo.id!, migratePageToLayerTree({ textBlocks: [] }));
@@ -152,7 +135,7 @@ describe('page layer persistence', () => {
   });
 
   it('migrates a page without a stored tree from its text blocks', async () => {
-    const jobId = await db.translationJobs.add({ timestamp: 1, status: 'completed' });
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const image = await addPage(jobId);
     const blocks: TextBlock[] = [
       {
@@ -177,7 +160,7 @@ describe('page layer persistence', () => {
   });
 
   it('deletes page layer rows together with their jobs', async () => {
-    const jobId = await db.translationJobs.add({ timestamp: 1, status: 'completed' });
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const image = await addPage(jobId);
     await savePageLayerTree(image.id!, migratePageToLayerTree({ textBlocks: [] }));
     expect(await db.pageLayers.get(image.id!)).toBeDefined();
@@ -189,7 +172,7 @@ describe('page layer persistence', () => {
   });
 
   it('normalizes saved trees and deletes individual page trees', async () => {
-    const jobId = await db.translationJobs.add({ timestamp: 1, status: 'completed' });
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const image = await addPage(jobId);
     await savePageLayerTree(image.id!, {
       version: 1,
@@ -206,7 +189,7 @@ describe('page layer persistence', () => {
   });
 
   it('keeps hydrated sticker layers when image decoding fails', async () => {
-    const blob = new Blob(['broken'], { type: 'image/png' });
+    const blob = new NodeBlob(['broken'], { type: 'image/png' }) as unknown as Blob;
     const tree = treeWithSticker('sticker-1', blob, 't-1');
     const hydrated = await hydrateImageLayersFromTree(tree, {
       createObjectUrl: () => 'blob:broken',

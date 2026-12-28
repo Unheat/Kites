@@ -150,7 +150,11 @@ export interface TextObject {
 
 export interface ImageLayer {
   id: string;
+  /** Optional user-facing layer name shown in the Layers panel. */
+  name?: string;
   src: string;
+  /** Original sticker bytes, persisted in the page layer tree so stickers survive reload. */
+  blob?: Blob;
   imageBitmap?: ImageBitmap | HTMLImageElement;
   x: number;
   y: number;

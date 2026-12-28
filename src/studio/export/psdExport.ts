@@ -1,5 +1,10 @@
 import { writePsd, type Psd, type Layer } from 'ag-psd';
 import type { TextBlock } from '../../db';
+import { LAYER_BLEND_MODE_BY_ID } from '../layers/catalog';
+import { textBlockObjectId } from '../layers/migrate';
+import { resolveLayerRenderPlan } from '../layers/renderLayers';
+import { createDefaultLayerTree, normalizeLayerTree } from '../layers/tree';
+import type { PageLayerTree } from '../layers/types';
 import type { ImageLayer, TextObject } from '../types';
 
 /** Default canvas dimension fallback if image natural sizes cannot be read. */
@@ -75,126 +80,145 @@ export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   }
 }
 
+function toTextObject(block: TextBlock | TextObject): TextObject {
+  if ('text' in block) return block;
+  return {
+    id: textBlockObjectId(block),
+    x: block.posX,
+    y: block.posY,
+    width: block.width,
+    height: block.height,
+    text: block.translatedText,
+    fontSize: block.fontSize,
+    fontFamily: block.fontFamily,
+    color: block.color,
+    align: block.align,
+    isSkipped: block.isSkipped,
+    isArtwork: block.isArtwork,
+  };
+}
+
+function renderStickerCanvas(layer: ImageLayer): HTMLCanvasElement | null {
+  if (!layer.imageBitmap) return null;
+  const layerCanvas = document.createElement('canvas');
+  const w = Math.max(1, Math.round(layer.width));
+  const h = Math.max(1, Math.round(layer.height));
+  layerCanvas.width = w;
+  layerCanvas.height = h;
+  const layerCtx = layerCanvas.getContext('2d');
+  if (!layerCtx) return null;
+  layerCtx.save();
+  layerCtx.translate(w / 2, h / 2);
+  if (layer.rotation) layerCtx.rotate((layer.rotation * Math.PI) / 180);
+  if (layer.flipH || layer.flipV) layerCtx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
+  try {
+    layerCtx.drawImage(layer.imageBitmap as CanvasImageSource, -w / 2, -h / 2, w, h);
+  } catch {
+    // Ignore if un-renderable in current environment
+  }
+  layerCtx.restore();
+  return layerCanvas;
+}
+
 /**
- * Assembles an Adobe Photoshop PSD document with separated background art and editable text layers.
+ * Assembles an Adobe Photoshop PSD document from the shared layer render plan.
+ * Layer order, visibility, opacity and blend mode come from the page layer tree;
+ * hidden layers are preserved with `hidden: true`, locked layers carry Photoshop's
+ * protected flags, and skipped/artwork text blocks are omitted.
  *
  * @param originalCanvas - Canvas containing the raw original page scan.
  * @param cleanedCanvas - Optional canvas containing inpaint-cleaned art (bubbles erased).
- * @param textBlocks - Array of text block metadata containing translated text, font, and bounds.
+ * @param textBlocks - Array of text block metadata or Studio text objects.
  * @param imageLayers - Optional sticker or overlay raster layers.
- * @returns Resolves with binary ArrayBuffer of the written PSD.
+ * @param layerTree - Optional page layer tree; defaults to background -> raster -> images -> text.
+ * @returns Binary ArrayBuffer of the written PSD.
  */
 export function buildPsdDocument(
   originalCanvas: HTMLCanvasElement,
   cleanedCanvas: HTMLCanvasElement | null,
   textBlocks: (TextBlock | TextObject)[],
-  imageLayers?: ImageLayer[]
+  imageLayers?: ImageLayer[],
+  layerTree?: PageLayerTree
 ): ArrayBuffer {
   const width = originalCanvas.width || DEFAULT_CANVAS_DIMENSION;
   const height = originalCanvas.height || DEFAULT_CANVAS_DIMENSION;
+  const textObjects = textBlocks.map(toTextObject);
+  const layers = imageLayers ?? [];
+  const tree = layerTree
+    ? normalizeLayerTree(layerTree)
+    : createDefaultLayerTree({ textObjects, imageLayers: layers });
+  const plan = resolveLayerRenderPlan(
+    tree,
+    { imageLayers: layers, textObjects, originalImage: originalCanvas, cleanedSource: cleanedCanvas },
+    { viewMode: 'translated' }
+  );
 
-  const layers: Layer[] = [];
+  const psdLayers: Layer[] = [];
 
-  // Bottom Layer: Original raw scan
-  layers.push({
-    name: 'Original Scan',
-    canvas: originalCanvas,
-    left: 0,
-    top: 0,
-  });
-
-  // Middle Layer: Cleaned/inpainted artwork without text
-  if (cleanedCanvas) {
-    layers.push({
-      name: 'Cleaned Background',
-      canvas: cleanedCanvas,
-      left: 0,
-      top: 0,
-    });
-  }
-
-  // Middle Layers: Sticker / Image overlay layers if present
-  if (imageLayers && imageLayers.length > 0) {
-    for (let i = 0; i < imageLayers.length; i++) {
-      const layer = imageLayers[i];
-      if (layer.isVisible === false || !layer.imageBitmap) continue;
-      const layerCanvas = document.createElement('canvas');
-      const w = Math.max(1, Math.round(layer.width));
-      const h = Math.max(1, Math.round(layer.height));
-      layerCanvas.width = w;
-      layerCanvas.height = h;
-      const layerCtx = layerCanvas.getContext('2d');
-      if (layerCtx) {
-        layerCtx.save();
-        layerCtx.translate(w / 2, h / 2);
-        if (layer.rotation) layerCtx.rotate((layer.rotation * Math.PI) / 180);
-        if (layer.flipH || layer.flipV) layerCtx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
-        try {
-          layerCtx.drawImage(layer.imageBitmap as CanvasImageSource, -w / 2, -h / 2, w, h);
-        } catch {
-          // Ignore if un-renderable in current environment
-        }
-        layerCtx.restore();
-
-        layers.push({
-          name: `Layer ${i + 1}`,
-          canvas: layerCanvas,
-          left: Math.round(layer.x),
-          top: Math.round(layer.y),
-          opacity: typeof layer.opacity === 'number' ? layer.opacity : 1,
-        });
-      }
-    }
-  }
-
-  // Top Layers: Editable Photoshop Text Layers
-  for (const block of textBlocks) {
-    if ('isVisible' in block && block.isVisible === false) continue;
-    if ('isSkipped' in block && block.isSkipped) continue;
-    // Preserve-pair invariant: artwork blocks keep their original ink (never
-    // erased), so no editable translation layer is added for them — matching
-    // StudioCanvas and thumbnailRenderer.
-    if ('isArtwork' in block && block.isArtwork) continue;
-
-    const textContent = 'text' in block ? block.text : block.translatedText;
-    if (!textContent || !textContent.trim()) continue;
-
-    const posX = 'x' in block ? block.x : block.posX;
-    const posY = 'y' in block ? block.y : block.posY;
-    const blockW = Math.max(10, Math.round(block.width));
-    const blockH = Math.max(10, Math.round(block.height));
-    const fontSize = block.fontSize || DEFAULT_FONT_SIZE_PT;
-    const fontFamily = block.fontFamily || DEFAULT_FONT_NAME;
-    const align = 'align' in block ? block.align : 'center';
-
-    const textLayer: Layer = {
-      name: textContent.slice(0, 24).trim(),
-      left: Math.round(posX),
-      top: Math.round(posY),
-      right: Math.round(posX + blockW),
-      bottom: Math.round(posY + blockH),
-      text: {
-        text: textContent,
-        style: {
-          font: { name: fontFamily },
-          fontSize,
-          fillColor: hexToRgb(block.color),
-        },
-        paragraphStyle: {
-          justification: align === 'center' ? 'center' : align === 'right' ? 'right' : 'left',
-        },
-        shapeType: 'box',
-        boxBounds: [0, 0, blockH, blockW],
-      },
+  for (const entry of plan) {
+    if (!entry.renderable) continue;
+    const { node } = entry;
+    const common: Partial<Layer> = {
+      name: node.name,
+      hidden: !entry.visible,
+      opacity: entry.opacity,
+      blendMode: LAYER_BLEND_MODE_BY_ID[entry.blendMode].psdBlendMode,
     };
+    if (node.locked) common.protected = { all: true };
 
-    layers.push(textLayer);
+    if (node.kind === 'background') {
+      psdLayers.push({ ...common, canvas: originalCanvas, left: 0, top: 0 });
+      continue;
+    }
+
+    if (node.kind === 'raster') {
+      if (cleanedCanvas) psdLayers.push({ ...common, canvas: cleanedCanvas, left: 0, top: 0 });
+      continue;
+    }
+
+    if (node.kind === 'image') {
+      const layer = entry.imageLayer;
+      if (!layer) continue;
+      const layerCanvas = renderStickerCanvas(layer);
+      if (!layerCanvas) continue;
+      psdLayers.push({ ...common, canvas: layerCanvas, left: Math.round(layer.x), top: Math.round(layer.y) });
+      continue;
+    }
+
+    if (node.kind === 'text') {
+      const obj = entry.textObject;
+      if (!obj) continue;
+      const textContent = obj.text;
+      if (!textContent || !textContent.trim()) continue;
+      const blockW = Math.max(10, Math.round(obj.width));
+      const blockH = Math.max(10, Math.round(obj.height));
+      psdLayers.push({
+        ...common,
+        left: Math.round(obj.x),
+        top: Math.round(obj.y),
+        right: Math.round(obj.x + blockW),
+        bottom: Math.round(obj.y + blockH),
+        text: {
+          text: textContent,
+          style: {
+            font: { name: obj.fontFamily || DEFAULT_FONT_NAME },
+            fontSize: obj.fontSize || DEFAULT_FONT_SIZE_PT,
+            fillColor: hexToRgb(obj.color),
+          },
+          paragraphStyle: {
+            justification: obj.align === 'center' ? 'center' : obj.align === 'right' ? 'right' : 'left',
+          },
+          shapeType: 'box',
+          boxBounds: [0, 0, blockH, blockW],
+        },
+      });
+    }
   }
 
   const psd: Psd = {
     width,
     height,
-    children: layers,
+    children: psdLayers,
   };
 
   return writePsd(psd, { invalidateTextLayers: true });
@@ -209,6 +233,7 @@ export function buildPsdDocument(
  * @param imageLayers - Optional sticker or overlay raster layers.
  * @param fallbackWidth - Optional width fallback if originalSource is unavailable.
  * @param fallbackHeight - Optional height fallback if originalSource is unavailable.
+ * @param layerTree - Optional page layer tree driving order, visibility, opacity and blend.
  * @returns Blob formatted as image/vnd.adobe.photoshop.
  */
 export function exportCanvasToPsdBlob(
@@ -217,7 +242,8 @@ export function exportCanvasToPsdBlob(
   textBlocks: (TextBlock | TextObject)[],
   imageLayers?: ImageLayer[],
   fallbackWidth?: number,
-  fallbackHeight?: number
+  fallbackHeight?: number,
+  layerTree?: PageLayerTree
 ): Blob {
   const width =
     (originalSource
@@ -260,7 +286,7 @@ export function exportCanvasToPsdBlob(
     }
   }
 
-  const buffer = buildPsdDocument(origCanvas, cleanedCanvas, textBlocks, imageLayers);
+  const buffer = buildPsdDocument(origCanvas, cleanedCanvas, textBlocks, imageLayers, layerTree);
   return new Blob([buffer], { type: PSD_MIME_TYPE });
 }
 
@@ -270,16 +296,20 @@ export function exportCanvasToPsdBlob(
  * @param originalBlob - Raw image scan blob.
  * @param cleanedBlob - Cleaned inpaint blob (optional).
  * @param textBlocks - Text elements to embed as editable text layers.
+ * @param layerTree - Optional page layer tree driving order, visibility, opacity and blend.
+ * @param imageLayers - Optional hydrated sticker layers referenced by the tree.
  * @returns Resolves with Blob formatted as image/vnd.adobe.photoshop.
  */
 export async function exportPageToPsdBlob(
   originalBlob: Blob,
   cleanedBlob: Blob | null,
-  textBlocks: (TextBlock | TextObject)[]
+  textBlocks: (TextBlock | TextObject)[],
+  layerTree?: PageLayerTree | null,
+  imageLayers?: ImageLayer[]
 ): Promise<Blob> {
   const origCanvas = await blobToCanvas(originalBlob);
   const cleanCanvas = cleanedBlob ? await blobToCanvas(cleanedBlob) : null;
 
-  const buffer = buildPsdDocument(origCanvas, cleanCanvas, textBlocks);
+  const buffer = buildPsdDocument(origCanvas, cleanCanvas, textBlocks, imageLayers, layerTree ?? undefined);
   return new Blob([buffer], { type: PSD_MIME_TYPE });
 }

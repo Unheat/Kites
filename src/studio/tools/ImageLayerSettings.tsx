@@ -5,6 +5,8 @@ import { studioUndoStack } from '../state/undoStack';
 import type { ImageLayer } from '../types';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from '../../shared/constants';
 import { collectFolderUploadFiles } from '../../shared/studioUpload';
+import { reconcileLayerTree } from '../layers/scene';
+import { imageLayerId, setLayerLocked, setLayerOpacity, setLayerVisible } from '../layers/tree';
 
 interface ImageLayerSettingsProps {
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -38,7 +40,16 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     if (!selectedLayer) return;
     const prev = [...imageLayers];
     const next = imageLayers.map((l) => (l.id === selectedLayer.id ? { ...l, ...partial } : l));
-    studioStore.setState({ imageLayers: next });
+    const state = studioStore.getState();
+    let nextTree = reconcileLayerTree(state.layerTree, {
+      textObjects: state.textObjects,
+      imageLayers: next,
+    });
+    const layerId = imageLayerId(selectedLayer.id);
+    if (partial.opacity !== undefined) nextTree = setLayerOpacity(nextTree, layerId, partial.opacity);
+    if (partial.isVisible !== undefined) nextTree = setLayerVisible(nextTree, layerId, partial.isVisible);
+    if (partial.isLocked !== undefined) nextTree = setLayerLocked(nextTree, layerId, partial.isLocked);
+    studioStore.setState({ imageLayers: next, layerTree: nextTree });
     studioUndoStack.push({
       id: `layer-update-${Date.now()}`,
       timestamp: Date.now(),
@@ -62,7 +73,9 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     img.onload = () => {
       const newLayer: ImageLayer = {
         id: `sticker-${Date.now()}`,
+        name: file.name.replace(/\.[^.]+$/, '') || undefined,
         src: url,
+        blob: file,
         imageBitmap: img,
         x: 50,
         y: 50,
@@ -72,12 +85,20 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
         opacity: 1.0,
         flipH: false,
         flipV: false,
+        isVisible: true,
+        isLocked: false,
       };
 
       const prev = [...imageLayers];
       const next = [...imageLayers, newLayer];
+      const state = studioStore.getState();
+      const nextTree = reconcileLayerTree(state.layerTree, {
+        textObjects: state.textObjects,
+        imageLayers: next,
+      });
       studioStore.setState({
         imageLayers: next,
+        layerTree: nextTree,
         selectedImageLayerId: newLayer.id,
       });
       studioUndoStack.push({
@@ -129,8 +150,14 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     if (!selectedLayer) return;
     const prev = [...imageLayers];
     const next = imageLayers.filter((l) => l.id !== selectedLayer.id);
+    const state = studioStore.getState();
+    const nextTree = reconcileLayerTree(state.layerTree, {
+      textObjects: state.textObjects,
+      imageLayers: next,
+    });
     studioStore.setState({
       imageLayers: next,
+      layerTree: nextTree,
       selectedImageLayerId: null,
     });
     studioUndoStack.push({

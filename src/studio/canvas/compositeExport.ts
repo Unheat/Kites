@@ -1,10 +1,12 @@
-import { TextRenderer } from './TextRenderer';
-import { WarpMesh } from './WarpMesh';
+import { createDefaultLayerTree } from '../layers/tree';
+import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
+import type { PageLayerTree } from '../layers/types';
 import type { ImageLayer, StudioViewMode, TextObject } from '../types';
 
 /**
  * Renders the full multi-layer Studio scene into an off-DOM Canvas for export or clipboard sharing.
- * Accurately merges background raster artwork, sticker image layers, and vector/warped dialogue bubbles.
+ * Delegates to the shared layer renderer so canvas, composite, thumbnail and PSD exports agree on
+ * layer order, visibility, opacity and blend mode.
  * Note: IndexedDB persistence (ADR-005) uses clean plate background directly; never bake text on DB save.
  *
  * @param imageWidth - Width of the composite image in pixels.
@@ -14,6 +16,7 @@ import type { ImageLayer, StudioViewMode, TextObject } from '../types';
  * @param viewMode - Current presentation mode ('original', 'inpainted', or 'translated').
  * @param imageLayers - Active sticker/image layers.
  * @param textObjects - Active dialogue and text objects.
+ * @param layerTree - Optional page layer tree; defaults to background -> raster -> images -> text.
  * @returns Fully composited HTMLCanvasElement.
  */
 export function renderFullCompositeCanvas(
@@ -23,7 +26,8 @@ export function renderFullCompositeCanvas(
   originalImage: HTMLImageElement | null,
   viewMode: StudioViewMode,
   imageLayers: ImageLayer[],
-  textObjects: TextObject[]
+  textObjects: TextObject[],
+  layerTree?: PageLayerTree
 ): HTMLCanvasElement {
   const exportCanvas = document.createElement('canvas');
   exportCanvas.width = imageWidth;
@@ -31,57 +35,13 @@ export function renderFullCompositeCanvas(
   const ctx = exportCanvas.getContext('2d');
   if (!ctx) return exportCanvas;
 
-  // 1. Raw untouched artwork mode
-  if (viewMode === 'original' && originalImage) {
-    ctx.drawImage(originalImage, 0, 0);
-    return exportCanvas;
-  }
-
-  // 2. Base artwork layer (cleaned background)
-  if (bgCanvas) {
-    ctx.drawImage(bgCanvas, 0, 0);
-  }
-
-  // In 'inpainted' view mode, omit text and stickers for clean artwork export
-  if (viewMode === 'inpainted') {
-    return exportCanvas;
-  }
-
-  // 3. Render Sticker / Image Layers in z-order
-  for (const layer of imageLayers) {
-    if (layer.isVisible === false || !layer.imageBitmap) continue;
-    ctx.save();
-    ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-    if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
-    if (layer.flipH || layer.flipV) ctx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
-    ctx.globalAlpha = layer.opacity;
-    ctx.drawImage(layer.imageBitmap, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
-    ctx.restore();
-  }
-
-  // 4. Render Text & Dialogue Bubbles
-  // Preserve-pair invariant (never erase, never paint): artwork blocks keep
-  // their original ink on the background plate, so their translation must not
-  // be painted on top — matching StudioCanvas and thumbnailRenderer.
-  for (const obj of textObjects) {
-    if (obj.isVisible === false || obj.isSkipped || obj.isArtwork) continue;
-
-    if (obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints) {
-      const tempCanvas = document.createElement('canvas');
-      tempCanvas.width = obj.width;
-      tempCanvas.height = obj.height;
-      const tempCtx = tempCanvas.getContext('2d');
-      if (tempCtx) {
-        TextRenderer.renderText(tempCtx, { ...obj, x: 0, y: 0, rotation: 0 });
-        ctx.save();
-        ctx.translate(obj.x, obj.y);
-        WarpMesh.renderWarpedMesh(ctx, tempCanvas, obj.quadPoints);
-        ctx.restore();
-      }
-    } else {
-      TextRenderer.renderText(ctx, obj);
-    }
-  }
+  const tree = layerTree ?? createDefaultLayerTree({ textObjects, imageLayers });
+  const plan = resolveLayerRenderPlan(
+    tree,
+    { imageLayers, textObjects, originalImage, cleanedSource: bgCanvas },
+    { viewMode }
+  );
+  renderLayers(ctx, plan);
 
   return exportCanvas;
 }

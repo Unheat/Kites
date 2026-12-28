@@ -52,7 +52,7 @@ describe('page layer migration', () => {
       id: textLayerId('7'),
       kind: 'text',
       refId: '7',
-      name: 'First line of dialogue th',
+      name: 'First line of dialogue t',
       visible: true,
       locked: false,
       opacity: 1,

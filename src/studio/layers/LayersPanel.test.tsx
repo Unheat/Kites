@@ -28,7 +28,6 @@ function textObject(id: string, overrides: Partial<TextObject> = {}): TextObject
 function sticker(id: string): ImageLayer {
   return {
     id,
-    name: 'Sticker',
     src: `blob:${id}`,
     blob: new Blob(['sticker'], { type: 'image/png' }),
     x: 5,

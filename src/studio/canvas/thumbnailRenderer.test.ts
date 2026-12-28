@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { Blob as NodeBlob } from 'node:buffer';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { db } from '../../db';
 import { TextRenderer } from './TextRenderer';
@@ -55,14 +56,14 @@ describe('thumbnailRenderer', () => {
   });
 
   it('composites persisted stickers and text through the shared layer renderer', async () => {
-    const rawBlob = new Blob(['raw'], { type: 'image/png' });
-    const cleanBlob = new Blob(['clean'], { type: 'image/png' });
-    const stickerBlob = new Blob(['sticker'], { type: 'image/png' });
-    const imageId = await db.images.add({
+    const rawBlob = new NodeBlob(['raw'], { type: 'image/png' }) as unknown as Blob;
+    const cleanBlob = new NodeBlob(['clean'], { type: 'image/png' }) as unknown as Blob;
+    const stickerBlob = new NodeBlob(['sticker'], { type: 'image/png' }) as unknown as Blob;
+    const imageId = (await db.images.add({
       jobId: 4,
       rawImageBlob: rawBlob,
       translatedImageBlob: cleanBlob,
-    });
+    }))!;
     await db.textBlocks.add({
       id: 9,
       imageId,
@@ -100,16 +101,16 @@ describe('thumbnailRenderer', () => {
       },
     });
 
-    const blobLabels = new Map<Blob, string>([
-      [rawBlob, 'background'],
-      [cleanBlob, 'raster'],
-      [stickerBlob, 'image:sticker'],
+    const blobLabels = new Map<number, string>([
+      [rawBlob.size, 'background'],
+      [cleanBlob.size, 'raster'],
+      [stickerBlob.size, 'image:sticker'],
     ]);
     const urlToLabel = new Map<string, string>();
     let urlCounter = 0;
     const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => {
       const url = `blob:test-${++urlCounter}`;
-      const label = blobLabels.get(blob as Blob);
+      const label = blobLabels.get((blob as Blob).size);
       if (label) urlToLabel.set(url, label);
       return url;
     });
@@ -136,19 +137,22 @@ describe('thumbnailRenderer', () => {
     const fakeCtx = {
       globalAlpha: 1,
       globalCompositeOperation: 'source-over',
+      font: '',
+      letterSpacing: '0px',
       save: vi.fn(),
       restore: vi.fn(),
       scale: vi.fn(),
       clearRect: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
       drawImage: vi.fn((source: { src?: string }) => {
         const label = urlToLabel.get(source?.src ?? '');
         if (label) drawCalls.push(label);
       }),
     };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      fakeCtx as unknown as CanvasRenderingContext2D
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => fakeCtx) as unknown as typeof HTMLCanvasElement.prototype.getContext
     );
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback) =>
       callback(new Blob(['thumb'], { type: 'image/jpeg' }))
