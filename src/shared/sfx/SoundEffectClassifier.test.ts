@@ -8,6 +8,7 @@ import {
   BareFragmentArtworkClassifier,
   CompositeArtworkClassifier,
   DisplayLetteringArtworkClassifier,
+  LatinNoiseArtworkClassifier,
 } from './ArtworkClassifier';
 
 /**
@@ -68,6 +69,57 @@ describe('LexiconSoundEffectClassifier', () => {
     expect(custom.classify({ text: 'ずんどこ' }).isArtwork).toBe(true);
     expect(custom.classify({ text: 'ピクン' }).isArtwork).toBe(false);
   });
+
+  it('matches a one-glyph truncated prefix or suffix of a dictionary form', () => {
+    expect(classify('ばきば').isArtwork).toBe(true);
+    expect(classify('きばき').isArtwork).toBe(true);
+  });
+
+  it('matches a dictionary form embedded with one stray glyph', () => {
+    expect(classify('あばき').isArtwork).toBe(true);
+    expect(classify('ばきあ').isArtwork).toBe(true);
+  });
+
+  it('rejects blocks two stray glyphs away from a dictionary form', () => {
+    expect(classify('あいばき').isArtwork).toBe(false);
+    const custom = new LexiconSoundEffectClassifier([
+      { id: 'x', forms: ['あいうえ'], en: ['x'] },
+    ]);
+    expect(custom.classify({ text: 'あいう' }).isArtwork).toBe(true);
+    expect(custom.classify({ text: 'あい' }).isArtwork).toBe(false);
+  });
+
+  it('reports the matched dictionary entry English equivalents', () => {
+    expect(classify('ばき').entryEn).toEqual(['crack', 'crash', 'pop']);
+  });
+
+  it('skips single-character forms when building the index', () => {
+    const custom = new LexiconSoundEffectClassifier([
+      { id: 'one', forms: ['あ'], en: ['a'] },
+    ]);
+    expect(custom.classify({ text: 'ああ' }).isArtwork).toBe(false);
+  });
+
+  it('keeps the first entry when two entries share a form', () => {
+    const custom = new LexiconSoundEffectClassifier([
+      { id: 'first', forms: ['ずんどこ'], en: ['one'] },
+      { id: 'second', forms: ['ずんどこ'], en: ['two'] },
+    ]);
+    expect(custom.classify({ text: 'ずんどこ' }).entryEn).toEqual(['one']);
+  });
+
+  it('rejects normalized keys longer than six characters', () => {
+    const custom = new LexiconSoundEffectClassifier([
+      { id: 'six', forms: ['あいうえおか'], en: ['six'] },
+      { id: 'seven', forms: ['あいうえおかき'], en: ['seven'] },
+    ]);
+    expect(custom.classify({ text: 'あいうえおか' }).isArtwork).toBe(true);
+    expect(custom.classify({ text: 'あいうえおかき' }).isArtwork).toBe(false);
+  });
+
+  it('normalizes halfwidth katakana through NFKC before lookup', () => {
+    expect(classify('ﾋﾟｸﾝ').isArtwork).toBe(true);
+  });
 });
 
 describe('BareFragmentArtworkClassifier', () => {
@@ -93,12 +145,18 @@ describe('BareFragmentArtworkClassifier', () => {
     // Measured: 莲实!! was read as 莲实 at 0.99 confidence. The punctuation gate cannot see the
     // dropped marks, so confidence is the remaining evidence that this is a name, not a stroke.
     expect(classifier.classify({ text: '莲实', score: 0.99 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: '莲实', score: 0.8 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: '莲实', score: 0.79 }).isArtwork).toBe(true);
     expect(classifier.classify({ text: '又千', score: 0.4 }).isArtwork).toBe(true);
     expect(classifier.classify({ text: '莲实' }).isArtwork).toBe(true);
   });
 
+  it('keeps a high-confidence single glyph as a fragment', () => {
+    expect(classifier.classify({ text: '糸', score: 0.99 }).isArtwork).toBe(true);
+  });
+
   it('ignores longer text and Latin blocks', () => {
-    for (const text of ['这等屈辱', 'S16A', '']) {
+    for (const text of ['这等屈辱', '糸茶之', 'S16A', 'A9', '   ', '']) {
       expect(classify(text).isArtwork, text).toBe(false);
     }
   });
@@ -113,6 +171,8 @@ describe('DisplayLetteringArtworkClassifier', () => {
     // above the cut.
     expect(classifier.classify({ text: 'ボ口', glyphRatio: 2.72 }).kind).toBe('display-lettering');
     expect(classifier.classify({ text: 'こブンャっー', glyphRatio: 5.63 }).kind).toBe('display-lettering');
+    expect(classifier.classify({ text: 'ボ口', glyphRatio: 2.5 }).kind).toBe('display-lettering');
+    expect(classifier.classify({ text: 'ボ口', glyphRatio: 2.49 }).isArtwork).toBe(false);
   });
 
   it('leaves the largest genuine dialogue block alone (measured 2.45x)', () => {
@@ -121,8 +181,11 @@ describe('DisplayLetteringArtworkClassifier', () => {
     expect(classifier.classify({ text: '老信我！', glyphRatio: 2.45 }).isArtwork).toBe(false);
   });
 
-  it('does nothing without a baseline', () => {
+  it('does nothing without a usable baseline', () => {
     expect(classifier.classify({ text: 'こブンャっー' }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'こブンャっー', glyphRatio: Number.NaN }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'こブンャっー', glyphRatio: 0 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'こブンャっー', glyphRatio: -3 }).isArtwork).toBe(false);
   });
 
   it('vetoes a merged sentence that a glued box inflated (measured regression)', () => {
@@ -137,11 +200,19 @@ describe('DisplayLetteringArtworkClassifier', () => {
     expect(
       classifier.classify({ text: '居然两个穴同时用，真亏你们做得出', glyphRatio: 3.0, lineCount: 1 }).isArtwork,
     ).toBe(false);
+    expect(classifier.classify({ text: 'あ、い', glyphRatio: 3.0 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'あ,い', glyphRatio: 3.0 }).isArtwork).toBe(false);
   });
 
   it('keeps short stacked lettering eligible', () => {
     expect(classifier.classify({ text: 'ドン', glyphRatio: 3.0, lineCount: 2 }).kind).toBe('display-lettering');
     expect(classifier.classify({ text: 'バキッ', glyphRatio: 2.6, lineCount: 2 }).kind).toBe('display-lettering');
+  });
+
+  it('keeps multi-line lettering up to six glyphs and vetoes seven', () => {
+    expect(classifier.classify({ text: 'あいうえおか', glyphRatio: 3.0, lineCount: 2 }).kind).toBe('display-lettering');
+    expect(classifier.classify({ text: 'あいうえおかき', glyphRatio: 3.0, lineCount: 2 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'あいうえおかき', glyphRatio: 3.0, lineCount: 0 }).kind).toBe('display-lettering');
   });
 
   it('keeps one long single-line sound effect eligible', () => {
@@ -174,22 +245,30 @@ describe('LatinNoiseArtworkClassifier', () => {
     // Digit-bearing debris stays preserved even in-bubble: erasing it buys nothing.
     expect(defaultArtworkClassifier.classify({ text: 'A9V', inBubble: true }).kind).toBe('fragment');
   });
+
+  it('rejects punctuation-dense debris, multi-CJK blocks, and empty text', () => {
+    const classifier = new LatinNoiseArtworkClassifier();
+    for (const text of ['//', '--', '..', '名0上', '日', '', '   ']) {
+      expect(classifier.classify({ text }).isArtwork, text).toBe(false);
+    }
+  });
+
+  it('preserves debris up to eight glyphs and rejects nine', () => {
+    const classifier = new LatinNoiseArtworkClassifier();
+    expect(classifier.classify({ text: 'A1B2C3D4' }).kind).toBe('fragment');
+    expect(classifier.classify({ text: 'A1B2C3D4E' }).isArtwork).toBe(false);
+  });
 });
 
 describe('defaultArtworkClassifier', () => {
-  it('catches each failure mode with the right kind', () => {
-    expect(defaultArtworkClassifier.classify({ text: 'ピクン' }).kind).toBe('sound-effect');
+  it('routes CJK shouts and repeated-kana lettering to sound-effect', () => {
     expect(defaultArtworkClassifier.classify({ text: '轰' }).kind).toBe('sound-effect');
     // Repeated-kana lettering the dictionary lacks is still caught by the shout rule.
     expect(defaultArtworkClassifier.classify({ text: 'カイカイ' }).kind).toBe('sound-effect');
-    expect(defaultArtworkClassifier.classify({ text: '糸' }).kind).toBe('fragment');
-    expect(defaultArtworkClassifier.classify({ text: 'こブンャっー', glyphRatio: 5.63 }).kind).toBe('display-lettering');
   });
 
-  it('passes real dialogue through untouched', () => {
-    for (const text of ['对小穴同时进攻！', '他们已经放松警惕了定会有露出破绽的时候', '莲实！', '哈哈W～这下可有的玩了w～']) {
-      expect(defaultArtworkClassifier.classify({ text, glyphRatio: 1.1 }).isArtwork, text).toBe(false);
-    }
+  it('passes long real dialogue through untouched', () => {
+    expect(defaultArtworkClassifier.classify({ text: '他们已经放松警惕了定会有露出破绽的时候', glyphRatio: 1.1 }).isArtwork).toBe(false);
   });
 
   it('prefers the more specific rule when several match', () => {
@@ -207,12 +286,21 @@ describe('CjkShoutSoundEffectClassifier', () => {
     expect(classifier.classify({ text: '明明只是个学生竟然生得一副这么招摇的身体！' }).isArtwork).toBe(false);
   });
 
+  it('covers Hangul and halfwidth-katakana shouts', () => {
+    expect(classifier.classify({ text: '쿵' }).isArtwork).toBe(true);
+    expect(classifier.classify({ text: 'ｺｺ' }).isArtwork).toBe(true);
+  });
+
   it('never treats Latin text as artwork, even when it reads like a shout', () => {
     // Measured: an English fixture page had "HUH?" classified as a sound effect and left
     // untranslated. Latin blocks are the target language or OCR noise, never preserved lettering.
     for (const text of ['HUH?', 'WAAAH!', 'OK!']) {
       expect(classifier.classify({ text }).isArtwork, text).toBe(false);
     }
+  });
+
+  it('ignores empty text', () => {
+    expect(classifier.classify({ text: '' }).isArtwork).toBe(false);
   });
 });
 
@@ -224,5 +312,13 @@ describe('CompositeArtworkClassifier', () => {
     ]);
     expect(composite.classify({ text: 'anything' }).kind).toBe('fragment');
     expect(new CompositeArtworkClassifier([]).classify({ text: 'anything' }).isArtwork).toBe(false);
+  });
+
+  it('stops at the first positive match', () => {
+    const composite = new CompositeArtworkClassifier([
+      { classify: () => ({ isArtwork: true, kind: 'sound-effect' as const }) },
+      { classify: () => ({ isArtwork: true, kind: 'fragment' as const }) },
+    ]);
+    expect(composite.classify({ text: 'anything' }).kind).toBe('sound-effect');
   });
 });

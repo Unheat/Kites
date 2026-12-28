@@ -10,25 +10,24 @@ import {
 
 describe('casingNormalization', () => {
   describe('isBicameralScript', () => {
-    it('correctly identifies bicameral languages by ISO code', () => {
-      expect(isBicameralScript('en')).toBe(true);
-      expect(isBicameralScript('vi')).toBe(true);
-      expect(isBicameralScript('fr')).toBe(true);
-      expect(isBicameralScript('es')).toBe(true);
-      expect(isBicameralScript('de')).toBe(true);
-      expect(isBicameralScript('ru')).toBe(true);
-      expect(isBicameralScript('el')).toBe(true);
-      expect(isBicameralScript('en-US')).toBe(true);
-      expect(isBicameralScript('zh-CN')).toBe(false);
-    });
-
-    it('correctly identifies unicase languages by ISO code', () => {
-      expect(isBicameralScript('ja')).toBe(false);
-      expect(isBicameralScript('zh')).toBe(false);
-      expect(isBicameralScript('ko')).toBe(false);
-      expect(isBicameralScript('ar')).toBe(false);
-      expect(isBicameralScript('hi')).toBe(false);
-      expect(isBicameralScript('th')).toBe(false);
+    it.each([
+      ['en', true],
+      ['vi', true],
+      ['fr', true],
+      ['es', true],
+      ['de', true],
+      ['ru', true],
+      ['el', true],
+      ['en-US', true],
+      ['zh-CN', false],
+      ['ja', false],
+      ['zh', false],
+      ['ko', false],
+      ['ar', false],
+      ['hi', false],
+      ['th', false],
+    ])('classifies ISO code %s as bicameral=%s', (code, expected) => {
+      expect(isBicameralScript(code)).toBe(expected);
     });
 
     it('falls back to sample text script detection when langCode is auto or undefined', () => {
@@ -39,6 +38,17 @@ describe('casingNormalization', () => {
       expect(isBicameralScript('auto', '你好世界')).toBe(false);
       expect(isBicameralScript('auto', '안녕하세요')).toBe(false);
       expect(isBicameralScript(undefined, 'مرحبا بالعالم')).toBe(false);
+    });
+
+    it('normalizes code casing/separators and breaks mixed-script ties toward bicameral', () => {
+      expect(isBicameralScript('EN')).toBe(true);
+      expect(isBicameralScript('en_US')).toBe(true);
+      expect(isBicameralScript('ZH-TW')).toBe(false);
+      expect(isBicameralScript('xx')).toBe(false);
+      expect(isBicameralScript('auto', 'Aあ')).toBe(true);
+      expect(isBicameralScript('auto', 'ABあ')).toBe(true);
+      expect(isBicameralScript('auto', 'Aあい')).toBe(false);
+      expect(isBicameralScript('auto', '123 !?')).toBe(false);
     });
   });
 
@@ -65,6 +75,26 @@ describe('casingNormalization', () => {
       expect(isAllCapsComicLettering('ここ暑いっしょ？')).toBe(false);
       expect(isAllCapsComicLettering('ずっと1人で すっぽかされた？')).toBe(false);
     });
+
+    it('rejects empty, short, and too-few-letter strings', () => {
+      expect(isAllCapsComicLettering('')).toBe(false);
+      expect(isAllCapsComicLettering('   ')).toBe(false);
+      expect(isAllCapsComicLettering('AB')).toBe(false);
+      expect(isAllCapsComicLettering('ABC')).toBe(false);
+      expect(isAllCapsComicLettering('123 !?')).toBe(false);
+    });
+
+    it('requires two words or six letters for a single-word shout', () => {
+      expect(isAllCapsComicLettering('HELLO')).toBe(false);
+      expect(isAllCapsComicLettering('WELCOME')).toBe(true);
+    });
+
+    it('applies the uppercase ratio threshold and honors a custom threshold', () => {
+      expect(isAllCapsComicLettering('ABCDEFG abc')).toBe(true);
+      expect(isAllCapsComicLettering('ABCDEF abcd')).toBe(false);
+      expect(isAllCapsComicLettering('Hello WORLD')).toBe(false);
+      expect(isAllCapsComicLettering('Hello WORLD', 0.5)).toBe(true);
+    });
   });
 
   describe('capitalizeWord and toSentenceCase', () => {
@@ -74,12 +104,8 @@ describe('casingNormalization', () => {
       expect(capitalizeWord('"dialogue"')).toBe('"Dialogue"');
     });
 
-    it('preserves protected acronyms in all-caps', () => {
-      expect(capitalizeWord('FBI')).toBe('FBI');
-      expect(capitalizeWord('CIA')).toBe('CIA');
-      expect(capitalizeWord('DNA')).toBe('DNA');
-      expect(capitalizeWord('AI')).toBe('AI');
-      expect(capitalizeWord('OK')).toBe('OK');
+    it.each(['FBI', 'CIA', 'DNA', 'AI', 'OK'])('preserves protected acronym %s in all-caps', (acronym) => {
+      expect(capitalizeWord(acronym)).toBe(acronym);
     });
 
     it('handles English pronoun I and contractions', () => {
@@ -87,6 +113,12 @@ describe('casingNormalization', () => {
       expect(capitalizeWord("I'M")).toBe("I'm");
       expect(capitalizeWord("i'll")).toBe("I'll");
       expect(capitalizeWord("I’VE")).toBe("I’ve");
+      expect(capitalizeWord("I'D")).toBe("I'd");
+      expect(capitalizeWord("i'm")).toBe("I'm");
+    });
+
+    it('lowercases protected acronyms when preserveAcronyms is false', () => {
+      expect(capitalizeWord('FBI', false)).toBe('Fbi');
     });
 
     it('converts multi-word all-caps strings into natural sentence case', () => {
@@ -100,6 +132,14 @@ describe('casingNormalization', () => {
         .toBe('Chapter V of the story.');
       expect(toSentenceCase('WELCOME TO ACT X.'))
         .toBe('Welcome to act X.');
+    });
+
+    it('resets sentence case on newlines and ellipses and handles mixed-case input', () => {
+      expect(toSentenceCase('')).toBe('');
+      expect(toSentenceCase('HELLO\nWORLD')).toBe('Hello\nWorld');
+      expect(toSentenceCase('HELLO…WORLD')).toBe('Hello…World');
+      expect(toSentenceCase('hello WORLD')).toBe('Hello world');
+      expect(toSentenceCase('WELL-KNOWN HERO')).toBe('Well-known hero');
     });
   });
 
@@ -115,15 +155,12 @@ describe('casingNormalization', () => {
       expect(normalizeSourceCasingForMt(input, 'en')).toBe(input);
     });
 
-    it('leaves Japanese, Chinese, and Korean sources completely untouched', () => {
-      const jaText = 'ここ暑いっしょ？ 涼しいとこ行こ〜？';
-      expect(normalizeSourceCasingForMt(jaText, 'ja')).toBe(jaText);
-
-      const zhText = '你好，今天天气真好！';
-      expect(normalizeSourceCasingForMt(zhText, 'zh')).toBe(zhText);
-
-      const koText = '안녕하세요! 오늘 날씨가 좋네요.';
-      expect(normalizeSourceCasingForMt(koText, 'ko')).toBe(koText);
+    it.each([
+      ['ja', 'ここ暑いっしょ？ 涼しいとこ行こ〜？'],
+      ['zh', '你好，今天天气真好！'],
+      ['ko', '안녕하세요! 오늘 날씨가 좋네요.'],
+    ])('leaves %s sources completely untouched', (lang, text) => {
+      expect(normalizeSourceCasingForMt(text, lang)).toBe(text);
     });
 
     it('normalizes Cyrillic and French all-caps comic scans', () => {
@@ -132,6 +169,16 @@ describe('casingNormalization', () => {
 
       const frText = 'REGARDE CE QUE MAMAN A FAIT!';
       expect(normalizeSourceCasingForMt(frText, 'fr')).toBe('Regarde ce que maman a fait!');
+    });
+
+    it('leaves empty, whitespace, and short all-caps text untouched', () => {
+      expect(normalizeSourceCasingForMt('', 'en')).toBe('');
+      expect(normalizeSourceCasingForMt('   ', 'en')).toBe('   ');
+      expect(normalizeSourceCasingForMt('HELLO', 'en')).toBe('HELLO');
+    });
+
+    it('falls back to sample-text script detection when sourceLang is omitted', () => {
+      expect(normalizeSourceCasingForMt('HELLO WORLD')).toBe('Hello world');
     });
   });
 
@@ -172,6 +219,8 @@ describe('casingNormalization', () => {
     it('leaves unicase Japanese / Chinese targets completely untouched', () => {
       const jaText = 'お母さんが頭に爪を打ったように見えるの？';
       expect(normalizeTargetCasing(jaText, 'ja')).toBe(jaText);
+      const zhText = '妈妈好像在头上钉了指甲？';
+      expect(normalizeTargetCasing(zhText, 'zh')).toBe(zhText);
     });
 
     it('handles German umlauts and Spanish inverted marks correctly', () => {
@@ -186,6 +235,25 @@ describe('casingNormalization', () => {
       const multi = 'WELL THEN. SHALL WE GO? YES, RIGHT AWAY!';
       expect(normalizeSourceCasingForMt(multi, 'en'))
         .toBe('Well then. Shall we go? Yes, right away!');
+    });
+
+    it('converts a fully uppercase three-or-more-word target to sentence case', () => {
+      expect(normalizeTargetCasing('LOOKS LIKE MOM HIT FINGERNAILS', 'en'))
+        .toBe('Looks like mom hit fingernails');
+    });
+
+    it('leaves one- and two-word all-caps targets unchanged', () => {
+      expect(normalizeTargetCasing('HELLO', 'en')).toBe('HELLO');
+      expect(normalizeTargetCasing('HELLO WORLD', 'en')).toBe('HELLO WORLD');
+    });
+
+    it('leaves uppercase words before the first sentence-case word unchanged', () => {
+      expect(normalizeTargetCasing('NHƯ MẸ Trông', 'vi')).toBe('NHƯ MẸ Trông');
+    });
+
+    it('leaves empty and whitespace-only targets untouched', () => {
+      expect(normalizeTargetCasing('', 'en')).toBe('');
+      expect(normalizeTargetCasing('   ', 'en')).toBe('   ');
     });
   });
 });

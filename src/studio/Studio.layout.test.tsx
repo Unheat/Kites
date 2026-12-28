@@ -3,9 +3,16 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Studio } from './Studio';
 import { studioStore } from './state/studioStore';
+import { studioUndoStack } from './state/undoStack';
 import type { TextObject } from './types';
 
 const layout = vi.hoisted(() => ({ prepare: vi.fn() }));
+vi.mock('../db', () => ({
+  db: {
+    translationJobs: { get: vi.fn(async () => undefined) },
+    fonts: { toArray: vi.fn(async () => []) },
+  },
+}));
 vi.mock('./canvas/studioTypeset', () => ({ prepareInitialTextObject: layout.prepare }));
 vi.mock('./canvas/StudioCanvas', () => ({ StudioCanvas: () => null }));
 vi.mock('./tools/TypographySettings', () => ({ TypographySettings: () => null }));
@@ -32,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  studioUndoStack.clear();
 });
 
 describe('Studio initial layout normalization', () => {
@@ -51,5 +59,40 @@ describe('Studio initial layout normalization', () => {
     studioStore.setState({ textObjects: [persisted] });
     act(() => root.render(<Studio originalImage={null} cleanedImage={null} initialTextObjects={[]} />));
     expect(studioStore.getState().textObjects).toEqual([]);
+  });
+
+  it('clears previous text when initialTextObjects is omitted', () => {
+    studioStore.setState({ textObjects: [persisted] });
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
+    expect(studioStore.getState().textObjects).toEqual([]);
+  });
+
+  it('replaces previous page objects with a new non-empty page', () => {
+    const next: TextObject = { ...persisted, id: 'next', text: 'Next page text', lines: ['Next page', 'text'] };
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} initialTextObjects={[persisted]} />));
+    expect(studioStore.getState().textObjects).toEqual([persisted]);
+
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} initialTextObjects={[next]} />));
+    expect(studioStore.getState().textObjects).toEqual([next]);
+  });
+
+  it('clears the undo stack when jobId changes', async () => {
+    const action = { id: 'a', timestamp: 0, description: 'edit' };
+    await act(async () => {
+      root.render(<Studio originalImage={null} cleanedImage={null} jobId={1} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    act(() => {
+      studioUndoStack.push(action);
+      studioUndoStack.undo({});
+    });
+    expect(studioUndoStack.canRedo()).toBe(true);
+
+    await act(async () => {
+      root.render(<Studio originalImage={null} cleanedImage={null} jobId={2} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(studioUndoStack.canUndo()).toBe(false);
+    expect(studioUndoStack.canRedo()).toBe(false);
   });
 });

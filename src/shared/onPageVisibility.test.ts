@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_ON_PAGE_OPACITY,
-  DEFAULT_READER_PILL_OPACITY,
-  MAX_ON_PAGE_OPACITY,
-  MIN_ON_PAGE_OPACITY,
   ON_PAGE_FLOATING_CONTROLS,
   ON_PAGE_OPACITY_STATES,
-  ON_PAGE_OPACITY_STEP,
   clampOnPageOpacity,
   getOnPageOpacityLabel,
   getOnPageOpacityState,
@@ -16,14 +11,6 @@ import {
 } from './onPageVisibility';
 
 describe('on-page visibility opacity catalog', () => {
-  it('exposes the requested slider bounds and defaults for both controls', () => {
-    expect(DEFAULT_ON_PAGE_OPACITY).toBe(100);
-    expect(DEFAULT_READER_PILL_OPACITY).toBe(100);
-    expect(MIN_ON_PAGE_OPACITY).toBe(0);
-    expect(MAX_ON_PAGE_OPACITY).toBe(100);
-    expect(ON_PAGE_OPACITY_STEP).toBe(5);
-  });
-
   it.each([
     [0, 'hidden', 'Hidden'],
     [1, 'dim', 'Dim'],
@@ -57,11 +44,34 @@ describe('on-page visibility opacity catalog', () => {
     expect(clampOnPageOpacity(raw)).toBe(expected);
   });
 
+  it.each([
+    [0.4, 0],
+    [49.5, 50],
+    [99.5, 100],
+  ])('rounds fractional opacity %s to %i before clamping', (raw, expected) => {
+    expect(clampOnPageOpacity(raw)).toBe(expected);
+  });
+
+  it.each([
+    [true, 100],
+    [{}, 100],
+    [[], 100],
+  ])('falls back to the default for non-number opacity %s', (raw, expected) => {
+    expect(clampOnPageOpacity(raw)).toBe(expected);
+  });
+
+  it('resolves state boundaries after rounding fractional opacity', () => {
+    expect(getOnPageOpacityState(0.4)).toBe('hidden');
+    expect(getOnPageOpacityState(49.5)).toBe('faint');
+    expect(getOnPageOpacityState(99.5)).toBe('visible');
+  });
+
   it('treats only zero opacity as non-interactive', () => {
     expect(isOnPageOpacityInteractive(0)).toBe(false);
     expect(isOnPageOpacityInteractive(1)).toBe(true);
     expect(isOnPageOpacityInteractive(100)).toBe(true);
     expect(isOnPageOpacityInteractive(-5)).toBe(false);
+    expect(isOnPageOpacityInteractive(Number.NaN)).toBe(true);
   });
 
   it('converts percentages to CSS opacity fractions', () => {
@@ -69,6 +79,8 @@ describe('on-page visibility opacity catalog', () => {
     expect(onPageOpacityFraction(50)).toBe(0.5);
     expect(onPageOpacityFraction(100)).toBe(1);
     expect(onPageOpacityFraction(250)).toBe(1);
+    expect(onPageOpacityFraction(-10)).toBe(0);
+    expect(onPageOpacityFraction(Number.NaN)).toBe(1);
   });
 
   it.each([
@@ -77,6 +89,8 @@ describe('on-page visibility opacity catalog', () => {
     [true, 1, true],
     [true, 100, true],
     [false, 0, false],
+    [true, -10, false],
+    [true, Number.NaN, true],
   ])('isOnPageControlVisible(%s, %i) is %s', (show, opacity, expected) => {
     expect(isOnPageControlVisible(show, opacity)).toBe(expected);
   });

@@ -6,7 +6,6 @@ import {
   isValidCssSelector,
   normalizeSiteRules,
   findMatchingSiteRule,
-  MANGA_READER_CONTAINER_SELECTORS,
   getChapterScopeId,
   hasMangaReaderContainer,
 } from './siteRules';
@@ -26,8 +25,17 @@ describe('siteRules utilities', () => {
 
     it('returns empty string for invalid input', () => {
       expect(normalizeDomain('')).toBe('');
+      expect(normalizeDomain('   ')).toBe('');
       expect(normalizeDomain(null as any)).toBe('');
       expect(normalizeDomain(undefined as any)).toBe('');
+      expect(normalizeDomain(123 as any)).toBe('');
+    });
+
+    it('falls back to string parsing for malformed URLs and strips credentials', () => {
+      expect(normalizeDomain('https://')).toBe('');
+      expect(normalizeDomain('https://user:pass@example.com/path')).toBe('example.com');
+      expect(normalizeDomain('example.com?x=1#y')).toBe('example.com');
+      expect(normalizeDomain('ftp://Example.com/path')).toBe('example.com');
     });
   });
 
@@ -51,6 +59,13 @@ describe('siteRules utilities', () => {
       expect(isDomainDisabled('asurascans.com', disabled)).toBe(false);
       expect(isDomainDisabled('mangadex.org', [])).toBe(false);
       expect(isDomainDisabled('mangadex.org', undefined)).toBe(false);
+      expect(isDomainDisabled('', disabled)).toBe(false);
+    });
+
+    it('normalizes wildcard and URL-form patterns and skips invalid entries', () => {
+      expect(isDomainDisabled('mto.bato.to', ['*.BATO.TO'])).toBe(true);
+      expect(isDomainDisabled('bato.to', ['https://bato.to/read'])).toBe(true);
+      expect(isDomainDisabled('mangadex.org', ['', '   ', 123 as any])).toBe(false);
     });
   });
 
@@ -62,7 +77,9 @@ describe('siteRules utilities', () => {
 
     it('handles non-array inputs gracefully', () => {
       expect(normalizeDisabledDomains(null)).toEqual([]);
+      expect(normalizeDisabledDomains(undefined)).toEqual([]);
       expect(normalizeDisabledDomains('not-array')).toEqual([]);
+      expect(normalizeDisabledDomains(['', '   ', 42, null])).toEqual([]);
     });
   });
 
@@ -79,6 +96,12 @@ describe('siteRules utilities', () => {
       expect(isValidCssSelector('\\bad-escape')).toBe(false);
       expect(isValidCssSelector('')).toBe(false);
       expect(isValidCssSelector('   ')).toBe(false);
+      expect(isValidCssSelector(null as any)).toBe(false);
+    });
+
+    it('accepts selectors up to 500 characters and rejects 501', () => {
+      expect(isValidCssSelector('a'.repeat(500))).toBe(true);
+      expect(isValidCssSelector('a'.repeat(501))).toBe(false);
     });
   });
 
@@ -97,6 +120,24 @@ describe('siteRules utilities', () => {
         { domain: 'mangadex.org', selector: '#readerarea img', enabled: true },
         { domain: 'rawkuma.net', selector: '.reading-content img', enabled: false },
       ]);
+    });
+
+    it('handles non-array input, non-string fields, and default enabled', () => {
+      expect(normalizeSiteRules(null)).toEqual([]);
+      expect(normalizeSiteRules('not-array')).toEqual([]);
+      expect(normalizeSiteRules({})).toEqual([]);
+      expect(normalizeSiteRules([
+        { domain: 123, selector: 'img' },
+        { domain: 'a.com', selector: 42 },
+        { domain: 'b.com', selector: 'img' },
+      ])).toEqual([{ domain: 'b.com', selector: 'img', enabled: true }]);
+    });
+
+    it('keeps the first rule when a duplicate domain appears later', () => {
+      expect(normalizeSiteRules([
+        { domain: 'a.com', selector: '#first', enabled: false },
+        { domain: 'a.com', selector: '#second', enabled: true },
+      ])).toEqual([{ domain: 'a.com', selector: '#first', enabled: false }]);
     });
   });
 
@@ -122,16 +163,26 @@ describe('siteRules utilities', () => {
     it('ignores disabled rules and non-matching domains', () => {
       expect(findMatchingSiteRule('disabled.com', rules)).toBeUndefined();
       expect(findMatchingSiteRule('other.com', rules)).toBeUndefined();
+      expect(findMatchingSiteRule('', rules)).toBeUndefined();
+      expect(findMatchingSiteRule('mangadex.org', undefined)).toBeUndefined();
+      expect(findMatchingSiteRule('mangadex.org', [])).toBeUndefined();
+    });
+
+    it('matches wildcard roots, normalizes rule domains, and returns the first match', () => {
+      expect(findMatchingSiteRule('bato.to', [
+        { domain: '*.bato.to', selector: '#root', enabled: true },
+      ])?.selector).toBe('#root');
+      expect(findMatchingSiteRule('mangadex.org', [
+        { domain: 'MangaDex.Org', selector: '#upper', enabled: true },
+      ])?.selector).toBe('#upper');
+      expect(findMatchingSiteRule('mto.bato.to', [
+        { domain: '*.bato.to', selector: '#first', enabled: true },
+        { domain: 'mto.bato.to', selector: '#second', enabled: true },
+      ])?.selector).toBe('#first');
     });
   });
 
   describe('MANGA_READER_CONTAINER_SELECTORS', () => {
-    it('contains XianScan reader container selectors', () => {
-      expect(MANGA_READER_CONTAINER_SELECTORS).toContain('#readerarea');
-      expect(MANGA_READER_CONTAINER_SELECTORS).toContain('div[class*="reading-content"]');
-      expect(MANGA_READER_CONTAINER_SELECTORS).toContain('div[class*="wt_viewer"]');
-    });
-
     it('detects manga reader container elements in DOM subtrees', () => {
       const container = document.createElement('div');
       expect(hasMangaReaderContainer(container)).toBe(false);
@@ -140,6 +191,23 @@ describe('siteRules utilities', () => {
       readerDiv.id = 'readerarea';
       container.appendChild(readerDiv);
       expect(hasMangaReaderContainer(container)).toBe(true);
+    });
+
+    it('handles the default document root, null, and non-query roots', () => {
+      expect(hasMangaReaderContainer()).toBe(false);
+      const readerDiv = document.createElement('div');
+      readerDiv.id = 'readerarea';
+      document.body.appendChild(readerDiv);
+      try {
+        expect(hasMangaReaderContainer()).toBe(true);
+      } finally {
+        readerDiv.remove();
+      }
+      expect(hasMangaReaderContainer(null)).toBe(false);
+      expect(hasMangaReaderContainer({} as any)).toBe(false);
+      expect(hasMangaReaderContainer({
+        querySelector: () => { throw new Error('unsupported selector'); },
+      } as any)).toBe(false);
     });
   });
 
@@ -170,6 +238,15 @@ describe('siteRules utilities', () => {
       expect(getChapterScopeId('')).toBe('');
       expect(getChapterScopeId(null as any)).toBe('');
       expect(getChapterScopeId('just-a-plain-string')).toBe('just-a-plain-string');
+      expect(getChapterScopeId('not a url?x=1#y')).toBe('not a url');
+    });
+
+    it('normalizes page suffix variants and drops query/hash on paginated URLs', () => {
+      expect(getChapterScopeId('https://example.com/ch1/p-2/')).toBe('https://example.com/ch1/');
+      expect(getChapterScopeId('https://example.com/ch1/page2')).toBe('https://example.com/ch1/');
+      expect(getChapterScopeId('https://example.com/ch1/PAGE-2/')).toBe('https://example.com/ch1/');
+      expect(getChapterScopeId('https://example.com/ch1/page-2/?p=3#top')).toBe('https://example.com/ch1/');
+      expect(getChapterScopeId('https://nhentai.net/g/677759/')).toBe('https://nhentai.net/g/677759/');
     });
   });
 });

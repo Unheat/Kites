@@ -192,7 +192,7 @@ export class DisplayLetteringArtworkClassifier implements IArtworkClassifier {
    * @returns Display-lettering match when the ratio clears the measured threshold.
    */
   classify(block: OcrBlockDescriptor): ArtworkMatch {
-    if (block.glyphRatio === undefined) return NO_MATCH;
+    if (block.glyphRatio === undefined || !Number.isFinite(block.glyphRatio)) return NO_MATCH;
     if (block.glyphRatio < DISPLAY_LETTERING_RATIO) return NO_MATCH;
     if (SENTENCE_PUNCTUATION.test(block.text)) return NO_MATCH;
     const glyphs = Array.from(block.text.replace(/\s/g, '')).length;

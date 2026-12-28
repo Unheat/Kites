@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeTypesetText, compactSpecialSymbols, isScanlatorWatermark, isThoughtBubbleTailOrnament, isStandaloneDigitOrOrnamentNoise, isStandaloneDigitOrParticleNoise, cleanStrayOcrArtifacts, isOnomatopoeiaOrShout, isNonLatinSource, hasNativeScriptForLang, stripTrailingWatermarkDebris, isStandaloneNoiseStroke, isComicLetteringFont, formatComicLetteringCasing, CJK_SCRIPT_REGEX, isUntranslatedEcho, isSourceScriptEcho } from './textCleaning';
+import { sanitizeTypesetText, compactSpecialSymbols, isScanlatorWatermark, isThoughtBubbleTailOrnament, isStandaloneDigitOrOrnamentNoise, isStandaloneDigitOrParticleNoise, cleanStrayOcrArtifacts, isOnomatopoeiaOrShout, isNonLatinSource, isCyrillicSource, isThaiSource, isLatinSource, isCjkSource, hasNativeScriptForLang, stripTrailingWatermarkDebris, isStandaloneNoiseStroke, isComicLetteringFont, formatComicLetteringCasing, CJK_SCRIPT_REGEX, isUntranslatedEcho, isSourceScriptEcho } from './textCleaning';
 
 describe('textCleaning', () => {
   describe('isOnomatopoeiaOrShout (text_clean.rs:148 port)', () => {
@@ -27,6 +27,35 @@ describe('textCleaning', () => {
       expect(isOnomatopoeiaOrShout('Hello')).toBe(false);
       expect(isOnomatopoeiaOrShout('wait')).toBe(false);
     });
+
+    it('detects Cyrillic SFX words and rejects ordinary Cyrillic dialogue', () => {
+      expect(isOnomatopoeiaOrShout('хлоп')).toBe(true);
+      expect(isOnomatopoeiaOrShout('бум')).toBe(true);
+      expect(isOnomatopoeiaOrShout('ах')).toBe(true);
+      expect(isOnomatopoeiaOrShout('тя-янь')).toBe(true);
+      expect(isOnomatopoeiaOrShout('БУМ!')).toBe(true);
+      expect(isOnomatopoeiaOrShout('привет')).toBe(false);
+    });
+
+    it('detects three- and four-character repeated-sound patterns with the conversational guard', () => {
+      expect(isOnomatopoeiaOrShout('轰隆隆')).toBe(true);
+      expect(isOnomatopoeiaOrShout('轰轰隆隆')).toBe(true);
+      expect(isOnomatopoeiaOrShout('轰隆轰隆')).toBe(true);
+      expect(isOnomatopoeiaOrShout('ゴゴㅇ')).toBe(true);
+      expect(isOnomatopoeiaOrShout('快跑快跑')).toBe(false);
+    });
+
+    it('enforces Latin shout letter-count boundaries and digit-letter confusion', () => {
+      expect(isOnomatopoeiaOrShout('HO')).toBe(false);
+      expect(isOnomatopoeiaOrShout('HOOOOOOO')).toBe(true);
+      expect(isOnomatopoeiaOrShout('HOOOOOOOO')).toBe(false);
+      expect(isOnomatopoeiaOrShout('H000')).toBe(true);
+    });
+
+    it('returns false for empty and whitespace input', () => {
+      expect(isOnomatopoeiaOrShout('')).toBe(false);
+      expect(isOnomatopoeiaOrShout('   ')).toBe(false);
+    });
   });
 
   describe('isStandaloneDigitOrParticleNoise (lang.rs:85 port, any-length variant)', () => {
@@ -36,6 +65,19 @@ describe('textCleaning', () => {
       expect(isStandaloneDigitOrParticleNoise('0°0')).toBe(true);
       expect(isStandaloneDigitOrParticleNoise('HOSPITAL')).toBe(false);
       expect(isStandaloneDigitOrParticleNoise('hello')).toBe(false);
+    });
+
+    it('treats empty input as noise and rejects digit-free strings', () => {
+      expect(isStandaloneDigitOrParticleNoise('')).toBe(true);
+      expect(isStandaloneDigitOrParticleNoise('   ')).toBe(true);
+      expect(isStandaloneDigitOrParticleNoise('°°')).toBe(false);
+    });
+
+    it('accepts negative, decimal, grouped, and colon-separated numeric forms', () => {
+      expect(isStandaloneDigitOrParticleNoise('-5')).toBe(true);
+      expect(isStandaloneDigitOrParticleNoise('3.14')).toBe(true);
+      expect(isStandaloneDigitOrParticleNoise('1,000')).toBe(true);
+      expect(isStandaloneDigitOrParticleNoise('12:30')).toBe(true);
     });
   });
 
@@ -55,6 +97,25 @@ describe('textCleaning', () => {
     it('keeps normal dialogue untouched', () => {
       expect(stripTrailingWatermarkDebris('ここで待って…', 'ja')).toEqual({ text: 'ここで待って…', keepRatio: 1.0 });
     });
+
+    it('keeps only the native first line of a two-line watermark', () => {
+      expect(stripTrailingWatermarkDebris('别吵！\ncolamanga.com', 'ja')).toEqual({ text: '别吵！', keepRatio: 3 / 17 });
+    });
+
+    it('trims separators before measuring the Latin suffix', () => {
+      expect(stripTrailingWatermarkDebris('别吵！·colamanga.com', 'ja')).toEqual({ text: '别吵！', keepRatio: 3 / 17 });
+    });
+
+    it('keeps suffixes shorter than two characters or containing non-ASCII', () => {
+      expect(stripTrailingWatermarkDebris('别吵！a', 'ja')).toEqual({ text: '别吵！a', keepRatio: 1.0 });
+      expect(stripTrailingWatermarkDebris('别吵！©©', 'ja')).toEqual({ text: '别吵！©©', keepRatio: 1.0 });
+    });
+
+    it('defaults undefined lang to CJK routing and leaves empty input untouched', () => {
+      expect(stripTrailingWatermarkDebris('别吵！colamanga.com')).toEqual({ text: '别吵！', keepRatio: 3 / 16 });
+      expect(stripTrailingWatermarkDebris('', 'ja')).toEqual({ text: '', keepRatio: 1.0 });
+      expect(stripTrailingWatermarkDebris('   ', 'ja')).toEqual({ text: '   ', keepRatio: 1.0 });
+    });
   });
 
   describe('source-language routing (lang.rs port)', () => {
@@ -68,6 +129,32 @@ describe('textCleaning', () => {
       // Faithful to source: 'vi' is not in XianScan's Latin list -> classified non-Latin
       expect(isNonLatinSource('vi')).toBe(true);
       expect(isNonLatinSource(undefined)).toBe(true); // source default: auto -> CJK
+      expect(isNonLatinSource('auto')).toBe(true);
+      expect(isNonLatinSource('RU')).toBe(true);
+      expect(isNonLatinSource('fr')).toBe(false);
+      expect(isNonLatinSource('de')).toBe(false);
+      expect(isNonLatinSource('ar')).toBe(true);
+      expect(isNonLatinSource('hi')).toBe(true);
+    });
+
+    it('classifies Cyrillic, Thai, Latin, and CJK source ids case-insensitively', () => {
+      expect(isCyrillicSource('RU')).toBe(true);
+      expect(isCyrillicSource('ru_RU')).toBe(true);
+      expect(isCyrillicSource('en')).toBe(false);
+      expect(isCyrillicSource(undefined)).toBe(false);
+      expect(isThaiSource('TH')).toBe(true);
+      expect(isThaiSource('th_TH')).toBe(true);
+      expect(isThaiSource('en')).toBe(false);
+      expect(isLatinSource('EN')).toBe(true);
+      expect(isLatinSource('en_US')).toBe(true);
+      expect(isLatinSource('french')).toBe(true);
+      expect(isLatinSource('ja')).toBe(false);
+      expect(isLatinSource(undefined)).toBe(false);
+      expect(isCjkSource('ZH_cn')).toBe(true);
+      expect(isCjkSource('auto')).toBe(true);
+      expect(isCjkSource('')).toBe(true);
+      expect(isCjkSource('ru')).toBe(false);
+      expect(isCjkSource('th')).toBe(false);
     });
 
     it('detects native script per source language', () => {
@@ -87,6 +174,32 @@ describe('textCleaning', () => {
       expect(hasNativeScriptForLang('待って', undefined)).toBe(true);
       expect(hasNativeScriptForLang('hello', undefined)).toBe(false);
     });
+
+    it('routes Thai, Arabic-script, Devanagari, Hebrew, and Greek prefixes', () => {
+      expect(hasNativeScriptForLang('สวัสดี', 'th')).toBe(true);
+      expect(hasNativeScriptForLang('hello', 'th')).toBe(false);
+      expect(hasNativeScriptForLang('سلام', 'fa')).toBe(true);
+      expect(hasNativeScriptForLang('hello', 'fa')).toBe(false);
+      expect(hasNativeScriptForLang('سلام', 'ur')).toBe(true);
+      expect(hasNativeScriptForLang('नमस्ते', 'mr')).toBe(true);
+      expect(hasNativeScriptForLang('नमस्ते', 'ne')).toBe(true);
+      expect(hasNativeScriptForLang('hello', 'mr')).toBe(false);
+      expect(hasNativeScriptForLang('hello', 'el')).toBe(false);
+      expect(hasNativeScriptForLang('hello', 'he')).toBe(false);
+      expect(hasNativeScriptForLang('γειά', 'he')).toBe(false);
+      expect(hasNativeScriptForLang('שלום', 'el')).toBe(false);
+    });
+
+    it('distinguishes zh-CN Han-only, ja kana-only, and ko Han-or-Hangul', () => {
+      expect(hasNativeScriptForLang('英雄', 'zh-CN')).toBe(true);
+      expect(hasNativeScriptForLang('ひらがな', 'zh-CN')).toBe(false);
+      expect(hasNativeScriptForLang('カタカナ', 'ja')).toBe(true);
+      expect(hasNativeScriptForLang('hello', 'ja')).toBe(false);
+      expect(hasNativeScriptForLang('英雄', 'ko')).toBe(true);
+      expect(hasNativeScriptForLang('ひらがな', 'ko')).toBe(false);
+      expect(hasNativeScriptForLang('hello', 'ru')).toBe(false);
+      expect(hasNativeScriptForLang('hello', 'zh')).toBe(false);
+    });
   });
 
   describe('cleanStrayOcrArtifacts', () => {
@@ -104,6 +217,21 @@ describe('textCleaning', () => {
       expect(cleanStrayOcrArtifacts('ここで待って…？')).toBe('ここで待って…？');
       expect(cleanStrayOcrArtifacts('wait... for me')).toBe('wait... for me');
     });
+
+    it('strips only circle-like digit runs of three to eight characters', () => {
+      expect(cleanStrayOcrArtifacts('ちょっと…22')).toBe('ちょっと…22');
+      expect(cleanStrayOcrArtifacts('ちょっと…222')).toBe('ちょっと…');
+      expect(cleanStrayOcrArtifacts('ちょっと…22222222')).toBe('ちょっと…');
+      expect(cleanStrayOcrArtifacts('ちょっと…222222222')).toBe('ちょっと…222222222');
+      expect(cleanStrayOcrArtifacts('ちょっと…1234')).toBe('ちょっと…1234');
+    });
+
+    it('strips repeated ellipsis-attached digit runs and handles empty input', () => {
+      expect(cleanStrayOcrArtifacts('待って……200000')).toBe('待って……');
+      expect(cleanStrayOcrArtifacts('a…200…300')).toBe('a…200…');
+      expect(cleanStrayOcrArtifacts('')).toBe('');
+      expect(cleanStrayOcrArtifacts('   ')).toBe('');
+    });
   });
 
   describe('sanitizeTypesetText', () => {
@@ -120,7 +248,7 @@ describe('textCleaning', () => {
 
     it('collapses spaced OCR letters without touching contractions', () => {
       expect(sanitizeTypesetText('H E L L O')).toBe('HELLO');
-      expect(sanitizeTypesetText("D O N ' T")).toContain("'");
+      expect(sanitizeTypesetText("D O N ' T")).toBe("DON ' T");
     });
 
     it('does not uppercase content', () => {
@@ -144,6 +272,23 @@ describe('textCleaning', () => {
 
     it('leaves real CJK text intact aside from whitespace/tilde', () => {
       expect(sanitizeTypesetText('それはない～')).toBe('それはない~');
+      expect(sanitizeTypesetText('それは  ない')).toBe('それは ない');
+    });
+
+    it('returns empty input unchanged and strips triple markdown decorators', () => {
+      expect(sanitizeTypesetText('')).toBe('');
+      expect(sanitizeTypesetText('***bold***')).toBe('bold');
+      expect(sanitizeTypesetText('___under___')).toBe('under');
+    });
+
+    it('converts CJK brackets and curly quotes for Western text', () => {
+      expect(sanitizeTypesetText('【Note】《Title》')).toBe('[Note]"Title"');
+      expect(sanitizeTypesetText('“Hi” ‘ok’')).toBe('"Hi" \'ok\'');
+    });
+
+    it('removes trailing commas and turns ellipsis-comma into a space', () => {
+      expect(sanitizeTypesetText('Wait,')).toBe('Wait');
+      expect(sanitizeTypesetText('Hmm…, what')).toBe('Hmm… what');
     });
   });
 
@@ -165,6 +310,17 @@ describe('textCleaning', () => {
       expect(compactSpecialSymbols('Teacher, please')).toBe('Teacher, please');
       expect(compactSpecialSymbols('Wait! Now.')).toBe('Wait! Now.');
     });
+
+    it('compacts two-dot and four-dot runs and handles empty input', () => {
+      expect(compactSpecialSymbols('Wait..')).toBe('Wait…');
+      expect(compactSpecialSymbols('Wait....')).toBe('Wait….');
+      expect(compactSpecialSymbols('')).toBe('');
+    });
+
+    it('removes full-width spaces after punctuation', () => {
+      expect(compactSpecialSymbols('Wait!　Now')).toBe('Wait!Now');
+      expect(compactSpecialSymbols('Wait,　please')).toBe('Wait,please');
+    });
   });
 
   describe('noise predicates', () => {
@@ -175,11 +331,42 @@ describe('textCleaning', () => {
       expect(isScanlatorWatermark('I could not win!')).toBe(false);
     });
 
+    it('detects URL, Chinese group, and case-insensitive credit watermarks', () => {
+      expect(isScanlatorWatermark('https://example.com/page')).toBe(true);
+      expect(isScanlatorWatermark('www.site.net')).toBe(true);
+      expect(isScanlatorWatermark('discord.gg/abc')).toBe(true);
+      expect(isScanlatorWatermark('patreon.com/artist')).toBe(true);
+      expect(isScanlatorWatermark('t.me/channel')).toBe(true);
+      expect(isScanlatorWatermark('汉化组')).toBe(true);
+      expect(isScanlatorWatermark('严禁转载')).toBe(true);
+      expect(isScanlatorWatermark('未完待续')).toBe(true);
+      expect(isScanlatorWatermark('SCANLATED BY TEAM')).toBe(true);
+      expect(isScanlatorWatermark('Translated by')).toBe(true);
+    });
+
+    it('returns false for empty and whitespace watermark input', () => {
+      expect(isScanlatorWatermark('')).toBe(false);
+      expect(isScanlatorWatermark('   ')).toBe(false);
+    });
+
     it('detects thought bubble tail ornaments', () => {
       expect(isThoughtBubbleTailOrnament('0OO')).toBe(true);
       expect(isThoughtBubbleTailOrnament('ooo')).toBe(true);
       expect(isThoughtBubbleTailOrnament('●●●')).toBe(true);
       expect(isThoughtBubbleTailOrnament('Hello')).toBe(false);
+    });
+
+    it('detects pure ellipsis, single circle, and mixed 0oO. ornaments', () => {
+      expect(isThoughtBubbleTailOrnament('……')).toBe(true);
+      expect(isThoughtBubbleTailOrnament('...')).toBe(true);
+      expect(isThoughtBubbleTailOrnament('○')).toBe(true);
+      expect(isThoughtBubbleTailOrnament('0oO.')).toBe(true);
+      expect(isThoughtBubbleTailOrnament('')).toBe(false);
+      expect(isThoughtBubbleTailOrnament('   ')).toBe(false);
+    });
+
+    it('rejects mixed ornaments longer than eight characters', () => {
+      expect(isThoughtBubbleTailOrnament('○.○.○.○.○')).toBe(false);
     });
 
     it('detects ornament and circle-set digit noise, keeps meaningful numbers', () => {
@@ -193,6 +380,14 @@ describe('textCleaning', () => {
       expect(isStandaloneDigitOrOrnamentNoise('365')).toBe(false);
       expect(isStandaloneDigitOrOrnamentNoise('100')).toBe(false);
       expect(isStandaloneDigitOrOrnamentNoise('Ch 100')).toBe(false);
+    });
+
+    it('treats empty input as noise and enforces digit-run and circle boundaries', () => {
+      expect(isStandaloneDigitOrOrnamentNoise('')).toBe(true);
+      expect(isStandaloneDigitOrOrnamentNoise('   ')).toBe(true);
+      expect(isStandaloneDigitOrOrnamentNoise('23589')).toBe(false);
+      expect(isStandaloneDigitOrOrnamentNoise('1234')).toBe(false);
+      expect(isStandaloneDigitOrOrnamentNoise('○.○')).toBe(false);
     });
   });
 
@@ -234,6 +429,14 @@ describe('textCleaning', () => {
       expect(isStandaloneNoiseStroke('123')).toBe(false);
       expect(isStandaloneNoiseStroke('')).toBe(false);
     });
+
+    it('accepts vertical-form strokes and rejects whitespace-only or mixed letter input', () => {
+      expect(isStandaloneNoiseStroke('︱')).toBe(true);
+      expect(isStandaloneNoiseStroke('︳')).toBe(true);
+      expect(isStandaloneNoiseStroke('   ')).toBe(false);
+      expect(isStandaloneNoiseStroke('一A')).toBe(false);
+      expect(isStandaloneNoiseStroke('─x')).toBe(false);
+    });
   });
 
   describe('CJK_SCRIPT_REGEX', () => {
@@ -254,6 +457,15 @@ describe('textCleaning', () => {
       expect(isComicLetteringFont('Noto Sans CJK')).toBe(false);
     });
 
+    it('matches Comic Neue, Bangers, and Kites Comic case-insensitively', () => {
+      expect(isComicLetteringFont('Comic Neue')).toBe(true);
+      expect(isComicLetteringFont('Bangers')).toBe(true);
+      expect(isComicLetteringFont('Kites Comic')).toBe(true);
+      expect(isComicLetteringFont('comic sans ms')).toBe(true);
+      expect(isComicLetteringFont('BANGERS')).toBe(true);
+      expect(isComicLetteringFont('')).toBe(false);
+    });
+
     it('applies crossbar I rule only for comic fonts', () => {
       // For non-comic font: text is unchanged
       expect(formatComicLetteringCasing('I think this is it.', false)).toBe('I think this is it.');
@@ -267,6 +479,17 @@ describe('textCleaning', () => {
 
       // Acronyms keep crossbar I
       expect(formatComicLetteringCasing('FBI and CIA agents with AI', true)).toBe('FBI AND CIA AGENTS WiTH AI');
+    });
+
+    it('keeps UFO, DNA, VIP, ID, I\'D, and I\'VE crossbar I and uppercases lowercase input', () => {
+      expect(formatComicLetteringCasing('UFO DNA VIP ID', true)).toBe('UFO DNA VIP ID');
+      expect(formatComicLetteringCasing("I'd say I've won", true)).toBe("I'D SAY I'VE WON");
+      expect(formatComicLetteringCasing('i think so', true)).toBe('I THiNK SO');
+    });
+
+    it('returns empty and CJK text unchanged', () => {
+      expect(formatComicLetteringCasing('', true)).toBe('');
+      expect(formatComicLetteringCasing('你好', true)).toBe('你好');
     });
   });
 });
@@ -286,13 +509,34 @@ describe('isUntranslatedEcho', () => {
     expect(isUntranslatedEcho('殷想題以限C的人啊', 'I was thinking to limit the person they caught', 'en')).toBe(false);
   });
 
-  it('accepts Latin or already-English source lines left alone', () => {
+  it('flags verbatim Latin copies as untranslated echoes', () => {
     expect(isUntranslatedEcho('OK', 'OK', 'en')).toBe(true);
     expect(isUntranslatedEcho('Chapter 12', 'Chapter 12', 'en')).toBe(true);
   });
 
   it('does not flag a CJK answer when the target language is CJK', () => {
     expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊', 'zh')).toBe(false);
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊', 'ja')).toBe(false);
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊', 'ko')).toBe(false);
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊', 'ZH')).toBe(false);
+  });
+
+  it('normalizes target case, defaults undefined target to en, and handles empty input', () => {
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊', 'EN')).toBe(true);
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷想题以限C的人啊')).toBe(true);
+    expect(isUntranslatedEcho('  hello  ', 'hello')).toBe(true);
+    expect(isUntranslatedEcho('', 'hello')).toBe(false);
+    expect(isUntranslatedEcho('hello', '')).toBe(false);
+    expect(isUntranslatedEcho('   ', 'hello')).toBe(false);
+  });
+
+  it('returns false when the answer has no CJK or Latin letters', () => {
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '123!?', 'en')).toBe(false);
+  });
+
+  it('flags an answer at exactly half CJK letters and clears just below', () => {
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷a', 'en')).toBe(true);
+    expect(isUntranslatedEcho('殷想題以限C的人啊', '殷ab', 'en')).toBe(false);
   });
 });
 
@@ -324,5 +568,53 @@ describe('isSourceScriptEcho', () => {
 
   it('does not apply to a Latin source', () => {
     expect(isSourceScriptEcho('Second text', 'and the second', 'en')).toBe(false);
+  });
+
+  it('catches Hebrew and Greek answers left in the source script', () => {
+    expect(isSourceScriptEcho('שלום לך', 'שלום', 'en')).toBe(true);
+    expect(isSourceScriptEcho('γειά σου', 'γειά', 'en')).toBe(true);
+  });
+
+  it('flags verbatim non-Latin and Latin copies', () => {
+    expect(isSourceScriptEcho('שלום לך', 'שלום לך', 'en')).toBe(true);
+    expect(isSourceScriptEcho('Second text', 'Second text', 'en')).toBe(true);
+  });
+
+  it('returns false for empty input and whitespace-only source', () => {
+    expect(isSourceScriptEcho('', 'hello')).toBe(false);
+    expect(isSourceScriptEcho('hello', '')).toBe(false);
+    expect(isSourceScriptEcho('   ', 'hello')).toBe(false);
+  });
+
+  it('does not judge a Latin-dominant source', () => {
+    expect(isSourceScriptEcho('Hello world', 'Привет', 'en')).toBe(false);
+    expect(isSourceScriptEcho('abЖ', 'ЖЖ', 'en')).toBe(false);
+  });
+
+  it('picks the first family in source order on a tie', () => {
+    expect(isSourceScriptEcho('Жא', 'ЖЖ', 'en')).toBe(true);
+  });
+
+  it('returns false when the answer has no family or Latin letters', () => {
+    expect(isSourceScriptEcho('Прости, я опоздал', '123!?', 'en')).toBe(false);
+  });
+
+  it('flags an answer at exactly half family letters and clears just below', () => {
+    expect(isSourceScriptEcho('Прости', 'Жa', 'en')).toBe(true);
+    expect(isSourceScriptEcho('Прости', 'Жab', 'en')).toBe(false);
+  });
+
+  it('exempts same-family targets including fa, ur, th, hi, he, and el', () => {
+    expect(isSourceScriptEcho('سلام دنیا', 'سلام', 'fa')).toBe(false);
+    expect(isSourceScriptEcho('سلام دنیا', 'سلام', 'ur')).toBe(false);
+    expect(isSourceScriptEcho('سلام دنیا', 'سلام', 'FA')).toBe(false);
+    expect(isSourceScriptEcho('ขอโทษที่ทำให้รอ', 'ขอโทษ', 'th')).toBe(false);
+    expect(isSourceScriptEcho('माफ़ करना', 'माफ़', 'hi')).toBe(false);
+    expect(isSourceScriptEcho('שלום לך', 'שלום', 'he')).toBe(false);
+    expect(isSourceScriptEcho('γειά σου', 'γειά', 'el')).toBe(false);
+  });
+
+  it('treats auto target as having no same-family exemption', () => {
+    expect(isSourceScriptEcho('سلام دنیا', 'سلام', 'auto')).toBe(true);
   });
 });

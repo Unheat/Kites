@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TypographySettings } from './TypographySettings';
-import { studioStore } from '../state/studioStore';
+import { extractTypographyStyle, studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import { measureDefaultLayout } from '../../offscreen/utils/cotransDefaultRenderer';
 import type { TextObject } from '../types';
@@ -39,9 +39,9 @@ async function click(label: string): Promise<void> {
 }
 
 /** Dispatches a native input change, bypassing React's value tracker to imitate user input. */
-async function change(selector: string, value: string): Promise<void> {
-  const element = container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-  if (!element) throw new Error(`Missing input: ${selector}`);
+async function change(target: string | Element, value: string): Promise<void> {
+  const element = (typeof target === 'string' ? container.querySelector(target) : target) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  if (!element) throw new Error(`Missing input: ${String(target)}`);
   const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
     : element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
@@ -103,30 +103,25 @@ describe('TypographySettings editing intent and reflow', () => {
     expect(simple?.className).toContain('text-[#e85c82]');
   });
 
-  it('switches mode to Bubble Contour without immediate reflow until edit', async () => {
+  it.each([
+    ['Bubble Contour', 'contour', false],
+    ['Caption Box', 'simple', true],
+  ])('switches mode to %s without immediate reflow until edit', async (label, mode, reflowOnEdit) => {
     const original = studioStore.getState().textObjects;
     await render();
-    await click('Bubble Contour');
+    await click(label);
     const toggled = studioStore.getState().textObjects;
-    expect(toggled[0].typesetMode).toBe('contour');
-    expect(toggled[0].lines).toBe(original[0].lines);
-    expect(toggled[0].fontSize).toBe(18);
-  });
-
-  it('changes only selected mode without touching lines or font size, then reflows its edit', async () => {
-    const original = studioStore.getState().textObjects;
-    await render();
-    await click('Caption Box');
-    const toggled = studioStore.getState().textObjects;
-    expect(toggled[0].typesetMode).toBe('simple');
+    expect(toggled[0].typesetMode).toBe(mode);
     expect(toggled[0].lines).toBe(original[0].lines);
     expect(toggled[0].fontSize).toBe(18);
     expect(toggled[1]).toBe(original[1]);
     expect(measureDefaultLayout).not.toHaveBeenCalled();
-    await change('input[type="range"]', '26');
-    expect(studioStore.getState().textObjects[0].fontSize).toBe(26);
-    expect(studioStore.getState().textObjects[0].lines).not.toBe(original[0].lines);
-    expect(studioStore.getState().textObjects[1]).toBe(original[1]);
+    if (reflowOnEdit) {
+      await change('input[type="range"]', '26');
+      expect(studioStore.getState().textObjects[0].fontSize).toBe(26);
+      expect(studioStore.getState().textObjects[0].lines).not.toBe(original[0].lines);
+      expect(studioStore.getState().textObjects[1]).toBe(original[1]);
+    }
   });
 
   it('sets global editing default and box modes without reflow', async () => {
@@ -231,6 +226,165 @@ describe('TypographySettings editing intent and reflow', () => {
     expect(measureDefaultLayout).not.toHaveBeenCalled();
   });
 
+  it('copies the selected box typography style into clipboardStyle', async () => {
+    const selected = makeObject('first', { bold: true, color: '#123456' });
+    studioStore.setState({ textObjects: [selected], selectedTextId: 'first' });
+    await render();
+    await click('Copy Style');
+    expect(studioStore.getState().clipboardStyle).toEqual(extractTypographyStyle(selected));
+    expect(container.textContent).toContain('Copied!');
+  });
+
+  it('disables Paste Style without a clipboard and leaves the box unchanged', async () => {
+    const original = studioStore.getState().textObjects;
+    await render();
+    const pasteButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Paste Style'))!;
+    expect(pasteButton.disabled).toBe(true);
+    await act(async () => { pasteButton.click(); });
+    expect(studioStore.getState().textObjects).toBe(original);
+    expect(studioUndoStack.canUndo()).toBe(false);
+  });
+
+  it('does not render Paste Style without a selected box', async () => {
+    studioStore.setState({ selectedTextId: null, clipboardStyle: { fontSize: 27 } });
+    await render();
+    expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent?.includes('Paste Style'))).toBe(false);
+  });
+
+  it('pushes an undo entry when pasting a style', async () => {
+    const original = makeObject('first', { typesetMode: 'simple' });
+    studioStore.setState({ textObjects: [original], clipboardStyle: { fontSize: 27, bold: true } });
+    await render();
+    await click('Paste Style');
+    expect(studioStore.getState().textObjects[0].fontSize).toBe(27);
+    expect(studioUndoStack.canUndo()).toBe(true);
+    await act(async () => {
+      studioUndoStack.undo({ applyTextObjects: (objects) => studioStore.setState({ textObjects: objects }) });
+    });
+    expect(studioStore.getState().textObjects[0]).toEqual(original);
+  });
+
+  it('commits a text-edit undo entry on blur', async () => {
+    studioStore.setState({ globalTypesetMode: 'simple' });
+    await render();
+    const textarea = container.querySelector('textarea[placeholder="Type translation dialogue here..."]') as HTMLTextAreaElement;
+    await change(textarea, 'Edited words go here');
+    expect(studioUndoStack.canUndo()).toBe(false);
+    await act(async () => {
+      textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(studioUndoStack.canUndo()).toBe(true);
+    await act(async () => {
+      studioUndoStack.undo({ applyTextObjects: (objects) => studioStore.setState({ textObjects: objects }) });
+    });
+    expect(studioStore.getState().textObjects[0].text).toBe('Original dialogue');
+  });
+
+  it('removes a selection override when toggling back to the box value', async () => {
+    studioStore.setState({
+      textObjects: [makeObject('first', { bold: false, charStyles: [{ bold: true }] })],
+      selectedTextId: 'first',
+      inlineSelection: { textId: 'first', start: 0, end: 1 },
+    });
+    await render();
+    await click('Bold');
+    const edited = studioStore.getState().textObjects[0];
+    expect(edited.bold).toBe(false);
+    expect(edited.charStyles).toBeUndefined();
+  });
+
+  it('clears matching char overrides on box-wide color, stroke color, and stroke width edits', async () => {
+    studioStore.setState({
+      textObjects: [makeObject('first', {
+        charStyles: [{ bold: true, color: '#ff0000', strokeColor: '#00ff00', strokeWidth: 3 }],
+      })],
+      selectedTextId: 'first',
+    });
+    await render();
+    const colorInputs = container.querySelectorAll<HTMLInputElement>('input[type="color"]');
+    await change(colorInputs[0], '#0000ff');
+    expect(studioStore.getState().textObjects[0].charStyles?.[0]).toEqual({ bold: true, strokeColor: '#00ff00', strokeWidth: 3 });
+    await change(colorInputs[1], '#123456');
+    expect(studioStore.getState().textObjects[0].charStyles?.[0]).toEqual({ bold: true, strokeWidth: 3 });
+    await change('input[type="range"][max="20"]', '5');
+    expect(studioStore.getState().textObjects[0].charStyles?.[0]).toEqual({ bold: true });
+  });
+
+  it('clears the fontSize char override on a box-wide size edit', async () => {
+    studioStore.setState({
+      textObjects: [makeObject('first', { charStyles: [{ fontSize: 12, bold: true }] })],
+      selectedTextId: 'first',
+    });
+    await render();
+    await change('input[type="range"]', '26');
+    expect(studioStore.getState().textObjects[0].charStyles?.[0]).toEqual({ bold: true });
+  });
+
+  it('clears the fontFamily char override on a box-wide font edit', async () => {
+    studioStore.setState({
+      textObjects: [makeObject('first', { charStyles: [{ fontFamily: 'Arial', bold: true }] })],
+      selectedTextId: 'first',
+    });
+    await render();
+    const trigger = container.querySelector('button[aria-label="Font Family"]') as HTMLButtonElement;
+    await act(async () => { trigger.click(); });
+    const wildWordsRow = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim().startsWith('Wild Words'));
+    await act(async () => { wildWordsRow?.click(); });
+    expect(studioStore.getState().textObjects[0].charStyles?.[0]).toEqual({ bold: true });
+  });
+
+  it('applies a reversed inline selection across the normalized range', async () => {
+    studioStore.setState({ inlineSelection: { textId: 'first', start: 5, end: 2 } });
+    await render();
+    await click('Bold');
+    const charStyles = studioStore.getState().textObjects[0].charStyles!;
+    expect(charStyles.slice(2, 5)).toEqual([{ bold: true }, { bold: true }, { bold: true }]);
+    expect(charStyles[0]).toBeNull();
+    expect(charStyles[1]).toBeNull();
+    expect(charStyles[5]).toBeNull();
+  });
+
+  it('treats an empty inline selection as a box-wide edit', async () => {
+    studioStore.setState({ inlineSelection: { textId: 'first', start: 3, end: 3 } });
+    await render();
+    await click('Bold');
+    const edited = studioStore.getState().textObjects[0];
+    expect(edited.bold).toBe(true);
+    expect(edited.charStyles).toBeUndefined();
+  });
+
+  it('pads charStyles to the text length when applying a selection override', async () => {
+    studioStore.setState({
+      textObjects: [makeObject('first', { charStyles: [{ bold: true }] })],
+      selectedTextId: 'first',
+      inlineSelection: { textId: 'first', start: 0, end: 3 },
+    });
+    await render();
+    await click('Italic');
+    const charStyles = studioStore.getState().textObjects[0].charStyles!;
+    expect(charStyles).toHaveLength('Original dialogue'.length);
+    expect(charStyles[0]).toEqual({ bold: true, italic: true });
+    expect(charStyles[1]).toEqual({ italic: true });
+    expect(charStyles[2]).toEqual({ italic: true });
+    expect(charStyles[3]).toBeNull();
+    expect(charStyles.at(-1)).toBeNull();
+  });
+
+  it('falls back to Balanced Fit for a contourless box edited under global Bubble Contour', async () => {
+    studioStore.setState({
+      globalEditMode: true,
+      textObjects: [makeObject('caption', { contourPoints: undefined, typesetMode: 'simple' })],
+      selectedTextId: 'caption',
+    });
+    await render();
+    await click('Bubble Contour');
+    await click('Bold');
+    expect(measureDefaultLayout).toHaveBeenCalledTimes(1);
+    expect(studioStore.getState().textObjects[0].lines).toEqual(['balloon: Original dialogue']);
+  });
+
   it('adopts fitted font size as well as lines when pasting into Auto Balloon', async () => {
     studioStore.setState({ clipboardStyle: { fontSize: 27, italic: true, typesetMode: 'simple' } });
     await render();
@@ -285,7 +439,7 @@ describe('TypographySettings editing intent and reflow', () => {
       slider.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
     });
     expect(studioStore.getState().textObjects[0].fontSize).toBe(31);
-    expect((studioUndoStack['undoEntries'] as unknown[]).length).toBeGreaterThanOrEqual(1);
+    expect((studioUndoStack['undoEntries'] as unknown[]).length).toBe(1);
     // Releasing a key without any change since the last commit records nothing.
     const entriesBefore = (studioUndoStack['undoEntries'] as unknown[]).length;
     await act(async () => {

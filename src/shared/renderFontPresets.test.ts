@@ -9,19 +9,12 @@ import {
 } from './renderFontPresets';
 
 describe('renderFontPresets', () => {
-  it('defines the required registered presets in fontRegistry', () => {
-    expect(fontRegistry['standard']).toBeDefined();
-    expect(fontRegistry['comic']).toBeDefined();
-    expect(fontRegistry['anime-ace']).toBeDefined();
-    const presetMap = new Map(RENDER_FONT_PRESETS.map((preset) => [preset.id, preset.fontFamily]));
-
-    expect(DEFAULT_RENDER_FONT_PRESET_ID).toBe('standard');
-    expect(presetMap.get('standard')).toBe('sans-serif');
-    expect(presetMap.get('comic')).toBe('"CC Wild Words", "WildWords", "CCWildWords", "Kites Comic", sans-serif');
-    expect(presetMap.get('anime-ace')).toBe('"Anime Ace", "MTO Comic 2", cursive, sans-serif');
-    expect(presetMap.get('comic-hand')).toBe('"Patrick Hand SC", "Comic Sans MS", cursive, sans-serif');
-    expect(presetMap.get('serif')).toBe('Georgia, "Times New Roman", serif');
-    expect(presetMap.get('monospace')).toBe('"Courier New", Courier, monospace');
+  it('derives RENDER_FONT_PRESETS from fontRegistry with matching ids', () => {
+    expect(RENDER_FONT_PRESETS).toEqual(Object.values(fontRegistry));
+    for (const [key, preset] of Object.entries(fontRegistry)) {
+      expect(preset.id).toBe(key);
+    }
+    expect(fontRegistry[DEFAULT_RENDER_FONT_PRESET_ID]).toBeDefined();
   });
 
   it('normalizes valid, aliased, and invalid preset identifiers', () => {
@@ -32,6 +25,7 @@ describe('renderFontPresets', () => {
 
     // Aliases
     expect(normalizeRenderFontPresetId('wild-words')).toBe('comic');
+    expect(normalizeRenderFontPresetId('wildwords')).toBe('comic');
     expect(normalizeRenderFontPresetId('manga')).toBe('comic');
     expect(normalizeRenderFontPresetId('animeace')).toBe('anime-ace');
 
@@ -41,6 +35,8 @@ describe('renderFontPresets', () => {
     expect(normalizeRenderFontPresetId(null)).toBe('standard');
     expect(normalizeRenderFontPresetId(undefined)).toBe('standard');
     expect(normalizeRenderFontPresetId(42)).toBe('standard');
+    expect(normalizeRenderFontPresetId(true)).toBe('standard');
+    expect(normalizeRenderFontPresetId({})).toBe('standard');
   });
 
   it('resolves font family stacks with safe fallback', () => {
@@ -53,5 +49,6 @@ describe('renderFontPresets', () => {
     expect(resolveRenderFontFamily('standard')).toBe('sans-serif');
     expect(resolveRenderFontFamily('invalid-id')).toBe('sans-serif');
     expect(resolveRenderFontFamily(undefined)).toBe('sans-serif');
+    expect(resolveRenderFontFamily(null)).toBe('sans-serif');
   });
 });

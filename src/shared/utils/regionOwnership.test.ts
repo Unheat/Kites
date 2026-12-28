@@ -56,4 +56,106 @@ describe('findBogusContainerIndices', () => {
     expect(findBogusContainerIndices([])).toEqual([]);
     expect(findBogusContainerIndices([region('', 0, 0, 10, 10), region('  ', 0, 0, 10, 10)])).toEqual([]);
   });
+
+  it('includes a column at exactly 60% containment and excludes 59%', () => {
+    const atBoundary = [
+      region('身体要来边1', 0, 0, 60, 100),
+      region('喂一莲实酱', 0, 0, 100, 50),
+      region('一额一额的呢', 0, 0, 100, 50),
+    ];
+    expect(findBogusContainerIndices(atBoundary)).toEqual([0]);
+
+    const belowBoundary = [
+      region('身体要来边1', 0, 0, 59, 100),
+      region('喂一莲实酱', 0, 0, 100, 50),
+      region('一额一额的呢', 0, 0, 100, 50),
+    ];
+    expect(findBogusContainerIndices(belowBoundary)).toEqual([]);
+  });
+
+  it('ignores inner boxes whose area is not smaller than the container', () => {
+    const regions = [
+      region('身体要来边1', 0, 0, 100, 100),
+      region('喂一莲实酱', 0, 0, 100, 100),
+      region('一额一额的呢', 0, 0, 100, 100),
+    ];
+    expect(findBogusContainerIndices(regions)).toEqual([]);
+  });
+
+  it('requires a three-glyph shared run to keep a container', () => {
+    const twoGlyphShare = [
+      region('身体要来边1', 0, 0, 100, 100),
+      region('身体', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(twoGlyphShare)).toEqual([0]);
+
+    const threeGlyphShare = [
+      region('身体要来边1', 0, 0, 100, 100),
+      region('身体要', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(threeGlyphShare)).toEqual([]);
+  });
+
+  it('drops a container shorter than three glyphs when it swallows two columns', () => {
+    const regions = [
+      region('身体', 0, 0, 100, 100),
+      region('喂一莲实酱', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(regions)).toEqual([0]);
+  });
+
+  it('keeps a container only when it is longer than the text it swallows', () => {
+    const equalLength = [
+      region('身体要来边', 0, 0, 100, 100),
+      region('喂一', 0, 0, 50, 50),
+      region('莲实酱', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(equalLength)).toEqual([0]);
+
+    const longerContainer = [
+      region('身体要来边', 0, 0, 100, 100),
+      region('喂一', 0, 0, 50, 50),
+      region('莲实', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(longerContainer)).toEqual([]);
+  });
+
+  it('drops a container swallowing three columns', () => {
+    const regions = [
+      region('身体要来边1', 0, 0, 100, 100),
+      region('喂一莲实酱', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+      region('哈哈W～这下', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(regions)).toEqual([0]);
+  });
+
+  it('returns nested bogus containers in ascending index order', () => {
+    const regions = [
+      region('身体要来边1', 0, 0, 200, 200),
+      region('喂一莲实酱', 0, 0, 100, 100),
+      region('一额一额的呢', 0, 0, 50, 50),
+      region('哈哈W～这下', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(regions)).toEqual([0, 1]);
+  });
+
+  it('skips punctuation-only inner readings and drops punctuation-only containers', () => {
+    const skippedInner = [
+      region('身体要来边1', 0, 0, 100, 100),
+      region('……', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(skippedInner)).toEqual([]);
+
+    const punctuationContainer = [
+      region('……', 0, 0, 100, 100),
+      region('喂一莲实酱', 0, 0, 50, 50),
+      region('一额一额的呢', 0, 0, 50, 50),
+    ];
+    expect(findBogusContainerIndices(punctuationContainer)).toEqual([0]);
+  });
 });

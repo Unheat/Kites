@@ -1,16 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { downloadCatalogFont, preloadFontFamilies, sha256Hex } from './fontLibrary';
+import {
+  deleteFont,
+  downloadCatalogFont,
+  ensureFontsRegistered,
+  importFontFile,
+  listLibrary,
+  preloadFontFamilies,
+  registerFontFace,
+  sha256Hex,
+} from './fontLibrary';
 import { FONT_CATALOG, type FontCatalogEntry } from './fontCatalog';
 
 // db is stubbed: the service must persist through db.fonts.put and register in-document.
 const putMock = vi.fn(async (record: unknown) => record);
+const getMock = vi.fn();
+const deleteMock = vi.fn();
+const toArrayMock = vi.fn(async (): Promise<unknown[]> => []);
 vi.mock('../db', () => ({
   db: {
     fonts: {
       put: (record: unknown) => putMock(record),
-      get: vi.fn(),
-      delete: vi.fn(),
-      toArray: vi.fn(async () => []),
+      get: (id: string) => getMock(id),
+      delete: (id: string) => deleteMock(id),
+      toArray: () => toArrayMock(),
     },
   },
 }));
@@ -33,12 +45,16 @@ vi.stubGlobal('FontFace', class {
 });
 // document.fonts.load stands in for the browser's explicit face requests;
 // preloadFontFamilies must call it per family because canvas text never triggers loads.
+const fontAddMock = vi.fn();
 const fontLoadMock = vi.fn(async (_spec: string = '') => [] as unknown[]);
-vi.stubGlobal('document', { fonts: { add: vi.fn(), load: fontLoadMock, ready: Promise.resolve() } });
+const documentStub = { fonts: { add: fontAddMock, load: fontLoadMock, ready: Promise.resolve() } };
+vi.stubGlobal('document', documentStub);
 
 const fixtureBytes = new TextEncoder().encode('kites');
 // sha256("kites"), precomputed with shasum -a 256
 const FIXTURE_SHA256 = '8bf991c1d3ded9ce1991eb8df42c04e1ffd4f7e744a72af9f5d6c7d5167b1305';
+// sha256("") — matches the corrupt zero-length payload so the hash gate passes.
+const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 /** @returns A catalog entry whose pinned hash matches the fixture bytes. */
 function fixtureEntry(overrides: Partial<FontCatalogEntry> = {}): FontCatalogEntry {
@@ -48,6 +64,12 @@ function fixtureEntry(overrides: Partial<FontCatalogEntry> = {}): FontCatalogEnt
 describe('fontLibrary', () => {
   beforeEach(() => {
     putMock.mockClear();
+    getMock.mockReset();
+    deleteMock.mockReset();
+    toArrayMock.mockReset();
+    toArrayMock.mockResolvedValue([]);
+    fontAddMock.mockClear();
+    fontLoadMock.mockClear();
   });
 
   it('computes the hex SHA-256 of raw bytes', async () => {
@@ -59,6 +81,8 @@ describe('fontLibrary', () => {
     const installed = await downloadCatalogFont(fixtureEntry());
     expect(installed).toEqual({ id: 'fixture', family: 'Fixture Font', label: 'Fixture Font', source: 'catalog' });
     expect(putMock).toHaveBeenCalledTimes(1);
+    expect(fontAddMock).toHaveBeenCalledTimes(1);
+    expect(fontAddMock.mock.calls[0][0].family).toBe('Fixture Font');
   });
 
   it('refuses the install when bytes do not match the pinned hash', async () => {
@@ -67,9 +91,16 @@ describe('fontLibrary', () => {
     expect(putMock).not.toHaveBeenCalled();
   });
 
-  it('exposes a zero-length sentinel that FontFace.load rejects (corrupt-file gate)', async () => {
-    const probe = new FontFace('Broken Font', INVALID_FONT_BYTES);
-    await expect(probe.load()).rejects.toThrow(/Invalid font data/);
+  it('rejects when the font download network request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+    await expect(downloadCatalogFont(fixtureEntry({ family: 'Network Font' }))).rejects.toThrow('network down');
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects when FontFace.load fails after a hash match', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => INVALID_FONT_BYTES })));
+    await expect(downloadCatalogFont(fixtureEntry({ family: 'Corrupt Font', sha256: EMPTY_SHA256 }))).rejects.toThrow(/Invalid font data/);
+    expect(fontAddMock).not.toHaveBeenCalled();
   });
 
   it('refuses the install when the download HTTP status is not OK', async () => {
@@ -78,11 +109,96 @@ describe('fontLibrary', () => {
     expect(putMock).not.toHaveBeenCalled();
   });
 
-  describe('preloadFontFamilies', () => {
-    beforeEach(() => {
-      fontLoadMock.mockClear();
+  describe('registerFontFace', () => {
+    it('registers a family once and skips the second call', async () => {
+      await registerFontFace('Idem Font', fixtureBytes.buffer as ArrayBuffer);
+      await registerFontFace('Idem Font', fixtureBytes.buffer as ArrayBuffer);
+      expect(fontAddMock).toHaveBeenCalledTimes(1);
+      expect(fontAddMock.mock.calls[0][0].family).toBe('Idem Font');
+    });
+  });
+
+  describe('importFontFile', () => {
+    it('sanitizes the filename, persists the record, and registers the face', async () => {
+      const file = new File([fixtureBytes], 'My Font (v2)!.ttf');
+      const installed = await importFontFile(file);
+      expect(installed.family).toBe('My Font _v2__');
+      expect(installed.label).toBe('My Font _v2__');
+      expect(installed.source).toBe('import');
+      expect(installed.id).toMatch(/^import-My_Font__v2__-\d+$/);
+      expect(putMock).toHaveBeenCalledTimes(1);
+      expect(putMock.mock.calls[0][0]).toMatchObject({ family: 'My Font _v2__', source: 'import' });
+      expect(fontAddMock).toHaveBeenCalledTimes(1);
     });
 
+    it('falls back to Imported Font when the filename has no stem', async () => {
+      const installed = await importFontFile(new File([fixtureBytes], '.woff2'));
+      expect(installed.family).toBe('Imported Font');
+      expect(installed.label).toBe('Imported Font');
+    });
+
+    it('rejects a file that FontFace.load cannot parse without persisting it', async () => {
+      await expect(importFontFile(new File([INVALID_FONT_BYTES], 'Broken.ttf'))).rejects.toThrow(/Invalid font data/);
+      expect(putMock).not.toHaveBeenCalled();
+      expect(fontAddMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteFont', () => {
+    it('deletes the record and clears the registered family so it can register again', async () => {
+      await registerFontFace('Delete Font', fixtureBytes.buffer as ArrayBuffer);
+      expect(fontAddMock).toHaveBeenCalledTimes(1);
+
+      getMock.mockResolvedValue({ id: 'delete-id', family: 'Delete Font' });
+      await deleteFont('delete-id');
+      expect(deleteMock).toHaveBeenCalledWith('delete-id');
+
+      await registerFontFace('Delete Font', fixtureBytes.buffer as ArrayBuffer);
+      expect(fontAddMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('deletes a missing record without throwing', async () => {
+      getMock.mockResolvedValue(undefined);
+      await expect(deleteFont('missing')).resolves.toBeUndefined();
+      expect(deleteMock).toHaveBeenCalledWith('missing');
+    });
+  });
+
+  describe('ensureFontsRegistered', () => {
+    it('shares one in-flight promise, logs per-face failures, and registers valid faces', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      toArrayMock.mockResolvedValue([
+        { id: 'bad', family: 'Persisted Bad', label: 'Persisted Bad', source: 'import', data: INVALID_FONT_BYTES },
+        { id: 'good', family: 'Persisted Good', label: 'Persisted Good', source: 'import', data: fixtureBytes.buffer },
+      ]);
+      const first = ensureFontsRegistered();
+      const second = ensureFontsRegistered();
+      expect(second).toBe(first);
+      await Promise.all([first, second]);
+      expect(toArrayMock).toHaveBeenCalledTimes(1);
+      expect(fontAddMock).toHaveBeenCalledTimes(1);
+      expect(fontAddMock.mock.calls[0][0].family).toBe('Persisted Good');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Persisted Bad'), expect.any(Error));
+      warn.mockRestore();
+    });
+  });
+
+  describe('listLibrary', () => {
+    it('sorts installed fonts by label and filters installed families from pending', async () => {
+      toArrayMock.mockResolvedValue([
+        { id: 'z', family: 'Zeta', label: 'Zeta', source: 'import', data: fixtureBytes.buffer },
+        { id: 'a', family: 'Alpha', label: 'Alpha', source: 'catalog', data: fixtureBytes.buffer },
+        { id: 'b', family: 'Bangers', label: 'Bangers', source: 'catalog', data: fixtureBytes.buffer },
+      ]);
+      const { installed, pending } = await listLibrary();
+      expect(installed.map((f) => f.label)).toEqual(['Alpha', 'Bangers', 'Zeta']);
+      expect(installed.map((f) => f.source)).toEqual(['catalog', 'catalog', 'import']);
+      expect(pending.map((entry) => entry.family)).not.toContain('Bangers');
+      expect(pending).toHaveLength(FONT_CATALOG.length - 1);
+    });
+  });
+
+  describe('preloadFontFamilies', () => {
     it('requests every non-generic family in a stack, quoted, normal and bold', async () => {
       await preloadFontFamilies(['"Kites Comic", "CC Wild Words", sans-serif']);
       const requested = fontLoadMock.mock.calls.map(([spec]) => spec);
@@ -104,6 +220,30 @@ describe('fontLibrary', () => {
     it('resolves when a face fails to load so the stack falls back instead of blocking', async () => {
       fontLoadMock.mockRejectedValueOnce(new Error('missing face'));
       await expect(preloadFontFamilies(['"Absent Font"'])).resolves.toBeUndefined();
+    });
+
+    it('requests nothing for generic-only or empty stacks', async () => {
+      await preloadFontFamilies(['sans-serif, serif, monospace']);
+      await preloadFontFamilies(['']);
+      await preloadFontFamilies([]);
+      expect(fontLoadMock).not.toHaveBeenCalled();
+    });
+
+    it('strips single quotes around family names', async () => {
+      await preloadFontFamilies(["'Kites Comic', sans-serif"]);
+      expect(fontLoadMock.mock.calls.map(([spec]) => spec)).toEqual([
+        '16px "Kites Comic"',
+        'bold 16px "Kites Comic"',
+      ]);
+    });
+
+    it('returns early when document or document.fonts is unavailable', async () => {
+      vi.stubGlobal('document', undefined);
+      await expect(preloadFontFamilies(['"Kites Comic"'])).resolves.toBeUndefined();
+      vi.stubGlobal('document', {});
+      await expect(preloadFontFamilies(['"Kites Comic"'])).resolves.toBeUndefined();
+      vi.stubGlobal('document', documentStub);
+      expect(fontLoadMock).not.toHaveBeenCalled();
     });
   });
 });
