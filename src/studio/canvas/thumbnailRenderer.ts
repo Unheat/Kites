@@ -1,6 +1,9 @@
 import { db } from '../../db';
-import { TextRenderer } from './TextRenderer';
 import { restoreTextObject } from '../state/persistedTextObjects';
+import { loadOrMigratePageLayerTree, withHydratedImageLayers } from '../layers/persistence';
+import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
+import { isBlobLike } from '../layers/tree';
+import type { PageLayerTree } from '../layers/types';
 
 /** In-memory URL cache for composited translated page previews keyed by jobId. */
 const compositedThumbnailCache = new Map<number, string>();
@@ -17,7 +20,7 @@ const REVOKED_URL_GRACE_MS = 2_000;
  * Ensures an object deserialized from IndexedDB is a valid native Blob.
  */
 function toSafeBlob(blob: unknown): Blob {
-  if (blob instanceof Blob) return blob;
+  if (isBlobLike(blob)) return blob;
   try {
     return new Blob([blob as any], { type: (blob as any)?.type || 'image/png' });
   } catch {
@@ -49,9 +52,31 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
 }
 
 /**
+ * Checks whether the base blob alone matches the shared layer render plan: no text
+ * blocks, no visible sticker layers, exactly one visible raster layer at full
+ * opacity with normal blending, and no visible background painted above it.
+ *
+ * @param tree - Page layer tree.
+ * @param hasTextBlocks - Whether the page has persisted text blocks.
+ * @returns True when the base blob can be used directly as the thumbnail.
+ */
+function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boolean): boolean {
+  if (hasTextBlocks) return false;
+  if (tree.layers.some((layer) => layer.kind === 'image' && layer.visible)) return false;
+  const visibleRasters = tree.layers.filter((layer) => layer.kind === 'raster' && layer.visible);
+  if (visibleRasters.length !== 1) return false;
+  const raster = visibleRasters[0];
+  if (raster.opacity !== 1 || raster.blendMode !== 'normal') return false;
+  const rasterIndex = tree.layers.indexOf(raster);
+  return !tree.layers.some(
+    (layer, index) => layer.kind === 'background' && layer.visible && index > rasterIndex
+  );
+}
+
+/**
  * Generates or retrieves a composited translated preview thumbnail for a job.
- * Renders the clean inpainted plate with translated dialogue text blocks layered on top,
- * exactly matching the final translated appearance.
+ * Loads the page's layer tree (migrating when absent), hydrates persisted stickers,
+ * and paints the same layer plan as Studio and export through the shared renderer.
  *
  * @param jobId - Translation job primary key ID.
  * @param maxDimension - Maximum pixel bounding box for thumbnail scaling (default 600px).
@@ -80,60 +105,75 @@ export async function getTranslatedPageThumbnailUrl(
   }
 
   const textBlocks = await db.textBlocks.where({ imageId: imageRecord.id }).toArray();
+  const tree = await loadOrMigratePageLayerTree(imageRecord, textBlocks);
 
-  // If no dialogue blocks exist, use the base blob directly
-  if (textBlocks.length === 0) {
+  // Fast path: the base blob alone matches the shared render plan.
+  if (canUseBaseBlobFastPath(tree, textBlocks.length > 0)) {
     const directUrl = URL.createObjectURL(baseBlob);
     compositedThumbnailCache.set(jobId, directUrl);
     return directUrl;
   }
 
-  // Composite clean plate + translated text objects
   try {
-    const img = await loadImageFromBlob(baseBlob);
-    const origW = img.naturalWidth || img.width || 800;
-    const origH = img.naturalHeight || img.height || 1200;
+    return await withHydratedImageLayers(tree, async (imageLayers) => {
+      const textObjects = textBlocks.map((block) => restoreTextObject(block));
+      const rawImg = imageRecord.rawImageBlob ? await loadImageFromBlob(imageRecord.rawImageBlob) : null;
+      const cleanImg = imageRecord.translatedImageBlob
+        ? await loadImageFromBlob(imageRecord.translatedImageBlob)
+        : rawImg;
+      const baseImg = cleanImg || rawImg;
+      if (!baseImg) {
+        const fallback = URL.createObjectURL(baseBlob);
+        compositedThumbnailCache.set(jobId, fallback);
+        return fallback;
+      }
 
-    // Scale down proportionally to bounded thumbnail dimension to minimize memory
-    const scale = Math.min(1.0, maxDimension / Math.max(origW, origH));
-    const thumbW = Math.max(50, Math.round(origW * scale));
-    const thumbH = Math.max(50, Math.round(origH * scale));
+      const origW = baseImg.naturalWidth || baseImg.width || 800;
+      const origH = baseImg.naturalHeight || baseImg.height || 1200;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = thumbW;
-    canvas.height = thumbH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return URL.createObjectURL(baseBlob);
+      // Scale down proportionally to bounded thumbnail dimension to minimize memory
+      const scale = Math.min(1.0, maxDimension / Math.max(origW, origH));
+      const thumbW = Math.max(50, Math.round(origW * scale));
+      const thumbH = Math.max(50, Math.round(origH * scale));
 
-    // 1. Draw base raster plate
-    ctx.drawImage(img, 0, 0, thumbW, thumbH);
+      const canvas = document.createElement('canvas');
+      canvas.width = thumbW;
+      canvas.height = thumbH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return URL.createObjectURL(baseBlob);
 
-    // 2. Draw scaled dialogue text objects
-    ctx.save();
-    ctx.scale(scale, scale);
-    for (const block of textBlocks) {
-      if (block.isSkipped || block.isArtwork) continue;
-      const textObj = restoreTextObject(block);
-      TextRenderer.renderText(ctx, textObj);
-    }
-    ctx.restore();
-
-    return await new Promise<string>((resolve) => {
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            const fallback = URL.createObjectURL(baseBlob);
-            compositedThumbnailCache.set(jobId, fallback);
-            resolve(fallback);
-            return;
-          }
-          const compositeUrl = URL.createObjectURL(blob);
-          compositedThumbnailCache.set(jobId, compositeUrl);
-          resolve(compositeUrl);
+      const plan = resolveLayerRenderPlan(
+        tree,
+        {
+          imageLayers,
+          textObjects,
+          originalImage: rawImg,
+          cleanedSource: cleanImg,
         },
-        'image/jpeg',
-        0.85
+        { viewMode: 'translated' }
       );
+      ctx.save();
+      ctx.scale(scale, scale);
+      renderLayers(ctx, plan);
+      ctx.restore();
+
+      return await new Promise<string>((resolve) => {
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              const fallback = URL.createObjectURL(baseBlob);
+              compositedThumbnailCache.set(jobId, fallback);
+              resolve(fallback);
+              return;
+            }
+            const compositeUrl = URL.createObjectURL(blob);
+            compositedThumbnailCache.set(jobId, compositeUrl);
+            resolve(compositeUrl);
+          },
+          'image/jpeg',
+          0.85
+        );
+      });
     });
   } catch (err) {
     console.warn('[thumbnailRenderer] Failed compositing translated preview, falling back to base image:', err);

@@ -156,6 +156,53 @@ describe('compositeExport', () => {
     expect(result.height).toBe(400);
   });
 
+  it('uses the layer tree for visibility and z-order', () => {
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = 100;
+    bgCanvas.height = 100;
+    const textObjects: TextObject[] = [
+      {
+        id: 'tb-1',
+        x: 10,
+        y: 10,
+        width: 80,
+        height: 30,
+        text: 'First',
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        color: '#000000',
+      },
+      {
+        id: 'tb-2',
+        x: 20,
+        y: 20,
+        width: 80,
+        height: 30,
+        text: 'Second',
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        color: '#000000',
+      },
+    ];
+    const tree = {
+      version: 1 as const,
+      layers: [
+        { id: 'layer:background', kind: 'background' as const, name: 'Original Scan', visible: true, locked: true, opacity: 1, blendMode: 'normal' as const },
+        { id: 'layer:raster', kind: 'raster' as const, name: 'Cleaned Background', visible: true, locked: false, opacity: 1, blendMode: 'normal' as const },
+        { id: 'layer:text:tb-2', kind: 'text' as const, name: 'Second', refId: 'tb-2', visible: true, locked: false, opacity: 1, blendMode: 'normal' as const },
+        { id: 'layer:text:tb-1', kind: 'text' as const, name: 'First', refId: 'tb-1', visible: false, locked: false, opacity: 1, blendMode: 'normal' as const },
+      ],
+    };
+
+    vi.restoreAllMocks();
+    const renderTextSpy = vi.spyOn(TextRenderer, 'renderText');
+    renderFullCompositeCanvas(100, 100, bgCanvas, null, 'translated', [], textObjects, tree);
+
+    const renderedIds = renderTextSpy.mock.calls.map(([, obj]) => (obj as TextObject).id);
+    expect(renderedIds).toEqual(['tb-2']);
+    renderTextSpy.mockRestore();
+  });
+
   it('triggers file download with specified filename', async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 100;

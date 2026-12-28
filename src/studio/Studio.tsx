@@ -57,6 +57,11 @@ import { ExportTranscriptModal } from './modals/ExportTranscriptModal';
 import { ShortcutsModal } from './modals/ShortcutsModal';
 import { FontManagerModal } from './modals/FontManagerModal';
 import { AppearanceSettingsModal } from './modals/AppearanceSettingsModal';
+import { LayersPanel } from './layers/LayersPanel';
+import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, syncLayerTreeFromScene } from './layers/scene';
+import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
+import { decodeImageLayerBitmaps, imageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
+import type { PageLayerTree } from './layers/types';
 import type { BoundedDirtyRectPatch, ImageLayer, StudioTool, TextObject } from './types';
 
 export interface StudioProps {
@@ -64,8 +69,10 @@ export interface StudioProps {
   originalImage: HTMLImageElement | null;
   cleanedImage: HTMLImageElement | null;
   initialTextObjects?: TextObject[];
+  /** Persisted or migrated layer tree for the active page. */
+  initialLayerTree?: PageLayerTree | null;
   jobTitle?: string;
-  onSave?: (savedImageBlob: Blob, textObjects: TextObject[]) => Promise<void>;
+  onSave?: (savedImageBlob: Blob, textObjects: TextObject[], layerTree?: PageLayerTree) => Promise<void>;
   onBack?: () => void;
   /** Queues one or more uploaded pages through App's persisted full translation pipeline. */
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -100,6 +107,7 @@ export const Studio: React.FC<StudioProps> = ({
   originalImage,
   cleanedImage,
   initialTextObjects = EMPTY_TEXT_OBJECTS,
+  initialLayerTree,
   jobTitle = 'Manga Page',
   onSave,
   onBack,
@@ -122,6 +130,9 @@ export const Studio: React.FC<StudioProps> = ({
   const globalEditMode = useStudioStore((s) => s.globalEditMode);
   const textObjects = useStudioStore((s) => s.textObjects);
   const imageLayers = useStudioStore((s) => s.imageLayers);
+  const layerTree = useStudioStore((s) => s.layerTree);
+  const selectedTextId = useStudioStore((s) => s.selectedTextId);
+  const selectedImageLayerId = useStudioStore((s) => s.selectedImageLayerId);
 
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -172,12 +183,95 @@ export const Studio: React.FC<StudioProps> = ({
     studioStore.setState({ originalImage });
   }, [originalImage]);
 
-  // Initialize text objects
+  // Initialize text objects and the page layer tree; hydrate persisted stickers per page.
   useEffect(() => {
+    let cancelled = false;
     // An uploaded page starts without blocks; clear the previous page's text too.
     // Keep pipeline/persisted lines exact; only legacy objects missing layout need preparation.
-    studioStore.setState({ textObjects: initialTextObjects.map(prepareInitialTextObject) });
-  }, [initialTextObjects]);
+    const prepared = initialTextObjects.map(prepareInitialTextObject);
+    const baseTree = normalizeLayerTree(
+      initialLayerTree ?? createDefaultLayerTree({ textObjects: prepared, imageLayers: [] })
+    );
+    const objectUrls: string[] = [];
+    const createObjectUrl = (blob: Blob): string => {
+      if (typeof URL.createObjectURL !== 'function') return '';
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      return url;
+    };
+    // Build runtime sticker layers synchronously from persisted image nodes so the
+    // tree and scene stay consistent while bitmaps decode asynchronously.
+    const persistedLayers = imageLayersFromTree(baseTree, { createObjectUrl });
+    const reconciled = reconcileLayerTree(baseTree, {
+      textObjects: prepared,
+      imageLayers: persistedLayers,
+    });
+    const scene = applyLayerTreeToScene(reconciled, {
+      textObjects: prepared,
+      imageLayers: persistedLayers,
+    });
+    studioStore.setState({
+      textObjects: scene.textObjects,
+      imageLayers: scene.imageLayers,
+      layerTree: reconciled,
+      selectedLayerId: null,
+      selectedTextId: null,
+      selectedImageLayerId: null,
+      editingTextId: null,
+    });
+
+    if (scene.imageLayers.length > 0) {
+      void decodeImageLayerBitmaps(scene.imageLayers)
+        .then((decoded) => {
+          if (cancelled) return;
+          const decodedById = new Map(decoded.map((layer) => [layer.id, layer]));
+          const state = studioStore.getState();
+          let changed = false;
+          const nextLayers = state.imageLayers.map((live) => {
+            const decodedLayer = decodedById.get(live.id);
+            if (!decodedLayer?.imageBitmap || live.imageBitmap || live.blob !== decodedLayer.blob) {
+              return live;
+            }
+            changed = true;
+            return { ...live, imageBitmap: decodedLayer.imageBitmap };
+          });
+          if (changed) studioStore.setState({ imageLayers: nextLayers });
+        })
+        .catch((err) => {
+          console.warn('[Studio] Failed to hydrate persisted sticker layers:', err);
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      if (typeof URL.revokeObjectURL === 'function') {
+        objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      }
+    };
+  }, [initialTextObjects, initialLayerTree]);
+
+  // Keep the Layers panel selection in sync with canvas text/image selection.
+  useEffect(() => {
+    const state = studioStore.getState();
+    const tree = reconcileLayerTree(state.layerTree, {
+      textObjects: state.textObjects,
+      imageLayers: state.imageLayers,
+    });
+    const nextSelected = resolveSelectedLayerId(tree, {
+      selectedTextId: state.selectedTextId,
+      selectedImageLayerId: state.selectedImageLayerId,
+    });
+    if (nextSelected) {
+      if (state.selectedLayerId !== nextSelected) studioStore.setState({ selectedLayerId: nextSelected });
+      return;
+    }
+    if (state.selectedLayerId) {
+      const selectedNode = findLayer(tree, state.selectedLayerId);
+      if (selectedNode && (selectedNode.kind === 'text' || selectedNode.kind === 'image')) {
+        studioStore.setState({ selectedLayerId: null });
+      }
+    }
+  }, [selectedTextId, selectedImageLayerId, layerTree, textObjects, imageLayers]);
 
   // Subscribe to undo stack updates
   useEffect(() => {
@@ -318,6 +412,26 @@ export const Studio: React.FC<StudioProps> = ({
     );
   };
 
+  const applySceneFromUndo = (patch: { textObjects?: TextObject[]; imageLayers?: ImageLayer[] }) => {
+    const state = studioStore.getState();
+    const nextTextObjects = patch.textObjects ?? state.textObjects;
+    const nextImageLayers = patch.imageLayers ?? state.imageLayers;
+    const restoredScene = { textObjects: nextTextObjects, imageLayers: nextImageLayers };
+    const nextTree = reconcileLayerTree(syncLayerTreeFromScene(state.layerTree, restoredScene), restoredScene);
+    const scene = applyLayerTreeToScene(nextTree, restoredScene);
+    const selectedId = state.selectedTextId;
+    const stillExists = scene.textObjects.some((t) => t.id === selectedId);
+    const selectedImageId = state.selectedImageLayerId;
+    const imageStillExists = scene.imageLayers.some((l) => l.id === selectedImageId);
+    studioStore.setState({
+      textObjects: scene.textObjects,
+      imageLayers: scene.imageLayers,
+      layerTree: nextTree,
+      selectedTextId: stillExists ? selectedId : null,
+      selectedImageLayerId: imageStillExists ? selectedImageId : null,
+    });
+  };
+
   const handleUndo = () => {
     studioUndoStack.undo({
       applyRasterPatch: (patch: BoundedDirtyRectPatch) => {
@@ -325,17 +439,8 @@ export const Studio: React.FC<StudioProps> = ({
         const ctx = canvas?.getContext('2d');
         if (ctx) ctx.putImageData(patch.patchImageData, patch.x, patch.y);
       },
-      applyTextObjects: (objs: TextObject[]) => {
-        const selectedId = studioStore.getState().selectedTextId;
-        const stillExists = objs.some((t) => t.id === selectedId);
-        studioStore.setState({
-          textObjects: objs,
-          selectedTextId: stillExists ? selectedId : null,
-        });
-      },
-      applyImageLayers: (layers: ImageLayer[]) => {
-        studioStore.setState({ imageLayers: layers });
-      },
+      applyTextObjects: (objs: TextObject[]) => applySceneFromUndo({ textObjects: objs }),
+      applyImageLayers: (layers: ImageLayer[]) => applySceneFromUndo({ imageLayers: layers }),
       applyColorState: (isColorized: boolean) => {
         setIsPageColorized(isColorized);
       },
@@ -349,17 +454,8 @@ export const Studio: React.FC<StudioProps> = ({
         const ctx = canvas?.getContext('2d');
         if (ctx) ctx.putImageData(patch.patchImageData, patch.x, patch.y);
       },
-      applyTextObjects: (objs: TextObject[]) => {
-        const selectedId = studioStore.getState().selectedTextId;
-        const stillExists = objs.some((t) => t.id === selectedId);
-        studioStore.setState({
-          textObjects: objs,
-          selectedTextId: stillExists ? selectedId : null,
-        });
-      },
-      applyImageLayers: (layers: ImageLayer[]) => {
-        studioStore.setState({ imageLayers: layers });
-      },
+      applyTextObjects: (objs: TextObject[]) => applySceneFromUndo({ textObjects: objs }),
+      applyImageLayers: (layers: ImageLayer[]) => applySceneFromUndo({ imageLayers: layers }),
       applyColorState: (isColorized: boolean) => {
         setIsPageColorized(isColorized);
       },
@@ -406,7 +502,8 @@ export const Studio: React.FC<StudioProps> = ({
       originalImage,
       viewMode,
       imageLayers,
-      textObjects
+      textObjects,
+      layerTree
     );
     const filename = `kites-${getCleanBaseFilename()}-translated.${format === 'jpeg' ? 'jpg' : 'png'}`;
     await downloadCanvasAsFile(compositeCanvas, filename, format);
@@ -430,7 +527,8 @@ export const Studio: React.FC<StudioProps> = ({
         textObjects,
         imageLayers,
         imageWidth,
-        imageHeight
+        imageHeight,
+        layerTree
       );
 
       const filename = `kites-${getCleanBaseFilename()}-layers.psd`;
@@ -452,7 +550,8 @@ export const Studio: React.FC<StudioProps> = ({
       originalImage,
       viewMode,
       imageLayers,
-      textObjects
+      textObjects,
+      layerTree
     );
     const success = await copyCanvasToClipboard(compositeCanvas);
     if (success) {
@@ -486,11 +585,19 @@ export const Studio: React.FC<StudioProps> = ({
         bgCanvas = fallback;
       }
 
+      const state = studioStore.getState();
+      const liveTextObjects = state.textObjects;
+      const savedTree = reconcileLayerTree(state.layerTree, {
+        textObjects: liveTextObjects,
+        imageLayers: state.imageLayers,
+      });
+      studioStore.setState({ layerTree: savedTree });
+
       // ADR-005 Clean Plate: Save the clean raster artwork without baked typography.
       // Text objects are persisted separately as structured records in db.textBlocks.
       bgCanvas.toBlob(async (blob) => {
         if (blob) {
-          await onSave(blob, textObjects);
+          await onSave(blob, liveTextObjects, savedTree);
           if (jobId) {
             try {
               const currentColorTier = isPageColorized
@@ -672,9 +779,15 @@ export const Studio: React.FC<StudioProps> = ({
         });
       }
 
-      // Update studio state
+      // Update studio state and reconcile the page layer tree with the new text blocks.
+      const retranslateState = studioStore.getState();
+      const retranslateTree = reconcileLayerTree(retranslateState.layerTree, {
+        textObjects: result.textObjects,
+        imageLayers: retranslateState.imageLayers,
+      });
       studioStore.setState({
         textObjects: result.textObjects,
+        layerTree: retranslateTree,
       });
 
       // Synchronize retranslation metadata and updated text blocks directly into IndexedDB
@@ -694,34 +807,15 @@ export const Studio: React.FC<StudioProps> = ({
           const imageRecord = await db.images.where({ jobId }).first();
           if (imageRecord?.id) {
             await db.textBlocks.where({ imageId: imageRecord.id }).delete();
-            const blocksToSave = result.textObjects.map((obj) => ({
-              imageId: imageRecord.id!,
-              originalText: obj.originalText || '',
-              translatedText: obj.text,
-              posX: obj.x,
-              posY: obj.y,
-              width: obj.width,
-              height: obj.height,
-              fontSize: obj.fontSize || 16,
-              fontFamily: obj.fontFamily || 'WildWords, CCWildWords, sans-serif',
-              bold: obj.bold,
-              italic: obj.italic,
-              align: obj.align,
-              color: obj.color || '#000000',
-              strokeColor: obj.strokeColor || '#ffffff',
-              direction: (obj.isVertical ? 'v' : 'h') as 'v' | 'h',
-              lines: obj.lines,
-              lineSpacing: obj.lineSpacing,
-              positionedLines: obj.positionedLines,
-              typesetMode: obj.typesetMode,
-              borderRadius: obj.borderRadius,
-              isRounded: obj.isRounded,
-              contourPoints: obj.contourPoints,
-              isSkipped: obj.isSkipped,
-              isArtwork: obj.isArtwork,
-              angle: obj.rotation ?? 0,
-            }));
-            await db.textBlocks.bulkAdd(blocksToSave);
+            const blocksToSave = result.textObjects.map((obj) =>
+              textObjectToTextBlock(imageRecord.id!, obj)
+            );
+            if (blocksToSave.length > 0) await db.textBlocks.bulkAdd(blocksToSave);
+            await db.pageLayers.put({
+              imageId: imageRecord.id,
+              tree: retranslateTree,
+              updatedAt: Date.now(),
+            });
           }
         } catch (dbErr) {
           console.warn('[Studio] Failed to sync retranslate into IndexedDB:', dbErr);
@@ -1163,6 +1257,16 @@ export const Studio: React.FC<StudioProps> = ({
           <StudioCanvas originalImage={originalImage} cleanedImage={cleanedImage} jobId={jobId} />
         </div>
       </main>
+
+      {/* ======================================================== */}
+      {/* 2b. RIGHT LAYERS PANEL                                   */}
+      {/* ======================================================== */}
+      <aside
+        aria-label="Layers"
+        className="w-64 shrink-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3 flex flex-col min-h-0 z-30 select-none"
+      >
+        <LayersPanel />
+      </aside>
 
       {/* ======================================================== */}
       {/* 3. MODALS                                                */}

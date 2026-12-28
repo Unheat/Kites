@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StudioCanvas } from './StudioCanvas';
 import { studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
+import { findLayer, textLayerId } from '../layers/tree';
 import type { TextObject } from '../types';
 
 const layout = vi.hoisted(() => ({ apply: vi.fn(), prepare: vi.fn() }));
@@ -100,6 +101,13 @@ describe('Studio canvas layout routing', () => {
     act(() => studioStore.setState({ clipboardStyle: { fontSize: 24, typesetMode: 'balloon' } }));
     act(() => shortcut('v', window, true));
     expect(layout.apply).toHaveBeenCalledWith(object, { fontSize: 24 }, 'simple');
+  });
+
+  it('mirrors pasted opacity onto the text layer node', () => {
+    act(() => studioStore.setState({ clipboardStyle: { opacity: 0.4 } }));
+    act(() => shortcut('v', window, true));
+    expect(studioStore.getState().textObjects[0].opacity).toBe(0.4);
+    expect(findLayer(studioStore.getState().layerTree, textLayerId(object.id))?.opacity).toBe(0.4);
   });
 
   it('prepares manual text boxes before paint without stamping global editing mode', () => {

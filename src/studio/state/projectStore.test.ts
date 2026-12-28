@@ -19,7 +19,7 @@ import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../.
 const NOW = 1729800000000;
 
 async function clearDatabase(): Promise<void> {
-  await db.transaction('rw', db.translationJobs, db.projectFolders, db.images, db.textBlocks, db.fonts, async () => {
+  await db.transaction('rw', db.tables, async () => {
     await Promise.all(db.tables.map((table) => table.clear()));
   });
 }

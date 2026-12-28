@@ -13,6 +13,8 @@ import type {
   StudioViewMode,
   TextObject,
 } from '../types';
+import { createDefaultLayerTree } from '../layers/tree';
+import type { PageLayerTree } from '../layers/types';
 
 /** Minimum permitted zoom factor. */
 export const MIN_ZOOM_LEVEL = 0.05;
@@ -144,6 +146,10 @@ export interface StudioState {
   imageLayers: ImageLayer[];
   selectedImageLayerId: string | null;
 
+  // Page layer tree (authoritative for layer order, visibility, lock, opacity, blend)
+  layerTree: PageLayerTree;
+  selectedLayerId: string | null;
+
   // Modals & UI Appearance
   activeModal:
     | 'findReplace'
@@ -226,6 +232,9 @@ const initialState: StudioState = {
 
   imageLayers: [],
   selectedImageLayerId: null,
+
+  layerTree: createDefaultLayerTree(),
+  selectedLayerId: null,
 
   activeModal: null,
   appearance: initialAppearance,

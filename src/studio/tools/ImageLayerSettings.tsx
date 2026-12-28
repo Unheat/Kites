@@ -5,6 +5,8 @@ import { studioUndoStack } from '../state/undoStack';
 import type { ImageLayer } from '../types';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from '../../shared/constants';
 import { collectFolderUploadFiles } from '../../shared/studioUpload';
+import { reconcileLayerTree } from '../layers/scene';
+import { imageLayerId, setLayerLocked, setLayerOpacity, setLayerVisible } from '../layers/tree';
 
 interface ImageLayerSettingsProps {
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -35,10 +37,19 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
    * @returns Nothing; no-op when no sticker is selected.
    */
   const updateSelected = (partial: Partial<ImageLayer>) => {
-    if (!selectedLayer) return;
+    if (!selectedLayer || selectedLayer.isLocked) return;
     const prev = [...imageLayers];
     const next = imageLayers.map((l) => (l.id === selectedLayer.id ? { ...l, ...partial } : l));
-    studioStore.setState({ imageLayers: next });
+    const state = studioStore.getState();
+    let nextTree = reconcileLayerTree(state.layerTree, {
+      textObjects: state.textObjects,
+      imageLayers: next,
+    });
+    const layerId = imageLayerId(selectedLayer.id);
+    if (partial.opacity !== undefined) nextTree = setLayerOpacity(nextTree, layerId, partial.opacity);
+    if (partial.isVisible !== undefined) nextTree = setLayerVisible(nextTree, layerId, partial.isVisible);
+    if (partial.isLocked !== undefined) nextTree = setLayerLocked(nextTree, layerId, partial.isLocked);
+    studioStore.setState({ imageLayers: next, layerTree: nextTree });
     studioUndoStack.push({
       id: `layer-update-${Date.now()}`,
       timestamp: Date.now(),
@@ -62,7 +73,9 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     img.onload = () => {
       const newLayer: ImageLayer = {
         id: `sticker-${Date.now()}`,
+        name: file.name.replace(/\.[^.]+$/, '') || undefined,
         src: url,
+        blob: file,
         imageBitmap: img,
         x: 50,
         y: 50,
@@ -72,12 +85,20 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
         opacity: 1.0,
         flipH: false,
         flipV: false,
+        isVisible: true,
+        isLocked: false,
       };
 
       const prev = [...imageLayers];
       const next = [...imageLayers, newLayer];
+      const state = studioStore.getState();
+      const nextTree = reconcileLayerTree(state.layerTree, {
+        textObjects: state.textObjects,
+        imageLayers: next,
+      });
       studioStore.setState({
         imageLayers: next,
+        layerTree: nextTree,
         selectedImageLayerId: newLayer.id,
       });
       studioUndoStack.push({
@@ -126,11 +147,17 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
    * @returns Nothing; no-op when no sticker is selected.
    */
   const handleDelete = () => {
-    if (!selectedLayer) return;
+    if (!selectedLayer || selectedLayer.isLocked) return;
     const prev = [...imageLayers];
     const next = imageLayers.filter((l) => l.id !== selectedLayer.id);
+    const state = studioStore.getState();
+    const nextTree = reconcileLayerTree(state.layerTree, {
+      textObjects: state.textObjects,
+      imageLayers: next,
+    });
     studioStore.setState({
       imageLayers: next,
+      layerTree: nextTree,
       selectedImageLayerId: null,
     });
     studioUndoStack.push({
@@ -227,12 +254,19 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
             <span className="font-semibold text-slate-200">Selected Sticker</span>
             <button
               onClick={handleDelete}
-              className="p-1 rounded text-[#e85c82] hover:bg-[#d23360]/15 transition"
-              title="Delete sticker"
+              disabled={selectedLayer.isLocked}
+              className="p-1 rounded text-[#e85c82] hover:bg-[#d23360]/15 transition disabled:opacity-40 disabled:cursor-not-allowed"
+              title={selectedLayer.isLocked ? 'Unlock the layer to delete it' : 'Delete sticker'}
             >
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
+
+          {selectedLayer.isLocked && (
+            <p className="text-[11px] text-[var(--color-studio-muted)]">
+              Locked in the Layers panel. Unlock it to edit or delete.
+            </p>
+          )}
 
           <div>
             <div className="flex justify-between text-slate-400 mb-1">
@@ -241,19 +275,22 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
             </div>
             <input
               type="range"
+              aria-label="Sticker opacity"
               min="0"
               max="1"
               step="0.05"
               value={selectedLayer.opacity}
+              disabled={selectedLayer.isLocked}
               onChange={(e) => updateSelected({ opacity: Number(e.target.value) })}
-              className="w-full accent-[#e85c82]"
+              className="w-full accent-[#e85c82] disabled:opacity-40 disabled:cursor-not-allowed"
             />
           </div>
 
           <div className="flex gap-2">
             <button
               onClick={() => updateSelected({ flipH: !selectedLayer.flipH })}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border transition ${
+              disabled={selectedLayer.isLocked}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border transition disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedLayer.flipH
                   ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
                   : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
@@ -264,7 +301,8 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
             </button>
             <button
               onClick={() => updateSelected({ flipV: !selectedLayer.flipV })}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border transition ${
+              disabled={selectedLayer.isLocked}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg border transition disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedLayer.flipV
                   ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
                   : 'border-[#282d3f] bg-[#090a0f] text-slate-400'

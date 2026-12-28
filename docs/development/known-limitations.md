@@ -205,6 +205,25 @@ once bubbles shorter than 4 Latin letters are excluded.
   covered by mocked-provider unit tests and the short-line measurement fixture, not by a live
   provider run.
 
+## Studio layers (Phase 1)
+
+- **Text stays in `textBlocks`.** Layer tree text nodes reference text objects by id; text content,
+  styles and layout are not stored in the tree. Moving text into layers is deferred.
+- **No groups, masks, or blend-mode picker.** The model, canvas renderer and PSD export carry blend
+  modes, but the Layers panel exposes only select, show/hide, lock, opacity, drag reorder, rename
+  and delete. Groups and layer masks are later phases.
+- **StudioCanvas draws overlay layers above the stacked base canvases.** The overlay canvas paints
+  image/text layers in tree order, but a text or sticker layer dragged below the raster layer still
+  appears above the working background canvas in Studio; composite/thumbnail/PSD exports follow the
+  tree order exactly.
+- **Raster edits still target the single clean plate.** Paint/erase/inpaint mutate the working
+  background canvas; non-destructive per-layer raster painting is a later phase.
+- **Sticker blobs are stored per image node in `pageLayers`.** No content-hash deduplication yet;
+  many large stickers increase IndexedDB usage.
+- **PSD export writes editable type layers only.** Warp, gradient, stroke/shadow and per-character
+  styles are still not represented in PSD text layers; hidden/locked/opacity/blend fields are
+  written from the tree.
+
 ## Verification caveats
 
 - **This machine cannot produce clean timings.** The harness and its helpers keep the GPU at

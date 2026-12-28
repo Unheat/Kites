@@ -3,6 +3,7 @@ import { readPsd } from 'ag-psd';
 import { hexToRgb, buildPsdDocument, exportCanvasToPsdBlob, PSD_MIME_TYPE } from './psdExport';
 import type { TextBlock } from '../../db';
 import type { ImageLayer, TextObject } from '../types';
+import type { PageLayerTree } from '../layers/types';
 
 describe('psdExport', () => {
   it('parses hex colors correctly', () => {
@@ -167,6 +168,106 @@ describe('psdExport', () => {
     // Sanity: the visible text layer is present, so the absence check below is real.
     expect(layerNames.join('\n')).toContain('Visible dialogue');
     expect(layerNames.join('\n')).not.toContain('Preserved SFX');
+  });
+
+  it('writes hidden, locked, opacity and blend fields from the layer tree', () => {
+    const origCanvas = document.createElement('canvas');
+    origCanvas.width = 100;
+    origCanvas.height = 100;
+    const cleanCanvas = document.createElement('canvas');
+    cleanCanvas.width = 100;
+    cleanCanvas.height = 100;
+    const stickerBitmap = document.createElement('canvas');
+    stickerBitmap.width = 20;
+    stickerBitmap.height = 20;
+
+    const textObjects: TextObject[] = [
+      {
+        id: 't-hidden',
+        text: 'Hidden dialogue',
+        x: 10,
+        y: 10,
+        width: 60,
+        height: 20,
+        fontSize: 14,
+        fontFamily: 'Arial',
+        color: '#000000',
+        align: 'left',
+      },
+      {
+        id: 't-visible',
+        text: 'Visible dialogue',
+        x: 20,
+        y: 20,
+        width: 60,
+        height: 20,
+        fontSize: 14,
+        fontFamily: 'Arial',
+        color: '#000000',
+        align: 'center',
+      },
+    ];
+    const imageLayers: ImageLayer[] = [
+      {
+        id: 's-1',
+        src: 'data:image/png;base64,mock',
+        imageBitmap: stickerBitmap as unknown as ImageBitmap,
+        x: 5,
+        y: 5,
+        width: 20,
+        height: 20,
+        rotation: 0,
+        opacity: 0.5,
+        flipH: false,
+        flipV: false,
+      },
+    ];
+    const tree: PageLayerTree = {
+      version: 1,
+      layers: [
+        { id: 'layer:background', kind: 'background', name: 'Original Scan', visible: true, locked: true, opacity: 1, blendMode: 'normal' },
+        { id: 'layer:raster', kind: 'raster', name: 'Cleaned Background', visible: true, locked: false, opacity: 0.8, blendMode: 'multiply' },
+        { id: 'layer:image:s-1', kind: 'image', name: 'Sticker 1', refId: 's-1', visible: false, locked: true, opacity: 0.5, blendMode: 'screen' },
+        { id: 'layer:text:t-hidden', kind: 'text', name: 'Hidden dialogue', refId: 't-hidden', visible: false, locked: true, opacity: 0.6, blendMode: 'overlay' },
+        { id: 'layer:text:t-visible', kind: 'text', name: 'Visible dialogue', refId: 't-visible', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+      ],
+    };
+
+    const buffer = buildPsdDocument(origCanvas, cleanCanvas, textObjects, imageLayers, tree);
+    const psd = readPsd(buffer, { skipCompositeImageData: true, skipThumbnail: true });
+    const layers = psd.children ?? [];
+    expect(layers.map((layer) => layer.name)).toEqual([
+      'Original Scan',
+      'Cleaned Background',
+      'Sticker 1',
+      'Hidden dialogue',
+      'Visible dialogue',
+    ]);
+    const byName = new Map(layers.map((layer) => [layer.name, layer]));
+
+    expect(byName.get('Original Scan')).toMatchObject({
+      hidden: false,
+      opacity: 1,
+      blendMode: 'normal',
+      protected: { all: true },
+    });
+    expect(byName.get('Cleaned Background')).toMatchObject({ hidden: false, blendMode: 'multiply' });
+    expect(byName.get('Cleaned Background')?.opacity).toBeCloseTo(0.8, 2);
+    expect(byName.get('Cleaned Background')?.protected).toBeUndefined();
+    expect(byName.get('Sticker 1')).toMatchObject({
+      hidden: true,
+      blendMode: 'screen',
+      protected: { all: true },
+    });
+    expect(byName.get('Sticker 1')?.opacity).toBeCloseTo(0.5, 2);
+    expect(byName.get('Hidden dialogue')).toMatchObject({
+      hidden: true,
+      blendMode: 'overlay',
+      protected: { all: true },
+    });
+    expect(byName.get('Hidden dialogue')?.opacity).toBeCloseTo(0.6, 2);
+    expect(byName.get('Visible dialogue')).toMatchObject({ hidden: false, blendMode: 'normal' });
+    expect(byName.get('Visible dialogue')?.protected).toBeUndefined();
   });
 
   it('exportCanvasToPsdBlob handles fallback dimensions when sources are null', async () => {
