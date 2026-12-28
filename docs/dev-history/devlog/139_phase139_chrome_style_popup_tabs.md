@@ -1,4 +1,4 @@
-# Devlog 138: Chrome-style tab strips for the popup header, Settings panes and Manual Selection control
+# Devlog 139: Chrome-style tab strips for the popup header, Settings panes and Manual Selection control
 
 - **Date:** 2026-12-28
 - **Feature/Task:** Popup tab restyle on base `f58b590f` (draft PR against `main`).
