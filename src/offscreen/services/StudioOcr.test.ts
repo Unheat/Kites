@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCanvas } from 'canvas';
 import { DEFAULT_POPUP_STATE, type StudioOcrPayload } from '../../shared/types';
 import type { OcrResult } from '../engines/ocr/BaseOcrEngine';
 import { runStudioOcr, type StudioOcrDependencies } from './StudioOcr';
+
+const colorMock = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('../utils/textColorDetection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/textColorDetection')>();
+  return { ...actual, detectBlockTextColors: colorMock.detect };
+});
 
 const ORIGINAL_PATCH = 'data:image/png;base64,b3JpZ2luYWw=';
 const EDITED_PATCH = 'data:image/png;base64,ZWRpdGVk';
@@ -56,6 +63,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   mocks = createDependencies();
+  colorMock.detect.mockReset().mockResolvedValue([]);
   fetchMock = vi.fn(async (url: string) => ({
     ok: true, status: 200,
     arrayBuffer: async () => url === EDITED_PATCH ? editedBuffer : originalBuffer,
@@ -109,42 +117,42 @@ describe('Studio OCR independent optional steps', () => {
     expect(response.textObjects[0]).toMatchObject({ isArtwork: true });
   });
 
-  it('never sends artwork regions to the translator', async () => {
-    mocks.processImage.mockResolvedValue({
+  it.each([
+    {
+      name: 'never sends artwork regions to the translator',
       texts: ['ドン', 'テスト'],
-      polygons: [polygon, polygon],
-      boxes: [{ x: 0, y: 0, w: 60, h: 60 }, { x: 0, y: 0, w: 60, h: 60 }],
-      rawPolygons: [polygon, polygon],
+      translated: ['Test'],
+      expectedTranslationInput: ['テスト'],
+      expectedObjects: [['ドン', 'ドン', true], ['Test', 'テスト', false]],
+    },
+    {
+      name: 'skips the translator entirely when every region is artwork',
+      texts: ['ドン'],
+      translated: [],
+      expectedTranslationInput: null,
+      expectedObjects: [['ドン', 'ドン', true]],
+    },
+  ])('$name', async ({ texts, translated, expectedTranslationInput, expectedObjects }) => {
+    mocks.processImage.mockResolvedValue({
+      texts,
+      polygons: texts.map(() => polygon),
+      boxes: texts.map(() => ({ x: 0, y: 0, w: 60, h: 60 })),
+      rawPolygons: texts.length > 1 ? texts.map(() => polygon) : [],
       artwork: [{ index: 0, kind: 'sound-effect' }],
     });
-    mocks.processTranslation.mockResolvedValue(['Test']);
+    mocks.processTranslation.mockResolvedValue(translated);
 
     const response = await runStudioOcr({ ...payload, inpaint: false }, mocks.dependencies);
 
     // Studio never paints artwork, so translating the lettering buys tokens for text that is
     // discarded. The page pipeline already excludes these blocks; Studio must agree with it.
-    expect(mocks.processTranslation.mock.calls[0][0]).toEqual(['テスト']);
+    if (expectedTranslationInput) {
+      expect(mocks.processTranslation.mock.calls[0][0]).toEqual(expectedTranslationInput);
+    } else {
+      expect(mocks.processTranslation).not.toHaveBeenCalled();
+    }
     expect(response.textObjects.map((object) => [object.text, object.originalText, object.isArtwork]))
-      .toEqual([['ドン', 'ドン', true], ['Test', 'テスト', false]]);
-  });
-
-  it('skips the translator entirely when every region is artwork', async () => {
-    mocks.processImage.mockResolvedValue({
-      texts: ['ドン'],
-      polygons: [polygon],
-      boxes: [{ x: 0, y: 0, w: 60, h: 60 }],
-      rawPolygons: [],
-      artwork: [{ index: 0, kind: 'sound-effect' }],
-    });
-
-    const response = await runStudioOcr({ ...payload, inpaint: false }, mocks.dependencies);
-
-    // Nothing to translate means no request at all, not an empty one: a page of pure lettering must
-    // not wake a model, and the object still keeps its ink and its original text.
-    expect(mocks.processTranslation).not.toHaveBeenCalled();
-    expect(response.textObjects[0]).toMatchObject({
-      text: 'ドン', originalText: 'ドン', isArtwork: true,
-    });
+      .toEqual(expectedObjects);
   });
 
   it('honors local engine overrides without mutating popup state', async () => {
@@ -210,17 +218,27 @@ describe('Studio OCR independent optional steps', () => {
     expect(fetchMock.mock.calls.map(call => call[0])).toEqual([ORIGINAL_PATCH, EDITED_PATCH]);
   });
 
-  it('returns exact edited crop without reading or re-encoding it when inpaint is off', async () => {
-    const response = await runStudioOcr({ ...payload, backgroundPatchBase64: EDITED_PATCH, inpaint: false }, mocks.dependencies);
-    expect(response.inpaintedPatchBase64).toBe(EDITED_PATCH);
+  it.each([
+    {
+      name: 'returns exact edited crop without reading or re-encoding it when inpaint is off',
+      backgroundPatchBase64: EDITED_PATCH,
+      inpaint: false,
+      expectInpaint: false,
+    },
+    {
+      name: 'does not read duplicate original/edited crops twice',
+      backgroundPatchBase64: ORIGINAL_PATCH,
+      inpaint: true,
+      expectInpaint: true,
+    },
+  ])('$name', async ({ backgroundPatchBase64, inpaint, expectInpaint }) => {
+    const response = await runStudioOcr({ ...payload, backgroundPatchBase64, inpaint }, mocks.dependencies);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(mocks.getInpaintManager).not.toHaveBeenCalled();
-    expect(mocks.blobToBase64).not.toHaveBeenCalled();
-  });
-
-  it('does not read duplicate original/edited crops twice', async () => {
-    await runStudioOcr({ ...payload, backgroundPatchBase64: ORIGINAL_PATCH }, mocks.dependencies);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    if (!expectInpaint) {
+      expect(response.inpaintedPatchBase64).toBe(backgroundPatchBase64);
+      expect(mocks.getInpaintManager).not.toHaveBeenCalled();
+      expect(mocks.blobToBase64).not.toHaveBeenCalled();
+    }
   });
 
   it('uses merged polygons when raw polygons are absent and preserves minimum editable size', async () => {
@@ -307,23 +325,58 @@ describe('Studio OCR empty detections and failure propagation', () => {
     expect(mocks.getInpaintManager).not.toHaveBeenCalled();
   });
 
-  it('rejects HTTP failures before OCR inference', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 404 });
-    await expect(runStudioOcr(payload, mocks.dependencies)).rejects.toThrow('patch could not be read (404)');
-    expect(mocks.processImage).not.toHaveBeenCalled();
-  });
+  it.each([
+    {
+      name: 'rejects HTTP failures before OCR inference',
+      backgroundPatchBase64: undefined,
+      failureStatus: 404,
+      expectedError: 'patch could not be read (404)',
+      blocked: 'ocr' as const,
+    },
+    {
+      name: 'rejects unreadable edited background before invoking inpaint manager',
+      backgroundPatchBase64: EDITED_PATCH,
+      failureStatus: 500,
+      expectedError: '(500)',
+      blocked: 'inpaint' as const,
+    },
+  ])('$name', async ({ backgroundPatchBase64, failureStatus, expectedError, blocked }) => {
+    if (backgroundPatchBase64) {
+      fetchMock.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => originalBuffer })
+        .mockResolvedValueOnce({ ok: false, status: failureStatus });
+    } else {
+      fetchMock.mockResolvedValue({ ok: false, status: failureStatus });
+    }
 
-  it('rejects unreadable edited background before invoking inpaint manager', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => originalBuffer })
-      .mockResolvedValueOnce({ ok: false, status: 500 });
-    await expect(runStudioOcr({ ...payload, backgroundPatchBase64: EDITED_PATCH }, mocks.dependencies)).rejects.toThrow('(500)');
-    expect(mocks.getInpaintManager).not.toHaveBeenCalled();
+    await expect(runStudioOcr({ ...payload, backgroundPatchBase64 }, mocks.dependencies)).rejects.toThrow(expectedError);
+    if (blocked === 'ocr') {
+      expect(mocks.processImage).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.getInpaintManager).not.toHaveBeenCalled();
+    }
   });
 });
 
 describe('Studio OCR popup policy and typography parity', () => {
-  it('forwards sfxPolicy and inpaints sound effects under translate-plainly', async () => {
-    mocks.getPopupState.mockResolvedValue({ ...popupState, sfxPolicy: 'translate-plainly' });
+  it.each([
+    {
+      name: 'forwards sfxPolicy and inpaints sound effects under translate-plainly',
+      sfxPolicy: 'translate-plainly' as const,
+      translated: ['Xin chào', 'ĐÙNG'],
+      expectedTranslationInput: ['こんにちは', 'ドン'],
+      expectedErasePolygons: 'both' as const,
+      expectedSecondObject: { originalText: 'ドン', text: 'ĐÙNG', isArtwork: false },
+    },
+    {
+      name: 'forwards sfxPolicy and keeps preserved sound effects out of eraseText under preserve',
+      sfxPolicy: 'preserve' as const,
+      translated: ['Xin chào'],
+      expectedTranslationInput: ['こんにちは'],
+      expectedErasePolygons: 'speech' as const,
+      expectedSecondObject: { text: 'ドン', originalText: 'ドン', isArtwork: true },
+    },
+  ])('$name', async ({ sfxPolicy, translated, expectedTranslationInput, expectedErasePolygons, expectedSecondObject }) => {
+    mocks.getPopupState.mockResolvedValue({ ...popupState, sfxPolicy });
     const speechPolygon = polygon;
     const sfxPolygon = [{ x: 70, y: 5 }, { x: 95, y: 5 }, { x: 95, y: 30 }, { x: 70, y: 30 }];
     mocks.processImage.mockResolvedValue({
@@ -333,34 +386,18 @@ describe('Studio OCR popup policy and typography parity', () => {
       rawPolygons: [speechPolygon, sfxPolygon],
       artwork: [{ index: 1, kind: 'sound-effect' }],
     });
-    mocks.processTranslation.mockResolvedValue(['Xin chào', 'ĐÙNG']);
+    mocks.processTranslation.mockResolvedValue(translated);
 
     const response = await runStudioOcr(payload, mocks.dependencies);
 
-    expect(mocks.processImage.mock.calls[0][2]).toMatchObject({ sfxPolicy: 'translate-plainly' });
-    expect(mocks.processTranslation).toHaveBeenCalledWith(['こんにちは', 'ドン'], 'ja', 'vi', undefined, expect.anything());
-    expect(mocks.eraseText).toHaveBeenCalledWith(originalBuffer, [speechPolygon, sfxPolygon], 'telea');
-    expect(response.textObjects[1]).toMatchObject({ originalText: 'ドン', text: 'ĐÙNG', isArtwork: false });
-  });
-
-  it('forwards sfxPolicy and keeps preserved sound effects out of eraseText under preserve', async () => {
-    mocks.getPopupState.mockResolvedValue({ ...popupState, sfxPolicy: 'preserve' });
-    const speechPolygon = polygon;
-    const sfxPolygon = [{ x: 70, y: 5 }, { x: 95, y: 5 }, { x: 95, y: 30 }, { x: 70, y: 30 }];
-    mocks.processImage.mockResolvedValue({
-      texts: ['こんにちは', 'ドン'],
-      polygons: [speechPolygon, sfxPolygon],
-      boxes: [{ x: 10, y: 10, w: 55, h: 40 }, { x: 70, y: 5, w: 25, h: 25 }],
-      rawPolygons: [speechPolygon, sfxPolygon],
-      artwork: [{ index: 1, kind: 'sound-effect' }],
-    });
-
-    const response = await runStudioOcr(payload, mocks.dependencies);
-
-    expect(mocks.processImage.mock.calls[0][2]).toMatchObject({ sfxPolicy: 'preserve' });
-    expect(mocks.processTranslation).toHaveBeenCalledWith(['こんにちは'], 'ja', 'vi', undefined, expect.anything());
-    expect(mocks.eraseText).toHaveBeenCalledWith(originalBuffer, [speechPolygon], 'telea');
-    expect(response.textObjects[1]).toMatchObject({ text: 'ドン', originalText: 'ドン', isArtwork: true });
+    expect(mocks.processImage.mock.calls[0][2]).toMatchObject({ sfxPolicy });
+    expect(mocks.processTranslation).toHaveBeenCalledWith(expectedTranslationInput, 'ja', 'vi', undefined, expect.anything());
+    expect(mocks.eraseText).toHaveBeenCalledWith(
+      originalBuffer,
+      expectedErasePolygons === 'both' ? [speechPolygon, sfxPolygon] : [speechPolygon],
+      'telea',
+    );
+    expect(response.textObjects[1]).toMatchObject(expectedSecondObject);
   });
 
   it('still preserves bare fragments when the policy translates sound effects', async () => {
@@ -433,5 +470,135 @@ describe('Studio OCR popup policy and typography parity', () => {
       undefined,
       expect.anything(),
     );
+  });
+
+  it('resolves bubble ownership, expands layouts, and marks absorbed fragments skipped', async () => {
+    const proposal = { x: 5, y: 5, w: 80, h: 60 };
+    const contour = [{ x: 5, y: 5 }, { x: 85, y: 5 }, { x: 85, y: 65 }, { x: 5, y: 65 }];
+    const release = vi.fn();
+    const acquireEngine = vi.fn().mockResolvedValue({
+      engine: {
+        acquireGeometry: vi.fn().mockResolvedValue({
+          pageWidth: 100,
+          pageHeight: 80,
+          proposals: [proposal, proposal],
+          carriers: [proposal, proposal],
+          shapes: [undefined, undefined],
+          curvatures: [{ isRounded: true, borderRadius: 20 }, { isRounded: true, borderRadius: 20 }],
+          contours: [contour, contour],
+        }),
+      },
+      release,
+    });
+    mocks.dependencies.getBubbleManager = () => ({ acquireEngine } as any);
+    mocks.getPopupState.mockResolvedValue({ ...popupState, bubbleMode: 'heuristic' });
+    vi.stubGlobal('OffscreenCanvas', class {
+      private canvas: any;
+      constructor(w: number, h: number) { this.canvas = createCanvas(Math.max(1, w), Math.max(1, h)); }
+      getContext(type: string, opts?: any) { return this.canvas.getContext(type, opts); }
+    });
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => {
+      const bitmap: any = createCanvas(100, 80);
+      bitmap.close = vi.fn();
+      return bitmap;
+    }));
+    mocks.processImage.mockImplementation(async (...args: any[]) => {
+      const options = args[4] as { partitionLines?: (lines: any[]) => Promise<number[]> } | undefined;
+      const lines = [
+        { box: { x: 10, y: 10, w: 50, h: 40 }, polygon, text: 'こんにちは', score: 1, fontSize: 14, direction: 'h' },
+        { box: { x: 12, y: 12, w: 5, h: 5 }, polygon, text: 'あ', score: 1, fontSize: 14, direction: 'h' },
+      ];
+      if (options?.partitionLines) await options.partitionLines(lines);
+      return {
+        ...ocrResult(),
+        texts: ['こんにちは', 'あ'],
+        polygons: [polygon, polygon],
+        boxes: [{ x: 10, y: 10, w: 50, h: 40 }, { x: 12, y: 12, w: 5, h: 5 }],
+        rawPolygons,
+        groupLineIndices: [[0], [1]],
+      };
+    });
+
+    const response = await runStudioOcr({ ...payload, translate: false, inpaint: false }, mocks.dependencies);
+
+    expect(acquireEngine).toHaveBeenCalledWith('heuristic', expect.objectContaining({ bubbleMode: 'heuristic' }));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(response.textObjects[0]).toMatchObject({ typesetMode: 'contour', isRounded: true, isSkipped: false });
+    expect(response.textObjects[0].width).toBeGreaterThanOrEqual(80);
+    expect(response.textObjects[0]?.contourPoints?.length).toBeGreaterThanOrEqual(3);
+    expect(response.textObjects[0].lines).toBeDefined();
+    expect(response.textObjects[0].textFromGeneratedLines).toBe(true);
+    expect(response.textObjects[1]).toMatchObject({ isSkipped: true });
+  });
+
+  it('returns undefined layouts when the layout canvas context cannot be created', async () => {
+    const proposal = { x: 5, y: 5, w: 80, h: 60 };
+    const contour = [{ x: 5, y: 5 }, { x: 85, y: 5 }, { x: 85, y: 65 }, { x: 5, y: 65 }];
+    mocks.dependencies.getBubbleManager = () => ({
+      acquireEngine: vi.fn().mockResolvedValue({
+        engine: {
+          acquireGeometry: vi.fn().mockResolvedValue({
+            pageWidth: 100,
+            pageHeight: 80,
+            proposals: [proposal],
+            carriers: [proposal],
+            shapes: [undefined],
+            curvatures: [{ isRounded: true, borderRadius: 20 }],
+            contours: [contour],
+          }),
+        },
+        release: vi.fn(),
+      }),
+    } as any);
+    mocks.getPopupState.mockResolvedValue({ ...popupState, bubbleMode: 'heuristic' });
+    let calls = 0;
+    vi.stubGlobal('OffscreenCanvas', class {
+      private canvas: any;
+      constructor(w: number, h: number) { this.canvas = createCanvas(Math.max(1, w), Math.max(1, h)); }
+      getContext(type: string, opts?: any) {
+        calls += 1;
+        return calls === 1 ? this.canvas.getContext(type, opts) : null;
+      }
+    });
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => {
+      const bitmap: any = createCanvas(100, 80);
+      bitmap.close = vi.fn();
+      return bitmap;
+    }));
+    mocks.processImage.mockImplementation(async (...args: any[]) => {
+      const options = args[4] as { partitionLines?: (lines: any[]) => Promise<number[]> } | undefined;
+      if (options?.partitionLines) {
+        await options.partitionLines([{ box: { x: 10, y: 10, w: 50, h: 40 }, polygon, text: 'こんにちは', score: 1, fontSize: 14, direction: 'h' }]);
+      }
+      return { ...ocrResult(), groupLineIndices: [[0]] };
+    });
+
+    const response = await runStudioOcr({ ...payload, translate: false, inpaint: false }, mocks.dependencies);
+
+    expect(response.textObjects[0].typesetMode).toBe('contour');
+    expect(response.textObjects[0].lines).toBeUndefined();
+    expect(response.textObjects[0].textFromGeneratedLines).toBeUndefined();
+  });
+
+  it('applies detected text colors to Studio text objects', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 100, height: 80, close: vi.fn() })));
+    colorMock.detect.mockResolvedValue([{ textColor: '#112233', strokeColor: '#ffffff' }]);
+
+    const response = await runStudioOcr({ ...payload, translate: false, inpaint: false }, mocks.dependencies);
+
+    expect(colorMock.detect).toHaveBeenCalledTimes(1);
+    expect(response.textObjects[0]).toMatchObject({ color: '#112233', strokeColor: '#ffffff' });
+  });
+
+  it('falls back to default colors when text color detection throws', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 100, height: 80, close: vi.fn() })));
+    colorMock.detect.mockRejectedValue(new Error('color failed'));
+
+    const response = await runStudioOcr({ ...payload, translate: false, inpaint: false }, mocks.dependencies);
+
+    expect(response.textObjects[0].color).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Text color detection failed'), expect.any(Error));
+    warnSpy.mockRestore();
   });
 });

@@ -121,4 +121,82 @@ describe('AotInpaintEngine localized dynamic patches', () => {
     expect(outputContext.getImageData(5, 5, 1, 1).data[0]).toBe(GENERATED_COLOR);
     expect(outputContext.getImageData(60, 60, 1, 1).data[0]).toBe(SOURCE_COLOR);
   });
+
+  it('throws when the model session is not initialized', async () => {
+    const engine = new AotInpaintEngine({}) as any;
+    await expect(engine.inpaint(new ArrayBuffer(1), [])).rejects.toThrow('Model not initialized');
+  });
+
+  it('returns the original buffer when no polygons and no stroke mask are supplied', async () => {
+    const { engine, runPatch } = createMockEngine(80, 80);
+    const buffer = new ArrayBuffer(1);
+
+    await expect(engine.inpaint(buffer, [])).resolves.toBe(buffer);
+    expect(runPatch).not.toHaveBeenCalled();
+  });
+
+  it('filters polygons with fewer than three points and merges overlapping boxes within 24px context', async () => {
+    const { engine, runPatch } = createMockEngine(300, 220);
+
+    await engine.inpaint(new ArrayBuffer(1), [
+      [{ x: 0, y: 0 }, { x: 10, y: 10 }],
+      rectangle(120, 100, 210, 170),
+      rectangle(200, 120, 260, 180),
+    ]);
+
+    expect(runPatch).toHaveBeenCalledTimes(1);
+    expect(runPatch.mock.calls[0][0].image.dimensions).toEqual([1, 3, 128, 192]);
+  });
+
+  it('uses the strokeMaskCanvas as a full-page mask when no polygons are supplied', async () => {
+    const { engine, runPatch, getOutputCanvas } = createMockEngine(80, 80);
+    const maskCanvas = createCanvas(80, 80);
+    const maskCtx = maskCanvas.getContext('2d');
+    maskCtx.fillStyle = '#000000';
+    maskCtx.fillRect(0, 0, 80, 80);
+    maskCtx.fillStyle = '#FFFFFF';
+    maskCtx.fillRect(30, 30, 10, 10);
+
+    await engine.inpaint(new ArrayBuffer(1), [], maskCanvas);
+
+    expect(runPatch).toHaveBeenCalledTimes(1);
+    expect(runPatch.mock.calls[0][0].image.dimensions).toEqual([1, 3, 128, 128]);
+    const outputContext = getOutputCanvas().getContext('2d');
+    expect(outputContext.getImageData(35, 35, 1, 1).data[0]).toBe(GENERATED_COLOR);
+    expect(outputContext.getImageData(5, 5, 1, 1).data[0]).toBe(SOURCE_COLOR);
+  });
+
+  it('clamps the source crop and pads transparent pixels for pages smaller than the 128px bucket', async () => {
+    const { engine, runPatch } = createMockEngine(80, 80);
+
+    await engine.inpaint(new ArrayBuffer(1), [rectangle(10, 10, 20, 20)]);
+
+    expect(runPatch).toHaveBeenCalledTimes(1);
+    const feeds = runPatch.mock.calls[0][0];
+    expect(feeds.image.dimensions).toEqual([1, 3, 128, 128]);
+    expect(feeds.mask.dimensions).toEqual([1, 1, 128, 128]);
+    expect(feeds.image.data[80]).toBe(-1);
+    expect(feeds.mask.data[10 * 128 + 10]).toBe(1);
+    expect(feeds.mask.data[100 * 128 + 100]).toBe(0);
+  });
+
+  it('propagates runPatch rejection and disposes tensors', async () => {
+    const { engine, runPatch, tensorRecords } = createMockEngine(80, 80);
+    runPatch.mockRejectedValueOnce(new Error('inference failed'));
+
+    await expect(engine.inpaint(new ArrayBuffer(1), [rectangle(10, 10, 20, 20)])).rejects.toThrow('inference failed');
+
+    expect(tensorRecords).toHaveLength(2);
+    expect(tensorRecords.every((tensor) => tensor.dispose.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('normalizes and denormalizes pixel boundaries', () => {
+    const { engine } = createMockEngine(10, 10);
+    expect(engine.normalizeImagePixel(0)).toBe(-1);
+    expect(engine.normalizeImagePixel(255)).toBe(1);
+    expect(engine.normalizeImagePixel(127.5)).toBe(0);
+    expect(engine.denormalizeImagePixel(-1)).toBe(0);
+    expect(engine.denormalizeImagePixel(1)).toBe(255);
+    expect(engine.denormalizeImagePixel(0)).toBe(127.5);
+  });
 });

@@ -45,6 +45,27 @@ describe('groupInkRows', () => {
   it('returns no bands for a blank crop', () => {
     expect(groupInkRows(rowsFromRuns(0, 50))).toEqual([]);
   });
+
+  it('returns no bands for an empty row array', () => {
+    expect(groupInkRows([])).toEqual([]);
+  });
+
+  it('splits on a gap of exactly three rows but not two', () => {
+    expect(groupInkRows(rowsFromRuns(10, 3, 10))).toEqual([
+      { y: 0, height: 10 },
+      { y: 13, height: 10 },
+    ]);
+    expect(groupInkRows(rowsFromRuns(10, 2, 10))).toEqual([{ y: 0, height: 22 }]);
+  });
+
+  it('keeps a band of exactly eight rows and drops a seven-row band', () => {
+    expect(groupInkRows(rowsFromRuns(8, 5, 7))).toEqual([{ y: 0, height: 8 }]);
+    expect(groupInkRows(rowsFromRuns(7, 5, 8))).toEqual([{ y: 12, height: 8 }]);
+  });
+
+  it('returns one band for an all-ink row array', () => {
+    expect(groupInkRows(new Array(20).fill(true))).toEqual([{ y: 0, height: 20 }]);
+  });
 });
 
 interface RecognitionBox {
@@ -202,6 +223,98 @@ describe('PaddleOcrEngine recognition through ppu-paddle-ocr 6.12 readBoxes', ()
       expect(call.box.height).toBeLessThan(50);
     }
     expect(calls[0].box.height).toBe(calls[1].box.height);
+  });
+
+  it('returns empty results for an empty polygon list', async () => {
+    const { recognizer, calls } = createRecognizer([]);
+    const engine = createEngineWithRecognizer(recognizer);
+    const source = createBandedCanvas(120, 40, [{ y: 10, height: 20 }]);
+
+    const result = await engine.recognizeCropsFromCanvas(source, []);
+
+    expect(result).toEqual({ texts: [], scores: [] });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('recognizes each polygon sequentially on the WebGPU path', async () => {
+    const { recognizer, calls } = createRecognizer([
+      { text: '一', confidence: 0.9 },
+      { text: '二', confidence: 0.8 },
+    ]);
+    const engine = createEngineWithRecognizer(recognizer);
+    (engine as any).isWebGpuActive = true;
+    const source = createBandedCanvas(120, 40, [{ y: 10, height: 20 }]);
+
+    const result = await engine.recognizeCropsFromCanvas(source, [
+      fullCanvasPolygon(120, 40),
+      fullCanvasPolygon(120, 40),
+    ]);
+
+    expect(result).toEqual({ texts: ['一', '二'], scores: [0.9, 0.8] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('recognizes a short crop as a single band without splitting', async () => {
+    const { recognizer, calls } = createRecognizer([{ text: '短', confidence: 0.9 }]);
+    const engine = createEngineWithRecognizer(recognizer);
+    const source = createBandedCanvas(120, 10, [{ y: 2, height: 6 }]);
+
+    const result = await engine.recognizeCropsFromCanvas(source, [fullCanvasPolygon(120, 10)]);
+
+    expect(result).toEqual({ texts: ['短'], scores: [0.9] });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].box.height).toBe(10);
+  });
+
+  it('propagates a readBoxes rejection', async () => {
+    const recognizer = {
+      runInference: vi.fn(),
+      readBoxes: vi.fn().mockRejectedValue(new Error('read failed')),
+    };
+    const engine = createEngineWithRecognizer(recognizer);
+    const source = createBandedCanvas(120, 40, [{ y: 10, height: 20 }]);
+
+    await expect(engine.recognizeCropsFromCanvas(source, [fullCanvasPolygon(120, 40)]))
+      .rejects.toThrow('read failed');
+  });
+
+  it('recognizes crops from an ArrayBuffer through recognizeCrops', async () => {
+    const { recognizer } = createRecognizer([{ text: 'こんにちは', confidence: 0.92 }]);
+    const engine = createEngineWithRecognizer(recognizer);
+    const source = createBandedCanvas(120, 40, [{ y: 10, height: 20 }]);
+    (engine as any).isInitialized = true;
+    (engine as any).service.platform.canvas = { prepareCanvas: async () => source };
+
+    const result = await engine.recognizeCrops(new ArrayBuffer(1), [fullCanvasPolygon(120, 40)]);
+
+    expect(result).toEqual({ texts: ['こんにちは'], scores: [0.92] });
+  });
+
+  it('reports provider currency from initialization and active WebGPU state', async () => {
+    const engine = new PaddleOcrEngine('v6-small');
+    await expect(engine.isProviderCurrent()).resolves.toBe(true);
+
+    (engine as any).isInitialized = true;
+    (engine as any).isWebGpuActive = false;
+    await expect(engine.isProviderCurrent()).resolves.toBe(true);
+
+    (engine as any).isWebGpuActive = true;
+    await expect(engine.isProviderCurrent()).resolves.toBe(false);
+  });
+
+  it('destroy releases the service and resets initialization and WebGPU state', async () => {
+    const engine = new PaddleOcrEngine('v6-small');
+    const destroyService = vi.fn().mockResolvedValue(undefined);
+    (engine as any).service = { destroy: destroyService };
+    (engine as any).isInitialized = true;
+    (engine as any).isWebGpuActive = true;
+
+    await engine.destroy();
+
+    expect(destroyService).toHaveBeenCalledOnce();
+    expect((engine as any).service).toBeNull();
+    expect((engine as any).isInitialized).toBe(false);
+    expect((engine as any).isWebGpuActive).toBe(false);
   });
 
   it('disposes each recognition output tensor and leaves the shared recognizer untouched', async () => {

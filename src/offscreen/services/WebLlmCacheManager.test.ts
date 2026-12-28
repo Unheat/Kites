@@ -91,7 +91,9 @@ describe('WebLlmCacheManager.deleteModel', () => {
   });
 
   it('removes every artifact of the requested model and nothing else', async () => {
-    const target = modelPrefix(TARGET_MODEL);
+    const literal = 'https://huggingface.co/mlc-ai/Qwen3-1.7B-q4f16_1-MLC/resolve/main/';
+    expect(modelPrefix(TARGET_MODEL)).toBe(literal);
+    const target = literal;
     const other = modelPrefix(OTHER_MODEL);
     const { stores } = installFakeCaches({
       'webllm/model': [
@@ -105,8 +107,9 @@ describe('WebLlmCacheManager.deleteModel', () => {
       'webllm/wasm': [catalogRecord(TARGET_MODEL).model_lib, catalogRecord(OTHER_MODEL).model_lib],
     });
 
-    await WebLlmCacheManager.deleteModel(TARGET_MODEL);
+    const outcome = await WebLlmCacheManager.deleteModel(TARGET_MODEL);
 
+    expect(outcome.removedEntries).toBe(5);
     expect(stores.get('webllm/model')).toEqual([`${other}tensor-cache.json`, `${other}params_shard_0.bin`]);
     expect(stores.get('webllm/config')).toEqual([`${other}mlc-chat-config.json`]);
     // This model's wasm library is used by no other registry model, so it is reclaimed with it.
@@ -147,19 +150,17 @@ describe('WebLlmCacheManager.deleteModel', () => {
     ]);
   });
 
-  it('sweeps the literal Hugging Face URL prefix WebLLM resolves for the model', async () => {
-    const literal = 'https://huggingface.co/mlc-ai/Qwen3-1.7B-q4f16_1-MLC/resolve/main/';
-    expect(modelPrefix(TARGET_MODEL)).toBe(literal);
-    const { stores } = installFakeCaches({
-      'webllm/model': [`${literal}tensor-cache.json`, `${literal}params_shard_0.bin`],
-      'webllm/config': [`${literal}mlc-chat-config.json`],
+  it('does not count a wasm library that was already absent', async () => {
+    const target = modelPrefix(TARGET_MODEL);
+    installFakeCaches({
+      'webllm/model': [`${target}tensor-cache.json`],
+      'webllm/config': [`${target}mlc-chat-config.json`],
       'webllm/wasm': [],
     });
 
-    await WebLlmCacheManager.deleteModel(TARGET_MODEL);
+    const outcome = await WebLlmCacheManager.deleteModel(TARGET_MODEL);
 
-    expect(stores.get('webllm/model')).toEqual([]);
-    expect(stores.get('webllm/config')).toEqual([]);
+    expect(outcome.removedEntries).toBe(2);
   });
 
   it('reports the catalog models whose files were removed because they share the same weights', async () => {
@@ -172,7 +173,7 @@ describe('WebLlmCacheManager.deleteModel', () => {
 
     const outcome = await WebLlmCacheManager.deleteModel(SHARED_WEIGHT_MODEL);
 
-    expect(outcome.alsoRemoved).toContain(SHARED_WEIGHT_SIBLING);
+    expect(outcome.alsoRemoved).toEqual([SHARED_WEIGHT_SIBLING]);
   });
 
   it('never touches the network, so a deletion works offline', async () => {
@@ -208,6 +209,17 @@ describe('WebLlmCacheManager.deleteModel', () => {
       /Not-A-Real-Model-q4f16_1-MLC/,
     );
   });
+
+  it('throws a drift error when a registry model is missing from the bundled catalog', async () => {
+    const list = prebuiltAppConfig.model_list as unknown as Array<{ model_id: string }>;
+    const index = list.findIndex((entry) => entry.model_id === TARGET_MODEL);
+    const [removed] = list.splice(index, 1);
+    try {
+      await expect(WebLlmCacheManager.deleteModel(TARGET_MODEL)).rejects.toThrow(/drifted apart/);
+    } finally {
+      list.splice(index, 0, removed);
+    }
+  });
 });
 
 describe('WebLlmCacheManager.assertDeletable', () => {
@@ -221,6 +233,12 @@ describe('WebLlmCacheManager.assertDeletable', () => {
     expect(() => WebLlmCacheManager.assertDeletable({ modelId: TARGET_MODEL, isActiveDownload: false, isQueued: true })).toThrow(
       /queued/i,
     );
+  });
+
+  it('reports the active download when a model is both downloading and queued', () => {
+    expect(() =>
+      WebLlmCacheManager.assertDeletable({ modelId: TARGET_MODEL, isActiveDownload: true, isQueued: true }),
+    ).toThrow(/still downloading/i);
   });
 
   it('allows deletion of an idle or previously failed model', () => {

@@ -95,19 +95,84 @@ describe('extractPolygons corner ordering', () => {
     expect(firstEdge).toBeGreaterThan(secondEdge);
   });
 
-  it('maps model coordinates back through resizeRatio, not the padded tensor size', () => {
-    // Padded tensor is 64x64 but the image was resized by 0.5, so a point at model x=20
-    // belongs at original x=40. Using the padded width would give a different, skewed answer.
+  it('maps model coordinates back through resizeRatio instead of the padded tensor fallback', () => {
     const map = makeBlobMap(20, 20, 24, 10, 0.95);
-    const withRatio = extractPolygons(map, MAP_W, MAP_H, 128, 128, 0.3, 2.0, 0.5);
-    const withoutRatio = extractPolygons(map, MAP_W, MAP_H, 128, 128, 0.3, 2.0);
+    const withRatio = extractPolygons(map, MAP_W, MAP_H, 256, 256, 0.3, 2.0, 0.5);
+    const withoutRatio = extractPolygons(map, MAP_W, MAP_H, 256, 256, 0.3, 2.0);
 
     expect(withRatio).toHaveLength(1);
     const maxXRatio = Math.max(...withRatio[0].points.map(p => p.x));
     const maxXFallback = Math.max(...withoutRatio[0].points.map(p => p.x));
-    // 1/0.5 = 2x, which here coincides with the fallback 128/64; the point is that the
-    // resizeRatio path is actually consulted rather than ignored.
-    expect(maxXRatio).toBeCloseTo(maxXFallback, 0);
     expect(maxXRatio).toBeGreaterThan(40);
+    expect(maxXRatio).toBeLessThan(maxXFallback * 0.6);
+  });
+
+  it('accepts a vertical column at the relaxed 0.35 threshold only when it is long and narrow enough', () => {
+    const map = makeBlobMap(20, 10, 6, 40, 0.4);
+    expect(extractPolygons(map, MAP_W, MAP_H, 256, 256, 0.3, 2.0)).toHaveLength(1);
+    expect(extractPolygons(map, MAP_W, MAP_H, 64, 64, 0.3, 2.0)).toHaveLength(0);
+    const belowRelaxed = makeBlobMap(20, 10, 6, 40, 0.34);
+    expect(extractPolygons(belowRelaxed, MAP_W, MAP_H, 256, 256, 0.3, 2.0)).toHaveLength(0);
+    const squat = makeBlobMap(20, 10, 30, 25, 0.4);
+    expect(extractPolygons(squat, MAP_W, MAP_H, 256, 256, 0.3, 2.0)).toHaveLength(0);
+  });
+
+  it('rejects blobs below 15 pixels and accepts exactly 15 pixels', () => {
+    const fifteen = makeBlobMap(20, 20, 4, 4, 0.95);
+    fifteen[20 * MAP_W + 20] = 0;
+    expect(extractPolygons(fifteen, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0)).toHaveLength(1);
+
+    const fourteen = makeBlobMap(20, 20, 4, 4, 0.95);
+    fourteen[20 * MAP_W + 20] = 0;
+    fourteen[20 * MAP_W + 21] = 0;
+    expect(extractPolygons(fourteen, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0)).toHaveLength(0);
+  });
+
+  it('rejects a blob whose post-unclip short side is below 5px', () => {
+    const map = makeBlobMap(20, 20, 4, 5, 0.95);
+    expect(extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 0.1)).toHaveLength(0);
+    expect(extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0)).toHaveLength(1);
+  });
+
+  it('treats pixels exactly at the binarization threshold as text', () => {
+    const atThreshold = makeBlobMap(20, 20, 20, 12, 0.5);
+    expect(extractPolygons(atThreshold, MAP_W, MAP_H, MAP_W, MAP_H, 0.5, 2.0)).toHaveLength(1);
+    const belowThreshold = makeBlobMap(20, 20, 20, 12, 0.49);
+    expect(extractPolygons(belowThreshold, MAP_W, MAP_H, MAP_W, MAP_H, 0.5, 2.0)).toHaveLength(0);
+  });
+
+  it('expands the box further as unclipRatio increases', () => {
+    const map = makeBlobMap(20, 20, 20, 12, 0.95);
+    const small = extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 1.5);
+    const large = extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 3.0);
+    const width = (polygon: typeof small[number]) => {
+      const xs = polygon.points.map(p => p.x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(width(large[0])).toBeGreaterThan(width(small[0]));
+  });
+
+  it('clamps rescaled points to the original image bounds', () => {
+    const map = makeBlobMap(50, 50, 12, 10, 0.95);
+    const found = extractPolygons(map, MAP_W, MAP_H, 64, 64, 0.3, 2.0, 0.25);
+    expect(found).toHaveLength(1);
+    for (const point of found[0].points) {
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThanOrEqual(64);
+      expect(point.y).toBeGreaterThanOrEqual(0);
+      expect(point.y).toBeLessThanOrEqual(64);
+    }
+    expect(Math.max(...found[0].points.map(p => p.x))).toBe(64);
+  });
+
+  it('averages background pixels between strokes inside the filled min-rect', () => {
+    const map = makeBlobMap(20, 20, 20, 12, 0.95);
+    for (let y = 23; y < 29; y++) {
+      for (let x = 25; x < 35; x++) map[y * MAP_W + x] = 0;
+    }
+    const found = extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0);
+    expect(found).toHaveLength(1);
+    expect(found[0].score).toBeGreaterThan(0.6);
+    expect(found[0].score).toBeLessThan(0.8);
   });
 });

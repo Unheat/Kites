@@ -583,7 +583,13 @@ async function handleDeleteModel(
   return outcome;
 }
 
-async function handleCheckStatus(modelId: string): Promise<boolean> {
+/**
+ * Reports whether a model is available locally, routing each model family to its cache.
+ *
+ * @param modelId - Model or tier identifier from the popup.
+ * @returns True when the model is built in or its files are cached.
+ */
+export async function handleCheckStatus(modelId: string): Promise<boolean> {
   modelId = modelId === 'aot' ? 'aotgan' : modelId;
   // Built-in inpaint, color and bubble algorithms require no downloaded model files
   if (BUILTIN_COLOR_IDS.has(modelId) || BUILTIN_INPAINT_IDS.has(modelId) || modelId === 'heuristic' || modelId === 'off') {

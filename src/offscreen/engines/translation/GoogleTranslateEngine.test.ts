@@ -58,10 +58,6 @@ describe('GoogleTranslateEngine', () => {
     vi.restoreAllMocks();
   });
 
-  it('initializes cleanly without errors', async () => {
-    await expect(engine.init()).resolves.toBeUndefined();
-  });
-
   it('returns an empty array when empty or invalid input is provided', async () => {
     await engine.init();
     await expect(engine.translate([])).resolves.toEqual([]);
@@ -218,29 +214,94 @@ describe('GoogleTranslateEngine', () => {
     expect(urls[2]).toContain('client=gtx');
   });
 
-  it('returns original texts gracefully if network request fails', async () => {
+  it.each([
+    ['multiple texts', ['こんにちは', 'さようなら']],
+    ['a single text', ['こんにちは']],
+  ])('returns original texts gracefully when the network request fails for %s', async (_label, inputTexts) => {
     await engine.init();
-
     global.fetch = vi.fn().mockRejectedValue(new Error('Network offline / HTTP 429'));
 
-    const inputTexts = ['こんにちは', 'さようなら'];
     const results = await engine.translate(inputTexts, 'ja', 'en');
 
-    // Should fail gracefully and return original inputs without throwing
-    expect(results).toEqual(['こんにちは', 'さようなら']);
+    expect(results).toEqual(inputTexts);
     // 1 Gemini attempt + 2 classic client attempts
     expect(global.fetch).toHaveBeenCalledTimes(3);
   });
 
-  it('returns original single text gracefully if single network request fails', async () => {
+  it('splits chunks only when combined text exceeds the 1800-character limit', async () => {
     await engine.init();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(geminiResponse([['First\n\n⟦1⟧\n\nSecond']]))
+      .mockResolvedValueOnce(geminiResponse([['First']]))
+      .mockResolvedValueOnce(geminiResponse([['Second']]));
+    global.fetch = fetchMock as any;
 
-    global.fetch = vi.fn().mockRejectedValue(new Error('Network offline / HTTP 429'));
+    await expect(engine.translate(['A'.repeat(900), 'B'.repeat(893)], 'en', 'fr'))
+      .resolves.toEqual(['First', 'Second']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await expect(engine.translate(['A'.repeat(900), 'B'.repeat(894)], 'en', 'fr'))
+      .resolves.toEqual(['First', 'Second']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses POST for classic texts longer than 600 characters', async () => {
+    await engine.init();
+    const longText = 'A'.repeat(700);
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('Gemini down'))
+      .mockResolvedValueOnce({ ok: true, json: async () => [[['Long']]] } as Response);
+    global.fetch = fetchMock as any;
+
+    const results = await engine.translate([longText], 'en', 'fr');
+
+    expect(results).toEqual(['Long']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, options] = fetchMock.mock.calls[1];
+    expect(url).toContain('translate_a/single');
+    expect(options.method).toBe('POST');
+    expect(decodeURIComponent(String(options.body))).toContain(longText);
+  });
+
+  it('returns the original text when both classic clients return non-ok HTTP responses', async () => {
+    await engine.init();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('Gemini down'))
+      .mockResolvedValue({ ok: false, status: 500, statusText: 'Server Error' } as Response);
+    global.fetch = fetchMock as any;
 
     const results = await engine.translate(['こんにちは'], 'ja', 'en');
 
     expect(results).toEqual(['こんにちは']);
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the original text for an empty or malformed JSON body', async () => {
+    await engine.init();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('Gemini down'))
+      .mockResolvedValue({ ok: true, json: async () => [] } as Response);
+    global.fetch = fetchMock as any;
+
+    const results = await engine.translate(['こんにちは'], 'ja', 'en');
+
+    expect(results).toEqual(['こんにちは']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns original texts when the individual fallback translation also fails', async () => {
+    await engine.init();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(geminiResponse([['Merged without delimiters']]))
+      .mockResolvedValueOnce(classicResponse('Merged without delimiters'))
+      .mockRejectedValue(new Error('fallback failed'));
+    global.fetch = fetchMock as any;
+
+    const results = await engine.translate(['Text 1', 'Text 2'], 'en', 'es');
+
+    expect(results).toEqual(['Text 1', 'Text 2']);
+    // One Gemini batch, one classic batch, then each text tries both classic clients.
+    expect(fetchMock).toHaveBeenCalledTimes(1 + 1 + 2 * 2);
   });
 
   it('falls back to the classic endpoint when the Gemini attempt times out', async () => {

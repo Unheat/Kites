@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { HeuristicBubbleEngine, XIANSCAN_SHARED_BUBBLE_IOU } from './HeuristicBubbleEngine';
+import { describe, expect, it, vi } from 'vitest';
+import { HeuristicBubbleEngine } from './HeuristicBubbleEngine';
 import { associateHeuristicChambers } from './heuristicChamberAssociation';
 import { NeuralBubbleEngine } from './NeuralBubbleEngine';
-import type { BubbleShapeEvidence } from './HeuristicBubbleExtractor';
+import { HeuristicBubbleExtractor, type BubbleShapeEvidence } from './HeuristicBubbleExtractor';
 import type { BoxRect } from '../../utils/bubbleExpansion';
 
 /**
@@ -33,12 +33,6 @@ describe('HeuristicBubbleEngine XianScan shared-chamber association', () => {
     { x: 40, y: 40, w: 190, h: 80 },
     { x: 130, y: 40, w: 190, h: 80 },
   ];
-
-  it('uses the exact XianScan 0.5 threshold constant', () => {
-    expect(XIANSCAN_SHARED_BUBBLE_IOU).toBe(0.5);
-    expect(19200 / 36800).toBeGreaterThanOrEqual(XIANSCAN_SHARED_BUBBLE_IOU);
-    expect(7200 / 23200).toBeLessThan(XIANSCAN_SHARED_BUBBLE_IOU);
-  });
 
   it('assigns the same proposal object to carriers at or above the 0.5 threshold', () => {
     const boxes: BoxRect[] = [
@@ -134,15 +128,6 @@ describe('HeuristicBubbleEngine XianScan shared-chamber association', () => {
     expect(resolved[1]).toBe(fullShape);
   });
 
-  it('merges identically when shape evidence is absent (synthetic layouts)', () => {
-    const boxes: BoxRect[] = [
-      { x: 60, y: 60, w: 60, h: 40 },
-      { x: 210, y: 60, w: 60, h: 40 },
-    ];
-    const { proposals } = HeuristicBubbleEngine.associateSharedChambers(boxes, sharedChamberCarriers, []);
-    expect(proposals[0]).toBe(proposals[1]);
-  });
-
   it('buildGeometry end-to-end: heuristic tier geometry carries association results', () => {
     const W = 300, H = 400;
     const data = new Uint8ClampedArray(W * H * 4).fill(40);
@@ -232,9 +217,9 @@ describe('associateHeuristicChambers bookkeeping & invariants', () => {
       reconstructed: mask, validatedComponent: validated };
   }
 
-  it('requires explicit validation even for the identical mask reference', () => {
+  it.each([undefined, false])('rejects shapes whose validatedComponent is %s', (validated) => {
     const boxes = [{ x: 100.25, y: 200.5, w: 20, h: 10 }, { x: 100.25, y: 200.5, w: 20, h: 10 }];
-    const shape = coverageShape(new Uint8Array(100).fill(1));
+    const shape = coverageShape(new Uint8Array(100).fill(1), validated);
     expect(associateHeuristicChambers(boxes, boxes, [shape, shape]).proposals).toEqual([null, null]);
   });
 
@@ -341,27 +326,6 @@ describe('associateHeuristicChambers bookkeeping & invariants', () => {
     // Proposal geometry is identical across permutations
     expect(res0.proposals[0]).toEqual(res1.proposals[0]);
     expect(res1.proposals[0]).toEqual(res2.proposals[0]);
-  });
-
-  it('leaves boxes with null carriers as free text with null proposals while associating valid carriers', () => {
-    const boxes: BoxRect[] = [
-      { x: 40, y: 40, w: 40, h: 30 },
-      { x: 200, y: 300, w: 50, h: 30 },
-      { x: 60, y: 60, w: 40, h: 30 },
-      { x: 300, y: 400, w: 50, h: 30 },
-    ];
-    const carriers: (BoxRect | null)[] = [
-      { x: 30, y: 30, w: 100, h: 100 },
-      null, // Free text
-      { x: 40, y: 40, w: 100, h: 100 },
-      null, // Free text
-    ];
-
-    const { proposals } = associateHeuristicChambers(boxes, carriers);
-    expect(proposals[0]).not.toBeNull();
-    expect(proposals[0]).toBe(proposals[2]);
-    expect(proposals[1]).toBeNull();
-    expect(proposals[3]).toBeNull();
   });
 
   it('correctly maps page coords to mask coords with different scale factors and non-zero patch origins', () => {
@@ -534,30 +498,6 @@ describe('associateHeuristicChambers bookkeeping & invariants', () => {
     expect(resolved[1]).toBe(validatedRef);
   });
 
-  it('rejects unvalidated shapes marked with validatedComponent: false', () => {
-    const boxes: BoxRect[] = [
-      { x: 50, y: 50, w: 30, h: 30 },
-      { x: 90, y: 50, w: 30, h: 30 },
-    ];
-    const carriers: BoxRect[] = [
-      { x: 40, y: 40, w: 120, h: 60 },
-      { x: 45, y: 40, w: 115, h: 60 },
-    ];
-    const mask = new Uint8Array(120 * 60).fill(1);
-    const unvalidatedShape: BubbleShapeEvidence = {
-      x: 40, y: 40, scale: 1, width: 120, height: 60,
-      interior: mask, observedInterior: mask, eroded: mask,
-      validatedComponent: false, // Explicitly failed enclosure / boundary support
-    };
-
-    const { proposals } = associateHeuristicChambers(
-      boxes, carriers, [unvalidatedShape, unvalidatedShape]
-    );
-
-    expect(proposals[0]).toBeNull();
-    expect(proposals[1]).toBeNull();
-  });
-
   it('tests exact inclusive 0.5 IoU threshold boundary', () => {
     const boxes: BoxRect[] = [
       { x: 20, y: 20, w: 30, h: 30 },
@@ -576,6 +516,64 @@ describe('associateHeuristicChambers bookkeeping & invariants', () => {
     const belowThreshold = associateHeuristicChambers(boxes, [carrierAtExact05A, carrierSubThresholdB]);
     expect(belowThreshold.proposals[0]).toBeNull();
     expect(belowThreshold.proposals[1]).toBeNull();
+  });
+
+  it('returns empty proposals and shapes for empty boxes', () => {
+    expect(associateHeuristicChambers([], [])).toEqual({ proposals: [], shapes: [] });
+  });
+
+  it.each([
+    ['shorter carriers array', [{ x: 0, y: 0, w: 100, h: 100 }]],
+    ['undefined carrier entry', [{ x: 0, y: 0, w: 100, h: 100 }, undefined]],
+  ])('leaves boxes ungrouped when carriers are missing (%s)', (_label, carriers) => {
+    const boxes: BoxRect[] = [
+      { x: 10, y: 10, w: 20, h: 20 },
+      { x: 30, y: 10, w: 20, h: 20 },
+    ];
+    const result = associateHeuristicChambers(boxes, carriers as (BoxRect | null)[]);
+    expect(result.proposals).toEqual([null, null]);
+    expect(result.shapes).toHaveLength(2);
+  });
+
+  it('buildGeometry returns empty geometry for empty text boxes', () => {
+    const geometry = HeuristicBubbleEngine.buildGeometry(
+      { width: 120, height: 80, data: new Uint8ClampedArray(120 * 80 * 4) },
+      []
+    );
+    expect(geometry.tier).toBe('heuristic');
+    expect(geometry.pageWidth).toBe(120);
+    expect(geometry.carriers).toEqual([]);
+    expect(geometry.proposals).toEqual([]);
+    expect(geometry.shapes).toEqual([]);
+  });
+
+  it('buildGeometry reuses a validated cached shape and carrierBox for a box inside its domain', () => {
+    const carrierBox: BoxRect = { x: 0, y: 0, w: 100, h: 100 };
+    const mask = new Uint8Array(100 * 100).fill(1);
+    const cachedShape: BubbleShapeEvidence = {
+      x: 0, y: 0, scale: 1, width: 100, height: 100,
+      interior: mask, observedInterior: mask, eroded: mask,
+      reconstructed: mask, validatedComponent: true, carrierBox,
+    };
+    const spy = vi.spyOn(HeuristicBubbleExtractor, 'extractCarrierBox').mockImplementation((_image, _box, options) => {
+      options?.onShapeEvidence?.(cachedShape);
+      return carrierBox;
+    });
+    const boxes: BoxRect[] = [
+      { x: 10, y: 10, w: 20, h: 20 },
+      { x: 20, y: 20, w: 20, h: 20 },
+    ];
+
+    const geometry = HeuristicBubbleEngine.buildGeometry(
+      { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4) },
+      boxes
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(geometry.carriers[1]).toBe(carrierBox);
+    expect(geometry.shapes[1]).toBe(cachedShape);
+    expect(geometry.proposals[0]).toBe(geometry.proposals[1]);
+    spy.mockRestore();
   });
 
   it('never invents arbitrary union bounding boxes for proposals', () => {

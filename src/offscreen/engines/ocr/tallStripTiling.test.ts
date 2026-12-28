@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateBoxIou,
   generate1DTileRects,
+  getFontSizeMinimumBase,
   isTallStrip,
   mergeTileDetections,
   restoreTileBoxCoordinates,
@@ -28,6 +29,22 @@ describe('tallStripTiling', () => {
       expect(isTallStrip(0, 0)).toBe(false);
       expect(isTallStrip(-100, 5000)).toBe(false);
       expect(isTallStrip(1000, -5000)).toBe(false);
+    });
+
+    it('treats the 2500px height and 2.0 aspect boundaries as inclusive', () => {
+      expect(isTallStrip(1000, 2500)).toBe(true);
+      expect(isTallStrip(1000, 2499)).toBe(false);
+      expect(isTallStrip(1250, 2500)).toBe(true);
+      expect(isTallStrip(1251, 2500)).toBe(false);
+    });
+  });
+
+  describe('getFontSizeMinimumBase', () => {
+    it('uses width only for tall strips and width plus height for normal pages', () => {
+      expect(getFontSizeMinimumBase(800, 14080)).toBe(800);
+      expect(getFontSizeMinimumBase(1250, 2500)).toBe(1250);
+      expect(getFontSizeMinimumBase(1100, 1600)).toBe(2700);
+      expect(getFontSizeMinimumBase(1251, 2500)).toBe(3751);
     });
   });
 
@@ -67,6 +84,26 @@ describe('tallStripTiling', () => {
       const last = tiles[tiles.length - 1];
       expect(last.y + last.height).toBe(14080);
     });
+
+    it('returns an empty list for non-positive dimensions', () => {
+      expect(generate1DTileRects(0, 5000)).toEqual([]);
+      expect(generate1DTileRects(800, 0)).toEqual([]);
+      expect(generate1DTileRects(-1, 5000)).toEqual([]);
+      expect(generate1DTileRects(800, -1)).toEqual([]);
+    });
+
+    it('returns a single tile when height equals the tile slice height', () => {
+      expect(generate1DTileRects(800, 1000)).toEqual([{ x: 0, y: 0, width: 800, height: 1000 }]);
+    });
+
+    it('never emits a tile shorter than the minimum tile height and always reaches the bottom', () => {
+      for (const height of [1420, 1720, 2420]) {
+        const tiles = generate1DTileRects(800, height);
+        expect(tiles.every((tile) => tile.height >= 32)).toBe(true);
+        const last = tiles[tiles.length - 1];
+        expect(last.y + last.height).toBe(height);
+      }
+    });
   });
 
   describe('coordinate restoration', () => {
@@ -93,6 +130,12 @@ describe('tallStripTiling', () => {
 
       expect(restored).toEqual({ x: 15, y: 725, w: 100, h: 30 });
     });
+
+    it('applies a non-zero horizontal offset to polygons and boxes', () => {
+      expect(restoreTilePolygonCoordinates([{ x: 10, y: 20 }], 120, 1400)).toEqual([{ x: 130, y: 1420 }]);
+      expect(restoreTileBoxCoordinates({ x: 15, y: 25, w: 100, h: 30 }, 120, 700))
+        .toEqual({ x: 135, y: 725, w: 100, h: 30 });
+    });
   });
 
   describe('calculateBoxIou', () => {
@@ -113,6 +156,16 @@ describe('tallStripTiling', () => {
       const boxB = { x: 50, y: 0, w: 100, h: 100 }; // area 10000, intersection 50x100 = 5000
       // union = 10000 + 10000 - 5000 = 15000. IoU = 5000 / 15000 = 1/3
       expect(calculateBoxIou(boxA, boxB)).toBeCloseTo(1 / 3, 4);
+    });
+
+    it('returns 0 for boxes that only touch edges', () => {
+      expect(calculateBoxIou({ x: 0, y: 0, w: 50, h: 50 }, { x: 50, y: 0, w: 50, h: 50 })).toBe(0);
+      expect(calculateBoxIou({ x: 0, y: 0, w: 50, h: 50 }, { x: 0, y: 50, w: 50, h: 50 })).toBe(0);
+    });
+
+    it('returns 0 for zero-area boxes', () => {
+      expect(calculateBoxIou({ x: 0, y: 0, w: 0, h: 50 }, { x: 0, y: 0, w: 50, h: 50 })).toBe(0);
+      expect(calculateBoxIou({ x: 0, y: 0, w: 0, h: 0 }, { x: 0, y: 0, w: 0, h: 0 })).toBe(0);
     });
   });
 
@@ -203,6 +256,46 @@ describe('tallStripTiling', () => {
         },
       ]);
       expect(merged).toHaveLength(0);
+    });
+
+    it('matches an incoming line at exactly 0.30 IoU', () => {
+      const existing: RawDetectedLine[] = [
+        { text: 'EXISTING', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.5 },
+      ];
+      const incoming: RawDetectedLine[] = [
+        { text: 'INCOMING', box: { x: 10, y: 0, w: 30, h: 10 }, polygon: [], score: 0.6 },
+      ];
+      const merged = mergeTileDetections(existing, incoming);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].text).toBe('INCOMING');
+    });
+
+    it('requires a score improvement strictly greater than 0.05 to replace an existing line', () => {
+      const existing: RawDetectedLine[] = [
+        { text: 'EXISTING', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.5 },
+      ];
+      const equalMargin: RawDetectedLine[] = [
+        { text: 'EQUAL', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.55 },
+      ];
+      expect(mergeTileDetections(existing, equalMargin)[0].text).toBe('EXISTING');
+
+      const aboveMargin: RawDetectedLine[] = [
+        { text: 'ABOVE', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.56 },
+      ];
+      expect(mergeTileDetections(existing, aboveMargin)[0].text).toBe('ABOVE');
+    });
+
+    it('replaces only the first matching line when several existing lines overlap', () => {
+      const existing: RawDetectedLine[] = [
+        { text: 'FIRST', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.5 },
+        { text: 'SECOND', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.5 },
+      ];
+      const incoming: RawDetectedLine[] = [
+        { text: 'REPLACEMENT', box: { x: 0, y: 0, w: 100, h: 10 }, polygon: [], score: 0.9 },
+      ];
+      const merged = mergeTileDetections(existing, incoming);
+      expect(merged).toHaveLength(2);
+      expect(merged.map((line) => line.text)).toEqual(['REPLACEMENT', 'SECOND']);
     });
 
     it('sorts final lines top-to-bottom and left-to-right', () => {

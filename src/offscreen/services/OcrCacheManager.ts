@@ -35,8 +35,7 @@ export class OcrCacheManager {
   static async isModelCached(modelId: string): Promise<boolean> {
     try {
       if (typeof caches === 'undefined') return false;
-      const canonicalId = resolveOcrTier(modelId);
-      const entry = ocrRegistry[canonicalId];
+      const entry = this.resolveEntry(modelId);
       if (!entry) return false;
 
       const urls = [entry.detectionUrl, entry.recognitionUrl, entry.charactersDictionaryUrl];
@@ -94,11 +93,22 @@ export class OcrCacheManager {
    */
   static async deleteModel(modelId: string): Promise<number> {
     if (typeof caches === 'undefined') return 0;
-    const entry = ocrRegistry[resolveOcrTier(modelId)];
+    const entry = this.resolveEntry(modelId);
     if (!entry) throw new Error(`Unknown OCR model: ${modelId}`);
     const urls = [entry.detectionUrl, entry.recognitionUrl, entry.charactersDictionaryUrl];
     return (await Promise.all(urls.map((url) => deleteCachedOnnxAsset(this.CACHE_NAME, url))))
       .filter(Boolean).length;
+  }
+
+  /**
+   * Resolves a known OCR tier id, including the legacy `paddle-dbnet` alias.
+   *
+   * @param modelId - OCR tier id from settings or a message.
+   * @returns Registry entry, or undefined when the id is unknown.
+   */
+  private static resolveEntry(modelId: string) {
+    if (modelId !== 'paddle-dbnet' && !ocrRegistry[modelId]) return undefined;
+    return ocrRegistry[resolveOcrTier(modelId)];
   }
 
   /**
@@ -112,8 +122,7 @@ export class OcrCacheManager {
     modelId: string,
     progressCallback: (progress: number) => void
   ): Promise<void> {
-    const canonicalId = resolveOcrTier(modelId);
-    const entry = ocrRegistry[canonicalId];
+    const entry = this.resolveEntry(modelId);
     if (!entry) {
       throw new Error(`[OcrCacheManager] Unknown OCR model: ${modelId}`);
     }

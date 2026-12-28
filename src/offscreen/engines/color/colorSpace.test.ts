@@ -3,7 +3,6 @@ import {
   rgbToLab,
   labToRgb,
   fuseLightnessChannel,
-  SRGB_TO_LINEAR_LUT,
 } from './colorSpace';
 
 describe('colorSpace CIELAB conversion and fast fusion', () => {
@@ -28,10 +27,26 @@ describe('colorSpace CIELAB conversion and fast fusion', () => {
     }
   });
 
-  it('precomputes SRGB_TO_LINEAR_LUT with 256 exact values', () => {
-    expect(SRGB_TO_LINEAR_LUT).toHaveLength(256);
-    expect(SRGB_TO_LINEAR_LUT[0]).toBe(0);
-    expect(SRGB_TO_LINEAR_LUT[255]).toBeCloseTo(1.0, 5);
+  it('clamps out-of-gamut Lab values to valid sRGB bytes', () => {
+    expect(labToRgb(50, 127, 127)).toEqual([255, 0, 0]);
+    expect(labToRgb(50, -128, -128)).toEqual([0, 169, 255]);
+    expect(labToRgb(100, 0, 0)).toEqual([255, 255, 255]);
+    expect(labToRgb(0, 0, 0)).toEqual([0, 0, 0]);
+  });
+
+  it('rgbToLab matches known reference lightness values', () => {
+    const white = rgbToLab(255, 255, 255);
+    expect(white[0]).toBeCloseTo(100, 1);
+    expect(white[1]).toBeCloseTo(0, 1);
+    expect(white[2]).toBeCloseTo(0, 1);
+    expect(rgbToLab(0, 0, 0)).toEqual([0, 0, 0]);
+    expect(rgbToLab(128, 128, 128)[0]).toBeCloseTo(53.585, 2);
+  });
+
+  it('fuseLightnessChannel handles an empty pixel buffer', () => {
+    const empty = { data: new Uint8ClampedArray(0), width: 0, height: 0 } as unknown as ImageData;
+    expect(() => fuseLightnessChannel(empty, empty)).not.toThrow();
+    expect(empty.data).toHaveLength(0);
   });
 
   it('fuses lightness channel in-place, preserving original lineart and alpha channel', () => {

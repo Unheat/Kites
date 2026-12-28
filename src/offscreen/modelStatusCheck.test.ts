@@ -1,11 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { inpaintRegistry } from './engines/inpaint/inpaintRegistry';
-import { OcrCacheManager } from './services/OcrCacheManager';
-import { InpaintCacheManager } from './services/InpaintCacheManager';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hasModelInCache } from '@mlc-ai/web-llm';
+import { BubbleCacheManager } from './services/BubbleCacheManager';
+import { ColorCacheManager } from './services/ColorCacheManager';
+import { InpaintCacheManager } from './services/InpaintCacheManager';
+import { OcrCacheManager } from './services/OcrCacheManager';
 
 vi.mock('@mlc-ai/web-llm', () => ({
   hasModelInCache: vi.fn(),
+  prebuiltAppConfig: { model_list: [] },
+  MLCEngine: class {},
+  CreateMLCEngine: vi.fn(),
 }));
 
 vi.mock('./services/OcrCacheManager', () => ({
@@ -20,79 +24,129 @@ vi.mock('./services/InpaintCacheManager', () => ({
   },
 }));
 
-// Extracted unit test target matching handleCheckStatus implementation
-async function checkStatus(modelId: string): Promise<boolean> {
-  const { ocrRegistry, resolveOcrTier } = await import('./engines/ocr/ocrRegistry');
+vi.mock('./services/BubbleCacheManager', () => ({
+  BubbleCacheManager: {
+    isModelCached: vi.fn(),
+  },
+}));
 
-  if (modelId in ocrRegistry || modelId === 'paddle-dbnet') {
-    const canonicalOcr = resolveOcrTier(modelId);
-    return await OcrCacheManager.isModelCached(canonicalOcr);
-  }
+vi.mock('./services/ColorCacheManager', () => ({
+  ColorCacheManager: {
+    isModelCached: vi.fn(),
+  },
+}));
 
-  if (inpaintRegistry[modelId]) {
-    const entry = inpaintRegistry[modelId];
-    const isCached = await InpaintCacheManager.isModelCached(entry.onnxUrl);
-    if (entry.dataUrl) {
-      const isDataCached = await InpaintCacheManager.isModelCached(entry.dataUrl);
-      return isCached && isDataCached;
-    }
-    return isCached;
-  }
+let handleCheckStatus: (modelId: string) => Promise<boolean>;
 
-  return await hasModelInCache(modelId);
-}
+beforeAll(async () => {
+  (chrome.runtime as any).onMessage = { addListener: vi.fn() };
+  ({ handleCheckStatus } = await import('./index'));
+});
 
 describe('handleCheckStatus model routing', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
-  it('routes OCR models exclusively to OcrCacheManager', async () => {
+  it.each(['heuristic', 'off', 'none', 'simple', 'stroke-fill', 'telea'])(
+    'reports builtin model %s as available without checking caches',
+    async (modelId) => {
+      await expect(handleCheckStatus(modelId)).resolves.toBe(true);
+
+      expect(OcrCacheManager.isModelCached).not.toHaveBeenCalled();
+      expect(InpaintCacheManager.isModelCached).not.toHaveBeenCalled();
+      expect(BubbleCacheManager.isModelCached).not.toHaveBeenCalled();
+      expect(ColorCacheManager.isModelCached).not.toHaveBeenCalled();
+      expect(hasModelInCache).not.toHaveBeenCalled();
+    }
+  );
+
+  it('routes OCR models to OcrCacheManager', async () => {
     vi.mocked(OcrCacheManager.isModelCached).mockResolvedValue(true);
 
-    const result = await checkStatus('v6-medium');
+    await expect(handleCheckStatus('v6-medium')).resolves.toBe(true);
 
-    expect(result).toBe(true);
     expect(OcrCacheManager.isModelCached).toHaveBeenCalledWith('v6-medium');
     expect(InpaintCacheManager.isModelCached).not.toHaveBeenCalled();
     expect(hasModelInCache).not.toHaveBeenCalled();
   });
 
-  it('routes inpaint models to InpaintCacheManager and not OcrCacheManager', async () => {
-    vi.mocked(InpaintCacheManager.isModelCached).mockResolvedValue(false);
+  it('resolves the paddle-dbnet alias to the default OCR tier', async () => {
+    vi.mocked(OcrCacheManager.isModelCached).mockResolvedValue(true);
 
-    const result = await checkStatus('aotgan');
+    await expect(handleCheckStatus('paddle-dbnet')).resolves.toBe(true);
 
-    expect(result).toBe(false);
-    expect(InpaintCacheManager.isModelCached).toHaveBeenCalled();
+    expect(OcrCacheManager.isModelCached).toHaveBeenCalledWith('v6-small');
+  });
+
+  it('resolves the aot alias to aotgan', async () => {
+    vi.mocked(InpaintCacheManager.isModelCached).mockResolvedValue(true);
+
+    await expect(handleCheckStatus('aot')).resolves.toBe(true);
+
+    expect(InpaintCacheManager.isModelCached).toHaveBeenCalledWith(
+      'https://huggingface.co/Unhead/aotgan/resolve/main/aotgan.onnx'
+    );
+    expect(InpaintCacheManager.isModelCached).toHaveBeenCalledWith(
+      'https://huggingface.co/Unhead/aotgan/resolve/main/aotgan-dynamic.onnx.data'
+    );
+  });
+
+  it.each([
+    { onnx: true, data: true, expected: true },
+    { onnx: true, data: false, expected: false },
+    { onnx: false, data: true, expected: false },
+  ])(
+    'requires both aotgan files to be cached (onnx=$onnx, data=$data)',
+    async ({ onnx, data, expected }) => {
+      vi.mocked(InpaintCacheManager.isModelCached).mockImplementation(async (url: string) =>
+        url.endsWith('.data') ? data : onnx
+      );
+
+      await expect(handleCheckStatus('aotgan')).resolves.toBe(expected);
+    }
+  );
+
+  it.each(['bubble-yolo', 'neural'])('routes %s to BubbleCacheManager', async (modelId) => {
+    vi.mocked(BubbleCacheManager.isModelCached).mockResolvedValue(true);
+
+    await expect(handleCheckStatus(modelId)).resolves.toBe(true);
+
+    expect(BubbleCacheManager.isModelCached).toHaveBeenCalledWith(
+      'https://huggingface.co/mednasserallah/manga109-segmentation-bubble-onnx/resolve/main/manga109_segmentation_bubble_1024.onnx'
+    );
     expect(OcrCacheManager.isModelCached).not.toHaveBeenCalled();
     expect(hasModelInCache).not.toHaveBeenCalled();
   });
 
-  it('routes WebLLM models to hasModelInCache and not OcrCacheManager', async () => {
-    vi.mocked(hasModelInCache).mockResolvedValue(false);
-    vi.mocked(OcrCacheManager.isModelCached).mockResolvedValue(true); // v6-small is cached
+  it('routes color models to ColorCacheManager', async () => {
+    vi.mocked(ColorCacheManager.isModelCached).mockResolvedValue(true);
 
-    const webLlmModelId = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
-    const result = await checkStatus(webLlmModelId);
+    await expect(handleCheckStatus('manga-colorization-v2')).resolves.toBe(true);
 
-    expect(result).toBe(false);
-    expect(hasModelInCache).toHaveBeenCalledWith(webLlmModelId);
-    expect(OcrCacheManager.isModelCached).not.toHaveBeenCalled();
+    expect(ColorCacheManager.isModelCached).toHaveBeenCalledWith(
+      'https://huggingface.co/Faridzar/manga-colorization-v2-onnx/resolve/main/manga-colorize-fp16.onnx'
+    );
     expect(InpaintCacheManager.isModelCached).not.toHaveBeenCalled();
+    expect(hasModelInCache).not.toHaveBeenCalled();
   });
 
-  it('does not report uncached WebLLM or inpaint models as true when v6-small is cached', async () => {
-    vi.mocked(OcrCacheManager.isModelCached).mockImplementation(async (id: string) => id === 'v6-small');
-    vi.mocked(InpaintCacheManager.isModelCached).mockResolvedValue(false);
+  it('routes WebLLM models to hasModelInCache', async () => {
     vi.mocked(hasModelInCache).mockResolvedValue(false);
 
-    const llamaStatus = await checkStatus('Llama-3.2-1B-Instruct-q0f16-MLC');
-    const lamaInpaintStatus = await checkStatus('lama-manga');
-    const ocrStatus = await checkStatus('v6-small');
+    await expect(handleCheckStatus('Llama-3.2-1B-Instruct-q4f16_1-MLC')).resolves.toBe(false);
 
-    expect(llamaStatus).toBe(false);
-    expect(lamaInpaintStatus).toBe(false);
-    expect(ocrStatus).toBe(true);
+    expect(hasModelInCache).toHaveBeenCalledWith('Llama-3.2-1B-Instruct-q4f16_1-MLC');
+    expect(OcrCacheManager.isModelCached).not.toHaveBeenCalled();
+  });
+
+  it('returns false when a cache lookup throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(OcrCacheManager.isModelCached).mockRejectedValue(new Error('cache unavailable'));
+
+    await expect(handleCheckStatus('v6-small')).resolves.toBe(false);
+
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });

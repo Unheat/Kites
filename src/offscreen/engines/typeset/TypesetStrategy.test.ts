@@ -5,16 +5,14 @@ import { SimpleRectTypesetter } from './SimpleRectTypesetter';
 import { AutoBalloonTypesetter } from './AutoBalloonTypesetter';
 
 describe('TypesetStrategyFactory', () => {
-  it('resolves ContourDpTypesetter for fixed contour/rounded balloons', () => {
-    const s1 = TypesetStrategyFactory.resolve({ typesetMode: 'contour', isFixed: true });
-    expect(s1.mode).toBe('contour');
-    expect(s1).toBeInstanceOf(ContourDpTypesetter);
-
-    const s2 = TypesetStrategyFactory.resolve({ isFixed: true, isRounded: true });
-    expect(s2.mode).toBe('contour');
-
-    const s3 = TypesetStrategyFactory.resolve({ isFixed: true, hasContour: true });
-    expect(s3.mode).toBe('contour');
+  it.each([
+    ['explicit contour mode', { typesetMode: 'contour', isFixed: true }],
+    ['fixed rounded balloon', { isFixed: true, isRounded: true }],
+    ['fixed balloon with contour', { isFixed: true, hasContour: true }],
+  ])('resolves ContourDpTypesetter for %s', (_label, params) => {
+    const strategy = TypesetStrategyFactory.resolve(params);
+    expect(strategy.mode).toBe('contour');
+    expect(strategy).toBeInstanceOf(ContourDpTypesetter);
   });
 
   it('resolves SimpleRectTypesetter for rectangular fixed captions', () => {
@@ -32,9 +30,26 @@ describe('TypesetStrategyFactory', () => {
     expect(s2.mode).toBe('auto-balloon');
   });
 
-  it('resolves strategies via explicit getByMode with exhaustive safety', () => {
-    expect(TypesetStrategyFactory.getByMode('contour')).toBeInstanceOf(ContourDpTypesetter);
-    expect(TypesetStrategyFactory.getByMode('simple')).toBeInstanceOf(SimpleRectTypesetter);
-    expect(TypesetStrategyFactory.getByMode('auto-balloon')).toBeInstanceOf(AutoBalloonTypesetter);
+  it('resolves the balloon alias to AutoBalloonTypesetter', () => {
+    expect(TypesetStrategyFactory.getByMode('balloon')).toBeInstanceOf(AutoBalloonTypesetter);
+  });
+
+  it('throws for an unknown mode in getByMode', () => {
+    expect(() => TypesetStrategyFactory.getByMode('unknown' as any)).toThrow('Unhandled TypesetMode: unknown');
+  });
+
+  it('resolves simple mode even when the balloon is rounded', () => {
+    const strategy = TypesetStrategyFactory.resolve({ typesetMode: 'simple', isFixed: true, isRounded: true });
+    expect(strategy).toBeInstanceOf(SimpleRectTypesetter);
+  });
+
+  it('resolves auto-balloon when balloon mode is explicitly fixed', () => {
+    const strategy = TypesetStrategyFactory.resolve({ typesetMode: 'balloon', isFixed: true });
+    expect(strategy).toBeInstanceOf(AutoBalloonTypesetter);
+  });
+
+  it('infers isFixed when contour mode is requested without isFixed', () => {
+    const strategy = TypesetStrategyFactory.resolve({ typesetMode: 'contour' });
+    expect(strategy).toBeInstanceOf(ContourDpTypesetter);
   });
 });

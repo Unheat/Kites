@@ -56,4 +56,55 @@ describe('Studio OCR canonical layout precompute', () => {
       .rejects.toThrow('dictionary unavailable');
     expect(mocks.typeset).not.toHaveBeenCalled();
   });
+
+  it('returns no layouts for an empty input array without loading a dictionary', async () => {
+    const create = vi.fn();
+    const result = await precomputeStudioOcrLayouts([], DEFAULT_POPUP_STATE, create);
+
+    expect(result.layouts).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+  });
+
+  it('skips blank text without loading a dictionary', async () => {
+    const create = vi.fn();
+    const result = await precomputeStudioOcrLayouts([{ ...input, text: '   ' }], DEFAULT_POPUP_STATE, create);
+
+    expect(result.layouts).toEqual([undefined]);
+    expect(create).not.toHaveBeenCalled();
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+  });
+
+  it('returns an undefined layout when the canvas context cannot be created', async () => {
+    const result = await precomputeStudioOcrLayouts([input], DEFAULT_POPUP_STATE, () => null);
+
+    expect(result.layouts).toEqual([undefined]);
+    expect(mocks.load).toHaveBeenCalledWith('en');
+    expect(mocks.resolve).not.toHaveBeenCalled();
+  });
+
+  it('defaults renderFontBold to false when the state omits it', async () => {
+    const state = { renderFontPresetId: 'comic', targetLang: 'de' } as any;
+    const context = {} as CanvasRenderingContext2D;
+
+    const result = await precomputeStudioOcrLayouts([input], state, () => context);
+
+    expect(result.bold).toBe(false);
+    expect(mocks.typeset).toHaveBeenCalledWith(input.text, input.box, input.contourPoints, context,
+      expect.objectContaining({ isBold: false }));
+  });
+
+  it('defaults an empty targetLang to en', async () => {
+    const state = { ...DEFAULT_POPUP_STATE, targetLang: '' };
+    const context = {} as CanvasRenderingContext2D;
+
+    const result = await precomputeStudioOcrLayouts([input], state, () => context);
+
+    expect(result.targetLang).toBe('en');
+    expect(mocks.load).toHaveBeenCalledWith('en');
+    expect(mocks.typeset).toHaveBeenCalledWith(input.text, input.box, input.contourPoints, context,
+      expect.objectContaining({ targetLang: 'en' }));
+  });
 });

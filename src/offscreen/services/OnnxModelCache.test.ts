@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
+import { deleteCachedOnnxAsset, downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
 
 describe('OnnxModelCache', () => {
   const cache = { match: vi.fn(), put: vi.fn(), delete: vi.fn() };
@@ -72,5 +72,115 @@ describe('OnnxModelCache', () => {
     await expect(readCachedOnnxAsset('test-model-cache', 'https://example.com/model.onnx'))
       .rejects.toThrow('Cached model is truncated');
     expect(cache.delete).toHaveBeenCalledWith('https://example.com/model.onnx');
+  });
+
+  it('returns immediately when the asset is already cached', async () => {
+    cache.match.mockResolvedValue(new Response('cached'));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const progress = vi.fn();
+
+    await downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', progress);
+
+    expect(progress).toHaveBeenCalledWith(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('returns null when the asset is not cached', async () => {
+    await expect(readCachedOnnxAsset('test-model-cache', 'https://example.com/model.onnx')).resolves.toBeNull();
+  });
+
+  it('deletes a cached asset and reports whether an entry was removed', async () => {
+    cache.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(deleteCachedOnnxAsset('test-model-cache', 'https://example.com/a.onnx')).resolves.toBe(true);
+    await expect(deleteCachedOnnxAsset('test-model-cache', 'https://example.com/b.onnx')).resolves.toBe(false);
+    expect(cache.delete).toHaveBeenCalledWith('https://example.com/a.onnx');
+  });
+
+  it('degrades cleanly when the Cache API is unavailable', async () => {
+    vi.stubGlobal('caches', undefined);
+
+    await expect(downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', () => {}))
+      .rejects.toThrow('Cache API is unavailable');
+    await expect(readCachedOnnxAsset('test-model-cache', 'https://example.com/model.onnx')).resolves.toBeNull();
+    await expect(deleteCachedOnnxAsset('test-model-cache', 'https://example.com/model.onnx')).resolves.toBe(false);
+  });
+
+  it('rejects an invalid Content-Length header', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({ 'content-length': 'abc' }),
+      body: null,
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const pending = downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', () => {});
+      const expectation = expect(pending).rejects.toThrow('Invalid Content-Length');
+      await vi.advanceTimersByTimeAsync(1500);
+      await expectation;
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(cache.put).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries a 5xx response and succeeds on a later attempt', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-length': '3' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const pending = downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', () => {});
+      await vi.advanceTimersByTimeAsync(1500);
+      await pending;
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(cache.put).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throws the last error after exhausting download attempts', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('first failure'))
+      .mockRejectedValueOnce(new Error('second failure'))
+      .mockRejectedValueOnce(new Error('third failure'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const pending = downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', () => {});
+      const expectation = expect(pending).rejects.toThrow('third failure');
+      await vi.advanceTimersByTimeAsync(1500);
+      await expectation;
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports monotonic progress while streaming a download', async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.enqueue(new Uint8Array([4, 5, 6]));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, {
+      headers: { 'content-length': '6' },
+    })));
+    const progress: number[] = [];
+
+    await downloadOnnxAsset('test-model-cache', 'https://example.com/model.onnx', (value) => progress.push(value));
+
+    expect(progress).toEqual([0.5, 0.99, 1]);
   });
 });
