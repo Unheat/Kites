@@ -22,8 +22,9 @@ extension, not by per-symbol docs.
   engines.
 - **Floating controls**: Settings → Reading → **Floating Controls** renders two uniform cards
   (Translate Button, Open Reader Pill) from the shared `ON_PAGE_FLOATING_CONTROLS` catalog. Each
-  card has an icon tile, name, help hint, switch, opacity row (state label, percentage, 0–100
-  step-5 slider) and a live preview tile. Effective visibility is `show && opacity > 0`: dragging
+  card has a name, help hint, live preview tile (the single identity icon, showing the control at
+  its configured opacity), switch, and an opacity row with the label, 0–100 step-5 slider,
+  percentage and state label inline. Effective visibility is `show && opacity > 0`: dragging
   the slider to 0% turns the switch off and unmounts the control on the page; turning the switch on
   while opacity is 0% restores 100%; turning the switch off keeps the stored opacity. The
   background normalizer clamps both opacities and folds legacy `{ show: true, opacity: 0 }` into

@@ -437,6 +437,12 @@ describe('SettingsView', () => {
     expect(opacitySlider?.getAttribute('aria-label')).toBe('Translate Button opacity');
     expect(opacitySlider?.getAttribute('aria-valuetext')).toBe('100% (Visible)');
     expect(translateCard?.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
+    expect(translateCard?.querySelectorAll('svg.lucide-languages')).toHaveLength(1);
+    expect(readerCard?.querySelectorAll('svg.lucide-book-open')).toHaveLength(0);
+    const opacityRow = opacitySlider?.parentElement;
+    expect(opacityRow?.textContent).toContain('Opacity');
+    expect(opacityRow?.textContent).toContain('100%');
+    expect(opacityRow?.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
     expect(
       translateCard?.querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]')?.style.opacity
     ).toBe('1');

@@ -1,4 +1,4 @@
-import { BookOpen, Languages } from 'lucide-react';
+import { Languages } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import {
   MAX_ON_PAGE_OPACITY,
@@ -49,28 +49,6 @@ function SettingsSwitch({ id, label, checked, describedBy, onChange }: SettingsS
     >
       <span className="kites-switch-thumb" />
     </button>
-  );
-}
-
-/**
- * Renders the icon tile for one floating control card.
- *
- * @param props - Catalog control whose icon should render.
- * @returns Decorative icon tile.
- */
-function ControlIcon({ control }: { control: OnPageFloatingControl }) {
-  const isTranslate = control.id === 'translateButton';
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-        isTranslate
-          ? 'bg-[#f4446d] text-white'
-          : 'border border-white/20 bg-[#121212] text-[#f4446d]'
-      }`}
-    >
-      {isTranslate ? <Languages size={14} aria-hidden="true" /> : <BookOpen size={14} aria-hidden="true" />}
-    </span>
   );
 }
 
@@ -131,8 +109,8 @@ function ControlPreview({
 }
 
 /**
- * Renders one uniform floating-control card: icon, name, help hint, switch and
- * opacity row with a live preview tile.
+ * Renders one uniform floating-control card: name, help hint, live preview tile,
+ * switch and an opacity row with the label and value inline with the slider.
  *
  * @param props - Catalog control, current popup state and state updater.
  * @returns Card with switch and opacity controls.
@@ -175,56 +153,50 @@ function FloatingControlCard({
       className="flex flex-col gap-2 rounded-md border border-[var(--color-dust)] bg-[var(--color-vellum)] p-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <ControlIcon control={control} />
+        <div className="flex min-w-0 items-center gap-1.5">
           <span id={nameId} className="whitespace-nowrap text-sm font-medium">
             {control.label}
           </span>
           <HelpTooltip id={hintId} content={control.hint} size="sm" />
         </div>
-        <SettingsSwitch
-          id={control.switchId}
-          label={control.label}
-          checked={visible}
-          describedBy={hintId}
-          onChange={handleShowChange}
-        />
+        <div className="flex shrink-0 items-center gap-2">
+          <ControlPreview control={control} opacity={opacity} visible={visible} />
+          <SettingsSwitch
+            id={control.switchId}
+            label={control.label}
+            checked={visible}
+            describedBy={hintId}
+            onChange={handleShowChange}
+          />
+        </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor={control.sliderId}
-            className="flex items-center gap-1.5 text-xs text-[var(--color-muted)]"
-          >
-            Opacity
-            <span
-              className="text-xs font-medium text-[var(--color-muted)]"
-              data-kites-opacity-state={opacityState}
-            >
-              {opacityLabel}
-            </span>
-          </label>
-          <span className="text-sm font-bold text-[var(--color-editorial)] tabular-nums">
-            {opacity}%
-          </span>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <input
-            id={control.sliderId}
-            type="range"
-            min={MIN_ON_PAGE_OPACITY}
-            max={MAX_ON_PAGE_OPACITY}
-            step={ON_PAGE_OPACITY_STEP}
-            value={opacity}
-            disabled={!visible}
-            aria-label={`${control.label} opacity`}
-            aria-valuetext={`${opacity}% (${opacityLabel})`}
-            onChange={(event) => handleOpacityChange(Number(event.target.value))}
-            className="h-2 flex-1 cursor-pointer appearance-none rounded-lg border border-[var(--color-dust)] bg-[var(--color-paper)] accent-[var(--color-editorial)] disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          <ControlPreview control={control} opacity={opacity} visible={visible} />
-        </div>
+      <div className="flex items-center gap-2">
+        <label htmlFor={control.sliderId} className="shrink-0 text-xs text-[var(--color-muted)]">
+          Opacity
+        </label>
+        <input
+          id={control.sliderId}
+          type="range"
+          min={MIN_ON_PAGE_OPACITY}
+          max={MAX_ON_PAGE_OPACITY}
+          step={ON_PAGE_OPACITY_STEP}
+          value={opacity}
+          disabled={!visible}
+          aria-label={`${control.label} opacity`}
+          aria-valuetext={`${opacity}% (${opacityLabel})`}
+          onChange={(event) => handleOpacityChange(Number(event.target.value))}
+          className="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-lg border border-[var(--color-dust)] bg-[var(--color-paper)] accent-[var(--color-editorial)] disabled:cursor-not-allowed disabled:opacity-50"
+        />
+        <span className="shrink-0 text-sm font-bold text-[var(--color-editorial)] tabular-nums">
+          {opacity}%
+        </span>
+        <span
+          className="shrink-0 text-xs font-medium text-[var(--color-muted)]"
+          data-kites-opacity-state={opacityState}
+        >
+          {opacityLabel}
+        </span>
       </div>
     </div>
   );
