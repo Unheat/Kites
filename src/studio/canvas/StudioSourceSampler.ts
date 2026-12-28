@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import type { BoundingBox, InpaintSource, TextObject } from '../types';
 import { TextRenderer } from './TextRenderer';
 import { WarpMesh } from './WarpMesh';
@@ -37,7 +38,7 @@ export class StudioSourceSampler {
     patchCanvas.height = bounds.height;
     const patchCtx = patchCanvas.getContext('2d');
     if (!patchCtx) {
-      throw new Error('Failed to create 2D context for source patch canvas.');
+      throw new Error(t('studio.canvasErrors.sourceContextFailed'));
     }
 
     if (source === 'original') {
@@ -78,7 +79,7 @@ export class StudioSourceSampler {
         return patchCanvas;
       }
 
-      throw new Error('The original image is not ready for OCR.');
+      throw new Error(t('studio.canvasErrors.imageNotReady'));
     }
 
     if (source === 'background') {

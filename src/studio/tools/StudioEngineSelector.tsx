@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { ChevronDown, Check, Download, Globe, Lock } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
+import {
+  formatDownloadStatus,
+  translateColorTierName,
+  translateColorTierTag,
+  translateInpaintTierName,
+  translateInpaintTierTag,
+  translateOcrTierName,
+  translateOcrTierTag,
+} from '../../shared/i18n/engineLabels';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { INPAINT_TIER_CATALOG } from '../../shared/inpaintTiers';
 import { COLOR_TIER_CATALOG } from '../../shared/colorTiers';
@@ -31,6 +41,7 @@ interface StudioEngineSelectorProps {
 }
 
 export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ category }) => {
+  const { t } = useI18n();
   const syncWithGlobal = useStudioStore((s) => s.syncWithGlobal);
   const selectedInpaint = useStudioStore((s) => s.selectedInpaintEngineId);
   const selectedOcr = useStudioStore((s) => s.selectedOcrEngineId);
@@ -54,6 +65,30 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
       ? selectedOcr
       : selectedColor;
   const activeOption = options.find((o) => o.id === currentEngineId) || options[0];
+
+  /**
+   * Resolves the translated display name for an engine option in this category.
+   *
+   * @param option - Engine option from the category catalog.
+   * @returns Translated engine name, or the catalog name when no key exists.
+   */
+  const resolveOptionName = (option: EngineOption): string => {
+    if (category === 'inpaint') return translateInpaintTierName(option.id, option.name, t);
+    if (category === 'ocr') return translateOcrTierName(option.id, option.name, t);
+    return translateColorTierName(option.id, option.name, t);
+  };
+
+  /**
+   * Resolves the translated badge tag for an engine option in this category.
+   *
+   * @param option - Engine option from the category catalog.
+   * @returns Translated tag, or the catalog tag when no key exists.
+   */
+  const resolveOptionTag = (option: EngineOption): string => {
+    if (category === 'inpaint') return translateInpaintTierTag(option.id, option.tag, t);
+    if (category === 'ocr') return translateOcrTierTag(option.id, option.tag, t);
+    return translateColorTierTag(option.id, option.tag, t);
+  };
 
   const defaultId =
     category === 'inpaint' ? 'simple' : category === 'color' ? 'none' : DEFAULT_OCR_TIER_ID;
@@ -162,20 +197,18 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
       {/* Header with Global Sync Switch */}
       <div className="flex items-center justify-between text-[11px]">
         <label className="text-slate-400 font-medium">
-          {category === 'inpaint'
-            ? 'Inpaint Model Tier'
+          {t(category === 'inpaint'
+            ? 'studio.tools.engineSelector.inpaintTier'
             : category === 'ocr'
-            ? 'OCR Recognition Tier'
-            : 'Colorization Model Tier'}
+            ? 'studio.tools.engineSelector.ocrTier'
+            : 'studio.tools.engineSelector.colorTier')}
         </label>
         <button
           type="button"
           onClick={() => studioStore.setState({ syncWithGlobal: !syncWithGlobal })}
-          title={
-            syncWithGlobal
-              ? 'Global Sync ON: Changing engine updates extension popup & all web translations'
-              : 'Local Mode: Changing engine only affects this Studio editing session'
-          }
+          title={t(syncWithGlobal
+            ? 'studio.tools.engineSelector.globalSyncOnTitle'
+            : 'studio.tools.engineSelector.localModeTitle')}
           className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
             syncWithGlobal
               ? 'bg-[#d23360]/15 text-[#e85c82] border border-[#e85c82]/40'
@@ -183,7 +216,7 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
           }`}
         >
           {syncWithGlobal ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-          <span>{syncWithGlobal ? 'Global Sync' : 'Local Only'}</span>
+          <span>{t(syncWithGlobal ? 'studio.tools.engineSelector.globalSync' : 'studio.tools.engineSelector.localOnly')}</span>
         </button>
       </div>
 
@@ -195,12 +228,12 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
           className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#090a0f] border border-[#282d3f] hover:border-[#3b4259] text-xs text-slate-200 transition cursor-pointer text-left"
         >
           <div className="flex flex-col min-w-0 flex-1 pr-2">
-            <span className="font-medium text-slate-100 text-xs truncate" title={activeOption.name}>
-              {activeOption.name}
+            <span className="font-medium text-slate-100 text-xs truncate" title={resolveOptionName(activeOption)}>
+              {resolveOptionName(activeOption)}
             </span>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1c2030] text-slate-400 border border-[#2c334d]">
-                {activeOption.tag}
+                {resolveOptionTag(activeOption)}
               </span>
             </div>
           </div>
@@ -239,8 +272,8 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
                     ) : (
                       <div className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span className="font-medium text-xs text-slate-100 truncate flex-1" title={opt.name}>
-                      {opt.name}
+                    <span className="font-medium text-xs text-slate-100 truncate flex-1" title={resolveOptionName(opt)}>
+                      {resolveOptionName(opt)}
                     </span>
                   </div>
 
@@ -248,7 +281,7 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
                   <div className="flex items-center justify-between gap-2 pl-5.5 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#161822] text-slate-400 border border-[#262a3a] whitespace-nowrap">
-                        {opt.tag}
+                        {resolveOptionTag(opt)}
                       </span>
                     </div>
 
@@ -261,10 +294,10 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
                           className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#d23360] hover:bg-[#bb2952] text-white text-[10px] font-medium shadow transition cursor-pointer disabled:opacity-50"
                         >
                           <Download className="w-2.5 h-2.5" />
-                          <span>{isDownloading ? 'Downloading...' : opt.sizeEstimate || 'Get'}</span>
+                          <span>{isDownloading ? formatDownloadStatus('Downloading...', t) : opt.sizeEstimate || t('studio.tools.engineSelector.get')}</span>
                         </button>
                       ) : opt.isModel ? (
-                        <span className="text-[10px] text-emerald-400 font-mono font-medium">Ready</span>
+                        <span className="text-[10px] text-emerald-400 font-mono font-medium">{t('studio.tools.engineSelector.ready')}</span>
                       ) : null}
                     </div>
                   </div>
@@ -273,7 +306,7 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
                   {isDownloading && (
                     <div className="mt-0.5 pl-5.5 space-y-0.5">
                       <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                        <span>{downloadInfo.status || 'Downloading weights...'}</span>
+                        <span>{formatDownloadStatus(downloadInfo.status || 'Downloading weights...', t)}</span>
                         <span>{Math.round(downloadInfo.progress * 100)}%</span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-[#1e2333] overflow-hidden">

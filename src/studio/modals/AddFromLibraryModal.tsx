@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Search, Check, Layers, Image as ImageIcon, Plus } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { db, type TranslationJob } from '../../db';
 import { addJobsToProject } from '../state/projectStore';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
@@ -22,6 +23,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
   onClose,
   onJobsAdded,
 }) => {
+  const { t } = useI18n();
   const [items, setItems] = useState<JobWithThumb[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
@@ -124,8 +126,8 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
         <div className="h-14 px-5 border-b border-[#262a3b] bg-[#141724] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#e85c82]" />
-            <h3 className="text-sm font-semibold text-slate-100">Add Pages from Library</h3>
-            <span className="text-xs text-[var(--color-studio-muted)] font-medium">({filtered.length} available)</span>
+            <h3 className="text-sm font-semibold text-slate-100">{t('studio.modals.addFromLibrary.title')}</h3>
+            <span className="text-xs text-[var(--color-studio-muted)] font-medium">{t('studio.modals.addFromLibrary.available', { count: filtered.length })}</span>
           </div>
           <button
             type="button"
@@ -144,7 +146,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by URL, site, or job ID..."
+              placeholder={t('studio.modals.addFromLibrary.searchPlaceholder')}
               className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[#090a0f] border border-[#262a3b] text-slate-200 placeholder:text-[var(--color-studio-muted)] focus:border-[#e85c82]"
             />
           </div>
@@ -159,7 +161,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
                   : 'bg-[#090a0f] border-[#262a3b] text-slate-400 hover:text-white'
               }`}
             >
-              Unassigned Only
+              {t('studio.modals.addFromLibrary.unassignedOnly')}
             </button>
 
             <button
@@ -167,7 +169,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               onClick={handleSelectAll}
               className="px-2.5 py-1 text-xs font-medium rounded-lg bg-[#090a0f] hover:bg-[#1c1f2e] border border-[#262a3b] text-slate-300 transition cursor-pointer"
             >
-              {allFilteredSelected ? 'Deselect All' : 'Select All'}
+              {t(allFilteredSelected ? 'studio.modals.addFromLibrary.deselectAll' : 'studio.modals.addFromLibrary.selectAll')}
             </button>
           </div>
         </div>
@@ -184,7 +186,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
                     role="button"
                     tabIndex={0}
                     aria-pressed={isSelected}
-                    aria-label={`Select page ${job.id}`}
+                    aria-label={t('studio.modals.addFromLibrary.selectPageAria', { id: job.id })}
                     onClick={() => job.id && toggleSelect(job.id)}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -231,7 +233,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
           ) : (
             <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-[var(--color-studio-muted)]">
               <Layers className="w-8 h-8 mb-2 opacity-40 text-slate-600" />
-              <span>No available pages in library matching filters.</span>
+              <span>{t('studio.modals.addFromLibrary.empty')}</span>
             </div>
           )}
         </div>
@@ -239,7 +241,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
         {/* Footer Actions */}
         <div className="h-14 px-5 border-t border-[#262a3b] bg-[#141724] flex items-center justify-between shrink-0">
           <span className="text-xs text-slate-400">
-            {selectedIds.size} {selectedIds.size === 1 ? 'page' : 'pages'} selected
+            {t('studio.modals.addFromLibrary.selectedCount', { count: selectedIds.size })}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -247,7 +249,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               onClick={onClose}
               className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -256,7 +258,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
               className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:opacity-40 disabled:pointer-events-none text-white shadow-md shadow-[rgba(210, 51, 96,0.25)] transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add to Project</span>
+              <span>{t('studio.modals.addFromLibrary.addToProject')}</span>
             </button>
           </div>
         </div>

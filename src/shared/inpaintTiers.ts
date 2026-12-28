@@ -25,15 +25,6 @@ export const INPAINT_TIER_CATALOG: readonly InpaintTierDescriptor[] = [
   { id: 'aotgan', name: 'AOT-GAN', tag: 'Neural High-Detail', isModel: true, sizeEstimate: '~60 MB' },
 ] as const;
 
-export type InpaintTierId =
-  | 'none'
-  | 'simple'
-  | 'stroke-fill'
-  | 'telea'
-  | 'lama-manga'
-  | 'aotgan'
-  | 'aot'; // legacy alias
-
 /** Set of tier IDs that run locally in pure JS/math without downloading weights. */
 export const BUILTIN_INPAINT_IDS = new Set<string>(
   INPAINT_TIER_CATALOG.filter((t) => t.isBuiltin).map((t) => t.id),

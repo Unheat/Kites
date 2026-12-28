@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { t } from '../shared/i18n';
 
 // JSZip holds inputs and output in memory. This bounds archive bytes, not peak heap usage.
 export const CHAPTER_ZIP_BYTE_LIMIT = 256 * 1024 * 1024;
@@ -29,7 +30,9 @@ const DOWNLOAD_REVOKE_DELAY_MS = 60_000;
 const IMAGE_FETCH_TIMEOUT_MS = 30_000;
 // JSZip writes classic ZIP entry counts; larger chapters require ZIP64 support we do not provide.
 const ZIP_MAX_ENTRIES = 65_535;
-const ZIP_LIMIT_MESSAGE = 'Chapter exceeds the 256 MiB ZIP limit';
+
+/** Sentinel error for archive byte-limit failures that must abort the whole export. */
+class ZipLimitError extends Error {}
 
 export interface ChapterImageRecord {
   originalUrl: string;
@@ -348,7 +351,9 @@ function imageFilename(record: ChapterImageRecord, type: string, index: number, 
     'image/avif': 'avif', 'image/bmp': 'bmp', 'image/svg+xml': 'svg',
   };
   const extension = extensions[type.toLowerCase().split(';')[0]];
-  if (!extension) throw new Error(`Unsupported image MIME type: ${type || 'missing'}`);
+  if (!extension) {
+    throw new Error(t('content.zip.unsupportedMime', { type: type || t('content.zip.missingType') }));
+  }
   let basename = 'page';
   try {
     if (!record.originalUrl.startsWith('data:') && !record.originalUrl.startsWith('blob:')) {
@@ -366,19 +371,19 @@ function imageFilename(record: ChapterImageRecord, type: string, index: number, 
  * @returns Bounded translated image Blob.
  */
 async function readImage(url: string, remaining: number, fetcher: typeof fetch): Promise<Blob> {
-  if (!url.startsWith('blob:') && !url.startsWith('data:image/')) throw new Error('Translation is not a local image');
-  if (remaining <= 0) throw new Error(ZIP_LIMIT_MESSAGE);
+  if (!url.startsWith('blob:') && !url.startsWith('data:image/')) throw new Error(t('content.zip.notLocalImage'));
+  if (remaining <= 0) throw new ZipLimitError(t('content.zip.limitMessage'));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
   try {
     const response = await fetcher(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Image fetch failed (${response.status})`);
+    if (!response.ok) throw new Error(t('content.zip.fetchFailed', { status: response.status }));
     const declaredSize = Number(response.headers.get('content-length'));
     if (declaredSize > remaining) {
       await response.body?.cancel();
-      throw new Error(ZIP_LIMIT_MESSAGE);
+      throw new ZipLimitError(t('content.zip.limitMessage'));
     }
-    if (!response.body) throw new Error('Image response has no readable body');
+    if (!response.body) throw new Error(t('content.zip.noBody'));
     const reader = response.body.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let size = 0;
@@ -387,14 +392,14 @@ async function readImage(url: string, remaining: number, fetcher: typeof fetch):
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > remaining) throw new Error(ZIP_LIMIT_MESSAGE);
+        if (size > remaining) throw new ZipLimitError(t('content.zip.limitMessage'));
         chunks.push(new Uint8Array(value));
       }
     } catch (error) {
       await reader.cancel().catch(() => undefined);
       throw error;
     } finally { reader.releaseLock(); }
-    if (!size) throw new Error('Translated image is empty');
+    if (!size) throw new Error(t('content.zip.emptyImage'));
     return new Blob(chunks, { type: response.headers.get('content-type') || '' });
   } finally { clearTimeout(timer); }
 }
@@ -436,14 +441,14 @@ interface ChapterExporterOptions {
 export function createChapterExporter(options: ChapterExporterOptions) {
   let status: ChapterZipStatus = {
     phase: 'idle', busy: false, total: 0, processed: 0, included: 0, failed: 0,
-    percent: 0, message: 'Translate pages in this chapter to export them.', errors: [],
+    percent: 0, message: t('content.zip.idleMessage'), errors: [],
   };
   let lastSourcePage = options.getSourcePage();
   /** @returns Current progress plus the count of available pages when idle. */
   function getStatus(): ChapterZipStatus {
     const sourcePage = options.getSourcePage();
     if (!status.busy && sourcePage !== lastSourcePage) {
-      status = { ...status, phase: 'idle', processed: 0, included: 0, failed: 0, percent: 0, errors: [], message: 'Translate pages in this chapter to export them.' };
+      status = { ...status, phase: 'idle', processed: 0, included: 0, failed: 0, percent: 0, errors: [], message: t('content.zip.idleMessage') };
       lastSourcePage = sourcePage;
     }
     return { ...status, errors: [...status.errors], total: status.busy ? status.total : orderChapterImages(options.getRecords(), sourcePage).length };
@@ -457,17 +462,17 @@ export function createChapterExporter(options: ChapterExporterOptions) {
       : orderChapterImages(options.getRecords(), sourcePage);
     const title = options.getTitle();
     lastSourcePage = sourcePage;
-    status = { phase: 'preparing', busy: true, total: records.length, processed: 0, included: 0, failed: 0, percent: 0, message: 'Preparing translated pages…', errors: [] };
+    status = { phase: 'preparing', busy: true, total: records.length, processed: 0, included: 0, failed: 0, percent: 0, message: t('content.zip.preparing'), errors: [] };
     if (!records.length) {
-      status = { ...status, phase: 'empty', busy: false, message: 'No translated pages in this chapter yet.' };
+      status = { ...status, phase: 'empty', busy: false, message: t('content.zip.empty') };
       return getStatus();
     }
     console.log('[Chapter ZIP] Preparing', records.length, 'pages');
     try {
       const zip = new JSZip();
       const limit = Math.min(options.byteLimit ?? CHAPTER_ZIP_BYTE_LIMIT, CHAPTER_ZIP_BYTE_LIMIT);
-      if (!Number.isFinite(limit) || limit <= ZIP_END_OVERHEAD_BYTES) throw new Error(ZIP_LIMIT_MESSAGE);
-      if (records.length > ZIP_MAX_ENTRIES) throw new Error('Chapter exceeds the ZIP entry count limit. Nothing downloaded.');
+      if (!Number.isFinite(limit) || limit <= ZIP_END_OVERHEAD_BYTES) throw new ZipLimitError(t('content.zip.limitMessage'));
+      if (records.length > ZIP_MAX_ENTRIES) throw new Error(t('content.zip.entryLimit'));
       let bytes = ZIP_END_OVERHEAD_BYTES;
       for (let i = 0; i < records.length; i++) {
         try {
@@ -476,35 +481,37 @@ export function createChapterExporter(options: ChapterExporterOptions) {
           // Convert sequentially: JSZip's browser Blob reader needs FileReader; ArrayBuffer also works in tests.
           const data = await blob.arrayBuffer();
           bytes += data.byteLength + ZIP_ENTRY_OVERHEAD_BYTES;
-          if (bytes > limit) throw new Error(ZIP_LIMIT_MESSAGE);
+          if (bytes > limit) throw new ZipLimitError(t('content.zip.limitMessage'));
           zip.file(name, data, { compression: 'STORE' });
           status.included++;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           // A cap failure aborts the whole archive, rather than silently exporting an arbitrary subset.
-          if (message.includes('ZIP limit')) throw error;
+          if (error instanceof ZipLimitError) throw error;
           status.failed++;
-          status.errors.push(`Page ${i + 1}: ${message}`);
+          status.errors.push(t('content.zip.pageError', { page: i + 1, message }));
           console.error('[Chapter ZIP] Page could not be loaded:', message);
         }
         status.processed = i + 1;
-        status.message = `Preparing pages ${status.processed}/${status.total}…`;
+        status.message = t('content.zip.preparingPages', { processed: status.processed, total: status.total });
       }
-      if (!status.included) throw new Error('No translated images could be loaded. Nothing downloaded.');
+      if (!status.included) throw new Error(t('content.zip.noImages'));
       status.phase = 'packing';
-      status.message = 'Building ZIP…';
+      status.message = t('content.zip.building');
       const archive = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true }, (progress) => {
         status.percent = Math.round(progress.percent);
       });
-      if (archive.size > limit) throw new Error(ZIP_LIMIT_MESSAGE);
+      if (archive.size > limit) throw new ZipLimitError(t('content.zip.limitMessage'));
       (options.download ?? downloadLocalBlob)(archive, `${safeStem(title)}-translated.zip`);
       status.phase = status.failed ? 'partial' : 'success';
       status.percent = 100;
-      status.message = `Download started: ${status.included}/${status.total} pages${status.failed ? `; ${status.failed} could not be loaded.` : '.'}`;
+      status.message = status.failed
+        ? t('content.zip.downloadStartedPartial', { included: status.included, total: status.total, failed: status.failed })
+        : t('content.zip.downloadStarted', { included: status.included, total: status.total });
       console.log('[Chapter ZIP]', status.message);
     } catch (error) {
       status.phase = 'error';
-      status.message = error instanceof Error ? error.message : 'ZIP export failed. Nothing downloaded.';
+      status.message = error instanceof Error ? error.message : t('content.zip.exportFailed');
       console.error('[Chapter ZIP] Export failed:', error);
     } finally { status.busy = false; }
     return { ...status, errors: [...status.errors] };

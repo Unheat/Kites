@@ -1,5 +1,6 @@
 import React from 'react';
 import { Upload, FolderOpen, FlipHorizontal, FlipVertical, Trash2, Loader } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import type { ImageLayer } from '../types';
@@ -26,6 +27,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
   isUploadingPage = false,
   uploadProgress = null,
 }) => {
+  const { t } = useI18n();
   const imageLayers = useStudioStore((s) => s.imageLayers);
   const selectedImageLayerId = useStudioStore((s) => s.selectedImageLayerId);
 
@@ -53,7 +55,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     studioUndoStack.push({
       id: `layer-update-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Update Sticker Layer',
+      description: t('studio.undo.updateStickerLayer'),
       imageLayers: { before: prev, after: next },
     });
   };
@@ -104,7 +106,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
       studioUndoStack.push({
         id: `add-layer-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Add Sticker Layer',
+        description: t('studio.undo.addStickerLayer'),
         imageLayers: { before: prev, after: next },
       });
     };
@@ -136,7 +138,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     event.currentTarget.value = '';
     if (isUploadingPage || !onUploadPage) return;
     if (selection.files.length === 0) {
-      onUploadError?.('No supported images found in the selected folder.');
+      onUploadError?.(t('studio.common.noSupportedImages'));
       return;
     }
     await onUploadPage(selection.files);
@@ -163,7 +165,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     studioUndoStack.push({
       id: `delete-layer-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Delete Sticker Layer',
+      description: t('studio.undo.deleteStickerLayer'),
       imageLayers: { before: prev, after: next },
     });
   };
@@ -171,17 +173,17 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
   return (
     <div className="space-y-4 text-xs text-slate-200">
       <div className="pb-2">
-        <h3 className="font-semibold text-sm text-slate-100">Stickers & Image Layers</h3>
+        <h3 className="font-semibold text-sm text-slate-100">{t('studio.tools.imageLayer.title')}</h3>
         <p className="text-[11px] text-slate-400 mt-0.5">
-          Place sound effect graphics, clean speech bubbles, or custom visual overlays.
+          {t('studio.tools.imageLayer.description')}
         </p>
       </div>
 
       <div>
         <label className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] hover:border-[#e85c82]/60 hover:bg-[#12141c] cursor-pointer transition">
           <Upload className="w-5 h-5 text-[#e85c82] mb-1" />
-          <span className="font-medium text-slate-200">Upload Sticker Image</span>
-          <span className="text-[11px] text-[var(--color-studio-muted)]">PNG with transparency, WebP, JPEG</span>
+          <span className="font-medium text-slate-200">{t('studio.tools.imageLayer.uploadSticker')}</span>
+          <span className="text-[11px] text-[var(--color-studio-muted)]">{t('studio.tools.imageLayer.uploadStickerHint')}</span>
           <input type="file" accept={STUDIO_IMAGE_INPUT_ACCEPT} onChange={handleFileUpload} className="hidden" />
         </label>
       </div>
@@ -196,10 +198,10 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
             )}
             <span className="font-medium text-slate-200">
               {uploadProgress && uploadProgress.total > 1
-                ? `Queueing ${uploadProgress.current}/${uploadProgress.total}…`
+                ? t('studio.common.queueingProgress', { current: uploadProgress.current, total: uploadProgress.total })
                 : isUploadingPage
-                ? 'Queueing page…'
-                : 'Upload & translate pages'}
+                ? t('studio.common.queueingPage')
+                : t('studio.tools.imageLayer.uploadTranslatePages')}
             </span>
             {uploadProgress && uploadProgress.total > 1 ? (
               <div className="w-full mt-2 space-y-1">
@@ -217,14 +219,14 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
               </div>
             ) : (
               <span className="text-[11px] text-[var(--color-studio-muted)]">
-                {isUploadingPage ? 'Full translation pipeline' : 'PNG, JPG, WebP, AVIF · single or batch'}
+                {t(isUploadingPage ? 'studio.tools.imageLayer.fullPipeline' : 'studio.tools.imageLayer.uploadFormats')}
               </span>
             )}
             <input
               type="file"
               accept={STUDIO_IMAGE_INPUT_ACCEPT}
               multiple
-              aria-label="Upload and translate pages"
+              aria-label={t('studio.tools.imageLayer.uploadPagesAria')}
               onChange={handlePageUpload}
               disabled={isUploadingPage}
               className="hidden"
@@ -232,14 +234,14 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
           </label>
           <label className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] transition ${isUploadingPage ? 'opacity-70 cursor-wait' : 'hover:border-[#e85c82] hover:bg-[#12141c] cursor-pointer'}`}>
             <FolderOpen className="w-5 h-5 text-[#e85c82] mb-1" />
-            <span className="font-medium text-slate-200">Upload & translate folder</span>
+            <span className="font-medium text-slate-200">{t('studio.tools.imageLayer.uploadFolder')}</span>
             <span className="text-[11px] text-[var(--color-studio-muted)]">
-              PNG, JPG, WebP, AVIF · sorted by path
+              {t('studio.tools.imageLayer.uploadFolderHint')}
             </span>
             <input
               type="file"
               webkitdirectory=""
-              aria-label="Upload and translate folder"
+              aria-label={t('studio.tools.imageLayer.uploadFolderAria')}
               onChange={handleFolderUpload}
               disabled={isUploadingPage}
               className="hidden"
@@ -251,12 +253,12 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
       {selectedLayer ? (
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-200">Selected Sticker</span>
+            <span className="font-semibold text-slate-200">{t('studio.tools.imageLayer.selectedSticker')}</span>
             <button
               onClick={handleDelete}
               disabled={selectedLayer.isLocked}
               className="p-1 rounded text-[#e85c82] hover:bg-[#d23360]/15 transition disabled:opacity-40 disabled:cursor-not-allowed"
-              title={selectedLayer.isLocked ? 'Unlock the layer to delete it' : 'Delete sticker'}
+              title={t(selectedLayer.isLocked ? 'studio.tools.imageLayer.unlockToDelete' : 'studio.tools.imageLayer.deleteSticker')}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -264,18 +266,18 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
 
           {selectedLayer.isLocked && (
             <p className="text-[11px] text-[var(--color-studio-muted)]">
-              Locked in the Layers panel. Unlock it to edit or delete.
+              {t('studio.tools.imageLayer.lockedHint')}
             </p>
           )}
 
           <div>
             <div className="flex justify-between text-slate-400 mb-1">
-              <span>Opacity</span>
+              <span>{t('studio.common.opacity')}</span>
               <span className="font-mono text-slate-200">{Math.round(selectedLayer.opacity * 100)}%</span>
             </div>
             <input
               type="range"
-              aria-label="Sticker opacity"
+              aria-label={t('studio.tools.imageLayer.opacityAria')}
               min="0"
               max="1"
               step="0.05"
@@ -297,7 +299,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
               }`}
             >
               <FlipHorizontal className="w-3.5 h-3.5" />
-              Flip Horizontal
+              {t('studio.tools.imageLayer.flipHorizontal')}
             </button>
             <button
               onClick={() => updateSelected({ flipV: !selectedLayer.flipV })}
@@ -309,15 +311,13 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
               }`}
             >
               <FlipVertical className="w-3.5 h-3.5" />
-              Flip Vertical
+              {t('studio.tools.imageLayer.flipVertical')}
             </button>
           </div>
         </div>
       ) : (
         <div className="p-3 text-center text-[11px] text-[var(--color-studio-muted)]">
-          {imageLayers.length > 0
-            ? 'Click any sticker on the canvas to inspect its layer.'
-            : 'No stickers placed yet.'}
+          {t(imageLayers.length > 0 ? 'studio.tools.imageLayer.clickSticker' : 'studio.tools.imageLayer.noStickers')}
         </div>
       )}
     </div>

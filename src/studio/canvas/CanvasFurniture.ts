@@ -1,3 +1,4 @@
+import { t as translate, type TranslateFn } from '../../shared/i18n';
 import type { Point, TextObject, TransformHandle } from '../types';
 
 /** Radius of interactive transform handle nubs in image pixels. */
@@ -5,9 +6,6 @@ export const HANDLE_RADIUS = 6;
 
 /** Distance in image pixels between top handle and rotation handle nub. */
 export const ROTATION_HANDLE_OFFSET = 24;
-
-/** Offset in image pixels for secondary auxiliary handles (font size & wrap). */
-export const AUX_HANDLE_OFFSET = 16;
 
 /** Dashed organic-contour outline color (Koharu-style balloon silhouette). */
 export const CONTOUR_OUTLINE_COLOR = '#38bdf8';
@@ -19,11 +17,13 @@ export class CanvasFurniture {
    * @param ctx - Canvas 2D rendering context.
    * @param obj - Selected TextObject.
    * @param borderColor - Custom selection border color.
+   * @param t - Translator function used for the skipped label.
    */
   public static drawSelectionFurniture(
     ctx: CanvasRenderingContext2D,
     obj: TextObject,
-    borderColor: string = '#e85c82'
+    borderColor: string = '#e85c82',
+    t: TranslateFn = translate
   ): void {
     const isSkipped = !!obj.isSkipped;
     const effectiveColor = isSkipped ? '#94a3b8' : borderColor;
@@ -133,7 +133,7 @@ export class CanvasFurniture {
       ctx.fillStyle = '#64748b';
       ctx.fillRect(0, -14, 46, 12);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('SKIPPED', 3, -5);
+      ctx.fillText(t('studio.canvas.skippedLabel'), 3, -5);
       ctx.restore();
     }
 

@@ -8,11 +8,6 @@
 import clipperLibModule from 'clipper-lib';
 const ClipperLib: any = (clipperLibModule as any).default || clipperLibModule;
 
-export interface Point {
-  X: number; // ClipperLib uses uppercase X, Y
-  Y: number;
-}
-
 export interface Point2D {
   x: number;
   y: number;
@@ -72,66 +67,6 @@ export interface DetectedPolygon {
   points: Point2D[];
   /** Cotrans box_score_fast: mean probability-map value inside the blob (0..1). */
   score: number;
-}
-
-/**
- * Replicates the DBPostProcess logic from PaddleOCR / CTD.
- */
-export function extractRawMaskCanvas(
-  platform: any,
-  probMap: Float32Array,
-  modelW: number,
-  modelH: number,
-  origW: number,
-  origH: number,
-  threshold: number = 0.3,
-  resizeRatio?: number
-): any {
-  const modelCanvas = platform.createCanvas(modelW, modelH);
-  const modelCtx = modelCanvas.getContext('2d');
-  const imgData = modelCtx.createImageData(modelW, modelH);
-  const data = imgData.data;
-
-  for (let i = 0; i < modelW * modelH; i++) {
-    const prob = probMap[i];
-    const isText = prob >= threshold;
-    const idx = i * 4;
-    data[idx] = isText ? 255 : 0;
-    data[idx + 1] = isText ? 255 : 0;
-    data[idx + 2] = isText ? 255 : 0;
-    data[idx + 3] = isText ? 255 : 0;
-  }
-  modelCtx.putImageData(imgData, 0, 0);
-
-  const dilatedCanvas = platform.createCanvas(modelW, modelH);
-  const dilatedCtx = dilatedCanvas.getContext('2d');
-  dilatedCtx.fillStyle = '#000000';
-  dilatedCtx.fillRect(0, 0, modelW, modelH);
-
-  const dilateRadius = Math.max(6, Math.floor(Math.max(modelW, modelH) * 0.015));
-  const radiusSq = dilateRadius * dilateRadius;
-
-  for (let dy = -dilateRadius; dy <= dilateRadius; dy += 2) {
-    for (let dx = -dilateRadius; dx <= dilateRadius; dx += 2) {
-      if (dx * dx + dy * dy <= radiusSq) {
-        dilatedCtx.drawImage(modelCanvas, dx, dy);
-      }
-    }
-  }
-
-  const ratio = resizeRatio ?? (modelW / origW);
-  const resizeW = Math.min(modelW, Math.round(origW * ratio));
-  const resizeH = Math.min(modelH, Math.round(origH * ratio));
-
-  const origCanvas = platform.createCanvas(origW, origH);
-  // This canvas is returned as `maskRawCanvas` and read back (getImageData) by the
-  // inpaint engines. getContext attributes are sticky on the first call, so set
-  // willReadFrequently here — otherwise the inpaint engines' own flag is a no-op.
-  const origCtx = origCanvas.getContext('2d', { willReadFrequently: true });
-  origCtx.imageSmoothingEnabled = false;
-  origCtx.drawImage(dilatedCanvas, 0, 0, resizeW, resizeH, 0, 0, origW, origH);
-
-  return origCanvas;
 }
 
 /**

@@ -5,6 +5,7 @@ import { Languages, Eye, EyeOff, ExternalLink, X, Crop, RotateCcw, Download } fr
 import type { PopupState, CropOverlayItem, ViewportSelection, SiteSelectorRule, StoryContextResponse } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { isStoryContextFeatureEnabled } from '../shared/storyContext';
+import { applyUiLanguageSetting, t, useI18n } from '../shared/i18n';
 import { isDomainDisabled, findMatchingSiteRule, hasMangaReaderContainer } from '../shared/siteRules';
 import { isChapterLikePage } from './chapterDetection';
 import {
@@ -18,7 +19,6 @@ import type { ChapterReaderStoryContext } from './ChapterReaderContextPanel';
 import {
   createChapterTranslationRegistry,
   createChapterExporter,
-  type ChapterTranslationRecord,
   type ChapterImageRecord,
 } from './chapterZip';
 import ChapterReaderModal, { type ChapterReaderPage } from './ChapterReaderModal';
@@ -81,18 +81,24 @@ const CHAPTER_SCROLL_SCAN_DEBOUNCE_MS = 1500;
 const TRANSLATE_CONTROL_SELECTOR = '[data-kites-translate-control]';
 // Snappy feedback: 150ms delay avoids flickering on sub-100ms no-ops while catching all genuine model inits
 const MODEL_INITIALIZATION_LABEL_DELAY_MS = 150;
-const MODEL_INITIALIZATION_LABEL = 'Preparing AI model…';
 
+/**
+ * Builds the localized model-initialization status label for a pipeline stage.
+ *
+ * @param stage - Pipeline stage reported by the background worker.
+ * @param modelName - Optional model display name appended in parentheses.
+ * @returns Localized status label.
+ */
 function formatModelInitializationLabel(stage?: string, modelName?: string): string {
-  if (stage === 'ocr') return `Preparing OCR${modelName ? ` (${modelName})` : ''}…`;
-  if (stage === 'inpaint') return `Preparing Inpainting${modelName ? ` (${modelName})` : ''}…`;
-  if (stage === 'translation') return `Preparing Translation${modelName ? ` (${modelName})` : ''}…`;
-  if (stage === 'bubble') return `Preparing Bubble Detector…`;
-  return 'Preparing AI model…';
+  const model = modelName ? ` (${modelName})` : '';
+  if (stage === 'ocr') return t('content.modelInit.ocr', { model });
+  if (stage === 'inpaint') return t('content.modelInit.inpaint', { model });
+  if (stage === 'translation') return t('content.modelInit.translation', { model });
+  if (stage === 'bubble') return t('content.modelInit.bubble');
+  return t('content.modelInit.default');
 }
 // How long the translate button keeps its visible failure state after a terminal error.
 const TRANSLATION_FAILURE_VISIBLE_MS = 3000;
-const TRANSLATION_FAILURE_LABEL = 'Translation failed. Click to retry.';
 
 // In-memory registry mapping original/base image URLs to live DOM media targets
 const mediaTargetRegistry = new Map<string, MediaTarget>();
@@ -221,8 +227,6 @@ function resolveTargetMedia(originalUrl: string): MediaTarget | null {
     : null;
 }
 
-export type TranslatedImageRecord = ChapterTranslationRecord;
-
 /** In-memory registry keeping track of translated images and their finished state, including detached pages. */
 export const translatedRegistry = createChapterTranslationRegistry({
   getSourcePage: () => window.location.href,
@@ -265,14 +269,10 @@ export function getActiveCustomSelector(): string | undefined {
 // Top-frame v1: popup explicitly targets frameId 0, so embedded readers cannot create multiple archives.
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.target !== 'content' || message?.source !== 'popup' || message?.request !== true) return;
-  if (message.type === 'GET_CHAPTER_ZIP_STATUS') {
-    sendResponse(chapterExporter.getStatus());
-    return;
-  }
   if (message.type === 'EXPORT_CHAPTER_ZIP') {
     void chapterExporter.exportChapter(message.payload?.records).then(sendResponse).catch((error) => {
       console.error('[Chapter ZIP] Message failed:', error);
-      sendResponse({ ...chapterExporter.getStatus(), phase: 'error', busy: false, message: 'ZIP export failed. Nothing downloaded.' });
+      sendResponse({ ...chapterExporter.getStatus(), phase: 'error', busy: false, message: t('content.zip.exportFailed') });
     });
     return true;
   }
@@ -368,6 +368,7 @@ function TranslateButton({
   opacity: number;
   onTranslate: (srcUrl: string) => void;
 }) {
+  const { t } = useI18n();
   const buttonRef = useRef<HTMLDivElement>(null);
   const initializationDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeInitializationJobIdRef = useRef<number | null>(null);
@@ -375,7 +376,7 @@ function TranslateButton({
   const initializationLabelId = useId();
   const [localTranslating, setLocalTranslating] = useState(false);
   const [showInitializationLabel, setShowInitializationLabel] = useState(false);
-  const [initializationText, setInitializationText] = useState<string>(MODEL_INITIALIZATION_LABEL);
+  const [initializationText, setInitializationText] = useState<string>(() => t('content.modelInit.default'));
   // Visible failure feedback: terminal errors used to reset silently, so a dead queue
   // looked like nothing happened. The button shows the failure briefly, then returns to
   // its idle look so the next click reads as a retry.
@@ -761,12 +762,12 @@ function TranslateButton({
         onMouseLeave={handleMouseLeave}
         aria-label={
           hasFailed
-            ? TRANSLATION_FAILURE_LABEL
+            ? t('content.translateButton.failed')
             : showInitializationLabel
             ? initializationText
             : isTranslated && !activeTranslating
-            ? 'Re-translate Image'
-            : 'Translate Image'
+            ? t('content.translateButton.reTranslate')
+            : t('content.translateButton.translate')
         }
         aria-describedby={showInitializationLabel && !hasFailed ? initializationLabelId : undefined}
       >
@@ -807,10 +808,10 @@ function TranslateButton({
           }}
         >
           {hasFailed
-            ? TRANSLATION_FAILURE_LABEL
+            ? t('content.translateButton.failed')
             : isTranslated && !activeTranslating
-            ? 'Re-translate Image'
-            : 'Translate Image'}
+            ? t('content.translateButton.reTranslate')
+            : t('content.translateButton.translate')}
         </div>
       )}
 
@@ -848,8 +849,8 @@ function TranslateButton({
               boxShadow: '0 2px 6px rgba(0, 0, 0, 0.35)',
               transition: 'all 0.15s ease',
             }}
-            title={showOriginal ? 'Show Translated Image' : 'Show Original Image'}
-            aria-label={showOriginal ? 'Show Translated Image' : 'Show Original Image'}
+            title={t(showOriginal ? 'content.translateButton.showTranslated' : 'content.translateButton.showOriginal')}
+            aria-label={t(showOriginal ? 'content.translateButton.showTranslated' : 'content.translateButton.showOriginal')}
           >
             {showOriginal ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
@@ -877,8 +878,8 @@ function TranslateButton({
               boxShadow: '0 2px 6px rgba(0, 0, 0, 0.35)',
               transition: 'all 0.15s ease',
             }}
-            title="Download Translated Image"
-            aria-label="Download Translated Image"
+            title={t('content.translateButton.download')}
+            aria-label={t('content.translateButton.download')}
           >
             <Download size={14} />
           </button>
@@ -906,8 +907,8 @@ function TranslateButton({
               boxShadow: '0 2px 6px rgba(0, 0, 0, 0.35)',
               transition: 'all 0.15s ease',
             }}
-            title="Edit in Studio (New Tab)"
-            aria-label="Edit in Studio"
+            title={t('content.translateButton.editInStudioTitle')}
+            aria-label={t('content.translateButton.editInStudioAria')}
           >
             <ExternalLink size={14} />
           </button>
@@ -945,6 +946,7 @@ interface ScreenSnipperProps {
 }
 
 function ScreenSnipper({ onComplete, onCancel }: ScreenSnipperProps) {
+  const { t } = useI18n();
   const [startPos, setStartPos] = useState<{ x: number; y: number } | null>(null);
   const [currentPos, setCurrentPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -1013,7 +1015,7 @@ function ScreenSnipper({ onComplete, onCancel }: ScreenSnipperProps) {
     >
       <div className="kites-snipper-hint">
         <Crop size={15} />
-        Drag to select area · Esc to cancel
+        {t('content.snipper.hint')}
       </div>
       {activeSelection && (
         <div
@@ -1026,7 +1028,7 @@ function ScreenSnipper({ onComplete, onCancel }: ScreenSnipperProps) {
           }}
         >
           <div className="kites-snipper-badge">
-            {activeSelection.width} × {activeSelection.height} px
+            {t('content.snipper.size', { width: activeSelection.width, height: activeSelection.height })}
           </div>
         </div>
       )}
@@ -1055,6 +1057,7 @@ const CROP_RESIZE_HANDLES: Array<{ handle: CropDragHandle; className: string }> 
 ];
 
 function CropOverlayBox({ crop, onTranslate, onReset, onGeometryChange, onToggleOriginal, onRemove }: CropOverlayBoxProps) {
+  const { t } = useI18n();
   const isEditable = crop.status === 'draft' || crop.status === 'failed';
   const isTranslating = crop.status === 'capturing' || crop.status === 'translating';
   const displayUrl = crop.showOriginal ? crop.originalDataUrl : (crop.translatedDataUrl || crop.originalDataUrl);
@@ -1157,7 +1160,7 @@ function CropOverlayBox({ crop, onTranslate, onReset, onGeometryChange, onToggle
         onPointerDown={(event) => event.stopPropagation()}
       >
         {isEditable && (
-          <button type="button" className="kites-crop-toolbar-btn" onClick={() => onTranslate(crop.id)} title="Translate area">
+          <button type="button" className="kites-crop-toolbar-btn" onClick={() => onTranslate(crop.id)} title={t('content.crop.translateArea')}>
             <Languages size={18} />
           </button>
         )}
@@ -1166,34 +1169,34 @@ function CropOverlayBox({ crop, onTranslate, onReset, onGeometryChange, onToggle
             type="button"
             className={`kites-crop-toolbar-btn ${crop.showOriginal ? 'kites-crop-btn-active' : ''}`}
             onClick={() => onToggleOriginal(crop.id)}
-            title={crop.showOriginal ? 'View Translated' : 'View Original'}
+            title={t(crop.showOriginal ? 'content.crop.viewTranslated' : 'content.crop.viewOriginal')}
           >
             {crop.showOriginal ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         )}
         {crop.status === 'completed' && (
-          <button type="button" className="kites-crop-toolbar-btn" onClick={() => onReset(crop.id)} title="Reset crop">
+          <button type="button" className="kites-crop-toolbar-btn" onClick={() => onReset(crop.id)} title={t('content.crop.resetCrop')}>
             <RotateCcw size={18} />
           </button>
         )}
         {crop.jobId && (
-          <button type="button" className="kites-crop-toolbar-btn" onClick={openInStudio} title="Open in Studio">
+          <button type="button" className="kites-crop-toolbar-btn" onClick={openInStudio} title={t('content.crop.openInStudio')}>
             <ExternalLink size={18} />
           </button>
         )}
-        <button type="button" className="kites-crop-toolbar-btn" onClick={() => onRemove(crop.id)} title="Close">
+        <button type="button" className="kites-crop-toolbar-btn" onClick={() => onRemove(crop.id)} title={t('content.crop.close')}>
           <X size={18} />
         </button>
       </div>
 
       {displayUrl && (
-        <img src={displayUrl} alt="Cropped manga panel" className="kites-crop-overlay-img" draggable={false} />
+        <img src={displayUrl} alt={t('content.crop.croppedAlt')} className="kites-crop-overlay-img" draggable={false} />
       )}
 
       {isTranslating && crop.originalDataUrl && (
         <div className="kites-crop-loading-badge">
           <Languages size={16} className="kites-anim-spin" />
-          <span>{initFeedback || (crop.status === 'capturing' ? 'Capturing...' : 'Translating...')}</span>
+          <span>{initFeedback || t(crop.status === 'capturing' ? 'content.crop.capturing' : 'content.crop.translating')}</span>
         </div>
       )}
 
@@ -1217,6 +1220,7 @@ function CropOverlayBox({ crop, onTranslate, onReset, onGeometryChange, onToggle
  * @returns Collection of active translation buttons or null in idle Hover mode.
  */
 function GlobalOverlay() {
+  const { t } = useI18n();
   const [isEnabled, setIsEnabled] = useState<boolean>(true);
   const [activeImg, setActiveImg] = useState<OverlayImage | null>(null);
   const [consistentImages, setConsistentImages] = useState<OverlayImage[]>([]);
@@ -1433,18 +1437,18 @@ function GlobalOverlay() {
   const handleSaveStoryContext = useCallback(async (note: string) => {
     const response = await saveStoryContext(note);
     if (!response || response.status !== 'success') {
-      throw new Error(response?.error || 'Failed to save story context.');
+      throw new Error(response?.error || t('content.contextPanel.saveFailed'));
     }
     applyStoryContextResponse(response);
-  }, [applyStoryContextResponse]);
+  }, [applyStoryContextResponse, t]);
 
   const handleCreateProjectFromChapter = useCallback(async () => {
     const response = await createProjectFromChapter(document.title);
     if (!response || response.status !== 'success') {
-      throw new Error(response?.error || 'Failed to create Studio project.');
+      throw new Error(response?.error || t('content.contextPanel.createProjectFailed'));
     }
     await refreshStoryContext();
-  }, [refreshStoryContext]);
+  }, [refreshStoryContext, t]);
 
   useEffect(() => {
     const handleOpenReader = async (event: Event) => {
@@ -1631,7 +1635,7 @@ function GlobalOverlay() {
           { target: 'background', source: 'content', request: true, type: 'CAPTURE_VISIBLE_TAB' },
           (response) => {
             if (chrome.runtime.lastError || response?.status !== 'success' || !response?.dataUrl) {
-              reject(new Error(chrome.runtime.lastError?.message || response?.error || 'Failed to capture screen'));
+              reject(new Error(chrome.runtime.lastError?.message || response?.error || t('content.crop.captureFailed')));
               return;
             }
             resolve(response.dataUrl);
@@ -1666,7 +1670,7 @@ function GlobalOverlay() {
         selection.top + selection.height > window.innerHeight
       ) {
         setCrops((prev) => prev.map((candidate) => candidate.id === id
-          ? { ...candidate, status: 'failed', error: 'Move the crop fully into view before translating.' }
+          ? { ...candidate, status: 'failed', error: t('content.crop.moveIntoView') }
           : candidate));
         return;
       }
@@ -1682,7 +1686,7 @@ function GlobalOverlay() {
         img.src = fullDataUrl;
         await new Promise<void>((resolve, reject) => {
           img.onload = () => resolve();
-          img.onerror = () => reject(new Error('Failed to decode captured screen'));
+          img.onerror = () => reject(new Error(t('content.crop.decodeFailed')));
         });
 
         const sourceRect = calculateCaptureSourceRect(
@@ -1706,7 +1710,7 @@ function GlobalOverlay() {
             },
             (response) => {
               if (chrome.runtime.lastError || response?.status === 'error') {
-                reject(new Error(chrome.runtime.lastError?.message || response?.error || 'Failed to queue translation'));
+                reject(new Error(chrome.runtime.lastError?.message || response?.error || t('content.crop.queueFailed')));
               } else {
                 resolve();
               }
@@ -1859,6 +1863,7 @@ function GlobalOverlay() {
   // Load user settings and react to popup updates.
   useEffect(() => {
     const applyState = (state: PopupState) => {
+      applyUiLanguageSetting(state.uiLanguage);
       cachedSiteRules = state.siteRules || [];
       siteRulesRef.current = state.siteRules || [];
       const currentHost = window.location.hostname;

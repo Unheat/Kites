@@ -8,7 +8,7 @@
 
 import { db } from '../db';
 import type { FontRecord } from '../db';
-import { FONT_CATALOG, findCatalogEntryByFamily, type FontCatalogEntry } from './fontCatalog';
+import { FONT_CATALOG, type FontCatalogEntry } from './fontCatalog';
 
 /** A font face available in the current document. */
 export interface InstalledFont {
@@ -192,9 +192,4 @@ export async function listLibrary(): Promise<{ installed: InstalledFont[]; pendi
   const installedFamilies = new Set(installed.map((f) => f.family));
   const pending = FONT_CATALOG.filter((entry) => !installedFamilies.has(entry.family));
   return { installed, pending };
-}
-
-/** @param family - CSS family name. @returns The catalog entry when the family comes from the catalog. */
-export function catalogEntryFor(family: string): FontCatalogEntry | undefined {
-  return findCatalogEntryByFamily(family);
 }

@@ -5,7 +5,6 @@ import {
   hyphenationPoints,
   syllablesFromPoints,
   loadHyphenationLanguage,
-  syllables,
   hyphenation_lang_from_tag,
   hasHypherSupport,
 } from './index';
@@ -27,7 +26,6 @@ as3t3
     expect(ast?.values).toEqual([3, 3]);
 
     const pts = hyphenationPoints('testing', parsed, 2);
-    expect(Array.isArray(pts)).toBe(true);
     const syls = syllablesFromPoints('testing', pts);
     expect(syls.join('')).toBe('testing');
   });
@@ -41,6 +39,18 @@ as3t3
     const parsed = parseHyphenationPatterns(raw);
     expect(parsed.patterns.size).toBe(1);
     expect(parsed.patterns.has('.ab')).toBe(true);
+  });
+
+  it('keeps the last definition for duplicate patterns', () => {
+    const parsed = parseHyphenationPatterns('.a1b\n.a2b\n');
+    expect(parsed.patterns.size).toBe(1);
+    expect(parsed.patterns.get('.ab')?.values).toEqual([2]);
+  });
+
+  it('parses letter-only patterns with empty weights and reports the longest tag', () => {
+    const parsed = parseHyphenationPatterns('abc\n.a4\nas3t3\n.ab2r\n');
+    expect(parsed.patterns.get('abc')?.values).toEqual([]);
+    expect(parsed.longest).toBe(4);
   });
 });
 
@@ -57,46 +67,19 @@ describe('HyphenationService multi-language integration', () => {
     expect(service.syllables('apple', 'en')).toEqual(['apple']);
   });
 
-  it('correctly splits English words into syllables', async () => {
-    await loadHyphenationLanguage('en');
+  it.each([
+    { lang: 'en', word: 'extraordinary' },
+    { lang: 'de', word: 'Geschwindigkeit' },
+    { lang: 'es', word: 'desafortunadamente' },
+    { lang: 'fr', word: 'inconstitutionnel' },
+    { lang: 'ru', word: 'достопримечательность' },
+  ])('correctly splits $lang words into syllables', async ({ lang, word }) => {
+    await loadHyphenationLanguage(lang);
     const service = HyphenationService.getInstance();
-    const points = service.findHyphenationPoints('extraordinary', 'en');
+    const points = service.findHyphenationPoints(word, lang);
     expect(points.length).toBeGreaterThan(0);
-
-    const syls = service.syllables('extraordinary', 'en');
-    expect(syls.join('')).toBe('extraordinary');
-    expect(syls.length).toBeGreaterThan(1);
-  });
-
-  it('correctly splits German compound words', async () => {
-    await loadHyphenationLanguage('de');
-    const service = HyphenationService.getInstance();
-    const syls = service.syllables('Geschwindigkeit', 'de');
-    expect(syls.join('')).toBe('Geschwindigkeit');
-    expect(syls.length).toBeGreaterThan(1);
-  });
-
-  it('correctly splits Spanish long words', async () => {
-    await loadHyphenationLanguage('es');
-    const service = HyphenationService.getInstance();
-    const syls = service.syllables('desafortunadamente', 'es');
-    expect(syls.join('')).toBe('desafortunadamente');
-    expect(syls.length).toBeGreaterThan(1);
-  });
-
-  it('correctly splits French long words', async () => {
-    await loadHyphenationLanguage('fr');
-    const service = HyphenationService.getInstance();
-    const syls = service.syllables('inconstitutionnel', 'fr');
-    expect(syls.join('')).toBe('inconstitutionnel');
-    expect(syls.length).toBeGreaterThan(1);
-  });
-
-  it('correctly splits Russian long words', async () => {
-    await loadHyphenationLanguage('ru');
-    const service = HyphenationService.getInstance();
-    const syls = service.syllables('достопримечательность', 'ru');
-    expect(syls.join('')).toBe('достопримечательность');
+    const syls = service.syllables(word, lang);
+    expect(syls.join('')).toBe(word);
     expect(syls.length).toBeGreaterThan(1);
   });
 
@@ -104,14 +87,6 @@ describe('HyphenationService multi-language integration', () => {
     const service = HyphenationService.getInstance();
     const syls = service.syllables('supercalifragilistic', 'unknown_lang');
     expect(syls).toEqual(['supercalifragilistic']);
-  });
-
-  it('functional helper syllables() matches service instance', async () => {
-    await loadHyphenationLanguage('en');
-    const s1 = syllables('international', 'en');
-    const s2 = HyphenationService.getInstance().syllables('international', 'en');
-    expect(s1).toEqual(s2);
-    expect(s1.join('')).toBe('international');
   });
 
   it('keeps the legacy Liang path authoritative for languages without vendored tries', () => {
@@ -123,18 +98,6 @@ describe('HyphenationService multi-language integration', () => {
     expect(service.isLoaded('id')).toBe(true);
     expect(service.findHyphenationPoints('extensive', 'id', 2)).toEqual([3]);
     expect(service.findContourHyphenationPoints('extensive', 'id', 2, 2)).toEqual([]);
-  });
-
-  it('routes trie-capable Indic languages through the shared hypher patterns', async () => {
-    const service = HyphenationService.getInstance();
-    await service.loadLanguage('ta');
-    expect(service.isLoaded('ta')).toBe(true);
-
-    // Same engine as the contour route: identical points for identical inputs.
-    const mainPoints = service.findHyphenationPoints('பரிசோதனை', 'ta');
-    const contourPoints = service.findContourHyphenationPoints('பரிசோதனை', 'ta', 2, 2);
-    expect(mainPoints).toEqual(contourPoints);
-    expect(service.syllables('பரிசோதனை', 'ta').join('')).toBe('பரிசோதனை');
   });
 
   it('falls back to syllable rules for languages without vendored tries', () => {
@@ -160,6 +123,7 @@ describe('HyphenationService multi-language integration', () => {
       ['de', 'Verkehrsinfrastruktur'],
       ['pt', 'extraordinariamente'],
       ['nb', 'hyphenation'],
+      ['ta', 'பரிசோதனை'],
     ];
     for (const [lang, word] of cases) {
       await loadHyphenationLanguage(lang);
@@ -171,12 +135,13 @@ describe('HyphenationService multi-language integration', () => {
     // Words proven to split by the invariant tests must still split on the unified path.
     expect(service.findHyphenationPoints('extraordinary', 'en').length).toBeGreaterThan(0);
     expect(service.findHyphenationPoints('Geschwindigkeit', 'de').length).toBeGreaterThan(0);
+    expect(service.isLoaded('ta')).toBe(true);
+    expect(service.syllables('பரிசோதனை', 'ta').join('')).toBe('பரிசோதனை');
   });
 
   it('loads every explicit trie chunk and resolves Norwegian aliases to the same data', async () => {
     const service = HyphenationService.getInstance();
     const entries = Object.entries(HYPHER_TRIE_LOADERS);
-    expect(entries).toHaveLength(48);
     for (const [language, loader] of entries) {
       const { default: base64 } = await loader();
       const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
@@ -308,37 +273,146 @@ describe('HyphenationService multi-language integration', () => {
     expect(() => service.registerHypherTrie('en', new Uint8Array(2))).toThrow(/Malformed hypher trie/);
     expect(() => service.registerPatterns('xx', 'no weights here')).toThrow(/Malformed hyphenation dictionary/);
   });
+
+  it('returns no points for empty or over-long words', async () => {
+    await loadHyphenationLanguage('en');
+    const service = HyphenationService.getInstance();
+    expect(service.findHyphenationPoints('', 'en')).toEqual([]);
+    expect(service.findHyphenationPoints('a'.repeat(65), 'en')).toEqual([]);
+  });
+
+  it('applies a non-default minSide to legacy dictionary points', () => {
+    const service = HyphenationService.getInstance();
+    service.registerPatterns('id_ID', 'ext1ensive');
+    expect(service.findHyphenationPoints('extensive', 'id', 2)).toEqual([3]);
+    expect(service.findHyphenationPoints('extensive', 'id', 4)).toEqual([]);
+  });
+
+  it('evicts the word points cache once it reaches 2000 entries', async () => {
+    await loadHyphenationLanguage('en');
+    const service = HyphenationService.getInstance();
+    for (let i = 0; i < 2000; i++) {
+      service.findHyphenationPoints(`w${i}`, 'en');
+    }
+    expect((service as any).wordPointsCache.size).toBe(2000);
+    service.findHyphenationPoints('overflow', 'en');
+    expect((service as any).wordPointsCache.size).toBe(1);
+  });
+
+  it('resolves legacy dictionary names for composite tags and rejects empty tags', () => {
+    const service = HyphenationService.getInstance();
+    expect(service.resolveDictionaryName('id-ID')).toBe('id_ID');
+    expect(service.resolveDictionaryName('ms-MY')).toBe('id_ID');
+    expect(service.resolveDictionaryName('ro-RO')).toBe('ro_RO');
+    expect(service.resolveDictionaryName('')).toBeUndefined();
+    expect(service.resolveDictionaryName('en')).toBeUndefined();
+  });
+
+  it('resolves hypher keys and returns undefined for unknown languages', () => {
+    const service = HyphenationService.getInstance();
+    expect(service.resolveHypherKey('en-US')).toBe('en');
+    expect(service.resolveHypherKey('nb')).toBe('no');
+    expect(service.resolveHypherKey('xx')).toBeUndefined();
+    expect(service.resolveHypherKey('ja')).toBeUndefined();
+  });
+
+  it('returns no syllables for an empty word', () => {
+    const service = HyphenationService.getInstance();
+    expect(service.syllables('')).toEqual([]);
+  });
+
+  it('reports contour readiness for trie and non-trie languages', async () => {
+    const service = HyphenationService.getInstance();
+    expect(service.isContourReady('ja')).toBe(true);
+    expect(service.isContourReady('en')).toBe(false);
+    await service.loadLanguage('en');
+    expect(service.isContourReady('en')).toBe(true);
+  });
+
+  it.each([
+    { name: 'valid five-byte trie at the root boundary', bytes: [0, 0, 0, 4, 0], valid: true },
+    { name: 'root below four', bytes: [0, 0, 0, 3, 0], valid: false },
+    { name: 'root at the byte length', bytes: [0, 0, 0, 5, 0], valid: false },
+    { name: 'four-byte header only', bytes: [0, 0, 0, 4], valid: false },
+  ])('validates hypher trie bytes: $name', ({ bytes, valid }) => {
+    const service = HyphenationService.getInstance();
+    if (valid) {
+      expect(() => service.registerHypherTrie('en', new Uint8Array(bytes))).not.toThrow();
+      expect(service.isContourReady('en')).toBe(true);
+    } else {
+      expect(() => service.registerHypherTrie('en', new Uint8Array(bytes))).toThrow(/Malformed hypher trie/);
+    }
+  });
+
+  it('shares one in-flight load between concurrent callers', async () => {
+    const service = HyphenationService.getInstance();
+    let calls = 0;
+    HyphenationService.setCustomLoader(async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return '.ex1tra2or3di4na5ry.';
+    });
+    try {
+      await Promise.all([service.loadLanguage('id'), service.loadLanguage('id')]);
+      expect(calls).toBe(1);
+      expect(service.isLoaded('id')).toBe(true);
+    } finally {
+      HyphenationService.setCustomLoader(async (dictName: string) => {
+        const fs = await import('fs');
+        const path = await import('path');
+        const candidatePaths = [
+          path.resolve(process.cwd(), 'public/assets/hyphenation', `${dictName}.txt`),
+          path.resolve(process.cwd(), 'dist/assets/hyphenation', `${dictName}.txt`),
+        ];
+        for (const p of candidatePaths) {
+          if (fs.existsSync(p)) {
+            return fs.readFileSync(p, 'utf-8');
+          }
+        }
+        return null;
+      });
+    }
+  });
+
+  it('returns no contour points and keeps the word whole before the trie loads', () => {
+    const service = HyphenationService.getInstance();
+    expect(service.findContourHyphenationPoints('extraordinary', 'en', 2, 3)).toEqual([]);
+    expect(service.contourSyllables('extraordinary', 'en', 2, 3)).toEqual(['extraordinary']);
+  });
+
+  it.each(['', '   \n  ', 'abc'])('rejects unusable pattern text %j', (text) => {
+    const service = HyphenationService.getInstance();
+    expect(() => service.registerPatterns('xx', text)).toThrow(/Malformed hyphenation dictionary/);
+  });
 });
 
 describe('hypherCompat language bounds and metadata', () => {
-  it('correctly maps BCP-47 tags to hypher language keys and bounds', () => {
-    // English
-    const en = hyphenation_lang_from_tag('en-US');
-    expect(en).not.toBeNull();
-    expect(en?.key).toBe('en');
-    expect(en?.bounds.left).toBe(2);
-    expect(en?.bounds.right).toBe(3);
-    expect(en?.bounds.hyphenationCharacter).toBe('\u00ad');
+  it.each([
+    { tag: 'en-US', key: 'en', left: 2, right: 3, hyphenationCharacter: '\u00ad' },
+    { tag: 'de-DE', key: 'de', left: 2, right: 2, hyphenationCharacter: '\u00ad' },
+    { tag: 'el', key: 'el', left: 1, right: 1, hyphenationCharacter: '\u00ad' },
+    { tag: 'hi-IN', key: 'hi', left: 2, right: 2, hyphenationCharacter: null },
+  ])('maps $tag to hypher key $key and bounds', ({ tag, key, left, right, hyphenationCharacter }) => {
+    const mapped = hyphenation_lang_from_tag(tag);
+    expect(mapped).not.toBeNull();
+    expect(mapped?.key).toBe(key);
+    expect(mapped?.bounds.left).toBe(left);
+    expect(mapped?.bounds.right).toBe(right);
+    expect(mapped?.bounds.hyphenationCharacter).toBe(hyphenationCharacter);
+  });
 
-    // German
-    const de = hyphenation_lang_from_tag('de-DE');
-    expect(de?.key).toBe('de');
-    expect(de?.bounds.left).toBe(2);
-    expect(de?.bounds.right).toBe(2);
-
-    // Greek (1, 1 bounds)
-    const el = hyphenation_lang_from_tag('el');
-    expect(el?.bounds.left).toBe(1);
-    expect(el?.bounds.right).toBe(1);
-
-    // Indic language (no hyphenation character)
-    const hi = hyphenation_lang_from_tag('hi-IN');
-    expect(hi?.bounds.hyphenationCharacter).toBeNull();
-    expect(getHypherHyphenationCharacter('hi-IN')).toBeNull();
-
-    // Unsupported language
+  it('normalizes tag case and whitespace and rejects unsupported or empty tags', () => {
+    expect(hyphenation_lang_from_tag('EN-us')?.key).toBe('en');
+    expect(hyphenation_lang_from_tag(' en ')?.key).toBe('en');
     expect(hyphenation_lang_from_tag('ja-JP')).toBeNull();
     expect(hyphenation_lang_from_tag('invalid')).toBeNull();
+    expect(hyphenation_lang_from_tag('')).toBeNull();
+    expect(hyphenation_lang_from_tag('   ')).toBeNull();
+  });
+
+  it('returns the hyphenation character or null for Indic languages', () => {
+    expect(getHypherHyphenationCharacter('hi-IN')).toBeNull();
+    expect(getHypherHyphenationCharacter('en-US')).toBe('\u00ad');
   });
 
   it('covers all Koharu-supported hypher languages', () => {

@@ -1,8 +1,7 @@
 import { db } from '../../db';
+import { t } from '../../shared/i18n';
 import { triggerBrowserDownload } from '../../shared/utils/download';
 import { loadOrMigratePageLayerTree, withHydratedImageLayers } from '../layers/persistence';
-
-export { triggerBrowserDownload };
 
 /** Supported batch archive export variants. */
 export type BatchExportFormat = 'images' | 'cbz' | 'psd';
@@ -56,7 +55,7 @@ export async function exportProjectBundle(
   // Read member jobs ordered by projectOrder or timestamp
   const jobs = await db.translationJobs.where('folderId').equals(projectId).sortBy('projectOrder');
   if (jobs.length === 0) {
-    throw new Error('Project contains no pages to export.');
+    throw new Error(t('studio.export.batch.noPages'));
   }
 
   const [{ default: JSZip }, { exportPageToPsdBlob }] = await Promise.all([
@@ -70,7 +69,7 @@ export async function exportProjectBundle(
   for (let i = 0; i < total; i++) {
     const job = jobs[i];
     const pageNum = formatPageNumber(i + 1);
-    const progressLabel = `Processing page ${i + 1} of ${total}`;
+    const progressLabel = t('studio.export.batch.processingPage', { current: i + 1, total });
     if (onProgress) onProgress(i + 1, total, progressLabel);
 
     if (!job.id) continue;
@@ -105,7 +104,7 @@ export async function exportProjectBundle(
     zip.file('ComicInfo.xml', generateComicInfoXml(projectTitle, total));
   }
 
-  if (onProgress) onProgress(total, total, 'Compressing archive...');
+  if (onProgress) onProgress(total, total, t('studio.export.batch.compressing'));
 
   const zipBlob = await zip.generateAsync({
     type: 'blob',

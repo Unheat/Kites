@@ -56,9 +56,6 @@ export interface LlmChatMessage {
   content: string;
 }
 
-/** Minimum chunk size to apply drop tolerance; smaller batches (1-5) require 100% key survival */
-export const MIN_CHUNK_SIZE_FOR_DROP_TOLERANCE = 6;
-
 /**
  * Maximum segments per translation prompt. Keeps prompts small enough that lightweight
  * models (1B-3B) do not drop short dialogue tags or hallucinate tag counts.
@@ -992,27 +989,6 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
           buildGlossaryPrompt(glossary),
       },
     ];
-  }
-
-  /**
-   * Legacy message builder kept for backward compatibility with existing tests.
-   * @param chunk - Current segments to translate.
-   * @param sourceLang - Resolved source language name.
-   * @param targetLang - Resolved target language name.
-   * @param glossary - Immutable literal terminology mappings for this request.
-   * @param customPrompt - Optional per-engine prompt override appended to the system rules.
-   * @param storyContext - Optional story context kept after budget fitting.
-   * @returns Structured system rules and user data messages.
-   */
-  protected buildMessages(
-    chunk: LlmTranslationSegment[],
-    sourceLang: string,
-    targetLang: string,
-    glossary: readonly GlossaryEntry[] = [],
-    customPrompt?: string,
-    storyContext?: StoryContextPayload
-  ): LlmChatMessage[] {
-    return this.buildJsonMessages(chunk, sourceLang, targetLang, glossary, customPrompt, storyContext);
   }
 
   /**

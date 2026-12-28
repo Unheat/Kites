@@ -3,13 +3,6 @@ export interface Point2D {
   y: number;
 }
 
-export interface InpaintResult {
-  /**
-   * The text-free cleaned image as a raw ArrayBuffer.
-   */
-  cleanedImageBuffer: ArrayBuffer;
-}
-
 export interface IInpaintEngine {
   /**
    * Initialize the engine (e.g. loading weights, setting up canvas pipelines, ONNX Runtime).

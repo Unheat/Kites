@@ -106,15 +106,6 @@ export class LamaBaseInpaintEngine implements IInpaintEngine {
   }
 
   /**
-   * Returns the provider owned by the current cached session.
-   *
-   * @returns Active CPU, WebGPU, WASM provider, or null before initialization.
-   */
-  getActiveProvider(): LamaProvider | null {
-    return this.activeProvider;
-  }
-
-  /**
    * Checks whether the active provider matches the currently requested user hardware setting.
    *
    * @returns True when the cached session provider remains current.

@@ -10,8 +10,9 @@ import {
   removeJobsFromProject,
   renameProject,
 } from './projectStore';
-import { getProjectLibraryRevision } from '../../shared/libraryRevision';
-import { uploadStudioPagesBatch } from '../../shared/studioUpload';
+import { getProjectLibraryRevision, notifyProjectLibraryChanged } from '../../shared/libraryRevision';
+import { BatchUploadError, uploadStudioPagesBatch } from '../../shared/studioUpload';
+import { useProjectLibraryRevision } from './useProjectLibraryRevision';
 import { ProjectsDashboard } from '../projects/ProjectsDashboard';
 import { PageRail } from '../projects/PageRail';
 import { AddFromLibraryModal } from '../modals/AddFromLibraryModal';
@@ -88,6 +89,12 @@ async function click(element: Element | undefined): Promise<void> {
     element!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+}
+
+/** Minimal component exposing the library revision hook value. */
+function RevisionProbe(): ReactElement {
+  const revision = useProjectLibraryRevision();
+  return createElement('span', null, String(revision));
 }
 
 describe('project library revision', () => {
@@ -292,5 +299,88 @@ describe('project library revision', () => {
     });
 
     await waitForText(container, 'Pages (0)');
+  });
+
+  it('does not bump the library revision when retention cleanup deletes nothing', async () => {
+    await db.translationJobs.add({ timestamp: Date.now(), status: 'completed' });
+    const before = getProjectLibraryRevision();
+
+    await cleanupOldJobs(1);
+
+    expect(getProjectLibraryRevision()).toBe(before);
+    expect(await db.translationJobs.count()).toBe(1);
+  });
+
+  it('bumps the library revision when deleting a project with cascade', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed', folderId: projectId }))!;
+    const before = getProjectLibraryRevision();
+
+    await deleteProject(projectId, true);
+
+    expect(getProjectLibraryRevision()).toBeGreaterThan(before);
+    expect(await db.translationJobs.get(jobId)).toBeUndefined();
+    expect(await db.projectFolders.get(projectId)).toBeUndefined();
+  });
+
+  it('does not bump the library revision for empty add or remove calls', async () => {
+    const projectId = await createProject('Chapter 1');
+    const before = getProjectLibraryRevision();
+
+    await addJobsToProject(projectId, []);
+    await removeJobsFromProject([]);
+
+    expect(getProjectLibraryRevision()).toBe(before);
+  });
+
+  it('subscribes a component to library revision changes and unsubscribes on unmount', async () => {
+    const localContainer = document.createElement('div');
+    document.body.appendChild(localContainer);
+    const localRoot = createRoot(localContainer);
+    await act(async () => {
+      localRoot.render(createElement(RevisionProbe));
+    });
+    const initial = getProjectLibraryRevision();
+    expect(localContainer.textContent).toBe(String(initial));
+
+    await act(async () => {
+      notifyProjectLibraryChanged();
+    });
+    expect(localContainer.textContent).toBe(String(initial + 1));
+
+    await act(async () => {
+      localRoot.unmount();
+    });
+    localContainer.remove();
+    await act(async () => {
+      notifyProjectLibraryChanged();
+    });
+    expect(getProjectLibraryRevision()).toBe(initial + 2);
+  });
+
+  it('notifies project views when an uploaded page fails to queue', async () => {
+    const projectId = await createProject('Chapter 1');
+    vi.spyOn(chrome.runtime, 'sendMessage')
+      .mockResolvedValueOnce({ status: 'queued' } as never)
+      .mockRejectedValueOnce(new Error('worker offline'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = getProjectLibraryRevision();
+
+    const error = await uploadStudioPagesBatch(
+      [
+        new File(['page1'], 'page1.png', { type: 'image/png' }),
+        new File(['page2'], 'page2.png', { type: 'image/png' }),
+      ],
+      undefined,
+      { folderId: projectId },
+    ).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(BatchUploadError);
+    expect(error.queuedJobIds).toHaveLength(1);
+    expect(error.message).toBe('Failed to queue "page2.png": worker offline. (1/2 pages queued)');
+    expect(getProjectLibraryRevision()).toBeGreaterThan(before);
+    const jobs = await db.translationJobs.where('folderId').equals(projectId).toArray();
+    expect(jobs.map((job) => job.status).sort()).toEqual(['error', 'queued']);
+    consoleError.mockRestore();
   });
 });

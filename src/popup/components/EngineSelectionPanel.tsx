@@ -14,7 +14,7 @@ import {
   translateEngineName,
   translateInpaintTierName,
   translateOcrTierName,
-} from '../services/engineLabels';
+} from '../../shared/i18n/engineLabels';
 import { isLlmGpuAvailable } from '../../shared/utils/hardwareUtils';
 import { normalizeRenderFontPresetId, CUSTOM_FONT_PREFIX } from '../../shared/renderFontPresets';
 import { FontPickerDropdown, type FontSelection } from '../../shared/ui/FontPickerDropdown';
@@ -32,9 +32,6 @@ import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../
 import { isStoryContextFeatureEnabled } from '../../shared/storyContext';
 import { useI18n, t as translate, type TranslateFn } from '../../shared/i18n';
 
-export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
-
-export type BubbleModeOption = (typeof BUBBLE_MODE_CATALOG)[number];
 export const BUBBLE_MODE_OPTIONS = BUBBLE_MODE_CATALOG;
 
 /**

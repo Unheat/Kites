@@ -20,17 +20,9 @@ import type { GlossaryEntry } from '../../../shared/glossary';
  * Allows TranslationManager to catch and cleanly fall back to the next engine in the waterfall.
  */
 export class CloudflarePayloadLimitError extends Error {
-  readonly code = 'payload_too_large';
-  readonly segmentIndex: number;
-  readonly chars: number;
-  readonly bytes: number;
-
-  constructor(message: string, segmentIndex: number, chars: number, bytes: number) {
+  constructor(message: string) {
     super(message);
     this.name = 'CloudflarePayloadLimitError';
-    this.segmentIndex = segmentIndex;
-    this.chars = chars;
-    this.bytes = bytes;
   }
 }
 
@@ -134,10 +126,7 @@ export function splitCloudflareBatch(
         throw new CloudflarePayloadLimitError(
           `Single segment at index ${segment.originalIndex} exceeds Cloudflare pool contract ` +
             `(${singlePayload.totalChars} chars > ${MAX_POOL_MESSAGE_CHARS} or ${singlePayload.totalBytes} bytes > ${MAX_POOL_REQUEST_BYTES}). ` +
-            `Routing to fallback engine without dialogue truncation.`,
-          segment.originalIndex,
-          singlePayload.totalChars,
-          singlePayload.totalBytes
+            `Routing to fallback engine without dialogue truncation.`
         );
       }
       currentChunk.push(segment);

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useFocusTrap } from './useFocusTrap';
+import { useI18n } from '../shared/i18n';
 import { getChapterScopeId } from '../shared/siteRules';
 import {
   clampReaderPageIndex,
@@ -88,6 +89,7 @@ export default function ChapterReaderModal({
   onSaveStoryContext,
   onCreateProjectFromChapter,
 }: ChapterReaderModalProps) {
+  const { t } = useI18n();
   const [viewMode, setViewMode] = useState<ReaderViewMode>('webtoon');
   const [webtoonWidth, setWebtoonWidth] = useState<WebtoonWidthPreset>('md');
   const [showOriginal, setShowOriginal] = useState(false);
@@ -212,16 +214,16 @@ export default function ChapterReaderModal({
 
   const handleZipClick = async () => {
     if (translatedCount === 0) {
-      showToast('⚠️ Translate pages in this reader before downloading ZIP.', 'error', true);
+      showToast(t('reader.toastNeedTranslate'), 'error', true);
       return;
     }
     if (!onExportZip || isExporting) return;
     setIsExporting(true);
     try {
       await onExportZip();
-      showToast(`✓ Download started (${translatedCount} pages)`);
+      showToast(t('reader.toastDownloadStarted', { count: translatedCount }));
     } catch {
-      showToast('ZIP Export failed. Try again.', 'error', true);
+      showToast(t('reader.toastZipFailed'), 'error', true);
     } finally {
       setIsExporting(false);
     }
@@ -323,7 +325,7 @@ export default function ChapterReaderModal({
       ref={modalRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Distraction-Free Chapter Reader"
+      aria-label={t('reader.dialogAria')}
       className="kites-reader-modal"
       style={{
         position: 'fixed',
@@ -375,7 +377,7 @@ export default function ChapterReaderModal({
               background: 'rgba(255, 255, 255, 0.08)',
               border: '1px solid rgba(255, 255, 255, 0.12)',
             }}
-            title="Exit Reader (Esc)"
+            title={t('reader.exitTitle')}
           >
             <X size={15} />
             <kbd className="kites-reader-kbd" style={{ fontSize: '10px', padding: '1px 4px', borderRadius: '3px', background: 'rgba(255, 255, 255, 0.15)' }}>
@@ -398,8 +400,10 @@ export default function ChapterReaderModal({
               style={{ fontSize: '11px', fontFamily: 'monospace', color: 'rgba(255, 255, 255, 0.5)', whiteSpace: 'nowrap' }}
             >
               {viewMode === 'webtoon'
-                ? `Page ${activeScrollPage} / ${totalPages}`
-                : `Page ${currentIndex + 1}${viewMode === 'double' && currentIndex + 1 < totalPages ? `-${currentIndex + 2}` : ''} / ${totalPages}`}
+                ? t('reader.pageCounter', { page: activeScrollPage, total: totalPages })
+                : viewMode === 'double' && currentIndex + 1 < totalPages
+                ? t('reader.pageCounterSpread', { start: currentIndex + 1, end: currentIndex + 2, total: totalPages })
+                : t('reader.pageCounter', { page: currentIndex + 1, total: totalPages })}
             </span>
           </div>
         </div>
@@ -433,10 +437,10 @@ export default function ChapterReaderModal({
               backgroundColor: viewMode === 'webtoon' ? 'rgba(255, 255, 255, 0.2)' : 'transparent',
               color: viewMode === 'webtoon' ? '#ffffff' : 'rgba(255, 255, 255, 0.6)',
             }}
-            title="Continuous Vertical Stream (Webtoon)"
+            title={t('reader.modeWebtoonTitle')}
           >
             <BookOpen size={13} />
-            <span>Webtoon</span>
+            <span>{t('reader.modeWebtoon')}</span>
           </button>
           <button
             onClick={() => handleViewModeChange('single')}
@@ -454,10 +458,10 @@ export default function ChapterReaderModal({
               backgroundColor: viewMode === 'single' ? 'rgba(255, 255, 255, 0.2)' : 'transparent',
               color: viewMode === 'single' ? '#ffffff' : 'rgba(255, 255, 255, 0.6)',
             }}
-            title="Single Page Mode"
+            title={t('reader.modeSingleTitle')}
           >
             <FileText size={13} />
-            <span>Single</span>
+            <span>{t('reader.modeSingle')}</span>
           </button>
           <button
             onClick={() => handleViewModeChange('double')}
@@ -475,10 +479,10 @@ export default function ChapterReaderModal({
               backgroundColor: viewMode === 'double' ? 'rgba(255, 255, 255, 0.2)' : 'transparent',
               color: viewMode === 'double' ? '#ffffff' : 'rgba(255, 255, 255, 0.6)',
             }}
-            title="Double Page Spread Mode"
+            title={t('reader.modeDoubleTitle')}
           >
             <Columns size={13} />
-            <span>Double</span>
+            <span>{t('reader.modeDouble')}</span>
           </button>
         </div>
 
@@ -488,7 +492,7 @@ export default function ChapterReaderModal({
             <button
               type="button"
               onClick={() => setShowContextPanel((prev) => !prev)}
-              aria-label="Story context"
+              aria-label={t('reader.contextAria')}
               aria-expanded={showContextPanel}
               className="kites-reader-btn"
               style={{
@@ -504,11 +508,13 @@ export default function ChapterReaderModal({
                 backgroundColor: showContextPanel ? 'rgba(244, 68, 109, 0.18)' : 'rgba(255, 255, 255, 0.08)',
                 color: '#ffffff',
               }}
-              title="Edit story context for this chapter"
+              title={t('reader.contextTitle')}
             >
               <MessageSquare size={13} />
               <span>
-                Context{storyContext && storyContext.previousPagesCount > 0 ? ` (${storyContext.previousPagesCount})` : ''}
+                {storyContext && storyContext.previousPagesCount > 0
+                  ? t('reader.contextCount', { count: storyContext.previousPagesCount })
+                  : t('reader.context')}
               </span>
             </button>
           )}
@@ -528,10 +534,10 @@ export default function ChapterReaderModal({
                 color: '#34d399',
                 border: '1px solid rgba(16, 185, 129, 0.3)',
               }}
-              title="All chapter pages are translated"
+              title={t('reader.allTranslatedTitle')}
             >
               <Check size={13} />
-              <span>All Translated</span>
+              <span>{t('reader.allTranslated')}</span>
             </div>
           ) : isTranslatingChapter ? (
             <div
@@ -547,10 +553,10 @@ export default function ChapterReaderModal({
                 color: '#f4446d',
                 border: '1px solid rgba(244, 68, 109, 0.3)',
               }}
-              title="Translating pages in background sequentially"
+              title={t('reader.translatingTitle')}
             >
               <Loader size={12} className="animate-spin" />
-              <span>Translating {translatedCount}/{totalPages}…</span>
+              <span>{t('reader.translating', { done: translatedCount, total: totalPages })}</span>
             </div>
           ) : onTranslateAll && untranslatedUrls.length > 0 ? (
             <button
@@ -570,10 +576,10 @@ export default function ChapterReaderModal({
                 border: '1px solid #f4446d',
                 boxShadow: '0 2px 8px rgba(244, 68, 109, 0.35)',
               }}
-              title="Translate all pages in top-to-bottom sequence"
+              title={t('reader.translateChapterTitle')}
             >
               <Sparkles size={13} />
-              <span>Translate Chapter ({untranslatedUrls.length})</span>
+              <span>{t('reader.translateChapter', { count: untranslatedUrls.length })}</span>
             </button>
           ) : null}
 
@@ -607,7 +613,7 @@ export default function ChapterReaderModal({
                     color: webtoonWidth === preset ? '#ffffff' : 'rgba(255, 255, 255, 0.5)',
                     fontWeight: webtoonWidth === preset ? 700 : 400,
                   }}
-                  title={`Width: ${preset}`}
+                  title={t('reader.widthTitle', { preset })}
                 >
                   {preset}
                 </button>
@@ -632,10 +638,10 @@ export default function ChapterReaderModal({
                 border: '1px solid rgba(255, 255, 255, 0.1)',
                 background: 'rgba(255, 255, 255, 0.06)',
               }}
-              title={`Reading Direction: ${isRtl ? 'Right-to-Left (Manga)' : 'Left-to-Right (Webtoon)'}`}
+              title={t('reader.directionTitle', { direction: t(isRtl ? 'reader.directionRtl' : 'reader.directionLtr') })}
             >
               <ArrowLeftRight size={13} />
-              <span style={{ fontFamily: 'monospace', fontSize: '10px' }}>{isRtl ? 'RTL' : 'LTR'}</span>
+              <span style={{ fontFamily: 'monospace', fontSize: '10px' }}>{t(isRtl ? 'reader.rtl' : 'reader.ltr')}</span>
             </button>
           )}
 
@@ -656,10 +662,10 @@ export default function ChapterReaderModal({
               backgroundColor: showOriginal ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255, 255, 255, 0.08)',
               color: showOriginal ? '#fbbf24' : '#ffffff',
             }}
-            title="Toggle Original Artwork / Translation (F)"
+            title={t('reader.toggleOriginalTitle')}
           >
             {showOriginal ? <EyeOff size={13} /> : <Eye size={13} />}
-            <span>{showOriginal ? 'Original' : 'Translated'}</span>
+            <span>{t(showOriginal ? 'reader.original' : 'reader.translated')}</span>
             <kbd className="kites-reader-kbd" style={{ fontSize: '9px', padding: '1px 4px', background: 'rgba(255, 255, 255, 0.2)' }}>
               F
             </kbd>
@@ -685,8 +691,8 @@ export default function ChapterReaderModal({
               }}
               title={
                 translatedCount === 0
-                  ? 'No translated pages in this reader yet. Translate pages first to export ZIP.'
-                  : `Download Chapter ZIP (${translatedCount} page${translatedCount === 1 ? '' : 's'})`
+                  ? t('reader.zipEmptyTitle')
+                  : t('reader.zipDownloadTitle', { count: translatedCount })
               }
             >
               {isExporting ? <Loader size={14} className="animate-spin text-[#f4446d]" /> : <Download size={14} />}
@@ -767,8 +773,8 @@ export default function ChapterReaderModal({
             }}
           >
             <BookOpen size={36} style={{ marginBottom: '12px', opacity: 0.4 }} />
-            <p style={{ fontSize: '14px', fontWeight: 500, margin: '0 0 6px 0' }}>No chapter pages found on this tab.</p>
-            <p style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.4)', margin: 0 }}>Open a manga or webtoon reader page to view chapter panels.</p>
+            <p style={{ fontSize: '14px', fontWeight: 500, margin: '0 0 6px 0' }}>{t('reader.emptyTitle')}</p>
+            <p style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.4)', margin: 0 }}>{t('reader.emptyHint')}</p>
           </div>
         ) : viewMode === 'webtoon' ? (
           /* Continuous Vertical Stream (Webtoon) */
@@ -806,7 +812,7 @@ export default function ChapterReaderModal({
                 >
                   <img
                     src={src}
-                    alt={`Page ${idx + 1}`}
+                    alt={t('reader.pageAlt', { page: idx + 1 })}
                     loading={idx < 3 ? 'eager' : 'lazy'}
                     className="kites-reader-page-img"
                     style={{
@@ -847,7 +853,7 @@ export default function ChapterReaderModal({
                       }}
                     >
                       <Loader size={11} className="animate-spin" />
-                      <span>Translating page {idx + 1}…</span>
+                      <span>{t('reader.translatingPage', { page: idx + 1 })}</span>
                     </div>
                   )}
 
@@ -868,7 +874,7 @@ export default function ChapterReaderModal({
                       zIndex: 10,
                     }}
                   >
-                    {page.isTranslated && !showOriginal ? `✓ p. ${idx + 1}` : `p. ${idx + 1}`}
+                    {page.isTranslated && !showOriginal ? t('reader.pageBadgeTranslated', { page: idx + 1 }) : t('reader.pageBadge', { page: idx + 1 })}
                   </div>
                 </div>
               );
@@ -898,7 +904,7 @@ export default function ChapterReaderModal({
                       ? pages[currentIndex].url
                       : pages[currentIndex].translatedUrl
                   }
-                  alt={`Page ${currentIndex + 1}`}
+                  alt={t('reader.pageAlt', { page: currentIndex + 1 })}
                   className="kites-reader-single-img"
                   style={{
                     maxHeight: 'calc(100dvh - 80px)',
@@ -929,7 +935,7 @@ export default function ChapterReaderModal({
                     }}
                   >
                     <Loader size={11} className="animate-spin" />
-                    <span>Translating page {currentIndex + 1}…</span>
+                    <span>{t('reader.translatingPage', { page: currentIndex + 1 })}</span>
                   </div>
                 )}
               </div>
@@ -957,7 +963,7 @@ export default function ChapterReaderModal({
                 cursor: 'pointer',
                 zIndex: 1000002,
               }}
-              title={isRtl ? 'Next Page' : 'Previous Page'}
+              title={t(isRtl ? 'reader.navNextPage' : 'reader.navPrevPage')}
             >
               <ChevronLeft size={24} />
             </button>
@@ -982,7 +988,7 @@ export default function ChapterReaderModal({
                 cursor: 'pointer',
                 zIndex: 1000002,
               }}
-              title={isRtl ? 'Previous Page' : 'Next Page'}
+              title={t(isRtl ? 'reader.navPrevPage' : 'reader.navNextPage')}
             >
               <ChevronRight size={24} />
             </button>
@@ -1023,7 +1029,7 @@ export default function ChapterReaderModal({
                         ? pages[currentIndex].url
                         : pages[currentIndex].translatedUrl
                     }
-                    alt={`Page ${currentIndex + 1}`}
+                    alt={t('reader.pageAlt', { page: currentIndex + 1 })}
                     className="kites-reader-double-img"
                     style={{
                       maxHeight: 'calc(100dvh - 80px)',
@@ -1054,7 +1060,7 @@ export default function ChapterReaderModal({
                       }}
                     >
                       <Loader size={10} className="animate-spin" />
-                      <span>Translating p. {currentIndex + 1}…</span>
+                      <span>{t('reader.translatingShort', { page: currentIndex + 1 })}</span>
                     </div>
                   )}
                 </div>
@@ -1067,7 +1073,7 @@ export default function ChapterReaderModal({
                         ? pages[currentIndex + 1].url
                         : pages[currentIndex + 1].translatedUrl
                     }
-                    alt={`Page ${currentIndex + 2}`}
+                    alt={t('reader.pageAlt', { page: currentIndex + 2 })}
                     className="kites-reader-double-img"
                     style={{
                       maxHeight: 'calc(100dvh - 80px)',
@@ -1098,7 +1104,7 @@ export default function ChapterReaderModal({
                       }}
                     >
                       <Loader size={10} className="animate-spin" />
-                      <span>Translating p. {currentIndex + 2}…</span>
+                      <span>{t('reader.translatingShort', { page: currentIndex + 2 })}</span>
                     </div>
                   )}
                 </div>
@@ -1127,7 +1133,7 @@ export default function ChapterReaderModal({
                 cursor: 'pointer',
                 zIndex: 1000002,
               }}
-              title={isRtl ? 'Next Spread' : 'Previous Spread'}
+              title={t(isRtl ? 'reader.navNextSpread' : 'reader.navPrevSpread')}
             >
               <ChevronLeft size={24} />
             </button>
@@ -1152,7 +1158,7 @@ export default function ChapterReaderModal({
                 cursor: 'pointer',
                 zIndex: 1000002,
               }}
-              title={isRtl ? 'Previous Spread' : 'Next Spread'}
+              title={t(isRtl ? 'reader.navPrevSpread' : 'reader.navNextSpread')}
             >
               <ChevronRight size={24} />
             </button>

@@ -12,6 +12,7 @@ import {
   getProjectStats,
   getStorageQuota,
   updateProjectStoryContext,
+  requestPersistentStorage,
 } from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
@@ -31,29 +32,55 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   await clearDatabase();
 });
 
 describe('projectStore database operations', () => {
-  it('creates project with incremented default title', async () => {
-    const id1 = await createProject();
-    const id2 = await createProject();
+  it.each([
+    {
+      name: 'incremented default titles',
+      titles: [undefined, undefined],
+      expectedTitles: ['Untitled Manga 1', 'Untitled Manga 2'],
+      description: undefined,
+      expectedDescription: '',
+    },
+    {
+      name: 'custom title and description',
+      titles: ['Berserk Ch 375'],
+      expectedTitles: ['Berserk Ch 375'],
+      description: 'Dark fantasy manga chapter',
+      expectedDescription: 'Dark fantasy manga chapter',
+    },
+    {
+      name: 'whitespace-only title fallback',
+      titles: ['   '],
+      expectedTitles: ['Untitled Manga 1'],
+      description: undefined,
+      expectedDescription: '',
+    },
+    {
+      name: 'trimmed title and description',
+      titles: ['  Trimmed  '],
+      expectedTitles: ['Trimmed'],
+      description: '  Notes  ',
+      expectedDescription: 'Notes',
+    },
+  ])('creates project with $name', async ({ titles, expectedTitles, description, expectedDescription }) => {
+    const ids: number[] = [];
+    for (const title of titles) {
+      ids.push(await createProject(title, description));
+    }
 
-    const p1 = await db.projectFolders.get(id1);
-    const p2 = await db.projectFolders.get(id2);
-
-    expect(p1?.title).toBe('Untitled Manga 1');
-    expect(p2?.title).toBe('Untitled Manga 2');
-    expect(p1?.timestamp).toBe(NOW);
-    expect(p1?.updatedAt).toBe(NOW);
-  });
-
-  it('creates project with custom title and description', async () => {
-    const id = await createProject('Berserk Ch 375', 'Dark fantasy manga chapter');
-    const p = await db.projectFolders.get(id);
-
-    expect(p?.title).toBe('Berserk Ch 375');
-    expect(p?.description).toBe('Dark fantasy manga chapter');
+    for (let i = 0; i < ids.length; i++) {
+      const project = await db.projectFolders.get(ids[i]);
+      expect(project?.title).toBe(expectedTitles[i]);
+      expect(project?.description).toBe(expectedDescription);
+      expect(project?.isFavorite).toBe(false);
+      expect(project?.timestamp).toBe(NOW);
+      expect(project?.updatedAt).toBe(NOW);
+      expect(project?.customOrder).toEqual([]);
+    }
   });
 
   it('renames project and updates updatedAt timestamp', async () => {
@@ -128,26 +155,31 @@ describe('projectStore database operations', () => {
     expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([j3, j1, j2]);
   });
 
-  it('deletes project with unlinking vs cascade deletion', async () => {
-    const p1 = await createProject('Project 1');
-    const p2 = await createProject('Project 2');
-    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
-    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+  it.each([
+    { name: 'unlinking a project with jobs', cascade: false, withJob: true },
+    { name: 'cascading a project with jobs', cascade: true, withJob: true },
+    { name: 'unlinking an empty project', cascade: false, withJob: false },
+    { name: 'cascading an empty project', cascade: true, withJob: false },
+  ])('deletes project by $name', async ({ cascade, withJob }) => {
+    const projectId = await createProject('Project 1');
+    let jobId: number | undefined;
+    if (withJob) {
+      jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+      await addJobsToProject(projectId, [jobId]);
+    }
 
-    await addJobsToProject(p1, [j1]);
-    await addJobsToProject(p2, [j2]);
+    await deleteProject(projectId, cascade);
 
-    // Unlink delete p1
-    await deleteProject(p1, false);
-    expect(await db.projectFolders.get(p1)).toBeUndefined();
-    const keptJ1 = await db.translationJobs.get(j1);
-    expect(keptJ1).toBeDefined();
-    expect(keptJ1?.folderId).toBeUndefined();
-
-    // Cascade delete p2
-    await deleteProject(p2, true);
-    expect(await db.projectFolders.get(p2)).toBeUndefined();
-    expect(await db.translationJobs.get(j2)).toBeUndefined();
+    expect(await db.projectFolders.get(projectId)).toBeUndefined();
+    if (jobId !== undefined) {
+      const job = await db.translationJobs.get(jobId);
+      if (cascade) {
+        expect(job).toBeUndefined();
+      } else {
+        expect(job).toBeDefined();
+        expect(job?.folderId).toBeUndefined();
+      }
+    }
   });
 
   it('computes accurate project statistics', async () => {
@@ -236,11 +268,255 @@ describe('projectStore database operations', () => {
     expectBump();
   });
 
-  it('handles storage quota query gracefully', async () => {
-    const quota = await getStorageQuota();
-    expect(quota).toBeDefined();
-    expect(typeof quota.usedMB).toBe('number');
-    expect(typeof quota.quotaMB).toBe('number');
+  it.each(['', '   '])('ignores rename with blank title %j without bumping the revision', async (title) => {
+    const projectId = await createProject('Draft Project');
+    const before = getProjectLibraryRevision();
+
+    await renameProject(projectId, title);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.title).toBe('Draft Project');
+    expect(project?.updatedAt).toBe(NOW);
+    expect(getProjectLibraryRevision()).toBe(before);
+  });
+
+  it('ignores addJobsToProject with an empty job list', async () => {
+    const projectId = await createProject('Chapter 1');
+    const before = getProjectLibraryRevision();
+
+    await addJobsToProject(projectId, []);
+
+    expect(getProjectLibraryRevision()).toBe(before);
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([]);
+  });
+
+  it('ignores addJobsToProject for a missing project', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const before = getProjectLibraryRevision();
+
+    await addJobsToProject(999, [jobId]);
+
+    expect(getProjectLibraryRevision()).toBe(before);
+    expect((await db.translationJobs.get(jobId))?.folderId).toBeUndefined();
+  });
+
+  it('appends jobs to an existing project while preserving its cover and order', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j3 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+    await setProjectCover(projectId, j2);
+
+    await addJobsToProject(projectId, [j3]);
+
+    expect((await db.translationJobs.get(j3))?.projectOrder).toBe(2);
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([j1, j2, j3]);
+    expect(project?.coverJobId).toBe(j2);
+  });
+
+  it('ignores removeJobsFromProject with an empty job list', async () => {
+    const before = getProjectLibraryRevision();
+    await removeJobsFromProject([]);
+    expect(getProjectLibraryRevision()).toBe(before);
+  });
+
+  it('keeps the cover when removing a non-cover job', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j3 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2, j3]);
+
+    await removeJobsFromProject([j2]);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([j1, j3]);
+    expect(project?.coverJobId).toBe(j1);
+  });
+
+  it('clears the cover when removing every job from a project', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+
+    await removeJobsFromProject([j1, j2]);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([]);
+    expect(project?.coverJobId).toBeUndefined();
+  });
+
+  it('leaves an unassigned job unlinked when removing it', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+
+    await removeJobsFromProject([jobId]);
+
+    const job = await db.translationJobs.get(jobId);
+    expect(job?.folderId).toBeUndefined();
+    expect(job?.projectOrder).toBeUndefined();
+    expect(await db.projectFolders.count()).toBe(0);
+  });
+
+  it('clears customOrder when reordering with an empty list', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+
+    await reorderProjectPages(projectId, []);
+
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([]);
+    expect((await db.translationJobs.get(j1))?.projectOrder).toBe(0);
+    expect((await db.translationJobs.get(j2))?.projectOrder).toBe(1);
+  });
+
+  it('reorders only the jobs listed in a partial order', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j3 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2, j3]);
+
+    await reorderProjectPages(projectId, [j3, j1]);
+
+    expect((await db.translationJobs.get(j3))?.projectOrder).toBe(0);
+    expect((await db.translationJobs.get(j1))?.projectOrder).toBe(1);
+    expect((await db.translationJobs.get(j2))?.projectOrder).toBe(1);
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([j3, j1]);
+  });
+
+  it('records a non-member job id in customOrder and projectOrder', async () => {
+    const projectId = await createProject('Chapter 1');
+    const outsideJob = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+
+    await reorderProjectPages(projectId, [outsideJob]);
+
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([outsideJob]);
+    expect((await db.translationJobs.get(outsideJob))?.projectOrder).toBe(0);
+  });
+
+  it('returns zeroed statistics for an empty project', async () => {
+    const projectId = await createProject('Empty');
+    expect(await getProjectStats(projectId)).toEqual({
+      pageCount: 0, translatedCount: 0, pendingCount: 0, errorCount: 0,
+      totalBytes: 0, totalTextBlocks: 0, languages: [],
+    });
+  });
+
+  it('counts jobs without targetLang as pending and omits languages', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'processing' }))!;
+    await addJobsToProject(projectId, [jobId]);
+
+    const stats = await getProjectStats(projectId);
+
+    expect(stats.pendingCount).toBe(1);
+    expect(stats.languages).toEqual([]);
+  });
+
+  it('ignores images with missing blobs in statistics', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [jobId]);
+    await db.images.add({ jobId } as any);
+
+    const stats = await getProjectStats(projectId);
+
+    expect(stats.totalBytes).toBe(0);
+    expect(stats.totalTextBlocks).toBe(0);
+  });
+
+  it('sums bytes and text blocks across multiple images per job', async () => {
+    const projectId = await createProject('Chapter 1');
+    const jobId = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [jobId]);
+    const blob = (size: number) => ({ size, type: 'image/png' }) as unknown as Blob;
+    const img1 = (await db.images.add({ jobId, rawImageBlob: blob(5) }))!;
+    const img2 = (await db.images.add({ jobId, rawImageBlob: blob(7) }))!;
+    const block = {
+      originalText: 'a', translatedText: 'b', posX: 0, posY: 0, width: 10, height: 10,
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+    };
+    await db.textBlocks.bulkAdd([
+      { ...block, imageId: img1 },
+      { ...block, imageId: img1 },
+      { ...block, imageId: img2 },
+    ]);
+
+    const stats = await getProjectStats(projectId);
+
+    expect(stats.totalBytes).toBe(12);
+    expect(stats.totalTextBlocks).toBe(3);
+  });
+
+  it('returns persisted storage usage and quota estimates', async () => {
+    const MB = 1024 * 1024;
+    vi.stubGlobal('navigator', {
+      storage: {
+        persisted: vi.fn().mockResolvedValue(true),
+        estimate: vi.fn().mockResolvedValue({ usage: 50 * MB, quota: 100 * MB }),
+      },
+    });
+
+    expect(await getStorageQuota()).toEqual({
+      persisted: true, usedBytes: 50 * MB, quotaBytes: 100 * MB,
+      usedMB: 50, quotaMB: 100, usagePercent: 50,
+    });
+  });
+
+  it('clamps storage usage percent at 100', async () => {
+    const MB = 1024 * 1024;
+    vi.stubGlobal('navigator', {
+      storage: {
+        persisted: vi.fn().mockResolvedValue(false),
+        estimate: vi.fn().mockResolvedValue({ usage: 200 * MB, quota: 100 * MB }),
+      },
+    });
+
+    expect((await getStorageQuota()).usagePercent).toBe(100);
+  });
+
+  it('warns and returns zeros when the storage query throws', async () => {
+    const error = new Error('denied');
+    vi.stubGlobal('navigator', {
+      storage: {
+        persisted: vi.fn().mockRejectedValue(error),
+        estimate: vi.fn(),
+      },
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await getStorageQuota()).toEqual({
+      persisted: false, usedBytes: 0, quotaBytes: 0, usedMB: 0, quotaMB: 0, usagePercent: 0,
+    });
+    expect(warnSpy).toHaveBeenCalledWith('[ProjectStore] Failed to query storage estimate:', error);
+  });
+
+  it('returns zeros when navigator.storage is unavailable', async () => {
+    vi.stubGlobal('navigator', {});
+    expect(await getStorageQuota()).toEqual({
+      persisted: false, usedBytes: 0, quotaBytes: 0, usedMB: 0, quotaMB: 0, usagePercent: 0,
+    });
+  });
+
+  it.each([
+    { name: 'granted', storage: () => ({ persist: vi.fn().mockResolvedValue(true) }), expected: true, warns: false },
+    { name: 'denied', storage: () => ({ persist: vi.fn().mockResolvedValue(false) }), expected: false, warns: false },
+    { name: 'the API is missing', storage: () => ({}), expected: false, warns: false },
+    { name: 'the request rejects', storage: () => ({ persist: vi.fn().mockRejectedValue(new Error('nope')) }), expected: false, warns: true },
+  ])('requestPersistentStorage returns $expected when $name', async ({ storage, expected, warns }) => {
+    vi.stubGlobal('navigator', { storage: storage() });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await requestPersistentStorage()).toBe(expected);
+    if (warns) {
+      expect(warnSpy).toHaveBeenCalledWith('[ProjectStore] Failed to request persistent storage:', expect.any(Error));
+    } else {
+      expect(warnSpy).not.toHaveBeenCalled();
+    }
   });
 
   it('updates the project story context with normalized text, timestamps, and a library notification', async () => {

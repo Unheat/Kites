@@ -38,14 +38,6 @@ export interface ContourEditorGeometry {
   rects: ContourCharRect[];
 }
 
-/** Per-character font selector mirroring TextRenderer's run decomposition inputs. */
-export interface ContourCharStyleSource {
-  fontFamily: string;
-  fontSize: number;
-  bold: boolean;
-  italic: boolean;
-}
-
 /**
  * Checks whether the solver placements can drive the editing overlay.
  * @param obj - Candidate object. @returns True when placements exist for every line.

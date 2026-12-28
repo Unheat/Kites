@@ -37,18 +37,6 @@ export class OnnxColorRuntime {
     return this.ort;
   }
 
-  get sessionInstance(): any {
-    return this.session;
-  }
-
-  get activeProviderName(): OnnxColorProvider | null {
-    return this.activeProvider;
-  }
-
-  get modelBuffer(): ArrayBuffer | null {
-    return this.browserModelBuffer;
-  }
-
   /**
    * Resolves the provider currently requested by user settings and hardware.
    *

@@ -205,9 +205,3 @@ export interface EditorAppearanceSettings {
   caretColor: string;
   brushCursorColor: string;
 }
-
-export interface KeyboardShortcutMapping {
-  actionId: string;
-  label: string;
-  keyCombination: string;
-}

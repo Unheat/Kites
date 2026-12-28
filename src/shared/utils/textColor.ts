@@ -78,8 +78,6 @@ export interface MaskPixel {
 export const MIN_EXTREME_COLOR_PIXELS = 4;
 /** Number of color clusters used by the K-Means color decomposition. */
 export const COLOR_CLUSTER_COUNT = 4;
-/** Minimum measured stroke width in pixels to accept an explicit text outline. */
-export const MIN_MEASURED_STROKE_WIDTH = 2;
 
 /** Quantized 16x16x16 color bin with running channel accumulators. */
 export class ColorBin {

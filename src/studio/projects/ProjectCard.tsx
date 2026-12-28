@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MoreVertical, Folder, Layers, Trash2, Edit2, Play, Download } from 'lucide-react';
+import { t as translate, useI18n, type TranslateFn } from '../../shared/i18n';
 import { db, type ProjectFolder, type TranslationJob } from '../../db';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
@@ -22,18 +23,19 @@ export interface ProjectCardProps {
  * Formats elapsed epoch time into concise relative text (e.g. "2m ago", "3h ago", "yesterday").
  *
  * @param timestamp - Epoch timestamp in milliseconds.
+ * @param t - Translation function used for the relative labels.
  * @returns Human-readable relative time string.
  */
-export function formatTimeAgo(timestamp: number): string {
+export function formatTimeAgo(timestamp: number, t: TranslateFn = translate): string {
   const elapsed = Date.now() - timestamp;
   const minutes = Math.floor(elapsed / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return t('studio.projects.card.timeAgo.justNow');
+  if (minutes < 60) return t('studio.projects.card.timeAgo.minutesAgo', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t('studio.projects.card.timeAgo.hoursAgo', { count: hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'yesterday';
-  if (days < 7) return `${days}d ago`;
+  if (days === 1) return t('studio.projects.card.timeAgo.yesterday');
+  if (days < 7) return t('studio.projects.card.timeAgo.daysAgo', { count: days });
   return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
@@ -47,6 +49,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onExport,
   tileSizeRem = 7.5,
 }) => {
+  const { t } = useI18n();
   const [memberJobs, setMemberJobs] = useState<TranslationJob[]>([]);
   const [thumbUrls, setThumbUrls] = useState<string[]>([]);
   const [thumbsLoading, setThumbsLoading] = useState(true);
@@ -111,7 +114,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
       role="button"
       tabIndex={0}
       aria-pressed={isSelected}
-      aria-label={`Project ${project.title}`}
+      aria-label={t('studio.projects.card.projectAria', { title: project.title })}
       onClick={onSelect}
       onDoubleClick={onOpen}
       onKeyDown={(event) => {
@@ -136,9 +139,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               {project.title}
             </h3>
             <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-              <span>{pageCount} {pageCount === 1 ? 'page' : 'pages'}</span>
+              <span>{t('studio.projects.card.pageCount', { count: pageCount })}</span>
               <span>•</span>
-              <span className="text-[var(--color-studio-muted)]">{formatTimeAgo(lastActiveTime)}</span>
+              <span className="text-[var(--color-studio-muted)]">{formatTimeAgo(lastActiveTime, t)}</span>
             </div>
           </div>
         </div>
@@ -170,7 +173,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#d23360] hover:text-white transition cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
-                <span>Open Studio</span>
+                <span>{t('studio.projects.card.openStudio')}</span>
               </button>
               <button
                 type="button"
@@ -181,7 +184,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#262a3b] transition cursor-pointer"
               >
                 <Edit2 className="w-3.5 h-3.5" />
-                <span>Rename</span>
+                <span>{t('studio.common.rename')}</span>
               </button>
               <button
                 type="button"
@@ -192,7 +195,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#262a3b] transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Export ZIP</span>
+                <span>{t('studio.projects.card.exportZip')}</span>
               </button>
               <div className="my-1 border-t border-[#262a3b]" />
               <button
@@ -204,7 +207,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-red-400 hover:bg-red-500/20 hover:text-red-300 transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
+                <span>{t('common.delete')}</span>
               </button>
             </div>
           )}
@@ -245,7 +248,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             className="rounded-lg border border-dashed border-[#262a3b] flex flex-col items-center justify-center text-xs text-[var(--color-studio-muted)] px-3 text-center transition duration-150"
           >
             <Layers className="w-5 h-5 mb-1.5 text-slate-600 opacity-60" />
-            <span className="leading-snug">No images yet. Drop files or add from library.</span>
+            <span className="leading-snug">{t('studio.projects.card.noImages')}</span>
           </div>
         )}
       </div>

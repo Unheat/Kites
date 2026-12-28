@@ -1,9 +1,11 @@
 import React from 'react';
 import { ScanText, Circle, Square } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { StudioEngineSelector } from './StudioEngineSelector';
 
 export const OcrSettings: React.FC = () => {
+  const { t } = useI18n();
   const ocr = useStudioStore((s) => s.ocrSettings);
 
   /** Updates session-local OCR steps and brush settings without changing extension defaults.
@@ -21,10 +23,10 @@ export const OcrSettings: React.FC = () => {
       <div className="pb-2">
         <div className="flex items-center gap-2">
           <ScanText className="w-4 h-4 text-[#e85c82]" />
-          <h3 className="font-semibold text-sm text-slate-100">Live AI Re-OCR Area</h3>
+          <h3 className="font-semibold text-sm text-slate-100">{t('studio.tools.ocr.title')}</h3>
         </div>
         <p className="text-[11px] text-slate-400 mt-1">
-          Brush over dialogue or SFX to read the original image, even where the editor background is already cleaned. Choose which steps run after recognition.
+          {t('studio.tools.ocr.description')}
         </p>
       </div>
 
@@ -33,7 +35,7 @@ export const OcrSettings: React.FC = () => {
 
       {/* 3-Way Scan Source Selector */}
       <div>
-        <label className="block text-slate-400 font-medium mb-1.5">OCR Scan Source</label>
+        <label className="block text-slate-400 font-medium mb-1.5">{t('studio.tools.ocr.scanSource')}</label>
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#090a0f] border border-[#282d3f]">
           <button
             type="button"
@@ -43,9 +45,9 @@ export const OcrSettings: React.FC = () => {
                 ? 'bg-[#d23360] text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Scan original raw artwork (untranslated Japanese/foreign text)"
+            title={t('studio.tools.ocr.originalTitle')}
           >
-            Original
+            {t('studio.common.original')}
           </button>
           <button
             type="button"
@@ -55,9 +57,9 @@ export const OcrSettings: React.FC = () => {
                 ? 'bg-[#d23360] text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Scan inpainted/cleaned background canvas"
+            title={t('studio.tools.ocr.backgroundTitle')}
           >
-            Inpainted BG
+            {t('studio.common.inpaintedBg')}
           </button>
           <button
             type="button"
@@ -67,44 +69,46 @@ export const OcrSettings: React.FC = () => {
                 ? 'bg-[#d23360] text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Scan translated composite image (background + rendered text)"
+            title={t('studio.tools.ocr.compositionTitle')}
           >
-            Translated
+            {t('studio.common.translated')}
           </button>
         </div>
         <p className="text-[10px] text-[var(--color-studio-muted)] mt-1">
-          {ocr.scanSource === 'original'
-            ? 'Scans untouched original artwork to detect original dialogue/SFX.'
+          {t(ocr.scanSource === 'original'
+            ? 'studio.tools.ocr.originalHint'
             : ocr.scanSource === 'background'
-            ? 'Scans cleaned background canvas (may have text already erased).'
-            : 'Scans the composite page including translated text overlay.'}
+            ? 'studio.tools.ocr.backgroundHint'
+            : 'studio.tools.ocr.compositionHint')}
         </p>
       </div>
 
       <fieldset className="space-y-2 rounded-lg border border-[#282d3f] p-3">
-        <legend className="px-1 text-slate-400 font-medium">After recognition</legend>
+        <legend className="px-1 text-slate-400 font-medium">{t('studio.tools.ocr.afterRecognition')}</legend>
         <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <span>Translate recognized text</span>
+          <span>{t('studio.tools.ocr.translateRecognized')}</span>
           <input type="checkbox" checked={ocr.translate}
             onChange={(event) => update({ translate: event.target.checked })}
             className="accent-[#e85c82]" />
         </label>
         <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <span>Clean background</span>
+          <span>{t('studio.tools.ocr.cleanBackground')}</span>
           <input type="checkbox" checked={ocr.inpaint}
             onChange={(event) => update({ inpaint: event.target.checked })}
             className="accent-[#e85c82]" />
         </label>
         <p className="text-[11px] text-slate-400 leading-relaxed">
           {!ocr.translate && !ocr.inpaint
-            ? 'OCR only: adds editable source text. No translation request or background changes.'
-            : `${ocr.translate ? 'Adds translated text' : 'Adds source text'}${ocr.inpaint ? ' and cleans detected lettering using the selected inpaint tier.' : '. The background stays unchanged.'}`}
+            ? t('studio.tools.ocr.summaryOcrOnly')
+            : t(ocr.translate
+              ? (ocr.inpaint ? 'studio.tools.ocr.summaryTranslateInpaint' : 'studio.tools.ocr.summaryTranslateOnly')
+              : (ocr.inpaint ? 'studio.tools.ocr.summarySourceInpaint' : 'studio.tools.ocr.summarySourceOnly'))}
         </p>
-        <p className="text-[10px] text-[var(--color-studio-muted)]">These steps apply only in Studio, independently of Global Sync.</p>
+        <p className="text-[10px] text-[var(--color-studio-muted)]">{t('studio.tools.ocr.studioOnlyHint')}</p>
       </fieldset>
 
       <div>
-        <label className="block text-slate-400 font-medium mb-1.5">Brush Shape</label>
+        <label className="block text-slate-400 font-medium mb-1.5">{t('studio.common.brushShape')}</label>
         <div className="flex gap-2">
           <button
             onClick={() => update({ shape: 'circle' })}
@@ -115,7 +119,7 @@ export const OcrSettings: React.FC = () => {
             }`}
           >
             <Circle className="w-3.5 h-3.5" />
-            Circle
+            {t('studio.common.circle')}
           </button>
           <button
             onClick={() => update({ shape: 'square' })}
@@ -126,14 +130,14 @@ export const OcrSettings: React.FC = () => {
             }`}
           >
             <Square className="w-3.5 h-3.5" />
-            Square
+            {t('studio.common.square')}
           </button>
         </div>
       </div>
 
       <div>
         <div className="flex justify-between text-slate-400 mb-1">
-          <span>Brush Size</span>
+          <span>{t('studio.common.brushSize')}</span>
           <span className="font-mono text-slate-200">{ocr.size}px</span>
         </div>
         <input
@@ -147,7 +151,7 @@ export const OcrSettings: React.FC = () => {
       </div>
 
       <div className="p-3 rounded-lg bg-[#d23360]/10 border border-[#e85c82]/30 text-[11px] text-[#e85c82] leading-relaxed">
-        Recognized text is added as editable boxes over its detected position. With translation off, the boxes contain the original source text.
+        {t('studio.tools.ocr.footerNote')}
       </div>
     </div>
   );

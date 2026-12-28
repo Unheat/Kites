@@ -1,4 +1,5 @@
 import type { TextBlock } from '../../db';
+import { t } from '../../shared/i18n';
 import type { ImageLayer } from '../types';
 import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, createImageLayerNode, createLayerNode, textLayerId } from './tree';
 import type { LayerNode, PageLayerTree } from './types';
@@ -45,7 +46,7 @@ export function migratePageToLayerTree(input: MigratePageInput): PageLayerTree {
       createLayerNode('text', {
         id: textLayerId(refId),
         refId,
-        name: text ? text.slice(0, 24) : `Text ${index + 1}`,
+        name: text ? text.slice(0, 24) : t('studio.layers.defaultNames.textIndexed', { index: index + 1 }),
         visible: true,
         locked: false,
         opacity: 1,

@@ -28,11 +28,13 @@ describe('contourSegments donor port', () => {
     expect(isContourHyphenationReady('en')).toBe(true);
   });
 
-  it('hypher trie reproduces donor English syllables', () => {
+  it.each([
+    { word: 'extensive', expected: ['ex', 'ten', 'sive'] },
+    { word: 'walking', expected: ['walk', 'ing'] },
+    { word: 'whatever', expected: ['what', 'ever'] },
+  ])('hypher trie reproduces donor English syllables for $word', ({ word, expected }) => {
     const service = HyphenationService.getInstance();
-    expect(service.contourSyllables('extensive', 'en', 2, 3)).toEqual(['ex', 'ten', 'sive']);
-    expect(service.contourSyllables('walking', 'en', 2, 3)).toEqual(['walk', 'ing']);
-    expect(service.contourSyllables('whatever', 'en', 2, 3)).toEqual(['what', 'ever']);
+    expect(service.contourSyllables(word, 'en', 2, 3)).toEqual(expected);
   });
 
   it('reproduces donor multilingual vectors from hypher 0.1.8', async () => {
@@ -183,5 +185,129 @@ describe('contourSegments donor port', () => {
     expect(segments[0].breakSuffix).toBeNull();
     // Restore English trie for any later tests.
     await loadHyphenationLanguage('en');
+  });
+
+  it('returns a single empty template for empty text', () => {
+    expect(buildContourSegments('', 'en')).toEqual([{
+      range: { start: 0, end: 0 }, nextOffset: 0, isMandatory: false, breakSuffix: null,
+    }]);
+  });
+
+  it('keeps whitespace-only text as one segment', () => {
+    const segments = buildContourSegments('   ', 'en');
+    expect(segments).toEqual([{
+      range: { start: 0, end: 3 }, nextOffset: 3, isMandatory: false, breakSuffix: null,
+    }]);
+  });
+
+  it('preserves multiple spaces between words in segment ranges', () => {
+    const text = 'Hello   world';
+    const segments = buildContourSegments(text, 'en');
+    expect(segments).toHaveLength(2);
+    expect(visibleText(text, segments)).toBe(text);
+    expect(segments[0].range).toEqual({ start: 0, end: 8 });
+    expect(segments[1].range).toEqual({ start: 8, end: 13 });
+  });
+
+  it('applies minimumWordLength at the exact boundary', () => {
+    const relaxed = { minimumPrefixLength: 2, minimumSuffixLength: 2 };
+    expect(buildContourSegments('tower', 'en', { minimumWordLength: 5, ...relaxed })).toHaveLength(2);
+    expect(buildContourSegments('tower', 'en', { minimumWordLength: 6, ...relaxed })).toHaveLength(1);
+  });
+
+  it.each([
+    { prefix: 2, suffix: 2, expected: 2 },
+    { prefix: 3, suffix: 2, expected: 2 },
+    { prefix: 4, suffix: 2, expected: 1 },
+    { prefix: 2, suffix: 3, expected: 1 },
+  ])('honors minimumPrefixLength $prefix and minimumSuffixLength $suffix', ({ prefix, suffix, expected }) => {
+    const segments = buildContourSegments('tower', 'en', {
+      minimumWordLength: 5,
+      minimumPrefixLength: prefix,
+      minimumSuffixLength: suffix,
+    });
+    expect(segments).toHaveLength(expected);
+  });
+
+  it('honors a caller-supplied mandatory break opportunity', () => {
+    const text = 'HelloWorld';
+    const segments = buildContourSegments(text, 'en', {
+      minimumWordLength: 5,
+      opportunities: [
+        { offset: 0, isMandatory: false },
+        { offset: 5, isMandatory: true },
+        { offset: 10, isMandatory: false },
+      ],
+    });
+    expect(segments).toHaveLength(2);
+    expect(segments[0]).toMatchObject({ range: { start: 0, end: 5 }, nextOffset: 5, isMandatory: true });
+    expect(segments[1]).toMatchObject({ range: { start: 5, end: 10 }, nextOffset: 10, isMandatory: false });
+  });
+
+  it('keeps words whole for an unknown targetLang', () => {
+    const segments = buildContourSegments('extraordinary', 'xx', { minimumWordLength: 5 });
+    expect(segments).toHaveLength(1);
+    expect(segments[0].breakSuffix).toBeNull();
+  });
+
+  it('keeps punctuation-only text in one segment', () => {
+    const segments = buildContourSegments('...', 'en');
+    expect(segments).toHaveLength(1);
+    expect(visibleText('...', segments)).toBe('...');
+  });
+
+  it('trims CRLF as one mandatory suffix run', () => {
+    const text = 'AB\r\nCD';
+    const segments = buildContourSegments(text, 'en');
+    expect(segments).toHaveLength(2);
+    expect(segments[0]).toMatchObject({ range: { start: 0, end: 2 }, nextOffset: 4, isMandatory: true });
+    expect(segments[1]).toMatchObject({ range: { start: 4, end: 6 }, nextOffset: 6, isMandatory: false });
+  });
+
+  it('emits an empty mandatory segment for consecutive newlines', () => {
+    const text = 'AB\n\nCD';
+    const segments = buildContourSegments(text, 'en');
+    expect(segments).toHaveLength(3);
+    expect(segments[0]).toMatchObject({ range: { start: 0, end: 2 }, nextOffset: 3, isMandatory: true });
+    expect(segments[1]).toMatchObject({ range: { start: 3, end: 3 }, nextOffset: 4, isMandatory: true });
+    expect(segments[2]).toMatchObject({ range: { start: 4, end: 6 }, nextOffset: 6, isMandatory: false });
+    expect(visibleText(text, segments)).toBe('ABCD');
+  });
+
+  it('reports contour hyphenation readiness for unknown and unloaded languages', () => {
+    expect(isContourHyphenationReady('xx')).toBe(true);
+    expect(isContourHyphenationReady('ja')).toBe(true);
+    expect(isContourHyphenationReady('sv')).toBe(false);
+  });
+});
+
+describe('computeLineBreakOpportunities', () => {
+  it('returns only the start offset for empty text', () => {
+    expect(computeLineBreakOpportunities('')).toEqual([{ offset: 0, isMandatory: false }]);
+  });
+
+  it('finds word boundaries in Latin text', () => {
+    const opportunities = computeLineBreakOpportunities('Hello world');
+    expect(opportunities.map((op) => op.offset)).toEqual([0, 6, 11]);
+    expect(opportunities.every((op) => !op.isMandatory)).toBe(true);
+  });
+
+  it('finds a boundary after punctuation-only text', () => {
+    expect(computeLineBreakOpportunities('...').map((op) => op.offset)).toEqual([0, 3]);
+  });
+
+  it('marks newline breaks as mandatory', () => {
+    expect(computeLineBreakOpportunities('AB\nCD')).toEqual([
+      { offset: 0, isMandatory: false },
+      { offset: 3, isMandatory: true },
+      { offset: 5, isMandatory: false },
+    ]);
+  });
+
+  it('does not offer a break before prohibited CJK line-start punctuation', () => {
+    const opportunities = computeLineBreakOpportunities('問題。次');
+    const offsets = opportunities.map((op) => op.offset);
+    expect(offsets).not.toContain(2);
+    expect(offsets).toContain(3);
   });
 });

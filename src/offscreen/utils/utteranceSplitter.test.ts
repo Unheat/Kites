@@ -2,18 +2,31 @@ import { describe, it, expect } from 'vitest';
 import {
   clusterLinesIntoUtterances,
   endsWithTerminalPunctuation,
+  polygonBounds,
+  polygonThickness,
   type InputLine
 } from './utteranceSplitter';
 
 describe('utteranceSplitter', () => {
   describe('endsWithTerminalPunctuation', () => {
-    it('detects CJK and ASCII terminal punctuation', () => {
-      expect(endsWithTerminalPunctuation('可恶…')).toBe(true);
-      expect(endsWithTerminalPunctuation('敌人太强了…!')).toBe(true);
-      expect(endsWithTerminalPunctuation('不行！')).toBe(true);
-      expect(endsWithTerminalPunctuation('なんだ…')).toBe(true);
-      expect(endsWithTerminalPunctuation('Hello world.')).toBe(false);
-      expect(endsWithTerminalPunctuation('こんにちは')).toBe(false);
+    it.each([
+      { input: '可恶…', expected: true },
+      { input: '敌人太强了…!', expected: true },
+      { input: '不行！', expected: true },
+      { input: 'なんだ…', expected: true },
+      { input: 'Hello world.', expected: false },
+      { input: 'こんにちは', expected: false },
+      { input: '本当？', expected: true },
+      { input: 'Really?', expected: true },
+      { input: 'そうだ。', expected: true },
+      { input: '「行く」', expected: true },
+      { input: '『行く』', expected: true },
+      { input: '（行く）', expected: true },
+      { input: 'Wait..', expected: true },
+      { input: '', expected: false },
+      { input: '   ', expected: false },
+    ])('detects terminal punctuation for $input → $expected', ({ input, expected }) => {
+      expect(endsWithTerminalPunctuation(input)).toBe(expected);
     });
   });
 
@@ -327,11 +340,29 @@ describe('utteranceSplitter', () => {
       expect(result[1][0].text).toBe('但是千万不要勉强自己！');
     });
 
-    it('keeps a continuous single column merged when terminal punctuation is followed by sub-character OCR slack', () => {
-      // One continuous vertical column the author wrote as a single line; PaddleOCR chunked it
-      // into two quads with a 20px segmentation gap (0.67x the 30px character height). The first
-      // quad ends with '？'. Donor floor max(6, 0.45x30)=13.5 split this; the raised one-character
-      // floor max(12, 1.0x30)=30 must keep it merged.
+    it.each([
+      {
+        name: 'keeps a continuous single column merged when terminal punctuation is followed by sub-character OCR slack',
+        gap: 20,
+        firstText: '莲实酱感觉如何？',
+        secondText: '有很舒服地高潮吧？w（）',
+        expectedClusters: 1,
+      },
+      {
+        name: 'splits a same-column utterance when punctuation is followed by a visible one-character break',
+        gap: 32,
+        firstText: '莲实酱感觉如何？',
+        secondText: '有很舒服地高潮吧？',
+        expectedClusters: 2,
+      },
+      {
+        name: 'splits a same-column utterance without punctuation when the gap exceeds 1.35x character height',
+        gap: 45,
+        firstText: '今天天气真不错',
+        secondText: '我们出门散步吧',
+        expectedClusters: 2,
+      },
+    ])('$name', ({ gap, firstText, secondText, expectedClusters }) => {
       const lines: InputLine[] = [
         {
           id: 0,
@@ -341,87 +372,100 @@ describe('utteranceSplitter', () => {
             { x: 130, y: 200 },
             { x: 100, y: 200 }
           ],
-          text: '莲实酱感觉如何？'
+          text: firstText
         },
         {
           id: 1,
           polygon: [
-            { x: 100, y: 220 },
-            { x: 130, y: 220 },
+            { x: 100, y: 200 + gap },
+            { x: 130, y: 200 + gap },
             { x: 130, y: 380 },
             { x: 100, y: 380 }
           ],
-          text: '有很舒服地高潮吧？w（）'
+          text: secondText
         }
       ];
 
       const result = clusterLinesIntoUtterances(lines, true, true);
+      expect(result).toHaveLength(expectedClusters);
+      if (expectedClusters === 1) {
+        expect(result[0].map((l) => l.text)).toEqual([firstText, secondText]);
+      } else {
+        expect(result[0][0].text).toBe(firstText);
+        expect(result[1][0].text).toBe(secondText);
+      }
+    });
+
+    it('returns one empty cluster for no lines', () => {
+      expect(clusterLinesIntoUtterances([])).toEqual([[]]);
+    });
+
+    it('returns all lines in one cluster when isCjk is false', () => {
+      const lines: InputLine[] = [
+        { id: 0, polygon: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 20 }, { x: 0, y: 20 }], text: 'Hello' },
+        { id: 1, polygon: [{ x: 0, y: 100 }, { x: 50, y: 100 }, { x: 50, y: 120 }, { x: 0, y: 120 }], text: 'World' },
+      ];
+      expect(clusterLinesIntoUtterances(lines, false, true)).toEqual([lines]);
+    });
+
+    it('uses angleRad to rotate horizontal row clustering', () => {
+      const lines: InputLine[] = [
+        { id: 0, polygon: [{ x: 10, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 40 }, { x: 10, y: 40 }], text: '一行目' },
+        { id: 1, polygon: [{ x: 200, y: 20 }, { x: 310, y: 20 }, { x: 310, y: 40 }, { x: 200, y: 40 }], text: '二行目' },
+      ];
+      expect(clusterLinesIntoUtterances(lines, true, false, 0)).toHaveLength(1);
+      expect(clusterLinesIntoUtterances(lines, true, false, Math.PI / 2)).toHaveLength(2);
+    });
+
+    it('splits horizontal rows on a punctuation-gated short gap', () => {
+      const build = (firstText: string): InputLine[] => [
+        { id: 0, polygon: [{ x: 10, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 40 }, { x: 10, y: 40 }], text: firstText },
+        { id: 1, polygon: [{ x: 10, y: 50 }, { x: 120, y: 50 }, { x: 120, y: 70 }, { x: 10, y: 70 }], text: '第二段落です。' },
+      ];
+      expect(clusterLinesIntoUtterances(build('第一段落です。'), true, false)).toHaveLength(2);
+      expect(clusterLinesIntoUtterances(build('第一段落です'), true, false)).toHaveLength(1);
+    });
+
+    it('merges two horizontal lines on the same row into one cluster', () => {
+      const lines: InputLine[] = [
+        { id: 0, polygon: [{ x: 10, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 40 }, { x: 10, y: 40 }], text: '左' },
+        { id: 1, polygon: [{ x: 130, y: 20 }, { x: 240, y: 20 }, { x: 240, y: 40 }, { x: 130, y: 40 }], text: '右' },
+      ];
+      const result = clusterLinesIntoUtterances(lines, true, false);
       expect(result).toHaveLength(1);
-      expect(result[0].map((l) => l.text)).toEqual(['莲实酱感觉如何？', '有很舒服地高潮吧？w（）']);
+      expect(result[0]).toHaveLength(2);
     });
 
-    it('splits a same-column utterance when punctuation is followed by a visible one-character break', () => {
-      // Same column, but the author left a real 32px empty cell (> 1.0x30 floor, < 1.35x30 rule A)
-      // after the terminal punctuation: a visible paragraph break, must still split.
+    it('merges transitive vertical clusters when a column bridges two clusters', () => {
+      const column = (id: number, x: number, text: string): InputLine => ({
+        id,
+        polygon: [{ x, y: 0 }, { x: x + 30, y: 0 }, { x: x + 30, y: 100 }, { x, y: 100 }],
+        text,
+      });
       const lines: InputLine[] = [
-        {
-          id: 0,
-          polygon: [
-            { x: 100, y: 50 },
-            { x: 130, y: 50 },
-            { x: 130, y: 200 },
-            { x: 100, y: 200 }
-          ],
-          text: '莲实酱感觉如何？'
-        },
-        {
-          id: 1,
-          polygon: [
-            { x: 100, y: 232 },
-            { x: 130, y: 232 },
-            { x: 130, y: 380 },
-            { x: 100, y: 380 }
-          ],
-          text: '有很舒服地高潮吧？'
-        }
+        column(0, 300, 'あ'),
+        column(1, 100, 'い'),
+        column(2, 200, 'う'),
+        column(3, 140, 'え'),
       ];
-
       const result = clusterLinesIntoUtterances(lines, true, true);
       expect(result).toHaveLength(2);
-      expect(result[0][0].text).toBe('莲实酱感觉如何？');
-      expect(result[1][0].text).toBe('有很舒服地高潮吧？');
+      expect(result[0].map((l) => l.text)).toEqual(['あ']);
+      expect(result[1].map((l) => l.text)).toEqual(['う', 'え', 'い']);
+    });
+  });
+
+  describe('polygon geometry helpers', () => {
+    it('computes polygonThickness from the shorter adjacent edge or the y span', () => {
+      expect(polygonThickness([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 40 }, { x: 0, y: 40 }])).toBe(30);
+      expect(polygonThickness([{ x: 0, y: 0 }, { x: 0, y: 50 }])).toBe(50);
+      expect(polygonThickness([{ x: 0, y: 0 }, { x: 0, y: 5 }, { x: 0, y: 8 }])).toBe(10);
     });
 
-    it('splits a same-column utterance without punctuation when the gap exceeds 1.35x character height', () => {
-      // Rule A guard: no terminal punctuation anywhere, but a 45px gap (> 1.35x30) is a physical
-      // break regardless of punctuation.
-      const lines: InputLine[] = [
-        {
-          id: 0,
-          polygon: [
-            { x: 100, y: 50 },
-            { x: 130, y: 50 },
-            { x: 130, y: 200 },
-            { x: 100, y: 200 }
-          ],
-          text: '今天天气真不错'
-        },
-        {
-          id: 1,
-          polygon: [
-            { x: 100, y: 245 },
-            { x: 130, y: 245 },
-            { x: 130, y: 380 },
-            { x: 100, y: 380 }
-          ],
-          text: '我们出门散步吧'
-        }
-      ];
-
-      const result = clusterLinesIntoUtterances(lines, true, true);
-      expect(result).toHaveLength(2);
-      expect(result[0][0].text).toBe('今天天气真不错');
-      expect(result[1][0].text).toBe('我们出门散步吧');
+    it('clamps degenerate polygonBounds width and height to one', () => {
+      expect(polygonBounds([{ x: 5, y: 5 }, { x: 5, y: 5 }])).toEqual({ x: 5, y: 5, w: 1, h: 1 });
+      expect(polygonBounds([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }]))
+        .toEqual({ x: 0, y: 0, w: 10, h: 20 });
     });
   });
 });

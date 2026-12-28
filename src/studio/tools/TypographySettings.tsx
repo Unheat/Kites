@@ -19,6 +19,8 @@ import {
   Sparkles,
   CircleDot,
 } from 'lucide-react';
+import { Trans } from 'react-i18next';
+import { useI18n } from '../../shared/i18n';
 import type { TypesetMode } from '../../shared/constants';
 import { RENDER_FONT_PRESETS } from '../../shared/renderFontPresets';
 import { FontPickerDropdown } from '../../shared/ui/FontPickerDropdown';
@@ -74,6 +76,7 @@ function applyBoxTypographyUpdate(
 
 /** Renders typography controls; user edits reflow text, while mode choices only set editing intent. */
 export const TypographySettings: React.FC = () => {
+  const { t } = useI18n();
   const textObjects = useStudioStore((s) => s.textObjects);
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const globalEditMode = useStudioStore((s) => s.globalEditMode);
@@ -81,7 +84,7 @@ export const TypographySettings: React.FC = () => {
   const originalImage = useStudioStore((s) => s.originalImage);
   const inlineSelection = useStudioStore((s) => s.inlineSelection);
 
-  const selectedObj = textObjects.find((t) => t.id === selectedTextId);
+  const selectedObj = textObjects.find((item) => item.id === selectedTextId);
   // Engine availability comes from detected bubble evidence, not from the current mode: a bubble
   // switched to Caption Box keeps its contour polygon and must stay eligible for Bubble Contour.
   const selectedHasBubbleContour = hasBubbleContour(selectedObj);
@@ -145,12 +148,12 @@ export const TypographySettings: React.FC = () => {
     const { typesetMode: _copiedMode, ...style } = clipboardStyle;
     const updated = applyBoxTypographyUpdate(selectedObj, style, globalTypesetMode);
 
-    const next = textObjects.map((t) => (t.id === selectedObj.id ? updated : t));
+    const next = textObjects.map((item) => (item.id === selectedObj.id ? updated : item));
     studioStore.setState({ textObjects: next });
     studioUndoStack.push({
       id: `paste-style-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Paste Typography Style',
+      description: t('studio.undo.pasteStyle'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -255,7 +258,7 @@ export const TypographySettings: React.FC = () => {
     studioUndoStack.push({
       id: `text-edit-${Date.now()}`,
       timestamp: Date.now(),
-      description: isSelectionActive ? 'Format Selected Text' : 'Update Typography',
+      description: isSelectionActive ? t('studio.undo.formatSelectedText') : t('studio.undo.updateTypography'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -285,7 +288,7 @@ export const TypographySettings: React.FC = () => {
     studioUndoStack.push({
       id: `slider-gesture-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Update Typography',
+      description: t('studio.undo.updateTypography'),
       textObjects: { before: gesture.before, after: current },
     });
   };
@@ -299,8 +302,8 @@ export const TypographySettings: React.FC = () => {
     if (!initialTextObjectsRef.current) {
       initialTextObjectsRef.current = [...textObjects];
     }
-    const next = textObjects.map((t) =>
-      t.id === obj.id ? applyTextObjectUpdates(t, { text: newText }, globalTypesetMode) : t
+    const next = textObjects.map((item) =>
+      item.id === obj.id ? applyTextObjectUpdates(item, { text: newText }, globalTypesetMode) : item
     );
     studioStore.setState({ textObjects: next });
   };
@@ -314,7 +317,7 @@ export const TypographySettings: React.FC = () => {
         studioUndoStack.push({
           id: `text-edit-${Date.now()}`,
           timestamp: Date.now(),
-          description: 'Edit Dialogue Text',
+          description: t('studio.undo.editDialogueText'),
           textObjects: { before: prev, after: current },
         });
       }
@@ -334,13 +337,13 @@ export const TypographySettings: React.FC = () => {
       // Global editing: set every box's future editing mode, preserving its current pipeline layout.
       // Boxes without a bubble contour cannot fit contour typesetting, so they resolve to their own
       // allowed engine instead of inheriting an engine they can never use (see typesetModes.ts).
-      next = textObjects.map((t) => applyTextObjectUpdates(t, { typesetMode: newMode }, globalTypesetMode));
+      next = textObjects.map((item) => applyTextObjectUpdates(item, { typesetMode: newMode }, globalTypesetMode));
     } else if (selectedObj) {
       // Local editing: set ONLY the selected box's future editing mode without fitting it now.
       if (!isTypesetModeAvailable(selectedObj, newMode)) return;
-      next = textObjects.map((t) => t.id === selectedObj.id
-        ? applyTextObjectUpdates(t, { typesetMode: newMode }, globalTypesetMode)
-        : t);
+      next = textObjects.map((item) => item.id === selectedObj.id
+        ? applyTextObjectUpdates(item, { typesetMode: newMode }, globalTypesetMode)
+        : item);
     } else {
       return;
     }
@@ -349,15 +352,15 @@ export const TypographySettings: React.FC = () => {
       textObjects: next,
       ...(globalEditMode ? { globalTypesetMode: newMode } : {}),
     });
-    const modeLabels: Record<TypesetMode, string> = {
-      contour: 'Bubble Contour',
-      balloon: 'Balanced Fit',
-      simple: 'Caption Box',
+    const modeKeys: Record<TypesetMode, string> = {
+      contour: 'studio.tools.typography.contour',
+      balloon: 'studio.tools.typography.balancedFit',
+      simple: 'studio.tools.typography.captionBox',
     };
     studioUndoStack.push({
       id: `typeset-mode-${Date.now()}`,
       timestamp: Date.now(),
-      description: `Switch Typesetting Mode to ${modeLabels[newMode]}`,
+      description: t('studio.undo.switchTypesettingMode', { mode: t(modeKeys[newMode]) }),
       textObjects: { before: prev, after: next },
     });
   };
@@ -371,14 +374,14 @@ export const TypographySettings: React.FC = () => {
 
   const handleUpdateOriginalText = (newOriginal: string) => {
     const prev = [...textObjects];
-    const next = textObjects.map((t) =>
-      t.id === obj.id ? { ...t, originalText: newOriginal } : t
+    const next = textObjects.map((item) =>
+      item.id === obj.id ? { ...item, originalText: newOriginal } : item
     );
     studioStore.setState({ textObjects: next });
     studioUndoStack.push({
       id: `orig-text-edit-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Update Original OCR Text',
+      description: t('studio.undo.updateOriginalOcrText'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -387,14 +390,14 @@ export const TypographySettings: React.FC = () => {
   const handleRevertToOriginal = () => {
     if (!obj.originalText) return;
     const prev = [...textObjects];
-    const next = textObjects.map((t) =>
-      t.id === obj.id ? applyTextObjectUpdates(t, { text: obj.originalText! }, globalTypesetMode) : t
+    const next = textObjects.map((item) =>
+      item.id === obj.id ? applyTextObjectUpdates(item, { text: obj.originalText! }, globalTypesetMode) : item
     );
     studioStore.setState({ textObjects: next });
     studioUndoStack.push({
       id: `revert-dialogue-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Revert to Original Text',
+      description: t('studio.undo.revertToOriginalText'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -402,14 +405,14 @@ export const TypographySettings: React.FC = () => {
   /** Clears dialogue and its measured lines together, preserving the editing engine preference. */
   const handleClearText = () => {
     const prev = [...textObjects];
-    const next = textObjects.map((t) =>
-      t.id === obj.id ? applyTextObjectUpdates(t, { text: '' }, globalTypesetMode) : t
+    const next = textObjects.map((item) =>
+      item.id === obj.id ? applyTextObjectUpdates(item, { text: '' }, globalTypesetMode) : item
     );
     studioStore.setState({ textObjects: next });
     studioUndoStack.push({
       id: `clear-dialogue-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Clear Dialogue Text',
+      description: t('studio.undo.clearDialogueText'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -425,7 +428,7 @@ export const TypographySettings: React.FC = () => {
       y: Math.round(imgH / 2 - 25),
       width: 140,
       height: 50,
-      text: 'New Dialogue',
+      text: t('studio.common.newDialogue'),
       originalText: undefined,
       fontSize: 18,
       fontFamily: 'WildWords, CCWildWords, sans-serif',
@@ -446,7 +449,7 @@ export const TypographySettings: React.FC = () => {
     studioUndoStack.push({
       id: `add-empty-box-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Add Empty Text Box',
+      description: t('studio.undo.addEmptyTextBox'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -464,36 +467,36 @@ export const TypographySettings: React.FC = () => {
           className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-white text-xs font-semibold shadow-md shadow-[rgba(210, 51, 96,0.3)] transition cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add Text Box
+          {t('studio.tools.typography.addTextBox')}
         </button>
         {selectedObj && (
           <button
             onClick={() => studioStore.setState({ selectedTextId: null, editingTextId: null, inlineSelection: null })}
-            title="Deselect text box"
+            title={t('studio.tools.typography.deselectAria')}
             className="py-2 px-2.5 rounded-lg border border-[#282d3f] bg-[#090a0f] text-slate-400 hover:text-white hover:bg-[#1c1f2e] text-xs font-medium transition cursor-pointer"
           >
-            Deselect
+            {t('studio.tools.typography.deselect')}
           </button>
         )}
       </div>
 
       {!selectedObj && !globalEditMode ? (
         <div className="p-4 text-center text-xs text-slate-400 space-y-2.5 rounded-xl border border-[#262a3b] bg-[#090a0f]/50">
-          <p className="font-medium text-slate-300">No text bubble selected</p>
+          <p className="font-medium text-slate-300">{t('studio.tools.typography.noSelection')}</p>
           <p className="text-[11px] text-[var(--color-studio-muted)] leading-relaxed">
-            Click any bubble on the canvas to edit its dialogue and style, or enable <strong>Global Edit Mode</strong> to style all bubbles at once.
+            <Trans i18nKey="studio.tools.typography.noSelectionHint" components={{ strong: <strong /> }} />
           </p>
           <button
             onClick={() => studioStore.setState({ globalEditMode: true })}
             className="w-full py-1.5 px-3 rounded-lg border border-[#282d3f] bg-[#1c1f2e] text-[#e85c82] hover:bg-[#282d3f] transition font-medium"
           >
-            Enable Global Edit Mode
+            {t('studio.tools.typography.enableGlobalEdit')}
           </button>
         </div>
       ) : (
         <>
           <div className="flex items-center justify-between pb-2">
-            <h3 className="font-semibold text-sm text-slate-100">Typography</h3>
+            <h3 className="font-semibold text-sm text-slate-100">{t('studio.tools.typography.title')}</h3>
             <label className="flex items-center gap-1.5 text-[11px] text-[#e85c82] font-medium cursor-pointer">
               <input
                 type="checkbox"
@@ -501,7 +504,7 @@ export const TypographySettings: React.FC = () => {
                 onChange={(e) => studioStore.setState({ globalEditMode: e.target.checked })}
                 className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0 accent-[#e85c82]"
               />
-              All Bubbles
+              {t('studio.tools.typography.allBubbles')}
             </label>
           </div>
 
@@ -512,37 +515,37 @@ export const TypographySettings: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyStyle}
-                  title="Copy typography styling (font, color, stroke, shadow, etc.)"
+                  title={t('studio.tools.typography.copyStyleTitle')}
                   className="flex-1 py-1 px-2 rounded text-[11px] font-medium bg-[#1c1f2e] text-slate-200 hover:text-white hover:bg-[#282d3f] border border-[#282d3f] transition flex items-center justify-center gap-1"
                 >
                   {copiedStyle ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-[#e85c82]" />}
-                  <span>{copiedStyle ? 'Copied!' : 'Copy Style'}</span>
+                  <span>{t(copiedStyle ? 'studio.common.copiedBang' : 'studio.tools.typography.copyStyle')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handlePasteStyle}
                   disabled={!clipboardStyle}
-                  title={clipboardStyle ? "Paste copied typography styling onto this bubble" : "Copy a style first"}
+                  title={t(clipboardStyle ? 'studio.tools.typography.pasteStyleTitle' : 'studio.tools.typography.copyStyleFirst')}
                   className="flex-1 py-1 px-2 rounded text-[11px] font-medium bg-[#1c1f2e] text-slate-200 hover:text-white hover:bg-[#282d3f] border border-[#282d3f] disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center justify-center gap-1"
                 >
                   <ClipboardPaste className="w-3 h-3 text-[#e85c82]" />
-                  <span>Paste Style</span>
+                  <span>{t('studio.tools.typography.pasteStyle')}</span>
                 </button>
               </div>
 
               {selectedObj.isSkipped && (
                 <div className="flex items-center justify-between p-2 rounded-lg bg-amber-950/30 border border-amber-800/40 text-amber-300 text-xs">
-                  <span className="text-[11px]">Filtered out by bubble detector</span>
+                  <span className="text-[11px]">{t('studio.tools.typography.filteredOut')}</span>
                   <button
                     type="button"
                     onClick={() => {
                       studioStore.setState({
-                        textObjects: textObjects.map((t) => (t.id === selectedObj.id ? { ...t, isSkipped: false } : t)),
+                        textObjects: textObjects.map((item) => (item.id === selectedObj.id ? { ...item, isSkipped: false } : item)),
                       });
                     }}
                     className="px-2 py-0.5 rounded bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 text-[10px] font-medium transition"
                   >
-                    Include Bubble
+                    {t('studio.tools.typography.includeBubble')}
                   </button>
                 </div>
               )}
@@ -556,13 +559,13 @@ export const TypographySettings: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-slate-300 font-semibold text-xs">
             <Languages className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Original Source (OCR)</span>
+            <span>{t('studio.tools.typography.originalSource')}</span>
           </div>
           <div className="flex items-center gap-1">
             {originalImage && (
               <button
                 onClick={() => setShowCropPreview(!showCropPreview)}
-                title={showCropPreview ? 'Hide original panel crop' : 'Peek original panel crop'}
+                title={t(showCropPreview ? 'studio.tools.typography.hideCropTitle' : 'studio.tools.typography.peekCropTitle')}
                 className={`p-1 rounded text-[10px] transition ${
                   showCropPreview ? 'bg-[#1c1f2e] text-[#e85c82]' : 'text-slate-400 hover:text-white'
                 }`}
@@ -573,16 +576,16 @@ export const TypographySettings: React.FC = () => {
             {obj.originalText && (
               <button
                 onClick={handleCopyOriginal}
-                title="Copy original OCR text"
+                title={t('studio.tools.typography.copyOriginalOcrTitle')}
                 className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#1c1f2e] text-slate-300 hover:text-white hover:bg-[#282d3f] transition flex items-center gap-1"
               >
                 {copiedOriginal ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                {copiedOriginal ? 'Copied' : 'Copy'}
+                {t(copiedOriginal ? 'studio.common.copied' : 'studio.common.copy')}
               </button>
             )}
             <button
               onClick={() => setIsEditingOriginal(!isEditingOriginal)}
-              title={isEditingOriginal ? 'Done editing original OCR' : 'Edit original OCR transcription'}
+              title={t(isEditingOriginal ? 'studio.tools.typography.doneEditingOriginalTitle' : 'studio.tools.typography.editOriginalTitle')}
               className={`p-1 rounded text-[10px] transition ${
                 isEditingOriginal
                   ? 'bg-[#d23360]/20 text-[#e85c82]'
@@ -606,7 +609,7 @@ export const TypographySettings: React.FC = () => {
           <textarea
             value={obj.originalText ?? ''}
             onChange={(e) => handleUpdateOriginalText(e.target.value)}
-            placeholder="Edit original raw text (e.g. Japanese, Korean)..."
+            placeholder={t('studio.tools.typography.editOriginalPlaceholder')}
             rows={2}
             className="w-full rounded-lg border border-[#e85c82]/60 bg-[#12141c] p-2 text-xs text-slate-200 resize-none font-sans"
           />
@@ -616,9 +619,9 @@ export const TypographySettings: React.FC = () => {
               obj.originalText
             ) : (
               <div className="flex items-center justify-between text-slate-400 text-[11px]">
-                <span className="italic">None (Manual text box)</span>
+                <span className="italic">{t('studio.tools.typography.noneManual')}</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1c1f2e] text-[var(--color-studio-muted)] font-mono">
-                  No source OCR
+                  {t('studio.tools.typography.noSourceOcr')}
                 </span>
               </div>
             )}
@@ -633,25 +636,25 @@ export const TypographySettings: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-slate-300 font-semibold text-xs">
             <Type className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Dialogue Text</span>
+            <span>{t('studio.tools.typography.dialogueText')}</span>
           </div>
           <div className="flex items-center gap-1">
             {obj.originalText && (
               <button
                 onClick={handleRevertToOriginal}
-                title="Reset dialogue to original OCR text"
+                title={t('studio.tools.typography.revertTitle')}
                 className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#1c1f2e] text-slate-400 hover:text-white hover:bg-[#282d3f] transition flex items-center gap-1"
               >
                 <RotateCcw className="w-3 h-3" />
-                Revert
+                {t('studio.tools.typography.revert')}
               </button>
             )}
             <button
               onClick={handleClearText}
-              title="Clear dialogue text"
+              title={t('studio.tools.typography.clearTitle')}
               className="px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-[#e85c82] hover:bg-[#1c1f2e] transition"
             >
-              Clear
+              {t('common.clear')}
             </button>
           </div>
         </div>
@@ -690,7 +693,7 @@ export const TypographySettings: React.FC = () => {
               },
             });
           }}
-          placeholder="Type translation dialogue here..."
+          placeholder={t('studio.tools.typography.dialoguePlaceholder')}
           rows={3}
           className="w-full rounded-lg border border-[#262a3b] bg-[#12141c] p-2.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#e85c82] transition resize-y min-h-[64px] max-h-48 leading-relaxed font-sans"
         />
@@ -698,7 +701,7 @@ export const TypographySettings: React.FC = () => {
         {isSelectionActive && (
           <div className="flex items-center justify-between text-[11px] text-[#e85c82] bg-[#d23360]/10 px-2.5 py-1.5 rounded-lg border border-[#e85c82]/20 animate-in fade-in duration-150">
             <span className="truncate max-w-[210px] font-medium">
-              Formatting selection: "{obj.text?.slice(selStart, selEnd)}"
+              {t('studio.tools.typography.formattingSelection', { text: obj.text?.slice(selStart, selEnd) ?? '' })}
             </span>
             <button
               type="button"
@@ -706,16 +709,16 @@ export const TypographySettings: React.FC = () => {
               onClick={() => studioStore.setState({ inlineSelection: null })}
               className="text-[10px] text-slate-400 hover:text-white shrink-0 ml-1 underline cursor-pointer"
             >
-              Deselect
+              {t('studio.tools.typography.deselect')}
             </button>
           </div>
         )}
 
         <div className="flex items-center justify-between text-[10px] text-[var(--color-studio-muted)] pt-0.5">
           <span>
-            {(obj.text || '').length} chars • {(obj.text || '').split('\n').filter(Boolean).length || 1} lines
+            {t('studio.tools.typography.charCount', { count: (obj.text || '').length })} • {t('studio.tools.typography.lineCount', { count: (obj.text || '').split('\n').filter(Boolean).length || 1 })}
           </span>
-          <span className="text-[var(--color-studio-muted)] text-[10px]">Updates canvas live</span>
+          <span className="text-[var(--color-studio-muted)] text-[10px]">{t('studio.tools.typography.updatesLive')}</span>
         </div>
       </div>
 
@@ -726,9 +729,9 @@ export const TypographySettings: React.FC = () => {
       {/* Typesetting Mode Toggle */}
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label className="block text-slate-400 font-medium">Typesetting Engine</label>
+          <label className="block text-slate-400 font-medium">{t('studio.tools.typography.typesettingEngine')}</label>
           <span className="text-[10px] text-[var(--color-studio-muted)] font-mono">
-            {globalEditMode ? 'Global (All Bubbles)' : 'Local (Selected)'}
+            {t(globalEditMode ? 'studio.tools.typography.globalAllBubbles' : 'studio.tools.typography.localSelected')}
           </span>
         </div>
         <div className="flex p-0.5 rounded-lg bg-[#090a0f] border border-[#282d3f] text-xs">
@@ -743,12 +746,12 @@ export const TypographySettings: React.FC = () => {
                 ? 'bg-[#1c1f2e] text-[#e85c82] shadow-xs cursor-pointer'
                 : 'text-slate-400 hover:text-white cursor-pointer'
             }`}
-            title={contourModeSelectable
-              ? 'Bubble Contour: 2D scanline engine fitted to speech bubble curves and ovals with dynamic font sizing (Koharu engine)'
-              : 'Bubble Contour needs a detected bubble outline. This text has no contour (caption, narration or free text), so it can only use Balanced Fit or Caption Box.'}
+            title={t(contourModeSelectable
+              ? 'studio.tools.typography.contourTitle'
+              : 'studio.tools.typography.contourDisabledTitle')}
           >
             <CircleDot size={12} className={effectiveTypesetMode === 'contour' && contourModeSelectable ? 'text-[#e85c82]' : ''} />
-            <span className="truncate">Bubble Contour</span>
+            <span className="truncate">{t('studio.tools.typography.contour')}</span>
           </button>
           <button
             type="button"
@@ -758,10 +761,10 @@ export const TypographySettings: React.FC = () => {
                 ? 'bg-[#1c1f2e] text-[#e85c82] shadow-xs'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Balanced Fit: Balances dialogue line lengths into diamond envelopes with auto font scaling (Cotrans / XianScan engine)"
+            title={t('studio.tools.typography.balancedFitTitle')}
           >
             <Sparkles size={12} className={effectiveTypesetMode === 'balloon' ? 'text-[#e85c82]' : ''} />
-            <span className="truncate">Balanced Fit</span>
+            <span className="truncate">{t('studio.tools.typography.balancedFit')}</span>
           </button>
           <button
             type="button"
@@ -771,10 +774,10 @@ export const TypographySettings: React.FC = () => {
                 ? 'bg-[#1c1f2e] text-[#e85c82] shadow-xs'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Caption Box: Fixed font rectangular text wrap for square caption and narration panels"
+            title={t('studio.tools.typography.captionBoxTitle')}
           >
             <AlignLeft size={12} className={effectiveTypesetMode === 'simple' ? 'text-[#e85c82]' : ''} />
-            <span className="truncate">Caption Box</span>
+            <span className="truncate">{t('studio.tools.typography.captionBox')}</span>
           </button>
         </div>
         {selectedObj?.originalContourPoints && selectedObj?.detectedWidth && selectedObj?.detectedHeight &&
@@ -790,22 +793,22 @@ export const TypographySettings: React.FC = () => {
               });
             }}
             className="mt-2 w-full py-1 px-2 rounded-md border border-[#282d3f] bg-[#12151f] hover:bg-[#1a1e2d] text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5 text-[11px] cursor-pointer"
-            title="Reset frame dimensions and contour back to the detected bubble (Koharu Reset)"
+            title={t('studio.tools.typography.resetBubbleFrameTitle')}
           >
             <RotateCcw size={12} className="text-[#38bdf8]" />
-            <span>Reset to Bubble Frame</span>
+            <span>{t('studio.tools.typography.resetBubbleFrame')}</span>
           </button>
         )}
         <p className="mt-1 text-[10px] text-[var(--color-studio-muted)]">
-          Applies when you edit text or typography. Existing layout stays unchanged until then.
+          {t('studio.tools.typography.modeHint')}
         </p>
       </div>
 
       {/* Font Family — shared picker: presets, on-demand catalog, and user imports */}
       <div>
-        <label className="block text-slate-400 font-medium mb-1">Font Family</label>
+        <label className="block text-slate-400 font-medium mb-1">{t('studio.tools.typography.fontFamily')}</label>
         <FontPickerDropdown
-          ariaLabel="Font Family"
+          ariaLabel={t('studio.tools.typography.fontFamily')}
           variant="studio"
           selection={RENDER_FONT_PRESETS.some((preset) => preset.fontFamily === effectiveFontFamily)
             ? { type: 'preset', presetId: RENDER_FONT_PRESETS.find((preset) => preset.fontFamily === effectiveFontFamily)!.id }
@@ -824,7 +827,7 @@ export const TypographySettings: React.FC = () => {
       <div className="grid grid-cols-2 gap-2">
         <div>
           <div className="flex justify-between text-slate-400 mb-1">
-            <span>Size</span>
+            <span>{t('studio.tools.typography.size')}</span>
             <span className="font-mono text-slate-200">{effectiveFontSize}px</span>
           </div>
           <input
@@ -846,7 +849,7 @@ export const TypographySettings: React.FC = () => {
         </div>
         <div>
           <div className="flex justify-between text-slate-400 mb-1">
-            <span>Line Space</span>
+            <span>{t('studio.tools.typography.lineSpace')}</span>
             <span className="font-mono text-slate-200">
               {lineSpacingEffective ? (obj.lineSpacing || 1.2).toFixed(1) + 'x' : '1.2x'}
             </span>
@@ -860,7 +863,7 @@ export const TypographySettings: React.FC = () => {
             disabled={!lineSpacingEffective}
             title={lineSpacingEffective
               ? undefined
-              : 'Contour typesetting fits lines to the bubble shape; line spacing stays at the engine default.'}
+              : t('studio.tools.typography.lineSpacingFixedTitle')}
             onPointerDown={beginSliderGesture}
             onChange={(e) => {
               beginSliderGesture();
@@ -876,7 +879,7 @@ export const TypographySettings: React.FC = () => {
       </div>
       {!lineSpacingEffective && (
         <p className="text-[11px] text-[var(--color-studio-muted)] -mt-1">
-          Line spacing is fixed while Contour typesetting fits text to the bubble outline.
+          {t('studio.tools.typography.lineSpacingFixedHint')}
         </p>
       )}
 
@@ -891,7 +894,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Bold"
+          title={t('studio.tools.typography.bold')}
         >
           <Bold className="w-3.5 h-3.5" />
         </button>
@@ -904,7 +907,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Italic"
+          title={t('studio.tools.typography.italic')}
         >
           <Italic className="w-3.5 h-3.5" />
         </button>
@@ -917,7 +920,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Uppercase"
+          title={t('studio.tools.typography.uppercase')}
         >
           <CaseUpper className="w-3.5 h-3.5" />
         </button>
@@ -930,7 +933,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Align Left"
+          title={t('studio.tools.typography.alignLeft')}
         >
           <AlignLeft className="w-3.5 h-3.5" />
         </button>
@@ -943,7 +946,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Align Center"
+          title={t('studio.tools.typography.alignCenter')}
         >
           <AlignCenter className="w-3.5 h-3.5" />
         </button>
@@ -956,7 +959,7 @@ export const TypographySettings: React.FC = () => {
               ? 'border-[#e85c82] bg-[#d23360]/15 text-[#e85c82]'
               : 'border-[#282d3f] bg-[#090a0f] text-slate-400'
           }`}
-          title="Align Right"
+          title={t('studio.tools.typography.alignRight')}
         >
           <AlignRight className="w-3.5 h-3.5" />
         </button>
@@ -965,8 +968,8 @@ export const TypographySettings: React.FC = () => {
       {/* CJK Vertical Layout Toggle */}
       <div className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]">
         <div>
-          <span className="font-medium text-slate-200">CJK Vertical Layout</span>
-          <p className="text-[11px] text-[var(--color-studio-muted)]">Top-to-bottom right-to-left columns</p>
+          <span className="font-medium text-slate-200">{t('studio.tools.typography.cjkVertical')}</span>
+          <p className="text-[11px] text-[var(--color-studio-muted)]">{t('studio.tools.typography.cjkVerticalHint')}</p>
         </div>
         <input
           type="checkbox"
@@ -981,7 +984,7 @@ export const TypographySettings: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-slate-300 font-medium">
             <RotateCw className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Rotation Angle</span>
+            <span>{t('studio.tools.typography.rotationAngle')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="font-mono text-slate-200">{obj.rotation || 0}°</span>
@@ -990,10 +993,10 @@ export const TypographySettings: React.FC = () => {
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => updateSelected({ rotation: 0 })}
-                title="Reset angle to 0° (flat)"
+                title={t('studio.tools.typography.resetAngleTitle')}
                 className="px-1.5 py-0.5 rounded text-[10px] bg-[#1c1f2e] text-slate-400 hover:text-white transition"
               >
-                Reset
+                {t('studio.tools.typography.reset')}
               </button>
             )}
           </div>
@@ -1025,7 +1028,7 @@ export const TypographySettings: React.FC = () => {
                 deg = ((((deg % 360) + 540) % 360) - 180);
                 updateSelected({ rotation: deg });
               }}
-              title="Rotate -90°"
+              title={t('studio.tools.typography.rotateMinus90Title')}
               className="px-1.5 py-0.5 rounded bg-[#1c1f2e] border border-[#282d3f] text-slate-300 hover:text-white text-[10px] font-mono transition"
             >
               -90°
@@ -1038,7 +1041,7 @@ export const TypographySettings: React.FC = () => {
                 deg = ((((deg % 360) + 540) % 360) - 180);
                 updateSelected({ rotation: deg });
               }}
-              title="Rotate +90°"
+              title={t('studio.tools.typography.rotatePlus90Title')}
               className="px-1.5 py-0.5 rounded bg-[#1c1f2e] border border-[#282d3f] text-slate-300 hover:text-white text-[10px] font-mono transition"
             >
               +90°
@@ -1050,7 +1053,7 @@ export const TypographySettings: React.FC = () => {
       {/* Text Color & Gradient */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-slate-400 font-medium">Text Fill Color</label>
+          <label className="text-slate-400 font-medium">{t('studio.tools.typography.textFillColor')}</label>
           <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
             <input
               type="checkbox"
@@ -1058,7 +1061,7 @@ export const TypographySettings: React.FC = () => {
               onChange={(e) => updateSelected({ isGradient: e.target.checked })}
               className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0 accent-[#e85c82]"
             />
-            Linear Gradient
+            {t('studio.tools.typography.linearGradient')}
           </label>
         </div>
         <div className="flex items-center gap-2">
@@ -1088,7 +1091,7 @@ export const TypographySettings: React.FC = () => {
       {/* Stroke Outline & Drop Shadow Angle Dial */}
       <div className="space-y-2 pt-2">
         <div className="flex justify-between text-slate-400">
-          <span className="font-medium">Outline Stroke</span>
+          <span className="font-medium">{t('studio.tools.typography.outlineStroke')}</span>
           <span className="font-mono text-slate-200">{effectiveStrokeWidth}px</span>
         </div>
         <div className="flex items-center gap-2">
@@ -1112,7 +1115,7 @@ export const TypographySettings: React.FC = () => {
         <div className="grid grid-cols-2 gap-2 pt-1">
           <div>
             <div className="flex justify-between text-slate-400 mb-1">
-              <span>Shadow Offset</span>
+              <span>{t('studio.tools.typography.shadowOffset')}</span>
               <span className="font-mono text-slate-200">{obj.shadowDistance || 0}px</span>
             </div>
             <input
@@ -1126,7 +1129,7 @@ export const TypographySettings: React.FC = () => {
           </div>
           <div>
             <div className="flex justify-between text-slate-400 mb-1">
-              <span>Shadow Angle</span>
+              <span>{t('studio.tools.typography.shadowAngle')}</span>
               <span className="font-mono text-slate-200">{obj.shadowAngle || 45}°</span>
             </div>
             <input
@@ -1143,7 +1146,7 @@ export const TypographySettings: React.FC = () => {
 
       {/* Bubble Background Fill Box */}
       <div className="space-y-2 pt-2">
-        <label className="block text-slate-400 font-medium">Bubble Background Box</label>
+        <label className="block text-slate-400 font-medium">{t('studio.tools.typography.bubbleBackgroundBox')}</label>
         <div className="flex items-center gap-2">
           <input
             type="color"
@@ -1155,14 +1158,14 @@ export const TypographySettings: React.FC = () => {
             onClick={() => updateSelected({ backgroundFill: 'transparent' })}
             className="px-2.5 py-1 rounded-md border border-[#282d3f] bg-[#090a0f] text-slate-400 hover:text-white"
           >
-            Clear Fill
+            {t('studio.tools.typography.clearFill')}
           </button>
         </div>
         {obj.backgroundFill && obj.backgroundFill !== 'transparent' && (
           <div className="grid grid-cols-2 gap-2 pt-1">
             <div>
               <div className="flex justify-between text-slate-400 mb-1">
-                <span>Padding</span>
+                <span>{t('studio.tools.typography.padding')}</span>
                 <span className="font-mono text-slate-200">{obj.backgroundPadding || 4}px</span>
               </div>
               <input
@@ -1176,7 +1179,7 @@ export const TypographySettings: React.FC = () => {
             </div>
             <div>
               <div className="flex justify-between text-slate-400 mb-1">
-                <span>Corner Radius</span>
+                <span>{t('studio.tools.typography.cornerRadius')}</span>
                 <span className="font-mono text-slate-200">{obj.backgroundBorderRadius || 0}px</span>
               </div>
               <input

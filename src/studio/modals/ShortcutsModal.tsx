@@ -1,5 +1,6 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 
 export interface ShortcutsModalProps {
   onClose: () => void;
@@ -7,57 +8,58 @@ export interface ShortcutsModalProps {
 
 const SHORTCUT_GROUPS = [
   {
-    title: 'Tools',
+    titleKey: 'studio.modals.shortcuts.groups.tools',
     items: [
-      { key: 'T / V', desc: 'Text & Typography Tool' },
-      { key: 'Ctrl + 1', desc: 'Erase / Restore Brush' },
-      { key: 'Ctrl + 2', desc: 'Paint Brush (Color / Blur / Pattern)' },
-      { key: 'Ctrl + 3', desc: 'Local AI Inpaint Brush' },
-      { key: 'Ctrl + 4', desc: 'Local AI Re-OCR Area' },
-      { key: 'Ctrl + 5', desc: 'Warp & Quad Perspective' },
-      { key: 'Ctrl + 6', desc: 'Sticker Image Layers' },
+      { keyKey: 'studio.modals.shortcuts.keys.textTool', descKey: 'studio.modals.shortcuts.items.textTool' },
+      { keyKey: 'studio.modals.shortcuts.keys.eraseBrush', descKey: 'studio.modals.shortcuts.items.eraseBrush' },
+      { keyKey: 'studio.modals.shortcuts.keys.paintBrush', descKey: 'studio.modals.shortcuts.items.paintBrush' },
+      { keyKey: 'studio.modals.shortcuts.keys.inpaintBrush', descKey: 'studio.modals.shortcuts.items.inpaintBrush' },
+      { keyKey: 'studio.modals.shortcuts.keys.ocrArea', descKey: 'studio.modals.shortcuts.items.ocrArea' },
+      { keyKey: 'studio.modals.shortcuts.keys.warp', descKey: 'studio.modals.shortcuts.items.warp' },
+      { keyKey: 'studio.modals.shortcuts.keys.stickers', descKey: 'studio.modals.shortcuts.items.stickers' },
     ],
   },
   {
-    title: 'Canvas Viewport',
+    titleKey: 'studio.modals.shortcuts.groups.viewport',
     items: [
-      { key: 'Mouse Wheel', desc: 'Vertical document scroll' },
-      { key: 'Shift + Wheel', desc: 'Horizontal document scroll' },
-      { key: 'Ctrl / Cmd + Wheel', desc: 'Cursor-centered zoom' },
-      { key: 'Space + Drag', desc: 'Pan canvas workspace' },
+      { keyKey: 'studio.modals.shortcuts.keys.mouseWheel', descKey: 'studio.modals.shortcuts.items.verticalScroll' },
+      { keyKey: 'studio.modals.shortcuts.keys.shiftWheel', descKey: 'studio.modals.shortcuts.items.horizontalScroll' },
+      { keyKey: 'studio.modals.shortcuts.keys.ctrlWheel', descKey: 'studio.modals.shortcuts.items.zoom' },
+      { keyKey: 'studio.modals.shortcuts.keys.spaceDrag', descKey: 'studio.modals.shortcuts.items.pan' },
     ],
   },
   {
-    title: 'Text Box Transforms & Lettering',
+    titleKey: 'studio.modals.shortcuts.groups.transforms',
     items: [
-      { key: 'Top Nub Drag', desc: 'Rotate dialogue box freely' },
-      { key: 'A Nub Drag', desc: 'Scale font size directly on canvas' },
-      { key: '↔ Nub Drag', desc: 'Wrap text lines with locked font size' },
-      { key: 'Corner Handles', desc: 'Resize box bounds and reflow text' },
+      { keyKey: 'studio.modals.shortcuts.keys.topNubDrag', descKey: 'studio.modals.shortcuts.items.rotate' },
+      { keyKey: 'studio.modals.shortcuts.keys.aNubDrag', descKey: 'studio.modals.shortcuts.items.scaleFont' },
+      { keyKey: 'studio.modals.shortcuts.keys.wrapNubDrag', descKey: 'studio.modals.shortcuts.items.wrapLines' },
+      { keyKey: 'studio.modals.shortcuts.keys.cornerHandles', descKey: 'studio.modals.shortcuts.items.resize' },
     ],
   },
   {
-    title: 'Editing & Clipboard',
+    titleKey: 'studio.modals.shortcuts.groups.editing',
     items: [
-      { key: 'Ctrl + Z', desc: 'Undo last stroke or text edit' },
-      { key: 'Ctrl + Shift + Z', desc: 'Redo previously undone action' },
-      { key: 'Ctrl + Alt + C', desc: 'Copy typography style' },
-      { key: 'Ctrl + Alt + V', desc: 'Paste typography style' },
-      { key: 'Delete / Backspace', desc: 'Remove selected text box or sticker' },
-      { key: 'Ctrl + D', desc: 'Duplicate selected text box' },
-      { key: 'Ctrl + B', desc: 'Toggle history drawer' },
+      { keyKey: 'studio.modals.shortcuts.keys.undo', descKey: 'studio.modals.shortcuts.items.undo' },
+      { keyKey: 'studio.modals.shortcuts.keys.redo', descKey: 'studio.modals.shortcuts.items.redo' },
+      { keyKey: 'studio.modals.shortcuts.keys.copyStyle', descKey: 'studio.modals.shortcuts.items.copyStyle' },
+      { keyKey: 'studio.modals.shortcuts.keys.pasteStyle', descKey: 'studio.modals.shortcuts.items.pasteStyle' },
+      { keyKey: 'studio.modals.shortcuts.keys.delete', descKey: 'studio.modals.shortcuts.items.delete' },
+      { keyKey: 'studio.modals.shortcuts.keys.duplicate', descKey: 'studio.modals.shortcuts.items.duplicate' },
+      { keyKey: 'studio.modals.shortcuts.keys.history', descKey: 'studio.modals.shortcuts.items.history' },
     ],
   },
 ];
 
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="w-full max-w-lg rounded-xl border border-[#282d3f] bg-[#12141c] p-5 shadow-2xl text-slate-100 max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between pb-3 border-b border-[#282d3f]">
           <div className="flex items-center gap-2 font-medium text-sm text-slate-200">
             <Keyboard className="w-4 h-4 text-[#e85c82]" />
-            Keyboard Shortcuts
+            {t('studio.modals.shortcuts.title')}
           </div>
           <button
             onClick={onClose}
@@ -69,19 +71,19 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
 
         <div className="mt-4 space-y-4 overflow-y-auto pr-1">
           {SHORTCUT_GROUPS.map((group) => (
-            <div key={group.title}>
+            <div key={group.titleKey}>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                {group.title}
+                {t(group.titleKey)}
               </h4>
               <div className="space-y-1.5">
                 {group.items.map((item) => (
                   <div
-                    key={item.key}
+                    key={item.keyKey}
                     className="flex items-center justify-between p-2 rounded-lg bg-[#090a0f] border border-[#282d3f]/60 text-xs"
                   >
-                    <span className="text-slate-300">{item.desc}</span>
+                    <span className="text-slate-300">{t(item.descKey)}</span>
                     <kbd className="px-2 py-0.5 rounded-md bg-[#1c1f2e] border border-[#363c54] font-mono text-[11px] text-[#e85c82] font-medium">
-                      {item.key}
+                      {t(item.keyKey)}
                     </kbd>
                   </div>
                 ))}
@@ -95,7 +97,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#1c1f2e] border border-[#282d3f] text-slate-200 hover:bg-[#282d3f] transition"
           >
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>

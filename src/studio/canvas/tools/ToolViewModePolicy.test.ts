@@ -3,32 +3,27 @@ import { ToolViewModePolicy } from './ToolViewModePolicy';
 import type { StudioTool } from '../../types';
 
 describe('ToolViewModePolicy', () => {
-  it('allows OCR and inpaint brushes across all three view presentation modes', () => {
-    const aiTools: StudioTool[] = ['ocr', 'inpaint'];
-    for (const tool of aiTools) {
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'original')).toBe(true);
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'inpainted')).toBe(true);
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'translated')).toBe(true);
-    }
-  });
+  it.each([
+    ['ocr', true, true, true],
+    ['inpaint', true, true, true],
+    ['color', true, true, true],
+    ['erase', false, true, true],
+    ['paint', false, true, true],
+    ['select', false, false, true],
+    ['text', false, false, true],
+    ['warp', false, false, true],
+    ['image', false, false, true],
+  ] as Array<[StudioTool, boolean, boolean, boolean]>)(
+    'allows the %s tool only in its permitted view modes',
+    (tool, original, inpainted, translated) => {
+      expect(ToolViewModePolicy.isToolAllowed(tool, 'original')).toBe(original);
+      expect(ToolViewModePolicy.isToolAllowed(tool, 'inpainted')).toBe(inpainted);
+      expect(ToolViewModePolicy.isToolAllowed(tool, 'translated')).toBe(translated);
+    },
+  );
 
-  it('prohibits erase and paint in pristine original mode but permits them in inpainted and translated modes', () => {
-    expect(ToolViewModePolicy.isToolAllowed('erase', 'original')).toBe(false);
-    expect(ToolViewModePolicy.isToolAllowed('erase', 'inpainted')).toBe(true);
-    expect(ToolViewModePolicy.isToolAllowed('erase', 'translated')).toBe(true);
-
-    expect(ToolViewModePolicy.isToolAllowed('paint', 'original')).toBe(false);
-    expect(ToolViewModePolicy.isToolAllowed('paint', 'inpainted')).toBe(true);
-    expect(ToolViewModePolicy.isToolAllowed('paint', 'translated')).toBe(true);
-  });
-
-  it('restricts typography and object interaction tools to translated mode only', () => {
-    const objectTools: StudioTool[] = ['select', 'text', 'warp', 'image'];
-    for (const tool of objectTools) {
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'original')).toBe(false);
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'inpainted')).toBe(false);
-      expect(ToolViewModePolicy.isToolAllowed(tool, 'translated')).toBe(true);
-    }
+  it('rejects unknown tools', () => {
+    expect(ToolViewModePolicy.isToolAllowed('unknown' as StudioTool, 'translated')).toBe(false);
   });
 
   it('specifies text furniture visibility strictly in translated mode', () => {

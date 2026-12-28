@@ -3,8 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { TextObject } from '../types';
 import { studioStore } from './studioStore';
-import { recordGeneratedLayout, resetLayoutRecordsForTests } from './layoutGenerations';
-import { useLayoutReadiness } from './layoutReadiness';
+import { recordGeneratedLayout, resetLayoutRecordsForTests, snapshotLayoutRecords } from './layoutGenerations';
+import { retryPendingLayouts, useLayoutReadiness } from './layoutReadiness';
 
 vi.hoisted(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +13,7 @@ vi.hoisted(() => {
 const resourceMocks = vi.hoisted(() => ({
   loadLanguage: vi.fn(),
   ensureFonts: vi.fn(),
+  reflow: vi.fn(),
 }));
 
 vi.mock('../../offscreen/utils/hyphenation', () => ({
@@ -25,11 +26,7 @@ vi.mock('../../shared/fontLibrary', () => ({
 
 // Keep the readiness test independent from canvas measurement: the retry just marks objects.
 vi.mock('../canvas/studioTypeset', () => ({
-  reflowTextObject: (object: TextObject) => ({
-    ...object,
-    lines: [...(object.lines ?? []), 'reflowed'],
-    retriedWithResources: true,
-  }),
+  reflowTextObject: resourceMocks.reflow,
 }));
 
 interface Deferred<T> {
@@ -91,6 +88,11 @@ describe('Studio resource-readiness retry', () => {
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     resourceMocks.loadLanguage.mockReset().mockResolvedValue(undefined);
     resourceMocks.ensureFonts.mockReset().mockResolvedValue(undefined);
+    resourceMocks.reflow.mockReset().mockImplementation((object: TextObject) => ({
+      ...object,
+      lines: [...(object.lines ?? []), 'reflowed'],
+      retriedWithResources: true,
+    }));
   });
 
   afterEach(() => {
@@ -259,12 +261,28 @@ describe('Studio resource-readiness retry', () => {
     expect(studioStore.getState().textObjects[0]).toBe(pending);
   });
 
-  it('stops retrying when resource loading fails instead of looping', async () => {
+  it.each([
+    {
+      name: 'font loading fails',
+      setup: () => resourceMocks.ensureFonts.mockRejectedValue(new Error('font load failed')),
+    },
+    {
+      name: 'hyphenation loading fails',
+      setup: () => resourceMocks.loadLanguage.mockRejectedValue(new Error('dict load failed')),
+    },
+    {
+      name: 'both resources fail',
+      setup: () => {
+        resourceMocks.ensureFonts.mockRejectedValue(new Error('font load failed'));
+        resourceMocks.loadLanguage.mockRejectedValue(new Error('dict load failed'));
+      },
+    },
+  ])('stops retrying when $name instead of looping', async ({ setup }) => {
     const pending = makeObject({ id: 'failed' });
     recordGeneratedLayout(pending);
     studioStore.setState({ textObjects: [pending] });
 
-    resourceMocks.ensureFonts.mockRejectedValue(new Error('font load failed'));
+    setup();
 
     await mount({ lang: 'en', page: 1 });
     await act(async () => {
@@ -278,5 +296,60 @@ describe('Studio resource-readiness retry', () => {
       '[Studio] Layout resources failed to load; keeping current layout:',
       expect.any(Error)
     );
+  });
+
+  it('defaults to English hyphenation when targetLang is undefined', async () => {
+    await mount({ page: 1 });
+    expect(resourceMocks.loadLanguage).toHaveBeenCalledWith('en');
+    expect(resourceMocks.ensureFonts).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload resources when re-rendered with the same dependencies', async () => {
+    await mount({ lang: 'en', page: 1 });
+    await act(async () => {
+      root!.render(<Probe lang="en" page={1} />);
+    });
+    expect(resourceMocks.loadLanguage).toHaveBeenCalledTimes(1);
+    expect(resourceMocks.ensureFonts).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the retry when unmounted before resources settle', async () => {
+    const pending = makeObject({ id: 'unmounted' });
+    recordGeneratedLayout(pending);
+    studioStore.setState({ textObjects: [pending] });
+    const dict = deferred<void>();
+    const fonts = deferred<void>();
+    resourceMocks.loadLanguage.mockReturnValue(dict.promise);
+    resourceMocks.ensureFonts.mockReturnValue(fonts.promise);
+
+    await mount({ lang: 'en', page: 1 });
+    act(() => root!.unmount());
+    root = null;
+
+    await act(async () => {
+      dict.resolve();
+      fonts.resolve();
+      await dict.promise;
+      await fonts.promise;
+    });
+
+    expect(studioStore.getState().textObjects[0]).toBe(pending);
+  });
+
+  it('returns 0 when there is no pending snapshot to retry', () => {
+    const persisted = makeObject({ id: 'persisted' });
+    studioStore.setState({ textObjects: [persisted] });
+    expect(retryPendingLayouts(new Map())).toBe(0);
+  });
+
+  it('propagates a reflow failure without mutating the store', () => {
+    const pending = makeObject({ id: 'reflow-fails' });
+    recordGeneratedLayout(pending);
+    studioStore.setState({ textObjects: [pending] });
+    const snapshot = snapshotLayoutRecords([pending]);
+    resourceMocks.reflow.mockImplementation(() => { throw new Error('reflow failed'); });
+
+    expect(() => retryPendingLayouts(snapshot)).toThrow('reflow failed');
+    expect(studioStore.getState().textObjects[0]).toBe(pending);
   });
 });

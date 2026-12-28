@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFlowCells, flowCells } from './voronoiPartition';
+import { anchorFlowCells, clipHalfPlane, flowCells } from './voronoiPartition';
 import { pointInPolygon, segmentsIntersect } from './polygonMath';
 import type { Point2D } from '../../../shared/utils/geometry';
 
@@ -41,6 +41,42 @@ const TALL_BALLOON_ANCHORS: Point2D[] = [
   { x: 53, y: 177.5 },
   { x: 43.5, y: 60 },
 ];
+
+/** Axis-aligned rectangle contour. */
+function rect(width: number, height: number): Point2D[] {
+  return [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
+}
+
+describe('clipHalfPlane', () => {
+  const square: Point2D[] = rect(10, 10);
+
+  it('returns an empty polygon for empty input', () => {
+    expect(clipHalfPlane([], { x: 1, y: 0 }, 0)).toEqual([]);
+  });
+
+  it('keeps a polygon fully inside the half-plane', () => {
+    expect(clipHalfPlane(square, { x: 1, y: 0 }, 20)).toEqual(square);
+  });
+
+  it('returns an empty polygon when every vertex is outside', () => {
+    expect(clipHalfPlane(square, { x: 1, y: 0 }, -5)).toEqual([]);
+  });
+
+  it('inserts intersection points where edges cross the half-plane', () => {
+    expect(clipHalfPlane(square, { x: 1, y: 0 }, 5)).toEqual([
+      { x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 10 }, { x: 0, y: 10 },
+    ]);
+  });
+
+  it('ignores a degenerate zero-length edge when clipping', () => {
+    const withDuplicate: Point2D[] = [
+      { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 },
+    ];
+    expect(clipHalfPlane(withDuplicate, { x: 1, y: 0 }, 5)).toEqual([
+      { x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 10 }, { x: 0, y: 10 },
+    ]);
+  });
+});
 
 describe('flowCells', () => {
   it('separates three stacked lobes of one joined balloon', () => {
@@ -90,9 +126,100 @@ describe('flowCells', () => {
     expect(pointInPolygon(cells[1], { x: 150, y: 50 })).toBe(true);
   });
 
+  it('returns no cells for zero anchors', () => {
+    expect(flowCells(100, 100, [])).toEqual([]);
+    expect(flowCells(100, 100, [], rect(100, 100))).toEqual([]);
+  });
+
+  it('returns the whole container for a single anchor', () => {
+    const anchor = { x: 50, y: 50 };
+    const plain = flowCells(100, 100, [anchor]);
+    expect(plain).toHaveLength(1);
+    expect(pointInPolygon(plain[0], anchor)).toBe(true);
+    const contour = rect(100, 100);
+    const withContour = flowCells(100, 100, [anchor], contour);
+    expect(withContour).toHaveLength(1);
+    expect(withContour[0]).toEqual(contour);
+  });
+
+  it('partitions anchors that sit outside the contour', () => {
+    const cells = flowCells(100, 100, [{ x: -10, y: 50 }, { x: 110, y: 50 }], rect(100, 100));
+    expect(cells).toHaveLength(2);
+    expect(Math.max(...cells[0].map((p) => p.x))).toBeCloseTo(47, 4);
+    expect(Math.min(...cells[1].map((p) => p.x))).toBeCloseTo(53, 4);
+    expect(pointInPolygon(cells[0], { x: 10, y: 50 })).toBe(true);
+    expect(pointInPolygon(cells[1], { x: 90, y: 50 })).toBe(true);
+  });
+
+  it.each([
+    { name: 'empty contour', contour: [] as Point2D[] },
+    { name: 'contour with fewer than three points', contour: [{ x: 0, y: 0 }, { x: 10, y: 10 }] },
+  ])('falls back to the container rectangle for an $name', ({ contour }) => {
+    const cells = flowCells(100, 100, [{ x: 25, y: 50 }, { x: 75, y: 50 }], contour);
+    expect(cells).toHaveLength(2);
+    expect(Math.max(...cells[0].map((p) => p.x))).toBeCloseTo(47, 4);
+    expect(Math.min(...cells[1].map((p) => p.x))).toBeCloseTo(53, 4);
+  });
+
+  it('clips cells to zero-width and zero-height containers', () => {
+    const zeroWidth = flowCells(0, 100, [{ x: 0, y: 25 }, { x: 0, y: 75 }]);
+    expect(zeroWidth).toHaveLength(2);
+    expect(zeroWidth[0].every((p) => p.y <= 47)).toBe(true);
+    expect(zeroWidth[1].every((p) => p.y >= 53)).toBe(true);
+    const zeroHeight = flowCells(100, 0, [{ x: 25, y: 0 }, { x: 75, y: 0 }]);
+    expect(zeroHeight).toHaveLength(2);
+    expect(zeroHeight[0].every((p) => p.x <= 47)).toBe(true);
+    expect(zeroHeight[1].every((p) => p.x >= 53)).toBe(true);
+  });
+
   it('treats a touching endpoint as an intersection (donor parity)', () => {
     // Donor parity: Koharu `segments_intersect` treats an endpoint on the other segment as a
     // crossing. A diagonal that touches the contour is not a valid split.
     expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 10 })).toBe(true);
+  });
+
+});
+
+describe('anchorFlowCells', () => {
+  it('clips cells to the supplied contour', () => {
+    const contour: Point2D[] = [
+      { x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 },
+    ];
+    const cells = anchorFlowCells(100, 100, [{ x: 35, y: 50 }, { x: 65, y: 50 }], contour);
+    expect(cells).toHaveLength(2);
+    expect(cells[0].every((p) => p.x >= 20 && p.x <= 47 && p.y >= 20 && p.y <= 80)).toBe(true);
+    expect(cells[1].every((p) => p.x >= 53 && p.x <= 80 && p.y >= 20 && p.y <= 80)).toBe(true);
+    expect(pointInPolygon(cells[0], { x: 35, y: 50 })).toBe(true);
+    expect(pointInPolygon(cells[1], { x: 65, y: 50 })).toBe(true);
+  });
+
+  it('returns the whole container for a single anchor', () => {
+    expect(anchorFlowCells(100, 100, [{ x: 50, y: 50 }])).toEqual([rect(100, 100)]);
+  });
+
+  it('splits coincident anchors into horizontal strips in a wide container', () => {
+    const cells = anchorFlowCells(100, 100, [{ x: 50, y: 50 }, { x: 50, y: 50 }]);
+    expect(cells).toHaveLength(2);
+    expect(Math.max(...cells[0].map((p) => p.x))).toBeCloseTo(50, 4);
+    expect(Math.min(...cells[1].map((p) => p.x))).toBeCloseTo(50, 4);
+    expect(Math.min(...cells[0].map((p) => p.x))).toBeCloseTo(0, 4);
+    expect(Math.max(...cells[1].map((p) => p.x))).toBeCloseTo(100, 4);
+  });
+
+  it('splits coincident anchors into vertical strips in a tall container', () => {
+    const cells = anchorFlowCells(100, 200, [{ x: 50, y: 100 }, { x: 50, y: 100 }]);
+    expect(cells).toHaveLength(2);
+    expect(Math.max(...cells[0].map((p) => p.y))).toBeCloseTo(100, 4);
+    expect(Math.min(...cells[1].map((p) => p.y))).toBeCloseTo(100, 4);
+  });
+
+  it('applies a custom siblingGap between cells', () => {
+    const anchors = [{ x: 25, y: 50 }, { x: 75, y: 50 }];
+    const defaultCells = anchorFlowCells(100, 100, anchors);
+    const wideGapCells = anchorFlowCells(100, 100, anchors, undefined, 20);
+    expect(Math.max(...defaultCells[0].map((p) => p.x))).toBeCloseTo(47, 4);
+    expect(Math.min(...defaultCells[1].map((p) => p.x))).toBeCloseTo(53, 4);
+    expect(Math.max(...wideGapCells[0].map((p) => p.x))).toBeCloseTo(40, 4);
+    expect(Math.min(...wideGapCells[1].map((p) => p.x))).toBeCloseTo(60, 4);
   });
 });

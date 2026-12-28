@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import type { BoundingBox, TextObject } from '../types';
 import { prepareInitialTextObject } from '../canvas/studioTypeset';
 
@@ -38,7 +39,7 @@ export async function requestStudioInpaint(
           if (chrome.runtime.lastError) {
             resolve({ status: 'error', error: chrome.runtime.lastError.message });
           } else {
-            resolve(res || { status: 'error', error: 'No response from offscreen engine' });
+            resolve(res || { status: 'error', error: t('studio.bridge.noResponse') });
           }
         }
       );
@@ -46,7 +47,7 @@ export async function requestStudioInpaint(
   );
 
   if (response.status !== 'success' || !response.inpaintedPatchBase64) {
-    throw new Error(response.error || 'Studio Inpaint failed in offscreen document');
+    throw new Error(response.error || t('studio.bridge.inpaintFailed'));
   }
 
   return await loadImageFromDataUrl(response.inpaintedPatchBase64);
@@ -146,14 +147,14 @@ export async function requestStudioOcr(
         if (chrome.runtime.lastError) {
           resolve({ status: 'error', error: chrome.runtime.lastError.message });
         } else {
-          resolve(res || { status: 'error', error: 'No response from offscreen engine' });
+          resolve(res || { status: 'error', error: t('studio.bridge.noResponse') });
         }
       }
     );
   });
 
   if (response.status !== 'success' || !response.inpaintedPatchBase64) {
-    throw new Error(response.error || 'Studio OCR failed in offscreen document');
+    throw new Error(response.error || t('studio.bridge.ocrFailed'));
   }
 
   const inpaintedImage = await loadImageFromDataUrl(response.inpaintedPatchBase64);
@@ -210,7 +211,7 @@ function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Failed to decode base64 image patch'));
+    img.onerror = () => reject(new Error(t('studio.bridge.decodePatchFailed')));
     img.src = dataUrl;
   });
 }
@@ -245,7 +246,7 @@ export async function requestStudioColorize(
           if (chrome.runtime.lastError) {
             resolve({ status: 'error', error: chrome.runtime.lastError.message });
           } else {
-            resolve(res || { status: 'error', error: 'No response from colorization engine' });
+            resolve(res || { status: 'error', error: t('studio.bridge.noColorizeResponse') });
           }
         }
       );
@@ -253,7 +254,7 @@ export async function requestStudioColorize(
   );
 
   if (response.status !== 'success' || !response.colorizedBase64) {
-    throw new Error(response.error || 'Studio Colorize failed in offscreen document');
+    throw new Error(response.error || t('studio.bridge.colorizeFailed'));
   }
 
   return await loadImageFromDataUrl(response.colorizedBase64);

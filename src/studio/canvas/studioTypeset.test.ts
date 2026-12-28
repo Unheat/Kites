@@ -13,8 +13,15 @@ describe('Studio layout ownership', () => {
   it('retains canonical lines and fitted font on first display despite simple editing preference', () => {
     const initial = { ...object, typesetMode: 'simple' as const };
     expect(prepareInitialTextObject(initial)).toBe(initial);
-    expect(initial.lines).toBe(object.lines);
-    expect(initial.fontSize).toBe(16);
+  });
+
+  it('initializes an object whose lines array is empty', () => {
+    const empty = { ...object, lines: [] };
+    const prepared = prepareInitialTextObject(empty);
+    expect(prepared).not.toBe(empty);
+    expect(prepared.lines?.length).toBeGreaterThan(0);
+    expect(prepared.lines!.join(' ')).toBe(empty.text);
+    expect(prepared.fontSize).toBeGreaterThan(0);
   });
 
   it('initializes missing layout with the object own engine, defaulting to balloon', () => {
@@ -51,7 +58,8 @@ describe('Studio layout ownership', () => {
   it.each([
     { fontFamily: 'serif' }, { fontSize: 20 }, { bold: true }, { italic: true },
     { uppercase: true }, { lowercase: true }, { width: 180 }, { height: 120 },
-    { charStyles: [{ fontSize: 24 }] }, { lineSpacing: 1.5 }, { letterSpacing: 2 },
+    { charStyles: [{ fontSize: 24 }] }, { charStyles: [{ bold: true }] }, { charStyles: [{ italic: true }] },
+    { lineSpacing: 1.5 }, { letterSpacing: 2 },
     { text: 'New text' },
   ])('invalidates measured lines for layout edit %j', (updates) => {
     const updated = applyTextObjectUpdates(object, updates);
@@ -160,8 +168,14 @@ describe('Studio Algorithmic Typeset & Line Reflow', () => {
     expect(res.lines).toEqual([]);
   });
 
-  it('safeguards against zero or tiny dimensions', () => {
-    const res = recalculateBlockTypeset('Hello', 'WildWords', 5, 5, 14);
+  it.each([
+    { width: 5, height: 5 },
+    { width: 0, height: 100 },
+    { width: 100, height: 0 },
+    { width: -10, height: 100 },
+    { width: 100, height: -5 },
+  ])('safeguards against zero, negative, or tiny dimensions ($width x $height)', ({ width, height }) => {
+    const res = recalculateBlockTypeset('Hello', 'WildWords', width, height, 14);
     expect(res.fontSize).toBe(14);
     expect(res.lines).toEqual(['Hello']);
   });
@@ -178,26 +192,78 @@ describe('Studio Algorithmic Typeset & Line Reflow', () => {
     expect(wide.lines.length).toBeLessThanOrEqual(2);
   });
 
-  it('un-hyphenates soft line-break syllables when box is widened in Auto Balloon and Simple Wrap', () => {
-    const textWithHyphen = 'Summer at the\ncom-\nmunity pool with my\nsisters';
-    // Persisted pipeline lines set this marker; authored text keeps its newlines instead.
-    const generated = { textFromGeneratedLines: true };
-    // Widened box (300 x 200) where "community" fits comfortably on one line
-    const balloonWide = recalculateBlockTypeset(textWithHyphen, 'sans-serif', 300, 200, 18, 'balloon', generated);
-    const balloonJoined = balloonWide.lines.join(' ');
-    expect(balloonJoined).toContain('community');
-    expect(balloonJoined).not.toContain('com-munity');
-    expect(balloonJoined).not.toContain('com- munity');
+  it.each(['balloon', 'simple', 'contour'] as const)(
+    'un-hyphenates soft line-break syllables when box is widened in %s mode',
+    (mode) => {
+      const textWithHyphen = 'Summer at the\ncom-\nmunity pool with my\nsisters';
+      // Persisted pipeline lines set this marker; authored text keeps its newlines instead.
+      const generated = { textFromGeneratedLines: true };
+      // Widened box (300 x 200) where "community" fits comfortably on one line
+      const wide = recalculateBlockTypeset(textWithHyphen, 'sans-serif', 300, 200, 18, mode, generated);
+      const joined = wide.lines.join(' ');
+      expect(joined).toContain('community');
+      expect(joined).not.toContain('com-munity');
+      expect(joined).not.toContain('com- munity');
+    },
+  );
 
-    const simpleWide = recalculateBlockTypeset(textWithHyphen, 'sans-serif', 300, 200, 18, 'simple', generated);
-    const simpleJoined = simpleWide.lines.join(' ');
-    expect(simpleJoined).toContain('community');
-    expect(simpleJoined).not.toContain('com-munity');
-    expect(simpleJoined).not.toContain('com- munity');
+  it('does not heal soft hyphen line breaks in authored text', () => {
+    const authored = 'Summer at the com-\nmunity pool';
+    const result = recalculateBlockTypeset(authored, 'sans-serif', 400, 300, 16, 'simple', {
+      textFromGeneratedLines: false,
+    });
+    expect(result.lines).toEqual(['Summer at the com-', 'munity pool']);
+  });
 
-    const contourWide = recalculateBlockTypeset(textWithHyphen, 'sans-serif', 300, 200, 18, 'contour', generated);
-    const contourJoined = contourWide.lines.join(' ');
-    expect(contourJoined).toContain('community');
+  it('rejects whitespace-only text with the fallback size and original lines', () => {
+    const result = recalculateBlockTypeset('   ', 'sans-serif', 200, 150, 18, 'simple');
+    expect(result).toEqual({ fontSize: 18, lines: ['   '] });
+  });
+
+  it('applies bold, italic, tracking, and casing during contour reflow', () => {
+    const ctx = getTypesetMeasureContext()!;
+    const fonts: string[] = [];
+    const tracking: string[] = [];
+    const measure = ctx.measureText.bind(ctx);
+    const spy = vi.spyOn(ctx, 'measureText').mockImplementation((text) => {
+      fonts.push(ctx.font);
+      tracking.push(ctx.letterSpacing);
+      return measure(text);
+    });
+    try {
+      recalculateBlockTypeset(object.text, 'sans-serif', 200, 150, 16, 'contour', {
+        bold: true, italic: true, letterSpacing: 2,
+      });
+      expect(fonts.length).toBeGreaterThan(0);
+      expect(fonts.every((font) => font.startsWith('italic bold '))).toBe(true);
+      expect(tracking.every((value) => value === '2px')).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    const contour = {
+      ...object, typesetMode: 'contour' as const, lines: undefined,
+      contourPoints: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 150 }, { x: 0, y: 150 }],
+    };
+    const uppercased = applyTextObjectUpdates(contour, { uppercase: true }, 'contour');
+    expect(uppercased.lines?.join(' ')).toBe(object.text.toUpperCase());
+  });
+
+  it('reflows contour objects when lineSpacing or charStyles metrics change', () => {
+    const contour = {
+      ...object, typesetMode: 'contour' as const,
+      contourPoints: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 150 }, { x: 0, y: 150 }],
+    };
+    const spaced = applyTextObjectUpdates(contour, { lineSpacing: 1.5 }, 'contour');
+    expect(spaced.lines).not.toBe(contour.lines);
+    const styled = applyTextObjectUpdates(contour, { charStyles: [{ fontSize: 24 }] }, 'contour');
+    expect(styled.lines).not.toBe(contour.lines);
+  });
+
+  it('fits vertical CJK columns in contour mode', () => {
+    const text = 'こんにちは、元気ですか？今日もいい天気ですね。';
+    const result = recalculateBlockTypeset(text, 'sans-serif', 100, 120, 16, 'contour', { isVertical: true });
+    expect(result.lines.length).toBeGreaterThan(1);
+    expect(result.lines.join('')).toBe(text);
   });
 
   it('un-hyphenates WRAP_HYPHEN_MARKER marker splits when box is widened in Auto Balloon mode', () => {
@@ -265,7 +331,6 @@ describe('Studio Algorithmic Typeset & Line Reflow', () => {
     expect(contour.positionedLines).toBeDefined();
     expect(contour.positionedLines!.length).toBe(contour.lines.length);
     for (const pl of contour.positionedLines!) {
-      expect(pl.text).toBeTypeOf('string');
       expect([pl.x, pl.y, pl.width, pl.height].every((v) => Number.isFinite(v))).toBe(true);
       // Baseline is optional but, when supplied by the solver, must be finite.
       if (pl.baseline !== undefined) expect(Number.isFinite(pl.baseline)).toBe(true);
@@ -390,8 +455,20 @@ describe('Studio Algorithmic Typeset & Line Reflow', () => {
 
       const updated = applyTextObjectUpdates(cjkObj, { isVertical: true }, 'balloon');
       expect(updated.isVertical).toBe(true);
-      expect(updated.lines).toBeDefined();
-      expect(updated.lines!.length).toBeGreaterThanOrEqual(1);
+      expect(updated.lines!.length).toBeGreaterThan(1);
+      expect(updated.lines!.join('')).toBe(cjkObj.text);
+      expect(updated.lines!.every((column) => column.length <= 6)).toBe(true);
+    });
+
+    it('returns to horizontal wrapping when isVertical is toggled back to false', () => {
+      const cjkObj: TextObject = {
+        id: 'cjk-bubble', x: 0, y: 0, width: 80, height: 200,
+        text: '我不知道你在说什么', lines: undefined,
+        isVertical: true, fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+      };
+      const updated = applyTextObjectUpdates(cjkObj, { isVertical: false }, 'simple');
+      expect(updated.isVertical).toBe(false);
+      expect(updated.lines).toEqual(['我不知道你在说什么']);
     });
   });
 });
@@ -438,6 +515,36 @@ describe('live resize contour refit', () => {
     expect(narrower.fontSize).toBeLessThan(first.fontSize);
   });
 
+  it('re-fits when only the contour polygon changes', () => {
+    resetContourFitMemo();
+    const first = recalculateBlockTypeset(text, 'sans-serif', 200, 150, 16, 'contour', { contourPoints: chamber() });
+    const narrowerContour = [
+      { x: 30, y: 10 }, { x: 170, y: 10 }, { x: 170, y: 140 }, { x: 30, y: 140 },
+    ];
+    const second = recalculateBlockTypeset(text, 'sans-serif', 200, 150, 16, 'contour', { contourPoints: narrowerContour });
+    expect(second).not.toBe(first);
+    expect(second.fontSize).toBeLessThan(first.fontSize);
+  });
+
+  it('re-fits after resetContourFitMemo even when text and style are unchanged', () => {
+    resetContourFitMemo();
+    const style = { contourPoints: chamber() };
+    const first = recalculateBlockTypeset(text, 'sans-serif', 200, 150, 16, 'contour', style);
+    resetContourFitMemo();
+    const second = recalculateBlockTypeset(text, 'sans-serif', 200, 150, 16, 'contour', style);
+    expect(second).not.toBe(first);
+    expect(second.lines).toEqual(first.lines);
+  });
+
+  it('re-fits when the text changes with the same style', () => {
+    resetContourFitMemo();
+    const style = { contourPoints: chamber() };
+    const first = recalculateBlockTypeset(text, 'sans-serif', 200, 150, 16, 'contour', style);
+    const second = recalculateBlockTypeset('A different line of dialogue entirely.', 'sans-serif', 200, 150, 16, 'contour', style);
+    expect(second).not.toBe(first);
+    expect(second.lines).not.toEqual(first.lines);
+  });
+
   it('moves never re-run typeset', () => {
     const moved = applyTextObjectUpdates({ ...object, typesetMode: 'contour', contourPoints: chamber() }, { x: 40, y: 30 });
     expect(moved.lines).toBe(object.lines);
@@ -457,6 +564,19 @@ describe('engine availability from bubble evidence', () => {
 
   it('counts a two-point polygon as no contour', () => {
     expect(hasBubbleContour({ contourPoints: [{ x: 0, y: 0 }, { x: 10, y: 10 }] })).toBe(false);
+  });
+
+  it('counts a three-point polygon as a bubble contour', () => {
+    const triangle = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }];
+    expect(hasBubbleContour({ contourPoints: triangle })).toBe(true);
+    expect(availableTypesetModesFor({ contourPoints: triangle })).toEqual(['contour', 'balloon', 'simple']);
+  });
+
+  it('treats null and undefined contours as free text', () => {
+    expect(hasBubbleContour(null)).toBe(false);
+    expect(hasBubbleContour(undefined)).toBe(false);
+    expect(hasBubbleContour({ contourPoints: undefined })).toBe(false);
+    expect(availableTypesetModesFor(undefined)).toEqual(['balloon', 'simple']);
   });
 
   it('never contour-fits free text even when contour is requested', () => {
