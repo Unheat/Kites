@@ -20,8 +20,6 @@ export const DEFAULT_LUMINANCE_THRESHOLD = 200;
 export const LUMINANCE_HISTOGRAM_BINS = 16;
 /** Upper bound bin index considered dark background paper (bins 0..5 correspond to lum 0..95). */
 export const DARK_PAPER_MAX_BIN = 5;
-/** Lower bound bin index considered bright background paper (bins 10..15 correspond to lum 160..255). */
-export const BRIGHT_PAPER_MIN_BIN = 10;
 /** Upper ceiling threshold for dark background paper binarization. */
 export const DARK_PAPER_LUMINANCE_CEILING = 95;
 /** Fallback binarization threshold for dark bubbles when no ring sample is available. */

@@ -123,8 +123,6 @@ export function temperatureForAttempt(hints?: { recovery?: boolean; recoveryAtte
   return hints?.recovery ? WEBLLM_RECOVERY_TEMPERATURE : WEBLLM_TEMPERATURE;
 }
 
-export const WEBLLM_RETRY_BATCH_SPLIT = 3;
-
 /**
  * Longest silence tolerated between two streamed tokens before the generation is interrupted.
  *

@@ -31,8 +31,6 @@ export const EPSILON = 1.0e-6;
 export const DEFAULT_INPAINT_RADIUS = 3;
 /** Context padding in pixels around bounding boxes to guarantee clean background context. */
 export const CROP_CONTEXT_PADDING = 15;
-/** Mask stroke line width in pixels for polygon inflation to swallow anti-aliased text fringes. */
-export const POLYGON_STROKE_WIDTH = 2;
 
 /**
  * Zero-allocation flat binary min-heap priority queue using TypedArrays.
