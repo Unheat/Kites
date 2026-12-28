@@ -129,7 +129,6 @@ const offscreenState = vi.hoisted(() => {
 import {
   noteJobActivity,
   jobActivityAtFor,
-  noteOffscreenActivity,
   reclaimStaleJobs,
   resetOrphanedInFlightJobs,
   sendMessageToOffscreen,
@@ -637,8 +636,8 @@ describe('queue capacity limit', () => {
   });
 
   it("keeps another job's progress out of this job's wait", async () => {
-    // Progress is recorded per job. Without that, a busy job B refreshed the shared stamp and kept a
-    // dead job A alive until the overall ceiling, which is the mirror image of the false stall.
+    // Progress is recorded per job. Without that, a busy job B kept a dead job A alive until the
+    // overall ceiling, which is the mirror image of the false stall.
     vi.useFakeTimers();
     offscreenState.sendMessageBehavior = 'hang';
     noteJobActivity(1, Date.now() - 5 * 60 * 1000);
@@ -649,10 +648,9 @@ describe('queue capacity limit', () => {
       readActivityAt: () => jobActivityAtFor(1),
     });
 
-    // Job 2 chatters throughout, through both the per-job path and the global stamp.
+    // Job 2 chatters throughout through the per-job path.
     const churn = setInterval(() => {
       noteJobActivity(2);
-      noteOffscreenActivity();
     }, 5000);
 
     const expectation = expect(pending).rejects.toThrow(/made no progress/);
