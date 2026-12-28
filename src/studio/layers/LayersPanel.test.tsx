@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LayersPanel } from './LayersPanel';
 import { studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
@@ -272,5 +272,16 @@ describe('LayersPanel', () => {
       imageLayerId('s-1'),
       textLayerId('t-1'),
     ]);
+  });
+
+  it('renders the collapse button only when the hosting panel provides onCollapse', () => {
+    seedStore();
+    act(() => root.render(<LayersPanel />));
+    expect(container.querySelector('button[aria-label="Collapse layers panel"]')).toBeNull();
+
+    const onCollapse = vi.fn();
+    act(() => root.render(<LayersPanel onCollapse={onCollapse} />));
+    act(() => buttonByLabel('Collapse layers panel').click());
+    expect(onCollapse).toHaveBeenCalledTimes(1);
   });
 });

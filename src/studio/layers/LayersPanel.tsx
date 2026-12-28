@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Layers,
   Lock,
+  PanelRightClose,
   Pencil,
   Square,
   Trash2,
@@ -36,14 +37,21 @@ const KIND_ICONS: Record<LayerKind, React.ComponentType<{ className?: string }>>
   text: Type,
 };
 
+/** Props for the Studio Layers panel. */
+export interface LayersPanelProps {
+  /** Collapses the hosting Layers panel; omitted when the panel renders standalone. */
+  onCollapse?: () => void;
+}
+
 /**
  * Minimal Studio Layers panel: topmost-first layer list with selection, show/hide,
  * lock, opacity, drag reorder, rename and delete. Layer properties live in the page
  * layer tree and are mirrored onto runtime text/image objects after each edit.
  *
+ * @param props - Optional collapse callback for the hosting side panel.
  * @returns Layers panel element.
  */
-export const LayersPanel: React.FC = () => {
+export const LayersPanel: React.FC<LayersPanelProps> = ({ onCollapse }) => {
   const { t } = useI18n();
   const layerTree = useStudioStore((s) => s.layerTree);
   const textObjects = useStudioStore((s) => s.textObjects);
@@ -185,7 +193,20 @@ export const LayersPanel: React.FC = () => {
     <div className="flex flex-col h-full min-h-0 text-xs text-slate-200" data-testid="layers-panel">
       <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-[#262a3b]">
         <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">{t('studio.layers.title')}</span>
-        <span className="text-[10px] text-[var(--color-studio-muted)]">{ordered.length}</span>
+        <div className="flex items-center gap-1">
+          <span className="text-[10px] text-[var(--color-studio-muted)]">{ordered.length}</span>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label={t('studio.layout.collapseRight')}
+              title={t('studio.layout.collapseRight')}
+              className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85c82]"
+            >
+              <PanelRightClose className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <ul role="listbox" aria-label={t('studio.layers.listAria')} className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">

@@ -696,6 +696,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "Thay đổi kích thước bảng công cụ",
+      "resizeRightAria": "Thay đổi kích thước bảng lớp",
+      "resizeHint": "Kéo để thay đổi kích thước · Nhấp đúp để đặt lại",
+      "collapseLeft": "Thu gọn bảng công cụ",
+      "expandLeft": "Mở rộng bảng công cụ",
+      "collapsedLeft": "Công cụ",
+      "collapseRight": "Thu gọn bảng lớp",
+      "expandRight": "Mở rộng bảng lớp",
+      "collapsedRight": "Lớp"
+    },
     "app": {
       "uploadErrorFallback": "Không thể tải lên và xếp hàng các trang đã chọn.",
       "libraryPages": "Thư viện & Trang ({{count}})",

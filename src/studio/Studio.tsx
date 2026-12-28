@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Undo2,
   Redo2,
@@ -27,6 +27,7 @@ import {
   Download,
   Copy,
   Check,
+  PanelLeftClose,
 } from 'lucide-react';
 import { db } from '../db';
 import { useI18n } from '../shared/i18n';
@@ -59,6 +60,7 @@ import { ShortcutsModal } from './modals/ShortcutsModal';
 import { FontManagerModal } from './modals/FontManagerModal';
 import { AppearanceSettingsModal } from './modals/AppearanceSettingsModal';
 import { LayersPanel } from './layers/LayersPanel';
+import { StudioSidePanel } from './layout/StudioSidePanel';
 import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, syncLayerTreeFromScene } from './layers/scene';
 import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
 import { decodeImageLayerBitmaps, imageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
@@ -185,6 +187,11 @@ export const Studio: React.FC<StudioProps> = ({
   useEffect(() => {
     studioStore.setState({ originalImage });
   }, [originalImage]);
+
+  // Restore persisted sidebar widths and collapsed state before first paint.
+  useLayoutEffect(() => {
+    studioStore.hydratePanelLayout();
+  }, []);
 
   // Initialize text objects and the page layer tree; hydrate persisted stickers per page.
   useEffect(() => {
@@ -863,7 +870,11 @@ export const Studio: React.FC<StudioProps> = ({
       {/* ======================================================== */}
       {/* 1. LEFT SIDE PANEL: DUAL CARD TOOL ARCHITECTURE          */}
       {/* ======================================================== */}
-      <aside className="flex flex-col h-full gap-3 w-88 max-w-[calc(100%-1.5rem)] shrink-0 z-30 select-none">
+      <StudioSidePanel
+        side="left"
+        ariaLabel={t('studio.shell.toolsHeading')}
+        className="flex flex-col h-full gap-3 max-w-[calc(100%-1.5rem)] z-30 select-none"
+      >
         {/* CARD 1: Tool Selector & Tool Settings */}
         <div className="relative flex-1 min-h-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3.5 flex flex-col overflow-hidden">
           {/* Top Bar of Card 1: Title & Utilities */}
@@ -901,6 +912,15 @@ export const Studio: React.FC<StudioProps> = ({
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition"
               >
                 <Keyboard className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => studioStore.setPanelCollapsed('left', true)}
+                title={t('studio.layout.collapseLeft')}
+                aria-label={t('studio.layout.collapseLeft')}
+                className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85c82]"
+              >
+                <PanelLeftClose className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1040,12 +1060,12 @@ export const Studio: React.FC<StudioProps> = ({
             )}
           </div>
         </div>
-      </aside>
+      </StudioSidePanel>
 
       {/* ======================================================== */}
       {/* 2. RIGHT CANVAS WORKSPACE: TOP BAR + CENTERED CANVAS     */}
       {/* ======================================================== */}
-      <main className="flex-1 flex flex-col h-full bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl overflow-hidden">
+      <main className="flex-1 min-w-0 flex flex-col h-full bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl overflow-hidden">
         {/* Canvas Top Bar */}
         <div className="w-full h-9 bg-[#141724] border-b border-[#262a3b] px-3 flex items-center justify-between text-xs text-slate-300 shrink-0 select-none z-30">
           <div className="flex items-center gap-2 min-w-0 overflow-hidden">
@@ -1270,12 +1290,13 @@ export const Studio: React.FC<StudioProps> = ({
       {/* ======================================================== */}
       {/* 2b. RIGHT LAYERS PANEL                                   */}
       {/* ======================================================== */}
-      <aside
-        aria-label={t('studio.shell.layers')}
-        className="w-64 shrink-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3 flex flex-col min-h-0 z-30 select-none"
+      <StudioSidePanel
+        side="right"
+        ariaLabel={t('studio.shell.layers')}
+        className="bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3 flex flex-col min-h-0 z-30 select-none"
       >
-        <LayersPanel />
-      </aside>
+        <LayersPanel onCollapse={() => studioStore.setPanelCollapsed('right', true)} />
+      </StudioSidePanel>
 
       {/* ======================================================== */}
       {/* 3. MODALS                                                */}

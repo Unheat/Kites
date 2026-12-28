@@ -696,6 +696,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "调整工具面板大小",
+      "resizeRightAria": "调整图层面板大小",
+      "resizeHint": "拖动以调整大小 · 双击以重置",
+      "collapseLeft": "折叠工具面板",
+      "expandLeft": "展开工具面板",
+      "collapsedLeft": "工具",
+      "collapseRight": "折叠图层面板",
+      "expandRight": "展开图层面板",
+      "collapsedRight": "图层"
+    },
     "app": {
       "uploadErrorFallback": "无法上传并排队所选页面。",
       "libraryPages": "图库与页面（{{count}}）",
