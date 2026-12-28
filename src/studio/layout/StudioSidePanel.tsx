@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
@@ -34,6 +34,12 @@ export const StudioSidePanel: React.FC<StudioSidePanelProps> = ({ side, ariaLabe
     side === 'left' ? s.panelLayout.leftCollapsed : s.panelLayout.rightCollapsed
   );
   const panelId = `studio-${side}-panel`;
+  const handleWidthChange = useCallback(
+    (nextWidth: number) => studioStore.setPanelWidth(side, nextWidth),
+    [side]
+  );
+  const handleCollapse = useCallback(() => studioStore.setPanelCollapsed(side, true), [side]);
+  const handleReset = useCallback(() => studioStore.resetPanelWidth(side), [side]);
 
   if (collapsed) {
     const expandLabel = t(side === 'left' ? 'studio.layout.expandLeft' : 'studio.layout.expandRight');
@@ -76,9 +82,9 @@ export const StudioSidePanel: React.FC<StudioSidePanelProps> = ({ side, ariaLabe
         side={side}
         width={width}
         controlsId={panelId}
-        onWidthChange={(nextWidth) => studioStore.setPanelWidth(side, nextWidth)}
-        onCollapse={() => studioStore.setPanelCollapsed(side, true)}
-        onReset={() => studioStore.resetPanelWidth(side)}
+        onWidthChange={handleWidthChange}
+        onCollapse={handleCollapse}
+        onReset={handleReset}
       />
     </aside>
   );

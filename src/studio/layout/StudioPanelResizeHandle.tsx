@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../shared/i18n';
 import {
   STUDIO_PANEL_BOUNDS,
@@ -53,26 +53,18 @@ export const StudioPanelResizeHandle: React.FC<StudioPanelResizeHandleProps> = (
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<DragState | null>(null);
   const previousBodyStylesRef = useRef<{ userSelect: string; cursor: string } | null>(null);
-  const callbacksRef = useRef({ onWidthChange, onCollapse });
-  callbacksRef.current = { onWidthChange, onCollapse };
 
-  const restoreBodyStyles = (): void => {
+  const restoreBodyStyles = useCallback((): void => {
     const previous = previousBodyStylesRef.current;
     if (!previous) return;
     previousBodyStylesRef.current = null;
     document.body.style.userSelect = previous.userSelect;
     document.body.style.cursor = previous.cursor;
-  };
+  }, []);
 
   useEffect(() => {
-    return () => {
-      const previous = previousBodyStylesRef.current;
-      if (!previous) return;
-      previousBodyStylesRef.current = null;
-      document.body.style.userSelect = previous.userSelect;
-      document.body.style.cursor = previous.cursor;
-    };
-  }, []);
+    return () => restoreBodyStyles();
+  }, [restoreBodyStyles]);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -88,11 +80,11 @@ export const StudioPanelResizeHandle: React.FC<StudioPanelResizeHandleProps> = (
         dragRef.current = null;
         setIsDragging(false);
         restoreBodyStyles();
-        callbacksRef.current.onWidthChange(drag.startWidth);
-        callbacksRef.current.onCollapse();
+        onWidthChange(drag.startWidth);
+        onCollapse();
         return;
       }
-      callbacksRef.current.onWidthChange(clampPanelWidth(side, rawWidth));
+      onWidthChange(clampPanelWidth(side, rawWidth));
     };
     const handleEnd = (event: PointerEvent) => {
       const drag = dragRef.current;
@@ -112,7 +104,7 @@ export const StudioPanelResizeHandle: React.FC<StudioPanelResizeHandleProps> = (
       window.removeEventListener('pointerup', handleEnd);
       window.removeEventListener('pointercancel', handleEnd);
     };
-  }, [isDragging, side, bounds.minWidth]);
+  }, [isDragging, side, bounds.minWidth, onWidthChange, onCollapse, restoreBodyStyles]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
