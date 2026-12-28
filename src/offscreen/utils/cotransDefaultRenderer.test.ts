@@ -248,6 +248,36 @@ describe('shared default layout measurement', () => {
   });
 });
 
+describe('CJK catalog family paint consistency', () => {
+  const CJK_TEXT = 'どこに行くの？待って！';
+
+  it.each([
+    { name: 'Auto Balloon', fixed: false, typesetMode: undefined, isRounded: false, borderRadius: undefined },
+    { name: 'Contour', fixed: true, typesetMode: 'contour' as const, isRounded: true, borderRadius: 60 },
+  ])('paints $name CJK text with the selected CJK catalog family', ({ fixed, typesetMode, isRounded, borderRadius }) => {
+    const { ctx, fills } = recordingCtx();
+    const metadata: any = {
+      translation: CJK_TEXT,
+      originalText: CJK_TEXT,
+      fontSize: 16,
+      angle: 0,
+      sourceLineCount: 1,
+      polygon: [{ x: 0, y: 0 }, { x: 180, y: 0 }, { x: 180, y: 140 }, { x: 0, y: 140 }],
+      textColor: '#000000',
+      strokeColor: '#ffffff',
+      alignment: 'center',
+      fixed,
+      typesetMode,
+      isRounded,
+      borderRadius,
+    };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16, undefined, 'Klee One');
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.every((fill) => /^(?:bold )?Klee One(?:,|$)/.test(fill.font))).toBe(true);
+  });
+});
+
 describe('font family propagation', () => {
   it('measures text with custom fontFamily in calcHorizontal', () => {
     const ctx = mockCtx();
