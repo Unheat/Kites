@@ -98,9 +98,9 @@ describe('UI translation catalogs', () => {
         engines: Record<string, string>;
         outputModes: Record<string, { label: string; description: string }>;
         bubbleModes: Record<string, { name: string; tooltip: string }>;
-        inpaintTiers: Record<string, { name: string }>;
-        colorTiers: Record<string, { name: string }>;
-        ocrTiers: Record<string, { name: string }>;
+        inpaintTiers: Record<string, { name: string; tag: string }>;
+        colorTiers: Record<string, { name: string; tag: string }>;
+        ocrTiers: Record<string, { name: string; tag: string }>;
       };
     };
 
@@ -128,12 +128,15 @@ describe('UI translation catalogs', () => {
     }
     for (const tier of INPAINT_TIER_CATALOG) {
       expect(english.catalog.inpaintTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.inpaintTiers[tier.id]?.tag).toBe(tier.tag);
     }
     for (const tier of COLOR_TIER_CATALOG) {
       expect(english.catalog.colorTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.colorTiers[tier.id]?.tag).toBe(tier.tag);
     }
     for (const tier of OCR_TIER_CATALOG) {
       expect(english.catalog.ocrTiers[tier.id]?.name).toBe(tier.name);
+      expect(english.catalog.ocrTiers[tier.id]?.tag).toBe(tier.tag);
     }
   });
 });
@@ -185,7 +188,7 @@ describe('manifest locales', () => {
   });
 });
 
-describe('popup hardcoded-string gate', () => {
+describe('UI hardcoded-string gate', () => {
   const USER_FACING_ATTRS = new Set(['title', 'aria-label', 'placeholder', 'alt', 'aria-valuetext']);
   const USER_FACING_PROPS = new Set(['label', 'title', 'message', 'description', 'hint', 'tooltip', 'placeholder', 'ariaLabel']);
   const SETTER_NAME = /^set(Error|Status|DeletionNotice|Notice|Message|Warning|Info|Feedback)$/;
@@ -199,14 +202,24 @@ describe('popup hardcoded-string gate', () => {
     '.ttf .otf .woff',
     '0 MB',
     'Ctrl / Alt + Shift',
+    'px',
+    'x',
+    'KB',
+    'MB',
+    'ASC',
+    'DESC',
+    'RTL',
+    'LTR',
+    'Esc',
+    'F',
   ]);
   const HTML_ENTITY = /^&[a-z0-9]+;$/i;
 
   /**
-   * Collects popup TSX files that render user-facing UI.
+   * Collects TSX files that render user-facing UI across popup, Studio, content script and shared UI.
    * @returns Absolute paths of scanned files.
    */
-  function collectPopupFiles(): string[] {
+  function collectUiFiles(): string[] {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -218,8 +231,10 @@ describe('popup hardcoded-string gate', () => {
         }
       }
     };
-    walk(join(root, 'src/popup'));
-    files.push(join(root, 'src/shared/ui/FontPickerDropdown.tsx'));
+    for (const dir of ['src/popup', 'src/studio', 'src/content', 'src/shared/ui']) {
+      walk(join(root, dir));
+    }
+    files.push(join(root, 'src/App.tsx'));
     return files;
   }
 
@@ -248,10 +263,10 @@ describe('popup hardcoded-string gate', () => {
     return null;
   }
 
-  it('finds no hardcoded user-facing strings in popup UI components', () => {
+  it('finds no hardcoded user-facing strings in UI components', () => {
     const findings: string[] = [];
 
-    for (const file of collectPopupFiles()) {
+    for (const file of collectUiFiles()) {
       const source = ts.createSourceFile(
         file,
         readFileSync(file, 'utf8'),
@@ -323,14 +338,14 @@ describe('popup hardcoded-string gate', () => {
   });
 });
 
-describe('popup translation key usage', () => {
+describe('UI translation key usage', () => {
   const PLURAL_SUFFIXES = ['_one', '_other'];
 
   /**
-   * Collects popup TS/TSX source files that call the translator.
+   * Collects TS/TSX source files that call the translator across popup, Studio, content script and shared UI.
    * @returns Absolute paths of scanned files.
    */
-  function collectCodeFiles(): string[] {
+  function collectUiCodeFiles(): string[] {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -346,8 +361,12 @@ describe('popup translation key usage', () => {
         }
       }
     };
-    walk(join(root, 'src/popup'));
-    files.push(join(root, 'src/shared/ui/FontPickerDropdown.tsx'));
+    for (const dir of ['src/popup', 'src/studio', 'src/content', 'src/shared/ui']) {
+      walk(join(root, dir));
+    }
+    files.push(join(root, 'src/App.tsx'));
+    files.push(join(root, 'src/shared/i18n/engineLabels.ts'));
+    files.push(join(root, 'src/shared/translationErrors.ts'));
     return files;
   }
 
@@ -360,7 +379,7 @@ describe('popup translation key usage', () => {
       if (!exists) missing.push(`${relative(root, file)}: ${key}`);
     };
 
-    for (const file of collectCodeFiles()) {
+    for (const file of collectUiCodeFiles()) {
       const source = ts.createSourceFile(
         file,
         readFileSync(file, 'utf8'),
