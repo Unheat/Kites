@@ -27,6 +27,9 @@ const DEFAULT_PANEL_LAYOUT = {
 
 let root: Root;
 let container: HTMLDivElement;
+let storage: Storage;
+let originalLocalStorageDescriptor: PropertyDescriptor | undefined;
+let originalWindowLocalStorageDescriptor: PropertyDescriptor | undefined;
 const persisted: TextObject = {
   id: 'saved', x: 30, y: 40, width: 120, height: 90, text: 'Saved pipeline text',
   lines: ['Saved pipeline', 'text'], lineSpacing: 1.3, fontSize: 19, fontFamily: 'sans-serif', color: '#000',
@@ -75,9 +78,33 @@ function keydown(element: HTMLElement, key: string): void {
   });
 }
 
+function memoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => Array.from(data.keys())[index] ?? null,
+    removeItem: (key) => {
+      data.delete(key);
+    },
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+  };
+}
+
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-  localStorage.clear();
+  storage = memoryStorage();
+  originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  if (typeof window !== 'undefined' && (window as unknown) !== globalThis) {
+    originalWindowLocalStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+  }
   layout.prepare.mockReset().mockImplementation((object: TextObject) =>
     object.lines?.length ? object : { ...object, fontSize: 16, lines: ['canonical layout'] });
   studioStore.setState({
@@ -93,7 +120,18 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   studioUndoStack.clear();
-  localStorage.clear();
+  if (originalLocalStorageDescriptor) {
+    Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+  } else {
+    delete (globalThis as any).localStorage;
+  }
+  if (typeof window !== 'undefined' && (window as unknown) !== globalThis) {
+    if (originalWindowLocalStorageDescriptor) {
+      Object.defineProperty(window, 'localStorage', originalWindowLocalStorageDescriptor);
+    } else {
+      delete (window as any).localStorage;
+    }
+  }
   vi.restoreAllMocks();
 });
 
@@ -287,7 +325,7 @@ describe('Studio resizable side panels', () => {
 
     dragHandle('left', 352, 420);
     act(() => buttonByLabel('Collapse layers panel').click());
-    expect(JSON.parse(localStorage.getItem(PANEL_STORAGE_KEY) || 'null')).toEqual({
+    expect(JSON.parse(storage.getItem(PANEL_STORAGE_KEY) || 'null')).toEqual({
       leftWidth: 420,
       leftCollapsed: false,
       rightWidth: 256,
@@ -305,7 +343,7 @@ describe('Studio resizable side panels', () => {
   });
 
   it('clamps persisted widths and ignores corrupt stored layout', () => {
-    localStorage.setItem(
+    storage.setItem(
       PANEL_STORAGE_KEY,
       JSON.stringify({ leftWidth: 9999, leftCollapsed: false, rightWidth: 10, rightCollapsed: false })
     );
@@ -314,7 +352,7 @@ describe('Studio resizable side panels', () => {
     expect(panel('right').style.width).toBe('200px');
 
     act(() => root.unmount());
-    localStorage.setItem(PANEL_STORAGE_KEY, '{not-json');
+    storage.setItem(PANEL_STORAGE_KEY, '{not-json');
     studioStore.setState({ panelLayout: { ...DEFAULT_PANEL_LAYOUT } });
     root = createRoot(container);
     act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));

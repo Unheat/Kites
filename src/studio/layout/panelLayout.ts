@@ -61,6 +61,7 @@ export function clampPanelWidth(side: StudioPanelSide, width: number): number {
  */
 function getLocalStorage(): Storage | undefined {
   try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
     return typeof localStorage === 'undefined' ? undefined : localStorage;
   } catch {
     return undefined;
