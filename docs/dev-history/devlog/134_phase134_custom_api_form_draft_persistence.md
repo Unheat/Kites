@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Feature/Task:** KITE-58 — stop `AddApiForm` from losing every entered field when the extension popup closes on focus loss.
-- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `ac3b6cc9`; original base `bcc6750`; sidebar replacement in `77155b37`).
+- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `ac3b6cc9`; original base `bcc6750`; sidebar replacement in `77155b37`; Engines-pane save ordering fix in `1ef68d8e`).
 
 ## Objective
 
@@ -63,8 +63,11 @@ error and draft intact; a manual close leaves the autosaved draft for the next o
    panel; the side panel widens the 320px popup column to a centered 480px column. After a
    successful save or Cancel, the form clears its draft, waits for the popup-state write to finish,
    and closes the side panel with `chrome.sidePanel.close({ windowId })` (falling back to
-   `window.close()`, then the API list). Validation failures keep the panel open with the error and
-   draft intact; a manual close flushes the draft on `pagehide`/unmount so the next open restores it.
+   `window.close()`, then the API list). Both the Manage Custom APIs form and the Engines-pane form
+   return the `updateState` write promise (`SettingsView` / `EngineSelectionPanel` type `updateState`
+   as `void | Promise<void>`), so the panel never closes before `POPUP_STATE` is persisted.
+   Validation failures keep the panel open with the error and draft intact; a manual close flushes
+   the draft on `pagehide`/unmount so the next open restores it.
 6. **Shared provider guard** — `isCustomApiProvider` exported from `src/shared/customApi.ts` with
    TSDoc and reused by `normalizeCustomApiConfig` and draft normalization.
 7. **Docs** — `docs/architecture/frontend.md` Custom APIs section updated; this devlog.
@@ -77,20 +80,25 @@ select was `openai` instead of `openai-compatible`.
 
 **Commands (2026-12-27, Node 22.23.5):**
 
-- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/shared/manifest.test.ts src/popup/index.test.tsx` — exit 0, 7 files / 57 tests passed.
-- `npm test` — exit 0, 160 files / 1883 tests passed (30.10 s).
-- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.45 s); `dist/sidepanel.html` emitted and `dist/manifest.json` carries `side_panel.default_path: "sidepanel.html"`, the `sidePanel` permission, and `action.default_popup: "popup.html"`.
+- `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/popup/components/EngineSelectionPanel.test.tsx src/shared/constants.test.ts src/shared/manifest.test.ts src/popup/index.test.tsx` — exit 0, 8 files / 74 tests passed.
+- `npm test` — exit 0, 160 files / 1884 tests passed (24.23 s).
+- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.50 s); `dist/sidepanel.html` emitted and `dist/manifest.json` carries `side_panel.default_path: "sidepanel.html"`, the `sidePanel` permission, and `action.default_popup: "popup.html"`.
 - `npm run lint` — exit 0, 0 errors, 80 warnings (pre-existing; touched files add none).
 - `npm run docs:check` — exit 0: 860 undocumented symbols (baseline 880, delta −20), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
 - `npm run docs:api` — exit 0, zero warnings.
-- `npm run e2e` — exit 0, 3/3 passed (smoke-load 1.9 s, gg-translate 14.4 s, settings-matrix 35.1 s).
+- `npm run e2e` — exit 0, 3/3 passed (smoke-load 1.7 s, gg-translate 13.9 s, settings-matrix 32.6 s).
 - Real Chrome 160 verification (`.workflow/verify-sidepanel.mjs`, 19/19 checks): popup shows "Open in sidebar" and no "Open in tab"; clicking it opens the real side panel at `sidepanel.html?panel=custom-api&draft=new` with the draft restored, widened layout, and button hidden; Save against a local mock OpenAI-compatible server persists the API, clears the draft, and closes the panel; popup reopens on Home; validation failure keeps the panel open with the error and draft intact; Cancel clears the draft and closes the panel; manual close leaves the draft autosaved and restores it on reopen; an already-open side panel switches to a new target from the popup.
+
+**Engines-pane save ordering regression proof:** the new `PopupApp` test fails without the
+`EngineSelectionPanel` return (`['close', 'set:start', 'set:done']`) and passes with it
+(`['set:start', 'set:done', 'close']`).
 
 **What the unit tests cover:** debounced write, `pagehide` flush, remount restore of all fields,
 Cancel and successful-save clearing, per-target isolation, saved-key non-leakage, blank-draft
 suppression, Open-in-sidebar path configuration/flush/open/message, side-panel button hiding,
-side-panel save/cancel close + clear, validation failure keeping the panel open with the error and
-draft intact, manual close keeping the draft autosaved, the `window.close()` fallback when
+side-panel save/cancel close + clear, Engines-pane save persisting `POPUP_STATE` before
+`sidePanel.close`, validation failure keeping the panel open with the error and draft intact,
+manual close keeping the draft autosaved, the `window.close()` fallback when
 `chrome.sidePanel.close` is unavailable, malformed storage normalization, multi-form regression
 tests (a second mounted form cannot resurrect a cleared draft, editing resumes autosave, clearing
 another target keeps the new-API draft, a restored-only form cannot overwrite a newer edit, and the
@@ -131,6 +139,12 @@ real Chrome popup or side panel; the real-browser script above covers that path.
   `src/popup/index.test.tsx` covers both the deep link and popup-reopen paths.
 - **Debounce without flush rejected** — a pending timer dies with the popup; `pagehide` and unmount
   flush the latest snapshot so the last keystrokes survive an immediate focus loss.
+- **Engines-pane form closed the side panel before persistence** — judge-pr round 5 found that
+  `EngineSelectionPanel`'s `AddApiForm` `onSave` did not return `updateState`'s write promise, so
+  the side panel could close before `POPUP_STATE` was written (after the draft was already
+  cleared). `SettingsView` / `EngineSelectionPanel` now type `updateState` as
+  `void | Promise<void>`, the Engines-pane `onSave` returns the write promise, and a `PopupApp`
+  regression test asserts `chrome.storage.local.set` resolves before `chrome.sidePanel.close`.
 - **Rebase onto `ac3b6cc9` (#119) conflicted in `docs/architecture/frontend.md`** — resolved by
   keeping both the Floating controls and Custom API drafts bullets; `SettingsView.tsx` and
   `SettingsView.test.tsx` auto-merged. Targeted tests, full suite, build, lint, docs gates, e2e,
