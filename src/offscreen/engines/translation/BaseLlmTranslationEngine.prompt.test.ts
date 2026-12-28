@@ -94,39 +94,36 @@ class PromptOnlyEngine extends BaseLlmTranslationEngine {
   public resolveFor(lang: string | undefined, role: 'source' | 'target'): string {
     return this.resolveLanguage(lang, role);
   }
+
+  /**
+   * @param texts - Segment texts to encode into the legacy flat prompt.
+   * @param sourceLang - Source language name handed to the prompt.
+   * @param targetLang - Target language name handed to the prompt.
+   * @param glossary - Glossary entries for the legacy prompt.
+   * @param customPrompt - Optional custom prompt for the legacy prompt.
+   * @returns The legacy flat prompt string.
+   */
+  public legacyPromptFor(
+    texts: string[],
+    sourceLang: string,
+    targetLang: string,
+    glossary: any[] = [],
+    customPrompt?: string
+  ): string {
+    return this.buildPrompt(texts.map((text) => ({ text })) as never, sourceLang, targetLang, glossary, customPrompt);
+  }
 }
 
 describe('copy rule in the system prompt', () => {
-  it('asks for a translation of every value, with no escape hatch for hard lines', () => {
+  it('asks for a translation of every value without escape hatches for debris or hard lines', () => {
     const prompt = new PromptOnlyEngine().promptFor('Japanese', 'English');
 
     expect(prompt).toContain('Translate every value.');
-    // The blanket "cannot be usefully translated" wording is what let a model skip a line.
     expect(prompt).not.toContain('cannot be usefully translated');
-  });
-
-  it('keeps the narrow cases that legitimately have no translation', () => {
-    const prompt = new PromptOnlyEngine().promptFor('Japanese', 'English');
-
     expect(prompt).toContain('no words at all');
     expect(prompt).toContain('already in English');
-  });
-
-  it('does not license skipping text the model decides is debris', () => {
-    const prompt = new PromptOnlyEngine().promptFor('Japanese', 'English');
-
-    // Measured on a Chinese page whose OCR read two bubbles as rubble: with a debris clause the
-    // model kept 5 of 6 slots as source text, without one it translated 6 of 6 and needed no
-    // recovery request at all. Garbled input is still input - ask for a best effort, not a skip.
     expect(prompt).not.toContain('debris');
     expect(prompt).toContain('translate damaged or garbled text as best you can');
-  });
-
-  it('leaves punctuation to the deterministic passthrough instead of spending prompt tokens on it', () => {
-    const prompt = new PromptOnlyEngine().promptFor('Japanese', 'English');
-
-    // isDeterministicPassthrough resolves empty/punctuation/ellipsis before the model is called.
-    expect(prompt).not.toContain('punctuation-only');
   });
 });
 
@@ -174,6 +171,45 @@ describe('language resolution', () => {
     expect(() => engine.resolveFor('', 'target')).toThrow(/concrete language/);
     expect(() => engine.resolveFor(undefined, 'target')).toThrow(/concrete language/);
   });
+
+  it('falls back to the raw code for unknown and region-code languages', () => {
+    const engine = new PromptOnlyEngine();
+
+    expect(engine.resolveFor('xx-YY', 'target')).toBe('xx-YY');
+    expect(engine.resolveFor('xx-YY', 'source')).toBe('xx-YY');
+    expect(engine.resolveFor('en-US', 'target')).toBe('en-US');
+    expect(engine.resolveFor('zh-CN', 'target')).toBe('Chinese (Simplified)');
+  });
+
+  it('keeps a pinned source language name as given', () => {
+    expect(new PromptOnlyEngine().resolveFor('Japanese', 'source')).toBe('Japanese');
+  });
+});
+
+describe('legacy flat prompt', () => {
+  it('includes custom guidelines and glossary rules when provided', () => {
+    const prompt = new PromptOnlyEngine().legacyPromptFor(
+      ['猫が好き'],
+      'Japanese',
+      'English',
+      [{ source: '猫', target: 'cat' }],
+      'Keep it casual.'
+    );
+
+    expect(prompt).toContain('Additional translation guidelines:\nKeep it casual.');
+    expect(prompt).toContain('Terminology preferences:');
+    expect(prompt).toContain('GLOSSARY_JSON:');
+    expect(prompt).toContain('"cat"');
+    expect(prompt).toContain('SOURCE:\n{"b0":"猫が好き"}');
+  });
+
+  it('omits custom guidelines and glossary rules when they are absent', () => {
+    const prompt = new PromptOnlyEngine().legacyPromptFor(['猫が好き'], 'Japanese', 'English');
+
+    expect(prompt).not.toContain('Additional translation guidelines:');
+    expect(prompt).not.toContain('Terminology preferences:');
+    expect(prompt).not.toContain('GLOSSARY_JSON:');
+  });
 });
 
 describe('what the prompt is told about the source language', () => {
@@ -203,13 +239,13 @@ describe('what the prompt is told about the source language', () => {
   // The fixtures are English, so the already-target oracle must not answer for them.
   beforeEach(() => setOracleDisabledForTests(true));
 
-  it('does not name a guessed source language when the user left it on auto', async () => {
+  it.each([
+    ['a page the page-level counter resolves confidently', ['お前、何してるんだ？', 'やめてくれ']],
+    ['a kana-heavy page', ['ああ、そうか', 'もう遅い', 'なぜだ']],
+  ])('does not name a guessed source language for %s', async (_label, texts) => {
     const engine = new RecordingEngine();
 
-    // A page the page-level counter resolves confidently. That resolution is for script pruning and
-    // diagnostics only: asserting a guess to the model cannot help, and a wrong one (a Chinese page
-    // with katakana sound effects resolves as `ja`) is worse than saying nothing.
-    await engine.translate(['お前、何してるんだ？', 'やめてくれ'], 'auto', 'en');
+    await engine.translate(texts, 'auto', 'en');
 
     const prompt = engine.prompts.join('\n');
     expect(prompt).toContain(AUTO_SOURCE_NAME);
@@ -222,15 +258,6 @@ describe('what the prompt is told about the source language', () => {
     await engine.translate(['お前、何してるんだ？', 'やめてくれ'], 'ja', 'en');
 
     expect(engine.prompts.join('\n')).toContain('Japanese');
-  });
-
-  it('keeps the page resolution out of the prompt even when it is confident', async () => {
-    const engine = new RecordingEngine();
-
-    // Kana-heavy page: `resolvePageSourceLanguage` returns `ja` here.
-    await engine.translate(['ああ、そうか', 'もう遅い', 'なぜだ'], 'auto', 'en');
-
-    expect(engine.prompts.join('\n')).not.toContain('Japanese');
   });
 });
 

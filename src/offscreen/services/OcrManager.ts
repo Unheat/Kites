@@ -126,7 +126,7 @@ export function isRightToLeftReadingOrder(
   mergedDirections?: ('h' | 'v')[],
   mergedTexts?: string[]
 ): boolean {
-  if (sourceLang) {
+  if (sourceLang && sourceLang.trim().toLowerCase() !== 'auto') {
     const lang = sourceLang.trim().toLowerCase();
     if (lang.startsWith('ja') || lang === 'jpn') {
       return true;

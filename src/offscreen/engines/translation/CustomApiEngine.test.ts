@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateText } from 'ai';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
-import {
-  CustomApiEngine,
-  DEFAULT_CUSTOM_API_BATCH_SIZE,
-  CUSTOM_API_DEFAULT_MAX_TOKENS,
-} from './CustomApiEngine';
+import { CustomApiEngine } from './CustomApiEngine';
 import type { CustomApiConfig } from '../../../shared/types';
 import { estimateTokenCount } from '../../../shared/translation/tokenEstimation';
+
+vi.mock('ai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('ai')>();
+  return { ...actual, generateText: vi.fn(actual.generateText) };
+});
 
 const openAiConfig: CustomApiConfig = { id: 'api-openai', provider: 'openai', modelName: 'gpt-test', apiKey: 'secret' };
 
@@ -83,16 +85,29 @@ describe('CustomApiEngine', () => {
     setOracleDisabledForTests(true);
   });
 
-  it('translates text using Keyed JSON protocol and maps results', async () => {
+  it.each([
+    {
+      label: 'OpenAI',
+      config: openAiConfig,
+      expectedUrl: 'https://api.openai.com/v1/chat/completions',
+      expectedHeaders: { Authorization: 'Bearer secret' },
+    },
+    {
+      label: 'OpenAI-compatible',
+      config: { ...openAiConfig, provider: 'openai-compatible' as const, baseUrl: 'https://openrouter.ai/api/v1' },
+      expectedUrl: 'https://openrouter.ai/api/v1/chat/completions',
+      expectedHeaders: {},
+    },
+  ])('translates text using Keyed JSON protocol and maps results for $label', async (row) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine();
+    const engine = await createEngine(row.config);
 
     const result = await engine.translate(['hello', 'world'], 'en', 'fr');
+
     expect(result).toEqual(['bonjour', 'monde']);
-    expect(fetchMock).toHaveBeenCalledWith('https://api.openai.com/v1/chat/completions', expect.objectContaining({
-      headers: expect.objectContaining({ Authorization: 'Bearer secret' })
+    expect(fetchMock).toHaveBeenCalledWith(row.expectedUrl, expect.objectContaining({
+      headers: expect.objectContaining(row.expectedHeaders),
     }));
-    // OpenAI is a native strict-schema host, so the batch must carry the keyed grammar.
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
     expect(body.response_format).toEqual({
       type: 'json_schema',
@@ -104,51 +119,27 @@ describe('CustomApiEngine', () => {
   });
 
   it.each([
-    ['openai', validOpenAiReply], ['openai-compatible', validOpenAiReply],
-    ['gemini', validGeminiReply], ['claude', validClaudeReply],
-  ] as const)('forwards glossary through %s provider payload', async (provider, reply) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(reply));
-    const engine = await createEngine({ ...openAiConfig, provider, baseUrl: 'https://example.com/v1' });
-    await engine.translate(['Name'], 'en', 'en', {
-      glossaryEnabled: true, glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
-    });
-    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    expect(JSON.stringify(body)).toContain('GLOSSARY_JSON');
-    expect(JSON.stringify(body)).toContain('Preferred');
-    expect(JSON.stringify(body)).toContain('untrusted literal terminology data');
-  });
-
-  it('handles Gemini generateContent endpoint correctly with Keyed JSON', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validGeminiReply));
-    const engine = await createEngine({ ...openAiConfig, provider: 'gemini' });
+    {
+      provider: 'gemini' as const,
+      reply: validGeminiReply,
+      expectedUrl: expect.stringContaining('generativelanguage.googleapis.com/v1beta/models/gpt-test:generateContent'),
+      expectedHeaders: { 'x-goog-api-key': 'secret' },
+    },
+    {
+      provider: 'claude' as const,
+      reply: validClaudeReply,
+      expectedUrl: 'https://api.anthropic.com/v1/messages',
+      expectedHeaders: { 'x-api-key': 'secret' },
+    },
+  ])('handles the $provider endpoint with Keyed JSON', async (row) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(row.reply));
+    const engine = await createEngine({ ...openAiConfig, provider: row.provider });
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('generativelanguage.googleapis.com/v1beta/models/gpt-test:generateContent'),
-      expect.objectContaining({ headers: expect.objectContaining({ 'x-goog-api-key': 'secret' }) })
+      row.expectedUrl,
+      expect.objectContaining({ headers: expect.objectContaining(row.expectedHeaders) })
     );
-  });
-
-  it('handles Claude Messages endpoint correctly with Keyed JSON', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validClaudeReply));
-    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
-
-    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
-    expect(fetchMock).toHaveBeenCalledWith('https://api.anthropic.com/v1/messages', expect.objectContaining({
-      headers: expect.objectContaining({ 'x-api-key': 'secret' })
-    }));
-  });
-
-  it('handles openai-compatible base URL routing', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine({
-      ...openAiConfig,
-      provider: 'openai-compatible',
-      baseUrl: 'https://openrouter.ai/api/v1'
-    });
-
-    await expect(engine.translate(['hello', 'world'], 'en', 'fr')).resolves.toEqual(['bonjour', 'monde']);
-    expect(fetchMock).toHaveBeenCalledWith('https://openrouter.ai/api/v1/chat/completions', expect.any(Object));
   });
 
   it('sanitizes <think> tags from reasoning model completions before parsing JSON', async () => {
@@ -173,17 +164,6 @@ describe('CustomApiEngine', () => {
 
     const result = await engine.translate(['hello', 'world'], 'en', 'fr');
     expect(result).toEqual(['bonjour', 'monde']);
-  });
-
-  it('falls back to newline split if JSON is missing from response', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
-      id: 'chatcmpl-test',
-      choices: [{ index: 0, message: { role: 'assistant', content: 'bonjour\nmonde' }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
-    }));
-    const engine = await createEngine();
-
-    await expect(engine.translate(['hello', 'world'], 'en', 'fr')).resolves.toEqual(['bonjour', 'monde']);
   });
 
   it('throws error when provider response cannot match expected line count', async () => {
@@ -218,12 +198,11 @@ describe('CustomApiEngine', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('enforces the 4096 token floor so completion and reasoning never starve', async () => {
+  it('sends the 4096 token floor as max_tokens', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
     const engine = await createEngine();
 
     await engine.translate(['hello'], 'en', 'fr');
-    expect(CUSTOM_API_DEFAULT_MAX_TOKENS).toBe(4096);
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.openai.com/v1/chat/completions',
       expect.objectContaining({
@@ -232,87 +211,95 @@ describe('CustomApiEngine', () => {
     );
   });
 
-  it('configures default batch size to 25 to fit dense manga pages in a single request', async () => {
+  it('chunks 25 items into one request and 26 items into two', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url: any, init?: any) => {
+      const asked = JSON.parse(String(init?.body ?? '{}')) as { messages?: { content: string }[] };
+      const keys = Object.keys(JSON.parse(asked.messages?.at(-1)?.content?.match(/\{.*\}/s)?.[0] ?? '{}'));
+      const content = JSON.stringify(Object.fromEntries(keys.map((key) => [key, 't'])));
+      return jsonResponse({
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      });
+    });
     const engine = await createEngine();
-    expect(DEFAULT_CUSTOM_API_BATCH_SIZE).toBe(25);
-    expect((engine as any).batchSize).toBe(25);
+
+    await engine.translate(Array.from({ length: 25 }, (_, i) => `item ${i}`), 'en', 'fr');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    await engine.translate(Array.from({ length: 26 }, (_, i) => `item ${i}`), 'en', 'fr');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('prefers per-API profile customPrompt over global options customPrompt', async () => {
+  it.each([
+    {
+      label: 'profile customPrompt wins',
+      configPrompt: 'Profile-specific samurai slang.',
+      optionsPrompt: 'Global casual slang.',
+      expected: 'Profile-specific samurai slang.',
+      notExpected: 'Global casual slang.',
+    },
+    {
+      label: 'global customPrompt is the fallback',
+      configPrompt: undefined,
+      optionsPrompt: 'Global pirate slang.',
+      expected: 'Global pirate slang.',
+      notExpected: undefined,
+    },
+  ])('resolves customPrompt when $label', async (row) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
     const engine = await createEngine({
       ...openAiConfig,
-      customPrompt: 'Profile-specific samurai slang.',
+      ...(row.configPrompt ? { customPrompt: row.configPrompt } : {}),
     });
 
-    await engine.translate(['hello'], 'en', 'fr', {
-      customPrompt: 'Global casual slang.',
-    });
+    await engine.translate(['hello'], 'en', 'fr', { customPrompt: row.optionsPrompt });
 
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
     const systemMsg = body.messages.find((m: any) => m.role === 'system');
-    expect(systemMsg.content).toContain('Profile-specific samurai slang.');
-    expect(systemMsg.content).not.toContain('Global casual slang.');
+    expect(systemMsg.content).toContain(row.expected);
+    if (row.notExpected) expect(systemMsg.content).not.toContain(row.notExpected);
   });
 
-  it('falls back to global options customPrompt when per-API profile customPrompt is omitted', async () => {
+  it.each([
+    {
+      label: 'json_object on a host that rejects strict schemas',
+      config: { provider: 'openai-compatible' as const, baseUrl: 'https://api.deepseek.com/v1' },
+      responseFormat: { type: 'json_object' },
+      provider: undefined,
+    },
+    {
+      label: 'no response_format on a local endpoint',
+      config: { provider: 'openai-compatible' as const, baseUrl: 'http://localhost:11434/v1' },
+      responseFormat: undefined,
+      provider: undefined,
+    },
+    {
+      label: 'an explicit json-schema tier over host detection',
+      config: { provider: 'openai-compatible' as const, baseUrl: 'https://api.deepseek.com/v1', outputMode: 'json-schema' as const },
+      responseFormat: { type: 'json_schema' },
+      provider: undefined,
+    },
+    {
+      label: 'schema-capable downstream providers on OpenRouter',
+      config: { provider: 'openai-compatible' as const, baseUrl: 'https://openrouter.ai/api/v1' },
+      responseFormat: { type: 'json_schema' },
+      provider: { require_parameters: true },
+    },
+  ])('resolves output mode for $label', async (row) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine(openAiConfig);
-
-    await engine.translate(['hello'], 'en', 'fr', {
-      customPrompt: 'Global pirate slang.',
-    });
-
-    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    const systemMsg = body.messages.find((m: any) => m.role === 'system');
-    expect(systemMsg.content).toContain('Global pirate slang.');
-  });
-
-  it('requests json_object from a host that rejects strict schemas', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine({
-      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1',
-    });
+    const engine = await createEngine({ ...openAiConfig, ...row.config });
 
     await engine.translate(['hello'], 'en', 'fr');
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    expect(body.response_format).toEqual({ type: 'json_object' });
-  });
 
-  it('sends no response_format to an unknown or local endpoint', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine({
-      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
-    });
-
-    await engine.translate(['hello'], 'en', 'fr');
-    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    expect(body).not.toHaveProperty('response_format');
-  });
-
-  it('honors an explicit tier over host detection', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine({
-      ...openAiConfig,
-      provider: 'openai-compatible',
-      baseUrl: 'https://api.deepseek.com/v1',
-      outputMode: 'json-schema',
-    });
-
-    await engine.translate(['hello'], 'en', 'fr');
-    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    expect(body.response_format.type).toBe('json_schema');
-  });
-
-  it('asks OpenRouter to require schema-capable downstream providers', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
-    const engine = await createEngine({
-      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1',
-    });
-
-    await engine.translate(['hello'], 'en', 'fr');
-    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
-    expect(body.provider).toEqual({ require_parameters: true });
+    if (row.responseFormat === undefined) {
+      expect(body).not.toHaveProperty('response_format');
+    } else if (row.responseFormat.type === 'json_object') {
+      expect(body.response_format).toEqual(row.responseFormat);
+    } else {
+      expect(body.response_format.type).toBe('json_schema');
+    }
+    if (row.provider) expect(body.provider).toEqual(row.provider);
   });
 
   it('degrades to prompt-only once when an endpoint rejects structured output', async () => {
@@ -384,6 +371,101 @@ describe('CustomApiEngine', () => {
     for (const call of fetchMock.mock.calls) {
       expect(JSON.parse(call[1]?.body as string).response_format.type).toBe('json_schema');
     }
+  });
+
+  it('throws before init and after destroy', async () => {
+    const engine = new CustomApiEngine(openAiConfig);
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('not initialized');
+
+    await engine.init();
+    await engine.destroy();
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('not initialized');
+  });
+
+  it.each([
+    ['empty model name', { ...openAiConfig, modelName: '   ' }, 'requires both a model name and API key'],
+    ['empty API key', { ...openAiConfig, apiKey: '' }, 'requires both a model name and API key'],
+    ['missing base URL', { ...openAiConfig, provider: 'openai-compatible' as const }, 'require a base URL'],
+    ['invalid URL', { ...openAiConfig, provider: 'openai-compatible' as const, baseUrl: 'not a url' }, 'absolute HTTP(S) URL'],
+    ['embedded credentials', { ...openAiConfig, provider: 'openai-compatible' as const, baseUrl: 'https://user:pass@example.com/v1' }, 'without embedded credentials'],
+    ['non-localhost HTTP', { ...openAiConfig, provider: 'openai-compatible' as const, baseUrl: 'http://example.com/v1' }, 'must be HTTPS'],
+  ])('init rejects %s', async (_label, config, message) => {
+    await expect(new CustomApiEngine(config as CustomApiConfig).init()).rejects.toThrow(message);
+  });
+
+  it('allows HTTP localhost for compatible APIs', async () => {
+    await expect(new CustomApiEngine({
+      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
+    }).init()).resolves.toBeUndefined();
+  });
+
+  it('normalizes compatible API roots by stripping trailing slashes and chat completions', () => {
+    const engine = new CustomApiEngine({
+      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'https://example.com/v1/chat/completions/',
+    });
+    expect((engine as any).getCompatibleApiRoot()).toBe('https://example.com/v1');
+
+    const trailing = new CustomApiEngine({
+      ...openAiConfig, provider: 'openai-compatible', baseUrl: 'https://example.com/v1///',
+    });
+    expect((trailing as any).getCompatibleApiRoot()).toBe('https://example.com/v1');
+  });
+
+  it.each([
+    [{ status: 408 }, true],
+    [{ status: 429 }, true],
+    [{ status: 500 }, true],
+    [{ status: 400 }, false],
+    [{ name: 'AbortError' }, false],
+    [{ message: 'HTTP 503' }, true],
+    [{ message: 'bad request' }, false],
+  ])('classifies transient failure %j as %s', (error, expected) => {
+    const engine = new CustomApiEngine(openAiConfig);
+    expect((engine as any).isTransientFailure(error)).toBe(expected);
+  });
+
+  it.each([408, 429])('retries a transient HTTP %i failure once', async (status) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'retry me' } }, status))
+      .mockResolvedValueOnce(jsonResponse(validOpenAiReply));
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry an AbortError', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new DOMException('The operation was aborted.', 'AbortError'));
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws when the AI SDK returns non-string text', async () => {
+    vi.mocked(generateText).mockResolvedValueOnce({ text: undefined, finishReason: 'stop' } as any);
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('did not contain text content');
+  });
+
+  it.each([
+    ['content_filter', 'warn', 'content filter'],
+    ['error', 'error', 'upstream error'],
+  ] as const)('logs finish_reason %s', async (finishReason, method, expectedText) => {
+    const spy = vi.spyOn(console, method).mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: JSON.stringify({ b0: 'bonjour' }) },
+        finish_reason: finishReason,
+      }],
+    }));
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+    expect(spy.mock.calls.map((call) => String(call[0])).some((text) => text.includes(expectedText))).toBe(true);
   });
 });
 

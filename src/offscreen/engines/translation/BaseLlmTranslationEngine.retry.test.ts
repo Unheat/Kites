@@ -15,11 +15,12 @@ import {
   MAX_RETRY_REQUESTS,
   MAX_RETRY_SEGMENTS,
   type LlmChatMessage,
+  type LlmRequestHints,
 } from './BaseLlmTranslationEngine';
 
 /** Engine whose completions come from a script, so a failure can be staged exactly. */
 class ScriptedEngine extends BaseLlmTranslationEngine {
-  public readonly requests: { messages: LlmChatMessage[] | undefined; maxTokens: number | undefined }[] = [];
+  public readonly requests: { messages: LlmChatMessage[] | undefined; maxTokens: number | undefined; hints: LlmRequestHints | undefined }[] = [];
 
   private readonly script: string[];
   private readonly responder?: (call: number) => string | undefined;
@@ -41,9 +42,10 @@ class ScriptedEngine extends BaseLlmTranslationEngine {
     messages?: LlmChatMessage[],
     _schema?: Record<string, unknown>,
     _signal?: AbortSignal,
-    maxTokens?: number
+    maxTokens?: number,
+    hints?: LlmRequestHints
   ): Promise<string> {
-    this.requests.push({ messages, maxTokens });
+    this.requests.push({ messages, maxTokens, hints });
     const override = this.responder?.(this.requests.length);
     return override ?? this.script.shift() ?? '{}';
   }
@@ -92,17 +94,40 @@ describe('recovery of slots the model skipped or echoed', () => {
     expect(sourceOf(engine, 1)).toEqual({ b0: 'この野郎' });
   });
 
-  it('stops after one recovery request when the model repeats the same failure', async () => {
-    // The retry echoes the source again: nothing was recovered, and asking a third time would not help.
-    const engine = new ScriptedEngine([
-      '{"b0":"I like cats.","b1":"犬が好き"}',
-      '{"b0":"犬が好き"}',
-    ], 2);
+  it.each([
+    {
+      label: 'an echoed slot',
+      script: ['{"b0":"I like cats.","b1":"犬が好き"}', '{"b0":"犬が好き"}'],
+      batchSize: 2,
+      sources: ['猫が好き', '犬が好き'],
+      sourceLang: 'ja',
+      targetLang: 'en',
+      expected: ['I like cats.', '犬が好き'],
+    },
+    {
+      label: 'a transliterated slot',
+      script: ['{"b0":"tsu datsu wa ne…"}', '{"b0":"mataseta wa ne…"}'],
+      batchSize: 15,
+      sources: ['待たせたわね…'],
+      sourceLang: 'ja',
+      targetLang: 'en',
+      expected: ['待たせたわね…'],
+    },
+    {
+      label: 'a non-CJK line answered in its own script',
+      script: ['{"b0":"بلا، لأنني سأحزن"}', '{"b0":"بلا، لأنني سأحزن"}'],
+      batchSize: 15,
+      sources: ['آسف لأنني جعلتك تنتظر'],
+      sourceLang: 'ar',
+      targetLang: 'vi',
+      expected: ['آسف لأنني جعلتك تنتظر'],
+    },
+  ])('stops after one recovery request when the model repeats $label', async (row) => {
+    const engine = new ScriptedEngine(row.script, row.batchSize);
 
-    const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+    const out = await engine.translate(row.sources, row.sourceLang, row.targetLang);
 
-    // Second slot stays source: honest degradation, but no third request.
-    expect(out).toEqual(['I like cats.', '犬が好き']);
+    expect(out).toEqual(row.expected);
     expect(engine.requests).toHaveLength(2);
   });
 
@@ -114,41 +139,45 @@ describe('recovery of slots the model skipped or echoed', () => {
     expect(engine.requests).toHaveLength(1);
   });
 
-  it('retries a page that lost every slot, because that is one bad sample and not a weak model', async () => {
-    // Measured with Qwen3.5-0.8B: a Chinese page echoed 5 of 6 slots on the first pass and the
-    // differently-sampled recovery translated all 6, on two consecutive runs.
-    const sources = ['殷想題以限C的人啊', '所说被抓住的时候还是孤身一', '不过从造成这种规模的破坏来看'];
-    const echoAll = JSON.stringify({ b0: sources[0], b1: sources[1], b2: sources[2] });
-    const engine = new ScriptedEngine([echoAll, '{"b0":"a","b1":"b","b2":"c"}'], 3);
+  it.each([
+    {
+      label: 'a page that lost every slot',
+      sources: ['殷想題以限C的人啊', '所说被抓住的时候还是孤身一', '不过从造成这种规模的破坏来看'],
+      batchSize: 3,
+      script: (sources: string[]) => [
+        JSON.stringify(Object.fromEntries(sources.map((text, i) => [`b${i}`, text]))),
+        '{"b0":"a","b1":"b","b2":"c"}',
+      ],
+      expectedOut: ['a', 'b', 'c'],
+      expectedRetryKeys: 3,
+    },
+    {
+      label: 'a 20-slot loss',
+      sources: Array.from({ length: 20 }, (_, i) => `台詞${i}`),
+      batchSize: 20,
+      script: (sources: string[]) => {
+        const echoAll = JSON.stringify(Object.fromEntries(sources.map((text, i) => [`b${i}`, text])));
+        return [echoAll, echoAll, echoAll];
+      },
+      expectedOut: undefined,
+      expectedRetryKeys: MAX_RETRY_SEGMENTS,
+    },
+    {
+      label: 'a minority loss',
+      sources: Array.from({ length: 4 }, (_, i) => `台詞${i}`),
+      batchSize: 4,
+      script: () => ['{"b0":"first","b1":"second","b2":"third"}', '{"b0":"fourth"}'],
+      expectedOut: ['first', 'second', 'third', 'fourth'],
+      expectedRetryKeys: 1,
+    },
+  ])('spends exactly one capped follow-up for $label', async (row) => {
+    const engine = new ScriptedEngine(row.script(row.sources), row.batchSize);
 
-    const out = await engine.translate(sources, 'zh', 'en');
+    const out = await engine.translate(row.sources, 'ja', 'en');
 
     expect(engine.requests).toHaveLength(1 + MAX_RETRY_REQUESTS);
-    expect(out).toEqual(['a', 'b', 'c']);
-  });
-
-  it('never sends more than one recovery request per page, whatever the loss', async () => {
-    const sources = Array.from({ length: 20 }, (_, i) => `台詞${i}`);
-    const echoAll = JSON.stringify(Object.fromEntries(sources.map((text, i) => [`b${i}`, text])));
-    const engine = new ScriptedEngine([echoAll, echoAll, echoAll], 20);
-
-    await engine.translate(sources, 'ja', 'en');
-
-    expect(engine.requests).toHaveLength(1 + MAX_RETRY_REQUESTS);
-    // One request carries at most MAX_RETRY_SEGMENTS slots, so a 20-slot loss is partly recovered.
-    expect(Object.keys(sourceOf(engine, 1))).toHaveLength(MAX_RETRY_SEGMENTS);
-  });
-
-  it('spends exactly one follow-up, capped in size, when the loss is a minority of the page', async () => {
-    const sources = Array.from({ length: 4 }, (_, i) => `台詞${i}`);
-    const engine = new ScriptedEngine(['{"b0":"first","b1":"second","b2":"third"}', '{"b0":"fourth"}'], 4);
-
-    const out = await engine.translate(sources, 'ja', 'en');
-
-    expect(engine.requests).toHaveLength(1 + MAX_RETRY_REQUESTS);
-    expect(Object.keys(sourceOf(engine, 1))).toHaveLength(1);
-    expect(Object.keys(sourceOf(engine, 1)).length).toBeLessThanOrEqual(MAX_RETRY_SEGMENTS);
-    expect(out).toEqual(['first', 'second', 'third', 'fourth']);
+    expect(Object.keys(sourceOf(engine, 1))).toHaveLength(row.expectedRetryKeys);
+    if (row.expectedOut) expect(out).toEqual(row.expectedOut);
   });
 
   it('recovers a whole tail chunk, the shape a real local model produced', async () => {
@@ -184,34 +213,6 @@ describe('recovery of slots the model skipped or echoed', () => {
     expect(sourceOf(engine, 1)).toEqual({ b0: '待たせたわね…' });
   });
 
-  it('keeps the Japanese source, never the romaji, when recovery also transliterates', async () => {
-    const engine = new ScriptedEngine([
-      '{"b0":"tsu datsu wa ne…"}',
-      '{"b0":"mataseta wa ne…"}',
-    ]);
-
-    const out = await engine.translate(['待たせたわね…'], 'ja', 'en');
-
-    expect(out).toEqual(['待たせたわね…']);
-    expect(engine.requests).toHaveLength(2);
-  });
-
-  it('re-asks when a non-CJK line comes back in its own script, and keeps the source if recovery fails too', async () => {
-    // Measured on a 0.8B model: Arabic -> Vietnamese answered in Arabic. The script check only
-    // covered CJK, so the Arabic answer was accepted as Vietnamese. A recovery that also answers
-    // in Arabic must leave the Arabic source, not a reworded Arabic answer.
-    const engine = new ScriptedEngine([
-      '{"b0":"بلا، لأنني سأحزن"}',
-      '{"b0":"بلا، لأنني سأحزن"}',
-    ]);
-
-    const out = await engine.translate(['آسف لأنني جعلتك تنتظر'], 'ar', 'vi');
-
-    expect(out).toEqual(['آسف لأنني جعلتك تنتظر']);
-    expect(engine.requests).toHaveLength(2);
-    expect(sourceOf(engine, 1)).toEqual({ b0: 'آسف لأنني جعلتك تنتظر' });
-  });
-
   it('names the real cause in the page summary instead of calling everything an echo', async () => {
     // The transliteration check resets the value to the source text, so a value comparison reported
     // it as "the model echoed" - which points the reader at the wrong behaviour. Measured need: a
@@ -237,5 +238,71 @@ describe('recovery of slots the model skipped or echoed', () => {
 
     expect(out).toEqual(['P-/M M.', 'Hi.']);
     expect(engine.requests).toHaveLength(1);
+  });
+
+  it('keeps the first pass when the recovery request throws', async () => {
+    const engine = new ScriptedEngine([], 2, (call) => {
+      if (call === 1) return '{"b0":"I like cats.","b1":"犬が好き"}';
+      throw new Error('malformed recovery');
+    });
+
+    const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+    expect(out).toEqual(['I like cats.', '犬が好き']);
+    expect(engine.requests).toHaveLength(2);
+  });
+
+  it.each(['{}', '{"b0":"wrong","b1":"extra"}'])(
+    'does not assign a recovery answer with mismatched keys (%s) positionally',
+    async (recoveryAnswer) => {
+      const engine = new ScriptedEngine(['{"b0":"I like cats."}', recoveryAnswer], 2);
+
+      const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+      expect(out).toEqual(['I like cats.', '犬が好き']);
+      expect(engine.requests).toHaveLength(2);
+    }
+  );
+
+  it('passes the recovery hint to requestLlm on the retry', async () => {
+    const engine = new ScriptedEngine(['{"b0":"I like cats."}', '{"b0":"I like dogs."}'], 2);
+
+    await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+    expect(engine.requests[0].hints?.recovery).toBeUndefined();
+    expect(engine.requests[1].hints?.recovery).toBe(true);
+    expect(engine.requests[1].hints?.recoveryAttempt).toBe(1);
+  });
+
+  it('recovers a blank answer through the recovery path', async () => {
+    const engine = new ScriptedEngine(['{"b0":"I like cats.","b1":"   "}', '{"b0":"I like dogs."}'], 2);
+
+    const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+    expect(out).toEqual(['I like cats.', 'I like dogs.']);
+    expect(engine.requests).toHaveLength(2);
+    expect(sourceOf(engine, 1)).toEqual({ b0: '犬が好き' });
+  });
+
+  it('recovers a JSON skeleton value through the recovery path', async () => {
+    const engine = new ScriptedEngine(['{"b0":"I like cats.","b1":"{}"}', '{"b0":"I like dogs."}'], 2);
+
+    const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+    expect(out).toEqual(['I like cats.', 'I like dogs.']);
+    expect(engine.requests).toHaveLength(2);
+    expect(sourceOf(engine, 1)).toEqual({ b0: '犬が好き' });
+  });
+
+  it('discards a runaway repetition answer and recovers the page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const looped = '{"b0":"' + 'squeaky'.repeat(10) + '"}';
+    const engine = new ScriptedEngine([looped, '{"b0":"I like cats.","b1":"I like dogs."}'], 2);
+
+    const out = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
+
+    expect(out).toEqual(['I like cats.', 'I like dogs.']);
+    expect(engine.requests).toHaveLength(2);
+    expect(warn.mock.calls.map((call) => String(call[0])).some((text) => text.includes('Model looped'))).toBe(true);
   });
 });

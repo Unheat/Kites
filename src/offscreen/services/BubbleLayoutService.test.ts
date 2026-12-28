@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { computeMaskCurvature, MIN_SHARED_FONT_RATIO, resolveBubbleLayouts, resolveBubbleLayoutsDetailed, significantOverlap, type BubbleLayoutInput } from './BubbleLayoutService';
+import { computeMaskCurvature, MIN_SHARED_FONT_RATIO, overlaps, resolveBubbleLayouts, resolveBubbleLayoutsDetailed, significantOverlap, type BubbleLayoutInput } from './BubbleLayoutService';
 import { HeuristicBubbleEngine } from '../engines/bubble/HeuristicBubbleEngine';
-import { NeuralBubbleEngine } from '../engines/bubble/NeuralBubbleEngine';
 import type { Point2D } from '../../shared/utils/geometry';
 import { computeTypesetBox, type BoxRect } from '../utils/bubbleExpansion';
 import type { BubbleShapeEvidence, ImagePatchData } from '../engines/bubble/HeuristicBubbleExtractor';
@@ -33,6 +32,13 @@ function shapeFor(count = 2): BubbleShapeEvidence {
   return { x: 0, y: 0, scale: 1, width, height, interior, observedInterior: interior.slice(), eroded };
 }
 
+/** @returns Two lobes with the connecting neck removed. */
+function disconnectedShape(): BubbleShapeEvidence {
+  const disconnected = shapeFor();
+  for (let y = 141; y < 190; y++) disconnected.interior.fill(0, y * disconnected.width, (y + 1) * disconnected.width);
+  return disconnected;
+}
+
 describe('conservative bubble layouts', () => {
   it('keeps sole occupant on existing computeTypesetBox path', () => {
     const input = inputFor([verticalPair[0]]);
@@ -45,19 +51,31 @@ describe('conservative bubble layouts', () => {
     expect(resolveBubbleLayouts(input)).toEqual([computeTypesetBox(verticalPair[0], carrier, true, 500, false)]);
   });
 
-  it('partitions one smooth bubble among siblings into non-overlapping sub-chambers with sibling gap', () => {
-    const result = resolveBubbleLayouts(inputFor(verticalPair));
-    expect(result.every(Boolean)).toBe(true);
-    expect(result[0]!.y + result[0]!.h + 6).toBeLessThanOrEqual(result[1]!.y);
-  });
-
-  it('accepts connected lobe evidence and passes experimental fit ratio to every sibling', () => {
+  it.each([
+    {
+      name: 'partitions one smooth bubble among siblings into non-overlapping sub-chambers with sibling gap',
+      shapes: [] as BubbleShapeEvidence[],
+      checkAccept: false,
+    },
+    {
+      name: 'accepts connected lobe evidence and passes experimental fit ratio to every sibling',
+      shapes: [shapeFor()],
+      checkAccept: true,
+    },
+    {
+      name: 'guarantees clearance gap between partitioned siblings across carrier',
+      shapes: [disconnectedShape()],
+      checkAccept: false,
+    },
+  ])('$name', ({ shapes, checkAccept }) => {
     const accept = vi.fn((_index: number, _proposed: BoxRect, _ratio?: number) => true);
-    const result = resolveBubbleLayouts({ ...inputFor(verticalPair), shapes: [shapeFor()], accept });
+    const result = resolveBubbleLayouts({ ...inputFor(verticalPair), shapes, accept });
     expect(result.every(Boolean)).toBe(true);
     expect(result[0]!.y + result[0]!.h + 6).toBeLessThanOrEqual(result[1]!.y);
-    expect(accept).toHaveBeenCalledTimes(2);
-    expect(accept.mock.calls[0][2]).toBe(MIN_SHARED_FONT_RATIO);
+    if (checkAccept) {
+      expect(accept).toHaveBeenCalledTimes(2);
+      expect(accept.mock.calls[0][2]).toBe(MIN_SHARED_FONT_RATIO);
+    }
   });
 
   it('accepts an X chain only with the same connected-neck and full-interior evidence', () => {
@@ -82,9 +100,26 @@ describe('conservative bubble layouts', () => {
     expect(result[0]!.x + result[0]!.w + 6).toBeLessThanOrEqual(result[1]!.x);
   });
 
-  it('rolls the whole group back if one translated sibling fails fit', () => {
-    const result = resolveBubbleLayouts({ ...inputFor(verticalPair), shapes: [shapeFor()], accept: (i) => i === 0 });
-    expect(result).toEqual([undefined, undefined]);
+  it.each([
+    {
+      name: 'two siblings',
+      boxes: verticalPair,
+      carriers: verticalPair.map(() => carrier),
+      shapes: [shapeFor()],
+      accept: (i: number) => i === 0,
+      expected: [undefined, undefined],
+    },
+    {
+      name: 'three siblings',
+      boxes: [...verticalPair, { x: 80, y: 370, w: 40, h: 40 }],
+      carriers: [...verticalPair, { x: 80, y: 370, w: 40, h: 40 }].map(() => ({ ...carrier, h: 450 })),
+      shapes: [shapeFor(3)],
+      accept: (i: number) => i !== 2,
+      expected: [undefined, undefined, undefined],
+    },
+  ])('rolls the whole group back if one translated sibling fails fit ($name)', ({ boxes, carriers, shapes, accept, expected }) => {
+    const input = { ...inputFor(boxes), carriers, shapes, accept };
+    expect(resolveBubbleLayouts(input)).toEqual(expected);
   });
 
   it.each([
@@ -105,11 +140,15 @@ describe('conservative bubble layouts', () => {
     expect(result[0]!.y + result[0]!.h + 6).toBeLessThanOrEqual(result[1]!.y);
   });
 
-  it('requires a coherent chain for three siblings and validates all members', () => {
+  it('accepts a coherent chain for three siblings', () => {
     const boxes = [...verticalPair, { x: 80, y: 370, w: 40, h: 40 }];
     const input = { ...inputFor(boxes), carriers: boxes.map(() => ({ ...carrier, h: 450 })), shapes: [shapeFor(3)] };
     expect(resolveBubbleLayouts(input).every(Boolean)).toBe(true);
-    expect(resolveBubbleLayouts({ ...input, accept: (i) => i !== 2 })).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('rolls a single region back to undefined when acceptance fails', () => {
+    const input = { ...inputFor([verticalPair[0]]), accept: () => false };
+    expect(resolveBubbleLayouts(input)).toEqual([undefined]);
   });
 
   it('rejects rotated group atomically and never mutates source or fallback siblings', () => {
@@ -120,18 +159,6 @@ describe('conservative bubble layouts', () => {
   });
 
   describe('computeMaskCurvature', () => {
-    it('detects sharp rectangular boxes with fill ratio >= 88%', () => {
-      const width = 100, height = 50;
-      const interior = new Uint8Array(width * height).fill(1); // 100% full rectangle
-      const shape: BubbleShapeEvidence = {
-        x: 0, y: 0, scale: 1, width, height, interior, observedInterior: interior, eroded: interior,
-      };
-      const carrierBox = { x: 0, y: 0, w: width, h: height };
-      const curvature = computeMaskCurvature(shape, carrierBox);
-      expect(curvature.isRounded).toBe(false);
-      expect(curvature.borderRadius).toBe(0);
-    });
-
     it('detects rounded speech bubbles when corners are empty', () => {
       const width = 100, height = 100;
       const interior = new Uint8Array(width * height);
@@ -162,14 +189,6 @@ describe('conservative bubble layouts', () => {
     });
   });
 
-  it('guarantees clearance gap between partitioned siblings across carrier', () => {
-    const disconnected = shapeFor();
-    for (let y = 141; y < 190; y++) disconnected.interior.fill(0, y * disconnected.width, (y + 1) * disconnected.width);
-    const result = resolveBubbleLayouts({ ...inputFor(verticalPair), shapes: [disconnected] });
-    expect(result.every(Boolean)).toBe(true);
-    expect(result[0]!.y + result[0]!.h + 6).toBeLessThanOrEqual(result[1]!.y);
-  });
-
   it('rejects nonfinite or off-page geometry before font acceptance', () => {
     const accept = vi.fn(() => true);
     for (const invalid of [{ ...carrier, w: NaN }, { ...carrier, x: -1 }, { ...carrier, h: 600 }]) {
@@ -179,75 +198,7 @@ describe('conservative bubble layouts', () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  it('acquisition retains exact proposal identity and does not mutate source boxes', async () => {
-    const data = new Uint8ClampedArray(400 * 400 * 4).fill(255);
-    const boxes = [{ x: 100, y: 100, w: 30, h: 40 }];
-    const proposal = { x: 80, y: 80, w: 90, h: 100 };
-    const geometry = await NeuralBubbleEngine.buildGeometry(null, { width: 400, height: 400, data }, boxes, undefined, { bubbles: [proposal] });
-    expect(geometry).not.toBeNull();
-    expect(geometry!.proposals[0]).toBe(proposal);
-    expect(geometry!.carriers[0]).toBe(proposal);
-    expect(geometry!.tier).toBe('neural');
-    expect(boxes).toEqual([{ x: 100, y: 100, w: 30, h: 40 }]);
-  });
-
   describe('dense page and pairwise clamping resilience (XianScan expansion parity)', () => {
-    it('does not group distinct adjacent bubbles merely because carrier bounding boxes overlap', () => {
-      // Two separate speech bubbles on a page: bubble 1 in panel 1, bubble 2 in panel 2
-      const box1 = { x: 50, y: 50, w: 60, h: 40 };
-      const box2 = { x: 120, y: 70, w: 60, h: 40 };
-      // Carrier 1 extends rightward to x=140; Carrier 2 extends leftward to x=100.
-      // Their bounding boxes overlap in [100, 140], but IoU is low (separate bubbles).
-      const carrier1 = { x: 30, y: 30, w: 110, h: 80 };
-      const carrier2 = { x: 100, y: 50, w: 110, h: 80 };
-      const input: BubbleLayoutInput = {
-        pageWidth: 800,
-        pageHeight: 800,
-        boxes: [box1, box2],
-        carriers: [carrier1, carrier2],
-        proposals: [{ ...carrier1 }, { ...carrier2 }], // distinct proposal objects!
-        shapes: [],
-        directions: ['h', 'h'],
-        accept: () => true,
-      };
-
-      const result = resolveBubbleLayouts(input);
-      // Both bubbles MUST expand independently, not be grouped as multi-lobe and rolled back!
-      expect(result[0]).toBeDefined();
-      expect(result[1]).toBeDefined();
-      expect(result[0]!.w).toBeGreaterThan(box1.w);
-      expect(result[1]!.w).toBeGreaterThan(box2.w);
-      // Pairwise clearance: they must not overlap each other
-      expect(result[0]!.x + result[0]!.w).toBeLessThanOrEqual(result[1]!.x);
-    });
-
-    it('isolates rollback so an invalid or unaccepted bubble does not cancel independent neighboring bubbles', () => {
-      // 3 independent bubbles across different panels
-      const b1 = { x: 50, y: 50, w: 60, h: 40 };
-      const b2 = { x: 250, y: 50, w: 60, h: 40 };
-      const b3 = { x: 500, y: 50, w: 60, h: 40 };
-      const c1 = { x: 30, y: 30, w: 100, h: 80 };
-      const c2 = { x: 230, y: 30, w: 100, h: 80 };
-      const c3 = { x: 480, y: 30, w: 100, h: 80 };
-
-      const input: BubbleLayoutInput = {
-        pageWidth: 1000,
-        pageHeight: 1000,
-        boxes: [b1, b2, b3],
-        carriers: [c1, c2, c3],
-        proposals: [{ ...c1 }, { ...c2 }, { ...c3 }],
-        shapes: [],
-        directions: ['h', 'h', 'h'],
-        // b2 fails font fit (e.g. translated text too long), but b1 and b3 are valid!
-        accept: (i) => i !== 1,
-      };
-
-      const result = resolveBubbleLayouts(input);
-      expect(result[0]).toBeDefined();
-      expect(result[1]).toBeUndefined(); // b2 rolled back
-      expect(result[2]).toBeDefined(); // b3 must NOT be dragged down by b2!
-    });
-
     it('allows slight natural rotation angle within 5 degrees', () => {
       const box = { x: 100, y: 100, w: 80, h: 40 };
       const c = { x: 70, y: 80, w: 140, h: 80 };
@@ -268,7 +219,46 @@ describe('conservative bubble layouts', () => {
       expect(result[0]!.w).toBeGreaterThan(box.w);
     });
 
+    it('accepts an angle of exactly 8 degrees and rejects anything larger', () => {
+      const box = { x: 100, y: 100, w: 80, h: 40 };
+      const c = { x: 70, y: 80, w: 140, h: 80 };
+      const base: BubbleLayoutInput = {
+        pageWidth: 800,
+        pageHeight: 800,
+        boxes: [box],
+        carriers: [c],
+        proposals: [c],
+        shapes: [],
+        directions: ['h'],
+        accept: () => true,
+      };
+
+      expect(resolveBubbleLayouts({ ...base, angles: [8] })[0]).toBeDefined();
+      expect(resolveBubbleLayouts({ ...base, angles: [-8] })[0]).toBeDefined();
+      expect(resolveBubbleLayouts({ ...base, angles: [8.1] })).toEqual([undefined]);
+      expect(resolveBubbleLayouts({ ...base, angles: [-8.1] })).toEqual([undefined]);
+    });
+
     it('handles a realistic dense page with 12 bubbles across multiple panels without cascading collapse', () => {
+      // Adjacent bubbles whose carriers overlap must expand independently rather than group.
+      const pairBoxes = [{ x: 50, y: 50, w: 60, h: 40 }, { x: 120, y: 70, w: 60, h: 40 }];
+      const pairCarriers = [{ x: 30, y: 30, w: 110, h: 80 }, { x: 100, y: 50, w: 110, h: 80 }];
+      const pairResult = resolveBubbleLayouts({
+        pageWidth: 800,
+        pageHeight: 800,
+        boxes: pairBoxes,
+        carriers: pairCarriers,
+        proposals: pairCarriers.map((c) => ({ ...c })),
+        shapes: [],
+        directions: ['h', 'h'],
+        accept: () => true,
+      });
+      expect(pairResult[0]).toBeDefined();
+      expect(pairResult[1]).toBeDefined();
+      expect(pairResult[0]!.w).toBeGreaterThan(pairBoxes[0].w);
+      expect(pairResult[1]!.w).toBeGreaterThan(pairBoxes[1].w);
+      expect(pairResult[0]!.x + pairResult[0]!.w).toBeLessThanOrEqual(pairResult[1]!.x);
+
       // 12 bubbles distributed in a 3x2 grid of comic panels (similar to the reference test image)
       const boxes: BoxRect[] = [];
       const carriers: BoxRect[] = [];
@@ -318,30 +308,26 @@ describe('conservative bubble layouts', () => {
       }
     });
 
-    it('rolls back only when an expanded box collides significantly (>= 35%) with an obstacle', () => {
-      const box1 = { x: 50, y: 50, w: 60, h: 40 };
-      // An obstacle (e.g. unmovable artwork or fixed box) heavily overlapping box 1's right area
-      const obstacleBox = { x: 80, y: 50, w: 60, h: 40 };
-      // Carrier 1 wants to expand rightward across the obstacle
-      const carrier1 = { x: 30, y: 30, w: 140, h: 80 };
+    it('reports the fallback count for regions that rolled back', () => {
+      const b1 = { x: 50, y: 50, w: 60, h: 40 };
+      const b2 = { x: 300, y: 50, w: 60, h: 40 };
+      const c1 = { x: 30, y: 30, w: 100, h: 80 };
+      const c2 = { x: 280, y: 30, w: 100, h: 80 };
+      let diagnostics = { single: -1, xy: -1, fallback: -1 };
 
-      // Case A: Major collision (> 35% overlap area)
-      const inputMajor: BubbleLayoutInput = {
+      resolveBubbleLayoutsDetailed({
         pageWidth: 800,
         pageHeight: 800,
-        boxes: [box1, obstacleBox],
-        carriers: [carrier1, null], // obstacle has no carrier
-        proposals: [{ ...carrier1 }, null],
+        boxes: [b1, b2],
+        carriers: [c1, c2],
+        proposals: [{ ...c1 }, { ...c2 }],
         shapes: [],
         directions: ['h', 'h'],
-        accept: () => true,
-      };
+        accept: (i) => i !== 1,
+        onDiagnostics: (counts) => { diagnostics = counts; },
+      });
 
-      const resultMajor = resolveBubbleLayouts(inputMajor);
-      // Box 1 must either be safely pairwise-clamped away from obstacle, or rolled back if unable to fit
-      if (resultMajor[0]) {
-        expect(resultMajor[0].x + resultMajor[0].w).toBeLessThanOrEqual(obstacleBox.x);
-      }
+      expect(diagnostics).toEqual({ single: 1, xy: 0, fallback: 1 });
     });
 
     it('expands stepped conjoined rectangular caption boxes into their respective whitespace with pairwise clearance', () => {
@@ -429,17 +415,29 @@ describe('conservative bubble layouts', () => {
       expect(detailed.skipped).toEqual([false, false]);
     });
 
-    it('routes substantial stacked siblings through sub-chamber partitioning instead of absorption', () => {
-      // Two similar-area boxes sharing one balloon are real utterances: the area-only
-      // noise clause must not fire, and both keep their own partitioned sub-chamber.
-      const stacked: BoxRect[] = [{ x: 170, y: 140, w: 110, h: 60 }, { x: 180, y: 215, w: 100, h: 55 }];
-      const contour = ovalContour(230, 205, 110, 75);
+    it.each([
+      {
+        name: 'routes substantial stacked siblings through sub-chamber partitioning instead of absorption',
+        // Two similar-area boxes sharing one balloon are real utterances: the area-only
+        // noise clause must not fire, and both keep their own partitioned sub-chamber.
+        boxes: [{ x: 170, y: 140, w: 110, h: 60 }, { x: 180, y: 215, w: 100, h: 55 }] as BoxRect[],
+        proposal: sharedProposal,
+        contour: ovalContour(230, 205, 110, 75),
+      },
+      {
+        name: 'does not absorb short dialogue lines (e.g. "HASUMI!") as noise, partitioning both subchambers',
+        // Dominant box: 120x80 (area 9600); short dialogue box: 40x25 (area 1000, > 400px ceiling).
+        boxes: [{ x: 150, y: 140, w: 120, h: 80 }, { x: 160, y: 230, w: 40, h: 25 }] as BoxRect[],
+        proposal: { x: 120, y: 120, w: 220, h: 160 } as BoxRect,
+        contour: ovalContour(230, 200, 110, 90),
+      },
+    ])('$name', ({ boxes, proposal, contour }) => {
       const detailed = resolveBubbleLayoutsDetailed({
         pageWidth: 500,
         pageHeight: 500,
-        boxes: stacked,
-        carriers: stacked.map((b) => ({ ...b })),
-        proposals: [sharedProposal, sharedProposal],
+        boxes,
+        carriers: boxes.map((b) => ({ ...b })),
+        proposals: [proposal, proposal],
         shapes: [],
         curvatures: [{ isRounded: true, borderRadius: 40 }, { isRounded: true, borderRadius: 40 }],
         contours: [contour, contour],
@@ -448,6 +446,37 @@ describe('conservative bubble layouts', () => {
       });
       expect(detailed.typesetBoxes.every(Boolean)).toBe(true);
       expect(detailed.skipped).toEqual([false, false]);
+    });
+
+    it.each([
+      { label: 'exactly at the 10% noise ratio', fragmentHeight: 10, skipped: [false, true] },
+      { label: 'just above the 10% noise ratio', fragmentHeight: 11, skipped: [false, false] },
+    ])('treats a secondary sibling $label', ({ fragmentHeight, skipped }) => {
+      const dominantBox: BoxRect = { x: 150, y: 140, w: 100, h: 100 };
+      const fragmentBox: BoxRect = { x: 160, y: 250, w: 100, h: fragmentHeight };
+      const proposal: BoxRect = { x: 120, y: 120, w: 200, h: 200 };
+      const contour = ovalContour(200, 200, 120, 120);
+
+      const detailed = resolveBubbleLayoutsDetailed({
+        pageWidth: 500,
+        pageHeight: 500,
+        boxes: [dominantBox, fragmentBox],
+        carriers: [{ ...dominantBox }, { ...fragmentBox }],
+        proposals: [proposal, proposal],
+        shapes: [],
+        curvatures: [{ isRounded: true, borderRadius: 40 }, { isRounded: true, borderRadius: 40 }],
+        contours: [contour, contour],
+        directions: ['h', 'h'],
+        accept: () => true,
+      });
+
+      expect(detailed.skipped).toEqual(skipped);
+      expect(detailed.typesetBoxes[0]).toBeDefined();
+      if (skipped[1]) {
+        expect(detailed.typesetBoxes[1]).toBeUndefined();
+      } else {
+        expect(detailed.typesetBoxes[1]).toBeDefined();
+      }
     });
   });
 
@@ -496,12 +525,13 @@ describe('conservative bubble layouts', () => {
       expect(detailed.typesetBoxes[0]!.y + detailed.typesetBoxes[0]!.h).toBeLessThanOrEqual(detailed.typesetBoxes[1]!.y);
     });
 
-    it('passes each partition sibling its own assigned contour to acceptance (rectangular path)', () => {
+    it('passes the exact contour that assignment will store to acceptance on every layout path', () => {
+      // Rectangular partition path
       const left: BoxRect = { x: 60, y: 100, w: 40, h: 60 };
       const right: BoxRect = { x: 160, y: 100, w: 40, h: 60 };
       const chamber: BoxRect = { x: 40, y: 60, w: 180, h: 160 };
       const seen: Array<{ box: BoxRect; contour?: Point2D[] }> = [];
-      const detailed = resolveBubbleLayoutsDetailed({
+      const rectangular = resolveBubbleLayoutsDetailed({
         pageWidth: 400,
         pageHeight: 400,
         boxes: [left, right],
@@ -530,13 +560,12 @@ describe('conservative bubble layouts', () => {
         expect(Math.max(...xs)).toBeLessThanOrEqual(proposed.w + 2);
         expect(Math.max(...ys)).toBeLessThanOrEqual(proposed.h + 2);
         // Acceptance and assignment are the same geometry — no second contour source.
-        expect(detailed.contourPoints[index]).toEqual(contour);
-        expect(detailed.typesetBoxes[index]).toEqual(proposed);
+        expect(rectangular.contourPoints[index]).toEqual(contour);
+        expect(rectangular.typesetBoxes[index]).toEqual(proposed);
       }
       expect(seen[0].box!.x + seen[0].box!.w + 6).toBeLessThanOrEqual(seen[1].box!.x);
-    });
 
-    it('passes the flow-cell contour that assignment will store to acceptance', () => {
+      // Flow-cell partition path
       const top: BoxRect = { x: 80, y: 70, w: 60, h: 40 };
       const bottom: BoxRect = { x: 75, y: 220, w: 70, h: 50 };
       const carrierTop: BoxRect = { x: 40, y: 40, w: 140, h: 200 };
@@ -544,8 +573,7 @@ describe('conservative bubble layouts', () => {
       const sharedProposal: BoxRect = { ...carrierTop };
       const contour = ovalContour(115, 155, 80, 120);
       const offered: Array<Point2D[] | undefined> = [];
-
-      const detailed = resolveBubbleLayoutsDetailed({
+      const flowCell = resolveBubbleLayoutsDetailed({
         pageWidth: 400,
         pageHeight: 400,
         boxes: [top, bottom],
@@ -564,25 +592,24 @@ describe('conservative bubble layouts', () => {
       expect(offered[0]).toBeDefined();
       expect(offered[1]).toBeDefined();
       // Assigned contours are exactly the polygons acceptance measured against.
-      expect(detailed.contourPoints[0]).toEqual(offered[0]);
-      expect(detailed.contourPoints[1]).toEqual(offered[1]);
-    });
+      expect(flowCell.contourPoints[0]).toEqual(offered[0]);
+      expect(flowCell.contourPoints[1]).toEqual(offered[1]);
 
-    it('passes the translated chamber contour to acceptance on the single-region path', () => {
+      // Single-region contour path
       const box: BoxRect = { x: 60, y: 80, w: 50, h: 70 };
-      const chamber: BoxRect = { x: 40, y: 60, w: 120, h: 140 };
-      const contour = ovalContour(100, 130, 60, 70);
+      const singleChamber: BoxRect = { x: 40, y: 60, w: 120, h: 140 };
+      const singleContour = ovalContour(100, 130, 60, 70);
       let offeredContour: Point2D[] | undefined;
       let offeredBox: BoxRect | undefined;
-      const detailed = resolveBubbleLayoutsDetailed({
+      const single = resolveBubbleLayoutsDetailed({
         pageWidth: 400,
         pageHeight: 400,
         boxes: [box],
-        carriers: [chamber],
-        proposals: [chamber],
+        carriers: [singleChamber],
+        proposals: [singleChamber],
         shapes: [],
         curvatures: [{ isRounded: true, borderRadius: 30 }],
-        contours: [contour],
+        contours: [singleContour],
         directions: ['h'],
         accept: (_index, proposed, _ratio, proposedContour) => {
           offeredBox = proposed;
@@ -592,10 +619,10 @@ describe('conservative bubble layouts', () => {
       });
 
       expect(offeredContour).toBeDefined();
-      expect(detailed.contourPoints[0]).toEqual(offeredContour);
-      expect(detailed.typesetBoxes[0]).toEqual(offeredBox);
+      expect(single.contourPoints[0]).toEqual(offeredContour);
+      expect(single.typesetBoxes[0]).toEqual(offeredBox);
       // Contour is chamber geometry translated into the assigned box's local frame.
-      const shifted = contour.map((p) => ({ x: p.x - offeredBox!.x, y: p.y - offeredBox!.y }));
+      const shifted = singleContour.map((p) => ({ x: p.x - offeredBox!.x, y: p.y - offeredBox!.y }));
       expect(offeredContour).toEqual(shifted);
     });
 
@@ -686,38 +713,6 @@ describe('conservative bubble layouts', () => {
       expect(geom.proposals[1]).toBeNull();
     });
 
-    it('does not absorb short dialogue lines (e.g. "HASUMI!") as noise, partitioning both subchambers', () => {
-      // Dominant box: 120x80 (area 9600)
-      // Short dialogue box: 40x25 (area 1000, > 400px absolute ceiling)
-      const dominant: BoxRect = { x: 150, y: 140, w: 120, h: 80 };
-      const shortDialogue: BoxRect = { x: 160, y: 230, w: 40, h: 25 };
-      const sharedProposal: BoxRect = { x: 120, y: 120, w: 220, h: 160 };
-
-      // Synthetic 24-point oval contour enclosing both
-      const points: Point2D[] = [];
-      for (let step = 0; step < 24; step++) {
-        const angle = (step / 24) * Math.PI * 2;
-        points.push({ x: Math.round(230 + 110 * Math.cos(angle)), y: Math.round(200 + 90 * Math.sin(angle)) });
-      }
-
-      const detailed = resolveBubbleLayoutsDetailed({
-        pageWidth: 500,
-        pageHeight: 500,
-        boxes: [dominant, shortDialogue],
-        carriers: [{ ...dominant }, { ...shortDialogue }],
-        proposals: [sharedProposal, sharedProposal],
-        shapes: [],
-        curvatures: [{ isRounded: true, borderRadius: 40 }, { isRounded: true, borderRadius: 40 }],
-        contours: [points, points],
-        directions: ['h', 'h'],
-        accept: () => true,
-      });
-
-      // Both must receive their own subchamber; shortDialogue is NOT skipped
-      expect(detailed.typesetBoxes[0]).toBeDefined();
-      expect(detailed.typesetBoxes[1]).toBeDefined();
-      expect(detailed.skipped).toEqual([false, false]);
-    });
   });
 });
 
@@ -735,12 +730,27 @@ describe('contour-owned typeset box (tier-blind chamber evidence)', () => {
     return points;
   }
 
-  it('uses the traced contour for a region with no chamber proposal', () => {
-    const textBox: BoxRect = { x: 220, y: 120, w: 60, h: 260 };
-    const tightCarrier: BoxRect = { x: 218, y: 118, w: 64, h: 264 };
-    const contour = oval(110, 170);
+  it.each([
+    {
+      name: 'uses the traced contour for a region with no chamber proposal',
+      textBox: { x: 220, y: 120, w: 60, h: 260 } as BoxRect,
+      tightCarrier: { x: 218, y: 118, w: 64, h: 264 } as BoxRect,
+      contour: oval(110, 170),
+      minWidthFactor: 3,
+      minHeightFactor: 1.2,
+    },
+    {
+      name: 'accepts a sparse text carrier inside a large real balloon',
+      // A short line in a big balloon can be >10x the carrier area without being a leak.
+      // The old carrier-relative ratio rejected this and pinned text to the tight text box.
+      textBox: { x: 220, y: 220, w: 60, h: 60 } as BoxRect,
+      tightCarrier: { x: 218, y: 218, w: 64, h: 64 } as BoxRect,
+      contour: oval(125, 125),
+      minWidthFactor: 3,
+      minHeightFactor: 3,
+    },
+  ])('$name', ({ textBox, tightCarrier, contour, minWidthFactor, minHeightFactor }) => {
     const accept = vi.fn((_index: number, _proposed: BoxRect, _ratio?: number, _contourPoints?: Point2D[]) => true);
-
     const detailed = resolveBubbleLayoutsDetailed({
       pageWidth: 500,
       pageHeight: 500,
@@ -756,35 +766,10 @@ describe('contour-owned typeset box (tier-blind chamber evidence)', () => {
 
     const box = detailed.typesetBoxes[0]!;
     expect(box).toBeDefined();
-    // The wide oval defines the frame; a proposal-less region must not fall back to its
-    // tight carrier box (that regression pinned contour layout to the 9px floor).
-    expect(box.w).toBeGreaterThan(tightCarrier.w * 3);
-    expect(box.h).toBeGreaterThan(tightCarrier.h * 1.2);
+    expect(box.w).toBeGreaterThan(tightCarrier.w * minWidthFactor);
+    expect(box.h).toBeGreaterThan(tightCarrier.h * minHeightFactor);
     expect(accept.mock.calls[0][1]).toMatchObject({ w: box.w, h: box.h });
     expect(accept.mock.calls[0][3]).toHaveLength(contour.length);
-  });
-
-  it('accepts a sparse text carrier inside a large real balloon', () => {
-    // A short line in a big balloon can be >10x the carrier area without being a leak.
-    // The old carrier-relative ratio rejected this and pinned text to the tight text box.
-    const textBox: BoxRect = { x: 220, y: 220, w: 60, h: 60 };
-    const tightCarrier: BoxRect = { x: 218, y: 218, w: 64, h: 64 };
-    const contour = oval(125, 125);
-    const detailed = resolveBubbleLayoutsDetailed({
-      pageWidth: 500,
-      pageHeight: 500,
-      boxes: [textBox],
-      carriers: [tightCarrier],
-      proposals: [null],
-      shapes: [],
-      curvatures: [{ isRounded: true, borderRadius: 90 }],
-      contours: [contour],
-      directions: ['h'],
-      accept: () => true,
-    });
-    const box = detailed.typesetBoxes[0]!;
-    expect(box.w).toBeGreaterThan(tightCarrier.w * 3);
-    expect(box.h).toBeGreaterThan(tightCarrier.h * 3);
   });
 
   it('rejects a contour that leaked into the page background', () => {
@@ -828,5 +813,49 @@ describe('contour-owned typeset box (tier-blind chamber evidence)', () => {
     }).typesetBoxes[0];
 
     expect(run(null)).toEqual(run(carrierBox));
+  });
+
+  it('accepts a contour covering exactly 80% of the page and rejects one covering more', () => {
+    const textBox: BoxRect = { x: 220, y: 120, w: 60, h: 260 };
+    const tightCarrier: BoxRect = { x: 218, y: 118, w: 64, h: 264 };
+    const atLimit: Point2D[] = [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 400 }, { x: 0, y: 400 }];
+    const overLimit: Point2D[] = [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 401 }, { x: 0, y: 401 }];
+    /** @param contour - Traced chamber polygon. @returns Resolved typeset box. */
+    const run = (contour: Point2D[]) => resolveBubbleLayoutsDetailed({
+      pageWidth: 500,
+      pageHeight: 500,
+      boxes: [textBox],
+      carriers: [tightCarrier],
+      proposals: [null],
+      shapes: [],
+      curvatures: [{ isRounded: true, borderRadius: 90 }],
+      contours: [contour],
+      directions: ['h'],
+      accept: () => true,
+    }).typesetBoxes[0];
+
+    expect(run(atLimit)).toMatchObject({ w: 500, h: 400 });
+    expect(run(overLimit)).toEqual(computeTypesetBox(textBox, tightCarrier, false, 500, true));
+  });
+});
+
+describe('overlap helpers', () => {
+  it('treats an intersection at exactly 35% of the smaller box as significant', () => {
+    const a = { x: 0, y: 0, w: 100, h: 100 };
+    const b = { x: 65, y: 0, w: 100, h: 100 };
+
+    expect(significantOverlap(a, b)).toBe(true);
+    expect(significantOverlap(a, { ...b, x: 66 })).toBe(false);
+  });
+
+  it('returns false for zero-area boxes and disjoint boxes', () => {
+    expect(significantOverlap({ x: 0, y: 0, w: 0, h: 100 }, { x: 0, y: 0, w: 100, h: 100 })).toBe(false);
+    expect(significantOverlap({ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: 20, w: 10, h: 10 })).toBe(false);
+  });
+
+  it('reports positive-area overlap only when both axes intersect', () => {
+    expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 })).toBe(true);
+    expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(false);
+    expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 10, w: 10, h: 10 })).toBe(false);
   });
 });

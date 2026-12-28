@@ -15,5 +15,5 @@ export function resolveStudioColorTier(
   activeColorId: string | undefined,
   defaultColorId: string,
 ): string {
-  return requestedTier || activeColorId || defaultColorId;
+  return requestedTier?.trim() || activeColorId?.trim() || defaultColorId;
 }

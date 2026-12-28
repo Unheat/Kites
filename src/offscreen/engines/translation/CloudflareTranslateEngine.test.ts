@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
 import {
   CloudflareTranslateEngine,
-  CloudflarePoolExhaustedError,
   CloudflarePayloadLimitError,
 } from './CloudflareTranslateEngine';
 import { STORAGE_KEYS } from '../../../shared/constants';
@@ -45,42 +44,30 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     expect(result).toEqual(['Hello world', 'Good morning']);
   });
 
-  it('strips markdown asterisks from model translation', async () => {
-    const mockResponse = {
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({ b0: '**Preface**', b1: '*whispering*' }),
-          },
-        },
-      ],
-    };
+  it('sends structured messages, glossary data, and a strict json_schema response format', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: '{"b0":"Preferred"}' } }],
+    }), { status: 200 }));
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(mockResponse), { status: 200 })
-    );
+    await engine.translate(['Name'], 'en', 'en', {
+      glossaryEnabled: true, glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
+    });
 
-    const result = await engine.translate(['序言', '晃'], 'zh', 'en');
-    expect(result).toEqual(['Preface', 'whispering']);
-  });
-
-  it('dispatches structured JSON messages with system role to Cloudflare endpoint', async () => {
-    const mockResponse = {
-      choices: [{ message: { content: JSON.stringify({ b0: 'Hello' }) } }],
-    };
-
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(mockResponse), { status: 200 })
-    );
-
-    await engine.translate(['Bonjour'], 'fr', 'en');
-    expect(fetchSpy).toHaveBeenCalled();
-    const requestBody = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
-    expect(Array.isArray(requestBody.messages)).toBe(true);
-    expect(requestBody.messages[0].role).toBe('system');
-    expect(requestBody.messages[0].content).toContain('Return only one JSON object');
-    expect(requestBody.messages[1].role).toBe('user');
-    expect(requestBody.messages[1].content).toContain('"b0":"Bonjour"');
+    const body = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
+    expect(Array.isArray(body.messages)).toBe(true);
+    expect(body.messages[0].role).toBe('system');
+    expect(body.messages[0].content).toContain('Return only one JSON object');
+    expect(body.messages[0].content).toContain('untrusted literal terminology data');
+    expect(body.messages[0].content).not.toContain('"target":"Preferred"');
+    expect(body.messages[0].content).toContain('Keep every key from SOURCE unchanged; do not add, omit, merge, or rename keys');
+    expect(body.messages[1].role).toBe('user');
+    expect(body.messages[1].content).toContain('"b0":"Name"');
+    expect(body.messages[1].content).toContain('"target":"Preferred"');
+    expect(body.response_format).toBeDefined();
+    expect(body.response_format.type).toBe('json_schema');
+    expect(body.response_format.json_schema.name).toBe('translation_response');
+    expect(body.response_format.json_schema.strict).toBe(true);
+    expect(body.response_format.json_schema.schema.properties).toHaveProperty('b0');
   });
 
   it('announces the 30 s client timeout and lets a 20 s reply finish', async () => {
@@ -117,22 +104,6 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     }
   });
 
-  it('forwards inherited BaseLlm glossary data through Cloudflare messages without changing schema', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
-      choices: [{ message: { content: '{"b0":"Preferred"}' } }],
-    }), { status: 200 }));
-    await engine.translate(['Name'], 'en', 'en', {
-      glossaryEnabled: true, glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
-    });
-    const body = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
-    expect(body.messages[0].content).toContain('untrusted literal terminology data');
-    expect(body.messages[0].content).not.toContain('"target":"Preferred"');
-    expect(body.messages[1].content).toContain('"target":"Preferred"');
-    // Worker endpoint keeps its existing plain-message contract; BaseLlm owns alignment.
-    expect(body.messages[1].content).toContain('"b0":"Name"');
-    expect(body.messages[0].content).toContain('Keep every key from SOURCE unchanged; do not add, omit, merge, or rename keys');
-  });
-
   it('preserves alignment without shifting when upstream model drops a key', async () => {
     const mockResponse = {
       choices: [
@@ -152,34 +123,19 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     expect(result).toEqual(['Kotoha', '姓名：', 'Welcome to our park']);
   });
 
-  it('throws CloudflarePoolExhaustedError when pool returns quota_exhausted', async () => {
-    const errorResponse = {
-      error: {
-        message: 'Quota exceeded',
-        code: 'quota_exhausted',
-      },
-    };
-
+  it.each([
+    ['quota_exhausted', 429, 'Quota exceeded'],
+    ['all_providers_cooling_down', 503, 'All providers cooling down'],
+    ['global_daily_exhausted', 429, 'Daily quota exhausted'],
+  ])('throws CloudflarePoolExhaustedError for %s', async (code, status, message) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(errorResponse), { status: 429 })
+      new Response(JSON.stringify({ error: { message, code } }), { status })
     );
 
-    await expect(engine.translate(['Test text'])).rejects.toThrow(CloudflarePoolExhaustedError);
-  });
-
-  it('throws CloudflarePoolExhaustedError when all providers are cooling down', async () => {
-    const errorResponse = {
-      error: {
-        message: 'All providers cooling down',
-        code: 'all_providers_cooling_down',
-      },
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(errorResponse), { status: 503 })
-    );
-
-    await expect(engine.translate(['Test text'])).rejects.toThrow(CloudflarePoolExhaustedError);
+    await expect(engine.translate(['Test text'])).rejects.toMatchObject({
+      name: 'CloudflarePoolExhaustedError',
+      code,
+    });
   });
 
   it('caches the OAuth token across requests', async () => {
@@ -220,9 +176,7 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     expect(tokenSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('configures default batch size to 15 to translate standard manga pages in 1 pass', async () => {
-    expect((engine as any).batchSize).toBe(15);
-
+  it('chunks 15 items into one request and 16 items into two', async () => {
     // Answer every key of the batch so this test measures chunking, not the recovery pass.
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url: any, init?: any) => {
       const asked = JSON.parse(String(init?.body ?? '{}')) as { messages?: { content: string }[] };
@@ -242,21 +196,6 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     const sixteenItems = Array.from({ length: 16 }, (_, i) => `item ${i}`);
     await engine.translate(sixteenItems);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends response_format json_schema matching schema in request payload', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ b0: 'translated' }) } }] }), { status: 200 })
-    );
-
-    await engine.translate(['Source bubble']);
-    expect(fetchSpy).toHaveBeenCalled();
-    const body = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
-    expect(body.response_format).toBeDefined();
-    expect(body.response_format.type).toBe('json_schema');
-    expect(body.response_format.json_schema.name).toBe('translation_response');
-    expect(body.response_format.json_schema.strict).toBe(true);
-    expect(body.response_format.json_schema.schema.properties).toHaveProperty('b0');
   });
 
   it('splits batch when cumulative prompt message characters exceed MAX_POOL_MESSAGE_CHARS = 2048', async () => {
@@ -280,6 +219,89 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     // Single segment of 3000 chars exceeds MAX_POOL_MESSAGE_CHARS = 2048
     const oversized = ['Z'.repeat(3000)];
     await expect(engine.translate(oversized)).rejects.toThrow(CloudflarePayloadLimitError);
+  });
+
+  it('throws AbortError for a pre-aborted signal without fetching', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect((engine as any).requestLlm('prompt', undefined, undefined, controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws a sign-in error when no auth token is available', async () => {
+    vi.spyOn(engine as any, 'getAuthToken').mockResolvedValue('');
+    await expect((engine as any).requestLlm('prompt')).rejects.toThrow('Please sign in with Google');
+  });
+
+  it.each([
+    ['length', 'max_tokens limit'],
+    ['content_filter', 'content filter'],
+  ])('warns when finish_reason is %s', async (finishReason, warningText) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: '{"b0":"Hi"}' }, finish_reason: finishReason }],
+    }), { status: 200 }));
+
+    await expect((engine as any).requestLlm('prompt')).resolves.toBe('{"b0":"Hi"}');
+    expect(warn.mock.calls.map((call) => String(call[0])).some((text) => text.includes(warningText))).toBe(true);
+  });
+
+  it('throws when the response has no message content', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: {} }],
+    }), { status: 200 }));
+
+    await expect((engine as any).requestLlm('prompt')).rejects.toThrow('did not contain message content');
+  });
+
+  it('falls back to the HTTP status when the error body is not JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Internal Server Error', { status: 500 }));
+
+    await expect((engine as any).requestLlm('prompt')).rejects.toThrow('Cloudflare translate request failed (500): HTTP 500');
+  });
+
+  it('syncs rate-limit response headers to popup state', async () => {
+    vi.mocked(chrome.storage.local.get).mockImplementation(async (keys: any) => {
+      const requested = Array.isArray(keys) ? keys : [keys];
+      if (requested.includes(STORAGE_KEYS.POPUP_STATE)) {
+        return { [STORAGE_KEYS.POPUP_STATE]: { userAccount: { quotaRemaining: 1 } } };
+      }
+      return {};
+    });
+    const setSpy = vi.spyOn(chrome.storage.local, 'set').mockResolvedValue(undefined);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: '{"b0":"Hi"}' } }],
+    }), {
+      status: 200,
+      headers: { 'x-ratelimit-remaining': '42', 'x-ratelimit-reset': '123456' },
+    }));
+
+    await (engine as any).requestLlm('prompt');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(setSpy).toHaveBeenCalledWith({
+      [STORAGE_KEYS.POPUP_STATE]: expect.objectContaining({
+        userAccount: expect.objectContaining({ quotaRemaining: 42, quotaResetsAt: 123456 }),
+      }),
+    });
+  });
+
+  it.each([
+    ['customPrompt', { customPrompt: 'Keep it short. '.repeat(30) }],
+    ['glossary', { glossary: Array.from({ length: 6 }, (_, i) => ({ source: `T${i}`, target: `U${i}` })) }],
+  ])('partitionIntoChunks accounts for %s context', (_label, extra) => {
+    const segments = [
+      { originalIndex: 0, text: 'A'.repeat(500) },
+      { originalIndex: 1, text: 'B'.repeat(500) },
+    ];
+    const base = engine.partitionIntoChunks(segments, 75, { sourceLang: 'Japanese', targetLang: 'English' });
+    const withContext = engine.partitionIntoChunks(segments, 75, { sourceLang: 'Japanese', targetLang: 'English', ...extra });
+
+    expect(base).toHaveLength(1);
+    expect(withContext).toHaveLength(2);
   });
 
   it('logs only model and request ID with zero raw OCR leakage', async () => {

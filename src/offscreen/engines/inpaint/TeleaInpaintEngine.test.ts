@@ -41,6 +41,28 @@ describe('TeleaInpaintEngine', () => {
         expect(heap.pop()).toBe(i);
       }
     });
+
+    it('pops equal keys without losing items', () => {
+      const heap = new MinHeap(4);
+      heap.push(1, 10);
+      heap.push(1, 20);
+      heap.push(1, 30);
+      const popped = [heap.pop(), heap.pop(), heap.pop()];
+      expect(popped.sort((a, b) => a - b)).toEqual([10, 20, 30]);
+      expect(heap.size).toBe(0);
+    });
+
+    it('enforces a minimum capacity of 16 and grows beyond it', () => {
+      const heap = new MinHeap(1);
+      expect((heap as any).values.length).toBe(16);
+      for (let i = 17; i >= 1; i--) {
+        heap.push(i, i);
+      }
+      expect((heap as any).values.length).toBe(32);
+      for (let i = 1; i <= 17; i++) {
+        expect(heap.pop()).toBe(i);
+      }
+    });
   });
 
   describe('solveEikonal', () => {
@@ -80,6 +102,26 @@ describe('TeleaInpaintEngine', () => {
 
       const sol = solveEikonal(1, 1, 2, 0, flags, dists, stride);
       expect(sol).toBe(4.0);
+    });
+
+    it('returns 1 + min when neither neighbor is known', () => {
+      const stride = 5;
+      const flags = new Uint8Array(25).fill(FLAG_INSIDE);
+      const dists = new Float32Array(25).fill(INF_DISTANCE);
+      dists[1 * stride + 1] = 2.0;
+      dists[2 * stride + 0] = 5.0;
+
+      expect(solveEikonal(1, 1, 2, 0, flags, dists, stride)).toBe(3.0);
+    });
+
+    it('uses the linear branch when the neighbor diff is exactly 1', () => {
+      const stride = 5;
+      const flags = new Uint8Array(25).fill(FLAG_KNOWN);
+      const dists = new Float32Array(25).fill(0);
+      dists[1 * stride + 1] = 0;
+      dists[2 * stride + 0] = 1;
+
+      expect(solveEikonal(1, 1, 2, 0, flags, dists, stride)).toBe(1.0);
     });
   });
 
@@ -200,6 +242,70 @@ describe('TeleaInpaintEngine', () => {
       expect(() => engine.inpaintFMM(0, 0, imgBytes, maskBytes)).not.toThrow();
       expect(() => engine.inpaintFMM(2, 2, imgBytes, maskBytes)).not.toThrow();
     });
+
+    it('leaves pixels unchanged when the mask covers the whole crop', () => {
+      const width = 4;
+      const height = 4;
+      const imgBytes = new Uint8ClampedArray(width * height * 4).fill(100);
+      const maskBytes = new Uint8ClampedArray(width * height * 4).fill(255);
+
+      engine.inpaintFMM(width, height, imgBytes, maskBytes, 3);
+
+      for (let i = 0; i < width * height; i++) {
+        expect(imgBytes[i * 4]).toBe(100);
+        expect(imgBytes[i * 4 + 1]).toBe(100);
+        expect(imgBytes[i * 4 + 2]).toBe(100);
+      }
+    });
+
+    it.each([0, -1])('leaves pixels unchanged with a radius of %i', (radius) => {
+      const width = 5;
+      const height = 5;
+      const imgBytes = new Uint8ClampedArray(width * height * 4).fill(100);
+      const maskBytes = new Uint8ClampedArray(width * height * 4);
+      const center = (2 * width + 2) * 4;
+      maskBytes[center] = 255;
+
+      engine.inpaintFMM(width, height, imgBytes, maskBytes, radius);
+
+      expect(imgBytes[center]).toBe(100);
+      expect(imgBytes[center + 1]).toBe(100);
+      expect(imgBytes[center + 2]).toBe(100);
+      expect(imgBytes[center + 3]).toBe(255);
+    });
+
+    it('treats mask values 127 as unmasked and 128 as masked', () => {
+      const width = 5;
+      const height = 5;
+      const makeImage = () => {
+        const img = new Uint8ClampedArray(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const idx = i * 4;
+          img[idx] = 255;
+          img[idx + 1] = 255;
+          img[idx + 2] = 255;
+          img[idx + 3] = 255;
+        }
+        const center = (2 * width + 2) * 4;
+        img[center] = 0;
+        img[center + 1] = 0;
+        img[center + 2] = 0;
+        return img;
+      };
+      const center = (2 * width + 2) * 4;
+
+      const unmasked = makeImage();
+      const unmaskedMask = new Uint8ClampedArray(width * height * 4);
+      unmaskedMask[center] = 127;
+      engine.inpaintFMM(width, height, unmasked, unmaskedMask, 3);
+      expect(unmasked[center]).toBe(0);
+
+      const masked = makeImage();
+      const maskedMask = new Uint8ClampedArray(width * height * 4);
+      maskedMask[center] = 128;
+      engine.inpaintFMM(width, height, masked, maskedMask, 3);
+      expect(masked[center]).toBeGreaterThanOrEqual(250);
+    });
   });
 
   describe('Binarizer text stroke extraction', () => {
@@ -239,6 +345,67 @@ describe('TeleaInpaintEngine', () => {
       // White paper inside the polygon (15, 15) should remain UNMASKED (black in mask)
       const paperIdx = (15 * width + 15) * 4;
       expect(maskData[paperIdx]).toBe(0);
+    });
+
+    it('returns a black mask for empty polygons', () => {
+      const width = 20;
+      const height = 20;
+      const canvas = createCanvas(width, height);
+      canvas.getContext('2d').fillStyle = '#FFFFFF';
+      canvas.getContext('2d').fillRect(0, 0, width, height);
+      const platform = { createCanvas: (w: number, h: number) => createCanvas(w, h) };
+
+      const maskCanvas = Binarizer.extractStrokeMask(platform, canvas, []);
+      const maskData = maskCanvas.getContext('2d').getImageData(0, 0, width, height).data;
+
+      expect(maskData[0]).toBe(0);
+      expect(maskData[(10 * width + 10) * 4]).toBe(0);
+    });
+
+    it('extracts light text strokes on a dark bubble', () => {
+      const width = 60;
+      const height = 60;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(25, 25, 10, 10);
+      const platform = { createCanvas: (w: number, h: number) => createCanvas(w, h) };
+      const poly: Point2D[] = [
+        { x: 10, y: 10 },
+        { x: 50, y: 10 },
+        { x: 50, y: 50 },
+        { x: 10, y: 50 },
+      ];
+
+      const maskCanvas = Binarizer.extractStrokeMask(platform, canvas, [poly]);
+      const maskData = maskCanvas.getContext('2d').getImageData(0, 0, width, height).data;
+
+      expect(maskData[(30 * width + 30) * 4]).toBe(255);
+      expect(maskData[(15 * width + 15) * 4]).toBe(0);
+    });
+
+    it('ignores polygons outside the image bounds', () => {
+      const width = 40;
+      const height = 40;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      const platform = { createCanvas: (w: number, h: number) => createCanvas(w, h) };
+      const poly: Point2D[] = [
+        { x: -100, y: -100 },
+        { x: -50, y: -100 },
+        { x: -50, y: -50 },
+        { x: -100, y: -50 },
+      ];
+
+      const maskCanvas = Binarizer.extractStrokeMask(platform, canvas, [poly]);
+      const maskData = maskCanvas.getContext('2d').getImageData(0, 0, width, height).data;
+
+      expect(maskData[0]).toBe(0);
+      expect(maskData[(20 * width + 20) * 4]).toBe(0);
     });
 
     it('samples Otsu histogram and background polarity only inside a rotated text polygon', () => {
@@ -286,11 +453,48 @@ describe('TeleaInpaintEngine', () => {
   });
 
   describe('inpaint with mock platform', () => {
-    it('returns original imageBuffer if maskPolygons is empty', async () => {
+    it('skips empty polygon arrays and returns the encoded canvas', async () => {
+      const width = 20;
+      const height = 20;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(8, 8, 4, 4);
+      let outputCanvas: any;
+      const platform = {
+        canvas: { prepareCanvas: async () => canvas },
+        createCanvas: (w: number, h: number) => createCanvas(w, h),
+      };
+      const engine = new TeleaInpaintEngine(platform);
+      (engine as any).canvasToArrayBuffer = async (c: any) => {
+        outputCanvas = c;
+        return new ArrayBuffer(1);
+      };
+
+      const result = await engine.inpaint(new ArrayBuffer(8), [[]]);
+
+      expect(result).toBeInstanceOf(ArrayBuffer);
+      expect(outputCanvas).toBeDefined();
+      const outData = outputCanvas.getContext('2d').getImageData(0, 0, width, height).data;
+      expect(outData[(10 * width + 10) * 4]).toBe(0);
+    });
+
+    it('canvasToArrayBuffer uses convertToBlob in a browser environment', async () => {
       const engine = new TeleaInpaintEngine({});
-      const dummyBuffer = new ArrayBuffer(8);
-      const result = await engine.inpaint(dummyBuffer, []);
-      expect(result).toBe(dummyBuffer);
+      const originalWindow = (globalThis as any).window;
+      (globalThis as any).window = {};
+      try {
+        const fakeCanvas = {
+          convertToBlob: async () => ({ arrayBuffer: async () => new ArrayBuffer(3) }),
+        };
+        const result = await (engine as any).canvasToArrayBuffer(fakeCanvas);
+        expect(result.byteLength).toBe(3);
+      } finally {
+        if (originalWindow === undefined) delete (globalThis as any).window;
+        else (globalThis as any).window = originalWindow;
+      }
     });
 
     it('erases text inside speech bubble seamlessly via Binarizer + Telea FMM', async () => {

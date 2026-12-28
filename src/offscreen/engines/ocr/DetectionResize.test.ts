@@ -58,6 +58,7 @@ describe('detector resize formula', () => {
 
   it('keeps images within the limit untouched with ratio 1', () => {
     expect(calculateDetectionResize(960, 700, 960)).toEqual({ width: 960, height: 700, ratio: 1 });
+    expect(calculateDetectionResize(700, 960, 960)).toEqual({ width: 700, height: 960, ratio: 1 });
     expect(calculateDetectionResize(500, 400, 960)).toEqual({ width: 500, height: 400, ratio: 1 });
   });
 });
@@ -95,6 +96,39 @@ describe('lanczos3 rgba resampler', () => {
     expect(resampleLanczos3Rgba(src, 3, 1)).toEqual(resampleLanczos3Rgba(src, 3, 1));
     expect(resampleLanczos3Rgba(src, 3, 1)).toHaveLength(3 * 4);
     expect(() => resampleLanczos3Rgba(src, 0, 1)).toThrow();
+    expect(() => resampleLanczos3Rgba(src, 1, 0)).toThrow();
+    expect(() => resampleLanczos3Rgba({ data: new Uint8ClampedArray(0), width: 0, height: 1 }, 1, 1)).toThrow();
+  });
+
+  it('upscales and preserves the alpha channel', () => {
+    const data = new Uint8ClampedArray([
+      100, 100, 100, 128,
+      100, 100, 100, 128,
+      100, 100, 100, 128,
+      100, 100, 100, 128,
+    ]);
+    const out = resampleLanczos3Rgba({ data, width: 2, height: 2 }, 4, 4);
+    expect(out).toHaveLength(4 * 4 * 4);
+    for (let index = 0; index < out.length; index += 4) {
+      expect([out[index], out[index + 1], out[index + 2], out[index + 3]]).toEqual([100, 100, 100, 128]);
+    }
+  });
+
+  it('resamples to non-square target dimensions', () => {
+    const data = new Uint8ClampedArray(4 * 2 * 4);
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 4; x++) {
+        const idx = (y * 4 + x) * 4;
+        const value = y === 0 ? 0 : 255;
+        data[idx] = value;
+        data[idx + 1] = value;
+        data[idx + 2] = value;
+        data[idx + 3] = 255;
+      }
+    }
+    const out = resampleLanczos3Rgba({ data, width: 4, height: 2 }, 2, 4);
+    expect(out).toHaveLength(2 * 4 * 4);
+    expect(out[0]).toBeLessThan(out[(3 * 2) * 4]);
   });
 });
 
@@ -120,8 +154,17 @@ describe('detector high-quality resampling adapter', () => {
     ]);
     // Constant source stays constant through the filter.
     const written = (result.canvas as any).putImages[0].data as Uint8ClampedArray;
+    expect(written).toHaveLength(680 * 960 * 4);
     expect(written[0]).toBe(128);
     expect(source.draws).toEqual([]);
+  });
+
+  it('throws when the target canvas has no 2D context', () => {
+    const pixels = new Uint8ClampedArray(1280 *1808 * 4);
+    const source = fakeCanvas(1280, 1808, pixels);
+    const target = { width: 680, height: 960, getContext: () => null } as unknown as ResizeableCanvas;
+    expect(() => prepareHighQualityDetectionCanvas(source, 960, () => target))
+      .toThrow('2D context unavailable');
   });
 
   it('passes through sources within the limit without allocating or drawing', () => {

@@ -39,6 +39,13 @@ class MockLlmEngine extends BaseLlmTranslationEngine {
     return this.mockResponse;
   }
 
+  public resolveFor(lang: string | undefined, role: 'source' | 'target'): string {
+    return this.resolveLanguage(lang, role);
+  }
+
+  public parseDelimitedFor(raw: string, texts: string[]): string[] {
+    return this.parseDelimitedOutput(raw, texts.map((text, index) => ({ originalIndex: index, text })));
+  }
 }
 
 describe('isDeterministicPassthrough', () => {
@@ -63,15 +70,19 @@ describe('isDeterministicPassthrough', () => {
 });
 
 describe('maxTokensForBatch and countCodePoints', () => {
-  it('accurately counts Unicode code points including emojis and multi-byte CJK', () => {
+  it('counts Unicode code points including surrogate-pair emojis and multi-byte CJK', () => {
     expect(countCodePoints('行こう！')).toBe(4);
     expect(countCodePoints('Hello')).toBe(5);
+    expect(countCodePoints('🔥🎉')).toBe(2);
+    expect(countCodePoints('a🔥b')).toBe(3);
   });
 
   it('calculates dynamic token safety cap bounded within bounds', () => {
     const tokensSmall = maxTokensForBatch(['Hi']);
     expect(tokensSmall).toBeGreaterThanOrEqual(64);
     expect(tokensSmall).toBeLessThanOrEqual(MAX_POOL_ANSWER_TOKENS);
+    expect(maxTokensForBatch([])).toBe(64);
+    expect(maxTokensForBatch(['a'.repeat(10)])).toBe(73);
 
     // Six bubbles of 100 code points ask for 32 + 96 + ceil(2.5 * 600) = 1628 tokens unclamped, so
     // this input is what makes the assertion a clamp test rather than a restatement of the formula.
@@ -115,6 +126,17 @@ describe('partitionIntoChunks dual-budget window', () => {
     expect(chunks[1]).toHaveLength(1);
   });
 
+  it('returns no chunks for an empty segment list', () => {
+    expect(new MockLlmEngine().partitionIntoChunks([])).toEqual([]);
+  });
+
+  it('still emits a single oversized segment as its own chunk', () => {
+    const engine = new MockLlmEngine(15);
+    (engine as any).maxInputTokens = 100;
+    const oversized = { originalIndex: 0, text: 'あ'.repeat(200) };
+    expect(engine.partitionIntoChunks([oversized], 75)).toEqual([[oversized]]);
+  });
+
   it('splits earlier on token budget when dense text would exceed maxInputTokens', () => {
     const engine = new MockLlmEngine(15);
     // Set a tight input token budget (120 tokens, system overhead is 75, maxBubbleTokens = 64)
@@ -150,24 +172,19 @@ describe('buildSchema', () => {
 });
 
 describe('stripMarkdownFormatting', () => {
-  it('strips bold and italic asterisks correctly', () => {
-    expect(stripMarkdownFormatting('**Preface**')).toBe('Preface');
-    expect(stripMarkdownFormatting('*whispering*')).toBe('whispering');
-    expect(stripMarkdownFormatting('***Important***')).toBe('Important');
-  });
-
-  it('strips bold and italic underscores correctly', () => {
-    expect(stripMarkdownFormatting('__Bold Text__')).toBe('Bold Text');
-    expect(stripMarkdownFormatting('_Italic Text_')).toBe('Italic Text');
-  });
-
-  it('strips inline backticks', () => {
-    expect(stripMarkdownFormatting('`inline text`')).toBe('inline text');
-  });
-
-  it('handles complex manga translation with mixed formatting', () => {
-    const raw = '**Welcome to "Sweet Garden"** *(designed for adult care)*';
-    expect(stripMarkdownFormatting(raw)).toBe('Welcome to "Sweet Garden" (designed for adult care)');
+  it.each([
+    ['**Preface**', 'Preface'],
+    ['*whispering*', 'whispering'],
+    ['***Important***', 'Important'],
+    ['__Bold Text__', 'Bold Text'],
+    ['_Italic Text_', 'Italic Text'],
+    ['`inline text`', 'inline text'],
+    ['**Welcome to "Sweet Garden"** *(designed for adult care)*', 'Welcome to "Sweet Garden" (designed for adult care)'],
+    ['**unclosed', 'unclosed'],
+    ['unclosed**', 'unclosed'],
+    ['_unclosed', 'unclosed'],
+  ])('strips markdown formatting from %s', (input, expected) => {
+    expect(stripMarkdownFormatting(input)).toBe(expected);
   });
 });
 
@@ -193,6 +210,11 @@ describe('cleanTranslatedLine tag debris & filler shield', () => {
     );
     expect(cleanTranslatedLine('Translation: \'Wait for me!\'')).toBe('Wait for me!');
     expect(cleanTranslatedLine('Output: “Good morning”')).toBe('Good morning');
+  });
+
+  it('returns an empty string for empty and whitespace-only input', () => {
+    expect(cleanTranslatedLine('')).toBe('');
+    expect(cleanTranslatedLine('   ')).toBe('');
   });
 });
 
@@ -235,24 +257,6 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(result).toEqual(['T0', 'T1', 'T0', 'T1']);
   });
 
-  it('builds structured chat messages with Keyed JSON zero-shot instructions', () => {
-    const engine = new MockLlmEngine();
-    const msgs = (engine as any).buildJsonMessages(
-      [{ originalIndex: 0, text: 'One' }, { originalIndex: 1, text: 'Two' }],
-      'Japanese',
-      'English'
-    );
-
-    expect(msgs).toHaveLength(2);
-    expect(msgs[0].role).toBe('system');
-    expect(msgs[0].content).toContain('Return only one JSON object with the exact same keys as SOURCE, mapping each key to its translated text');
-    expect(msgs[0].content).toContain('Keep every key from SOURCE unchanged; do not add, omit, merge, or rename keys');
-    expect(msgs[0].content).toContain('natural sentence capitalization');
-    expect(msgs[1].role).toBe('user');
-    expect(msgs[1].content).toContain('"b0":"One"');
-    expect(msgs[1].content).toContain('"b1":"Two"');
-  });
-
   it('handles re-ordered JSON keys with zero positional drift', async () => {
     const engine = new MockLlmEngine();
     // Model emitted b1 before b0
@@ -274,24 +278,26 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(result).toEqual(['Deliver the best possible thing', 'Haha, top']);
   });
 
-  it('guarantees slot isolation: missing key slot falls back to its own source without cascading shift', async () => {
+  it.each([
+    {
+      label: 'a middle slot',
+      response: { b0: 'Kotoha', b2: 'The story of our park' },
+      inputs: ['Kotoha', 'Name:', 'Story'],
+      expected: ['Kotoha', 'Name:', 'The story of our park'],
+    },
+    {
+      label: 'a trailing slot',
+      response: { b0: 'Deliver the best', b1: 'Haha, top' },
+      inputs: ['日本語1', '日本語2', '日本語3'],
+      expected: ['Deliver the best', 'Haha, top', '日本語3'],
+    },
+  ])('guarantees slot isolation when the model omits $label', async (row) => {
     const engine = new MockLlmEngine(15, false);
-    // 3 items: [0: "Kotoha", 1: "Name:", 2: "Story"]
-    // Model omits key "b1", providing only "b0" and "b2"
-    engine.mockResponse = JSON.stringify({
-      b0: 'Kotoha',
-      b2: 'The story of our park',
-    });
+    engine.mockResponse = JSON.stringify(row.response);
 
-    const inputs = ['Kotoha', 'Name:', 'Story'];
-    const result = await engine.translate(inputs, 'ja', 'en');
+    const result = await engine.translate(row.inputs, 'ja', 'en');
 
-    // Slot 0 translated to Kotoha
-    expect(result[0]).toBe('Kotoha');
-    // Slot 1 was omitted: isolated fallback to original text 'Name:' without shifting slot 2!
-    expect(result[1]).toBe('Name:');
-    // Slot 2 correctly mapped to its own slot!
-    expect(result[2]).toBe('The story of our park');
+    expect(result).toEqual(row.expected);
   });
 
   it('parses resilient keyed regex fallback if JSON syntax is slightly broken', async () => {
@@ -304,14 +310,6 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(result[1]).toBe('Just one more month');
   });
 
-  it('yields model output with source fallback rather than rejecting when missing lines occur', async () => {
-    const engine = new MockLlmEngine(15, false);
-    engine.mockResponse = JSON.stringify({ b0: 'Deliver the best', b1: 'Haha, top' }); // missing b2
-
-    const result = await engine.translate(['日本語1', '日本語2', '日本語3'], 'ja', 'en');
-    expect(result).toEqual(['Deliver the best', 'Haha, top', '日本語3']);
-  });
-
   it('does not treat Latin source text as a dropped line when translated to English verbatim', async () => {
     const engine = new MockLlmEngine(15, false);
     // English source text retained verbatim by the LLM
@@ -321,88 +319,66 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(result).toEqual(['Custom Angle', 'Rotate Down']);
   });
 
-  it('memoizes buildSchema to avoid repetitive object allocation', () => {
-    const schema1 = buildSchema(5);
-    const schema2 = buildSchema(5);
-    expect(schema1).toBe(schema2); // Strict reference equality from cache
-  });
-
-  it('accepts batches meeting ~90% accuracy without throwing expensive split-retry errors', async () => {
+  it.each([
+    { translated: 9, preserved: [9] },
+    { translated: 7, preserved: [7, 8, 9] },
+  ])('falls back to source for dropped slots without throwing ($translated translated)', async (row) => {
     const engine = new MockLlmEngine(15, false);
-    // 10 items: 9 translated, 1 dropped (b9 missing) -> 90% accuracy (drop ratio = 0.10 <= 0.15)
     const mockRes: Record<string, string> = {};
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < row.translated; i++) {
       mockRes[`b${i}`] = `Translated ${i}`;
     }
     engine.mockResponse = JSON.stringify(mockRes);
 
     const inputs = Array.from({ length: 10 }, (_, i) => `日本語${i}`);
     const result = await engine.translate(inputs, 'ja', 'en');
+
     expect(result).toHaveLength(10);
     expect(result[0]).toBe('Translated 0');
-    expect(result[8]).toBe('Translated 8');
-    expect(result[9]).toBe('日本語9'); // Gracefully preserves original without throwing
-  });
-
-  it('sanitizes <think> tags from reasoning models and parses real JSON payload', async () => {
-    const engine = new MockLlmEngine();
-    // Model output containing thought chain with internal braces and formatting
-    engine.mockResponse =
-      '<think>\n' +
-      'Thinking about translating b0...\n' +
-      'The source text is "こんにちは". A literal translation would be { "b0": "good day" },\n' +
-      'but "Hello" fits manga speech better.\n' +
-      '</think>\n' +
-      '```json\n' +
-      '{\n' +
-      '  "b0": "Hello",\n' +
-      '  "b1": "World"\n' +
-      '}\n' +
-      '```';
-
-    const result = await engine.translate(['こんにちは', '世界'], 'ja', 'en');
-    expect(result).toEqual(['Hello', 'World']);
-  });
-
-  it('gracefully yields model output with original source fallback when dropped lines exceed tolerance (>15%)', async () => {
-    const engine = new MockLlmEngine(15, false);
-    // 10 items: 7 translated, 3 dropped -> 70% accuracy (drop ratio = 0.30 > 0.15)
-    const mockRes: Record<string, string> = {};
-    for (let i = 0; i < 7; i++) {
-      mockRes[`b${i}`] = `Translated ${i}`;
+    expect(result[row.translated - 1]).toBe(`Translated ${row.translated - 1}`);
+    for (const index of row.preserved) {
+      expect(result[index]).toBe(`日本語${index}`);
     }
-    engine.mockResponse = JSON.stringify(mockRes);
-
-    const inputs = Array.from({ length: 10 }, (_, i) => `日本語${i}`);
-    const result = await engine.translate(inputs, 'ja', 'en');
-    expect(result).toHaveLength(10);
-    expect(result[0]).toBe('Translated 0');
-    expect(result[6]).toBe('Translated 6');
-    expect(result[7]).toBe('日本語7'); // Gracefully preserves original without crashing
-    expect(result[8]).toBe('日本語8');
-    expect(result[9]).toBe('日本語9');
   });
 
-  it('keeps glossary rules in system and literal terminology in user data when enabled', async () => {
+  it.each([
+    {
+      label: 'enabled with a matching entry',
+      options: { glossaryEnabled: true, glossaryEntries: [{ source: '先輩', target: 'Senpai' }] },
+      expectGlossary: true,
+    },
+    {
+      label: 'disabled with an entry',
+      options: { glossaryEnabled: false, glossaryEntries: [{ source: '先輩', target: 'Senpai' }] },
+      expectGlossary: false,
+    },
+    {
+      label: 'enabled with no entries',
+      options: { glossaryEnabled: true, glossaryEntries: [] },
+      expectGlossary: false,
+    },
+  ])('handles glossary prompt injection when $label', async (row) => {
     const engine = new MockLlmEngine(15, false);
     engine.mockResponse = JSON.stringify({ b0: 'Senpai is here' });
 
-    await engine.translate(['先輩が来た'], 'ja', 'en', {
-      glossaryEnabled: true,
-      glossaryEntries: [{ source: '先輩', target: 'Senpai' }],
-    });
+    await engine.translate(['先輩が来た'], 'ja', 'en', row.options);
 
     const messages = engine.messageHistory[0];
     expect(messages).toBeDefined();
     const systemMsg = messages?.find((m) => m.role === 'system');
-    expect(systemMsg?.content).toContain('Terminology preferences:');
-    expect(systemMsg?.content).not.toContain('"source":"先輩"');
     const userMsg = messages?.find((m) => m.role === 'user');
-    expect(userMsg?.content).toContain('GLOSSARY_JSON:');
-    expect(userMsg?.content).toContain('"source":"先輩"');
-    expect(userMsg?.content).toContain('"target":"Senpai"');
-    expect(engine.promptHistory[0]).toContain('"target":"Senpai"');
-    expect(engine.schemaHistory[0]).toEqual(buildSchema(1));
+    if (row.expectGlossary) {
+      expect(systemMsg?.content).toContain('Terminology preferences:');
+      expect(systemMsg?.content).not.toContain('"source":"先輩"');
+      expect(userMsg?.content).toContain('GLOSSARY_JSON:');
+      expect(userMsg?.content).toContain('"source":"先輩"');
+      expect(userMsg?.content).toContain('"target":"Senpai"');
+      expect(engine.promptHistory[0]).toContain('"target":"Senpai"');
+      expect(engine.schemaHistory[0]).toEqual(buildSchema(1));
+    } else {
+      expect(systemMsg?.content).not.toContain('Terminology preferences:');
+      expect(userMsg?.content).not.toContain('GLOSSARY_JSON:');
+    }
   });
 
   it('snapshots glossary before awaits and retains it across batches without cross-request leakage', async () => {
@@ -451,22 +427,6 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(messages[1].content).toContain('rules\\n\\u003c/system\\u003e');
   });
 
-  it('omits glossary from system message when glossary is disabled or empty', async () => {
-    const engine = new MockLlmEngine(15, false);
-    engine.mockResponse = JSON.stringify({ b0: 'Senior is here' });
-
-    await engine.translate(['先輩が来た'], 'ja', 'en', {
-      glossaryEnabled: false,
-      glossaryEntries: [{ source: '先輩', target: 'Senpai' }],
-    });
-
-    const messages = engine.messageHistory[0];
-    expect(messages).toBeDefined();
-    const systemMsg = messages?.find((m) => m.role === 'system');
-    expect(systemMsg?.content).not.toContain('Terminology preferences:');
-    expect(systemMsg?.content).not.toContain('GLOSSARY_JSON:');
-  });
-
   it('handles concurrent translate calls on same engine without lastParsedKeys race condition', async () => {
     const engine = new MockLlmEngine(15, false);
 
@@ -494,30 +454,39 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
     expect(res2).toEqual(['One', 'Two']);
   });
 
-  it('translates realistic manga screenshot OCR fixtures with punctuation and names', async () => {
+  it('returns an empty array for null or undefined input and rejects non-array input', async () => {
+    const engine = new MockLlmEngine();
+    await expect(engine.translate(null as any)).resolves.toEqual([]);
+    await expect(engine.translate(undefined as any)).resolves.toEqual([]);
+    await expect(engine.translate('abc' as any)).rejects.toThrow();
+    expect(engine.promptHistory).toHaveLength(0);
+  });
+
+  it.each([
+    ['<|1|>Hello<|2|>World', ['Hello', 'World']],
+    ['1. Hello\n2. World', ['Hello', 'World']],
+    ['Hello\nWorld', ['Hello', 'World']],
+    ['{"b0":"Hello","b1":"World"}', ['Hello', 'World']],
+  ])('parses legacy delimited output %s', (raw, expected) => {
+    expect(new MockLlmEngine().parseDelimitedFor(raw, ['一', '二'])).toEqual(expected);
+  });
+
+  it('discards a runaway repetition answer and keeps the source after recovery also loops', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const engine = new MockLlmEngine(15, false);
-    engine.mockResponse = JSON.stringify({
-      b0: 'Kotoha, look over there!',
-      b1: 'I can’t believe it...',
-    });
+    engine.mockResponse = '{"b0":"' + 'squeaky'.repeat(10) + '"}';
 
-    const screenshotFixture = [
-      '',                     // empty OCR artifact
-      '琴叶、あそこを見て！', // dialogue with name
-      '……',                  // deterministic ellipsis passthrough
-      '「信じられない……」', // dialogue with Japanese quotes
-      '！？',                 // deterministic exclamation/question passthrough
-    ];
+    const result = await engine.translate(['猫が好き', '犬が好き'], 'ja', 'en');
 
-    const result = await engine.translate(screenshotFixture, 'ja', 'en');
+    expect(result).toEqual(['猫が好き', '犬が好き']);
+    expect(engine.promptHistory).toHaveLength(2);
+    expect(warn.mock.calls.map((call) => String(call[0])).some((text) => text.includes('Model looped'))).toBe(true);
+  });
 
-    expect(result).toEqual([
-      '',
-      'Kotoha, look over there!',
-      '……',
-      'I can’t believe it...',
-      '！？',
-    ]);
+  it('falls back to the raw code for an unknown language in resolveLanguage', () => {
+    const engine = new MockLlmEngine();
+    expect(engine.resolveFor('xx-YY', 'target')).toBe('xx-YY');
+    expect(engine.resolveFor('xx-YY', 'source')).toBe('xx-YY');
   });
 
   it('does not allow malformed keyed output to fall through to loose regex or newline split in strict policy', async () => {

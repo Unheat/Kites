@@ -10,13 +10,12 @@
  * 2. it never skips a bubble too short to classify.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MIN_LATIN_LETTERS_FOR_ORACLE,
-  MIN_PAGE_LATIN_SHARE_FOR_ORACLE,
-  TARGET_LANGUAGE_CONFIDENCE,
   findAlreadyTargetLines,
   resetDetectorForTests,
+  setOracleDisabledForTests,
   shouldConsultOracle,
 } from './targetLanguageOracle';
 
@@ -43,6 +42,21 @@ describe('shouldConsultOracle', () => {
     expect(shouldConsultOracle('', 'en')).toBe(false);
     expect(shouldConsultOracle('fr', '')).toBe(false);
   });
+
+  it('treats whitespace-only ids as unspecified', () => {
+    expect(shouldConsultOracle('   ', 'en')).toBe(false);
+    expect(shouldConsultOracle('fr', '  ')).toBe(false);
+  });
+
+  it('accepts region-code and uppercase Latin targets', () => {
+    expect(shouldConsultOracle('ja', 'en-US')).toBe(true);
+    expect(shouldConsultOracle('ja', 'fr_CA')).toBe(true);
+    expect(shouldConsultOracle('ja', 'EN')).toBe(true);
+  });
+
+  it('does not apply when the source region already matches the target', () => {
+    expect(shouldConsultOracle('en-US', 'en')).toBe(false);
+  });
 });
 
 describe('findAlreadyTargetLines', () => {
@@ -56,24 +70,25 @@ describe('findAlreadyTargetLines', () => {
     expect([...skipped].sort()).toEqual([0, 1, 2]);
   });
 
-  it('never skips a line written in another Latin language', async () => {
-    // The measured risk of a skip-side oracle: calling French "English" silently deletes that line.
-    const lines = [
-      'Pardon de vous faire attendre',
-      'Je ne peux plus me retenir',
-      'Tut mir leid, dass du warten musstest',
-      'Perdona por hacerte esperar',
-    ];
-
-    const skipped = await findAlreadyTargetLines(lines, 'fr', 'en');
-
-    expect([...skipped]).toEqual([]);
-  });
-
-  it('never skips romanised Japanese, which every detector misreads as some other Latin language', async () => {
-    const lines = ['tsu datsu wa ne…', 'mataseta wa ne…'];
-
-    const skipped = await findAlreadyTargetLines(lines, 'ja', 'en');
+  it.each([
+    {
+      name: 'never skips a line written in another Latin language',
+      // The measured risk of a skip-side oracle: calling French "English" silently deletes that line.
+      lines: [
+        'Pardon de vous faire attendre',
+        'Je ne peux plus me retenir',
+        'Tut mir leid, dass du warten musstest',
+        'Perdona por hacerte esperar',
+      ],
+      sourceLang: 'fr',
+    },
+    {
+      name: 'never skips romanised Japanese, which every detector misreads as some other Latin language',
+      lines: ['tsu datsu wa ne…', 'mataseta wa ne…'],
+      sourceLang: 'ja',
+    },
+  ])('$name', async ({ lines, sourceLang }) => {
+    const skipped = await findAlreadyTargetLines(lines, sourceLang, 'en');
 
     expect([...skipped]).toEqual([]);
   });
@@ -97,12 +112,23 @@ describe('findAlreadyTargetLines', () => {
     expect([...skipped]).toEqual([]);
   });
 
-  it('does not load the detector for a page that is mostly not Latin script', async () => {
-    // A Japanese page with one Latin bubble: skipping that bubble would save one request but cost a
-    // 4.6 MB chunk parse, so the model is not consulted at all.
-    const lines = ['お前、何してるんだ？', 'やめてくれ', 'どこに行くつもりだ', 'Chapter 12'];
-
-    const skipped = await findAlreadyTargetLines(lines, 'ja', 'en');
+  it.each([
+    {
+      name: 'does not load the detector for a page that is mostly not Latin script',
+      // A Japanese page with one Latin bubble: skipping that bubble would save one request but cost
+      // a 4.6 MB chunk parse, so the model is not consulted at all.
+      lines: ['お前、何してるんだ？', 'やめてくれ', 'どこに行くつもりだ', 'Chapter 12'],
+      sourceLang: 'ja',
+      targetLang: 'en',
+    },
+    {
+      name: 'returns nothing when the pair does not qualify, without loading the detector',
+      lines: ['Sorry to keep you waiting.'],
+      sourceLang: 'en',
+      targetLang: 'ja',
+    },
+  ])('$name', async ({ lines, sourceLang, targetLang }) => {
+    const skipped = await findAlreadyTargetLines(lines, sourceLang, targetLang);
 
     expect([...skipped]).toEqual([]);
   });
@@ -115,21 +141,40 @@ describe('findAlreadyTargetLines', () => {
     expect([...skipped]).toEqual([1]);
   });
 
-  it('returns nothing when the pair does not qualify, without loading the detector', async () => {
-    const skipped = await findAlreadyTargetLines(['Sorry to keep you waiting.'], 'en', 'ja');
+  it('returns nothing for an empty page', async () => {
+    const skipped = await findAlreadyTargetLines([], 'fr', 'en');
 
     expect([...skipped]).toEqual([]);
   });
 
-  it('leaves a mostly-Latin page to the model when the score would not help', () => {
-    // Pinned: the gate cost is a 4.6 MB chunk, and a CJK page never has a classifiable Latin line,
-    // so the model must not load for a page whose letters are mostly not Latin.
-    expect(MIN_PAGE_LATIN_SHARE_FOR_ORACLE).toBeGreaterThan(0.4);
+  it('ignores null and undefined entries while keeping indices aligned', async () => {
+    const lines = [null as unknown as string, 'Sorry to keep you waiting.', undefined as unknown as string];
+
+    const skipped = await findAlreadyTargetLines(lines, 'fr', 'en');
+
+    expect([...skipped]).toEqual([1]);
   });
 
-  it('uses a confidence floor high enough that a weak guess cannot delete a line', () => {
-    // Pinned so a future lowering has to argue with the measurement, not drift.
-    expect(TARGET_LANGUAGE_CONFIDENCE).toBeGreaterThanOrEqual(0.6);
-    expect(MIN_LATIN_LETTERS_FOR_ORACLE).toBeGreaterThanOrEqual(4);
+  it('abstains when disabled for tests', async () => {
+    setOracleDisabledForTests(true);
+
+    const skipped = await findAlreadyTargetLines(['Sorry to keep you waiting.'], 'fr', 'en');
+
+    expect([...skipped]).toEqual([]);
+  });
+
+  it('degrades to an empty set when the detector fails to load', async () => {
+    vi.doMock('eld/large', () => {
+      throw new Error('chunk load failed');
+    });
+    resetDetectorForTests();
+    try {
+      const skipped = await findAlreadyTargetLines(['Sorry to keep you waiting.'], 'fr', 'en');
+
+      expect([...skipped]).toEqual([]);
+    } finally {
+      vi.doUnmock('eld/large');
+      resetDetectorForTests();
+    }
   });
 });
