@@ -77,10 +77,11 @@ npm run e2e:list     # registry, including tests that would be skipped and why
 npm run e2e:check    # enforce the convention (also runs in CI and pre-push)
 ```
 
-The core suite opens a visible Chromium with `dist/` loaded, waits for the content-script overlay,
-scrolls a real image into view, hovers it with a real pointer, clicks the translate control, and
-waits for the baked `blob:` image. It then asserts the selected engine ran the job
-(`[GoogleTranslateEngine] Translating N text blocks`, `[BaseLlmTranslationEngine] Translating`,
+The core suite launches headless Chromium (new headless mode, no visible window) with `dist/`
+loaded, waits for the content-script overlay, scrolls a real image into view, hovers it with a real
+pointer, clicks the translate control, and waits for the baked `blob:` image. Set
+`KITES_E2E_HEADED=1` to watch a run in a visible window. It then asserts the selected engine ran the
+job (`[GoogleTranslateEngine] Translating N text blocks`, `[BaseLlmTranslationEngine] Translating`,
 plus the WebLLM model-init line), so an engine fallback cannot pass as success. The settings matrix
 repeats the flow for bubble `off`/`heuristic`/`neural` and two inpaint tiers.
 

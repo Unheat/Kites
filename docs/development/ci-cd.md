@@ -27,7 +27,7 @@ Job `worker-tests` separately installs `worker/` dependencies, runs the worker u
 Job `test-and-build` runs, in order:
 
 1. **Lint** — `npm run lint` (Oxlint).
-2. **E2E conventions** — `npm run e2e:check` (registry coverage, non-zero failure paths, no silent clicks; [rulebook](e2e-testing.md)). The browser suites themselves run locally and in the pre-push hook, because hosted runners have no real window or WebGPU.
+2. **E2E conventions** — `npm run e2e:check` (registry coverage, non-zero failure paths, no silent clicks; [rulebook](e2e-testing.md)). The browser suites themselves run locally and in the pre-push hook, because hosted runners have no hardware WebGPU or cached browser/model downloads.
 3. **Unit tests** — `npm run test` (Vitest, `src/` only; visual tests are NOT part of this gate).
    The Release Notes Check step before it runs `npm run release:check -- --current`, and `npm run release:test` covers the validator's own failure modes, so a version bump must ship matching notes.
 4. **Documentation gate** — `npm run docs:check` (undocumented-symbol ratchet, then TSDoc shape including the per-symbol `@param` completeness ratchet), followed by `npm run docs:test` for the gate self-tests.

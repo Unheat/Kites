@@ -1,27 +1,16 @@
-import puppeteer from 'puppeteer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeBrowserPages, ensureBubbleModel, MODEL_PROFILE_DIR, releaseProfileLock } from './e2e/harness.mjs';
+import { closeBrowserPages, ensureBubbleModel, launchExtension, MODEL_PROFILE_DIR, releaseProfileLock } from './e2e/harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const distDir = path.resolve(__dirname, '..', 'dist');
 const imagePath = path.resolve(__dirname, '..', 'src/test/test-img/image6.jpg');
 
 const imageBuffer = fs.readFileSync(imagePath);
 const imageBlob = new Blob([imageBuffer], { type: 'image/jpeg' });
 
 releaseProfileLock(MODEL_PROFILE_DIR);
-const browser = await puppeteer.launch({
-  userDataDir: MODEL_PROFILE_DIR,
-  headless: false,
-  args: [
-    `--disable-extensions-except=${distDir}`,
-    `--load-extension=${distDir}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-  ],
-});
+const browser = await launchExtension({ userDataDir: MODEL_PROFILE_DIR });
 
 try {
   const swTarget = await browser.waitForTarget(

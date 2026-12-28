@@ -6,13 +6,15 @@
  * breakage a manifest or startup change causes: a permission the browser rejects, a service worker
  * that throws, an offscreen document that never appears.
  *
+ * Runs headless by default; set `KITES_E2E_HEADED=1` to watch it in a real window.
+ *
  * Usage: node scripts/smoke-extension-load.mjs
  */
 import { chromium } from 'playwright-core';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeContextPages } from './e2e/harness.mjs';
+import { closeContextPages, HEADLESS } from './e2e/harness.mjs';
 
 /** Console patterns that mean the extension is broken rather than merely noisy. */
 const FATAL_PATTERNS = [/Uncaught/, /GrammarMatcherInitError/, /ContextWindowSizeExceededError/, /Manifest is not valid/i];
@@ -20,34 +22,14 @@ const FATAL_PATTERNS = [/Uncaught/, /GrammarMatcherInitError/, /ContextWindowSiz
 /** Wall-clock budget for the service worker to register. */
 const SERVICE_WORKER_TIMEOUT_MS = 30_000;
 
-/**
- * Finds an extension-capable Chromium, the same way the matrix runner does.
- *
- * @returns Absolute path of the browser executable.
- */
-function resolveChrome() {
-  try {
-    // Playwright reports the revision its version expects, which may not be installed yet.
-    const executable = chromium.executablePath();
-    if (existsSync(executable)) return executable;
-  } catch {
-    // Fall through to the legacy cache layout below.
-  }
-  const candidates = [
-    join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'),
-    join(homedir(), '.cache/ms-playwright/chromium-1234/chrome-linux/chrome'),
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (!found) throw new Error('No extension-capable Chromium found; run `npx playwright install chromium`.');
-  return found;
-}
-
 const extensionPath = join(process.cwd(), 'dist');
 const userDataDir = mkdtempSync(join(tmpdir(), 'kites-smoke-'));
 
 const context = await chromium.launchPersistentContext(userDataDir, {
-  headless: false, // extensions do not load in headless Chromium
-  executablePath: resolveChrome(),
+  // `channel: 'chromium'` selects Playwright's full Chromium build in new headless mode; the
+  // default headless build (chrome-headless-shell) cannot load extensions.
+  channel: 'chromium',
+  headless: HEADLESS,
   args: [
     `--disable-extensions-except=${extensionPath}`,
     `--load-extension=${extensionPath}`,
