@@ -74,6 +74,7 @@ is superseded by a newer ADR rather than edited to match the outcome.
 | [012](decisions/ADR-012-pure-code-invariants-and-optional-tier-independence.md) | Pure-code invariants, derived thresholds, optional-tier independence |
 | [013](decisions/ADR-013-config-driven-provider-routes.md) | Config-driven provider routes and a single output-mode contract |
 | [016](decisions/ADR-016-pool-timeout-budget-and-provider-thinking-defaults.md) | Client-announced pool timeout budget and provider-default thinking |
+| [017](decisions/ADR-017-on-demand-font-catalog-expansion-and-cjk-priority.md) | On-demand font catalog expansion (Latin + CJK) and selected CJK face priority |
 
 ## Development guides
 
