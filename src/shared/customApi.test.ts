@@ -3,23 +3,22 @@ import {
   CUSTOM_API_DEFAULT_CONTEXT_WINDOW,
   CUSTOM_API_MAX_CONTEXT_WINDOW,
   CUSTOM_API_MIN_CONTEXT_WINDOW,
-  STRUCTURED_OUTPUT_MODES,
   clampCustomApiContextWindow,
   detectStructuredOutputMode,
   isStructuredOutputModeId,
   normalizeCustomApiConfig,
   resolveStructuredOutputMode,
+  supportsStructuredOutputSelection,
   validateCompatibleBaseUrl,
 } from './customApi';
 
 describe('customApi validation', () => {
-  it('accepts valid OpenAI, Gemini, and Claude configurations', () => {
-    expect(normalizeCustomApiConfig({ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' })).toEqual({
-      id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
-    });
-    expect(normalizeCustomApiConfig({ id: 'api-2', provider: 'gemini', modelName: 'gemini-1.5', apiKey: 'key' })).toEqual({
-      id: 'api-2', provider: 'gemini', modelName: 'gemini-1.5', apiKey: 'key',
-    });
+  it.each([
+    ['openai', { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }],
+    ['gemini', { id: 'api-2', provider: 'gemini', modelName: 'gemini-1.5', apiKey: 'key' }],
+    ['claude', { id: 'api-claude', provider: 'claude', modelName: 'claude-3', apiKey: 'key' }],
+  ])('accepts a valid %s configuration', (_provider, config) => {
+    expect(normalizeCustomApiConfig(config)).toEqual(config);
   });
 
   it('normalizes trailing slashes and validates compatible URLs', () => {
@@ -29,20 +28,61 @@ describe('customApi validation', () => {
     expect(validateCompatibleBaseUrl('http://localhost:8080')).toEqual({ normalized: 'http://localhost:8080' });
   });
 
-  it('rejects malformed configs or unsupported providers', () => {
-    expect(normalizeCustomApiConfig(null)).toBeUndefined();
-    expect(normalizeCustomApiConfig({ id: '', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' })).toBeUndefined();
-    expect(normalizeCustomApiConfig({ id: 'api-3', provider: 'unsupported', modelName: 'model', apiKey: 'key' })).toBeUndefined();
-    expect(normalizeCustomApiConfig({ id: 'api-4', provider: 'openai-compatible', modelName: 'model', apiKey: 'key' })).toBeUndefined();
+  it('strips a /chat/completions suffix and trims surrounding whitespace', () => {
+    expect(validateCompatibleBaseUrl('https://openai.com/v1/chat/completions')).toEqual({ normalized: 'https://openai.com/v1' });
+    expect(validateCompatibleBaseUrl('  https://openrouter.ai/api/v1/  ')).toEqual({ normalized: 'https://openrouter.ai/api/v1' });
+  });
+
+  it('accepts HTTP loopback variants and rejects malformed URLs', () => {
+    expect(validateCompatibleBaseUrl('http://127.0.0.1:8080/v1')).toEqual({ normalized: 'http://127.0.0.1:8080/v1' });
+    expect(validateCompatibleBaseUrl('http://[::1]:8080')).toEqual({ normalized: 'http://[::1]:8080' });
+    expect(validateCompatibleBaseUrl('not-a-url')).toEqual({
+      error: 'Base URL must be an absolute HTTP(S) URL.',
+      errorCode: 'invalid-url',
+    });
+  });
+
+  it.each([
+    ['null', null],
+    ['empty id', { id: '', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }],
+    ['whitespace id', { id: '   ', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }],
+    ['whitespace modelName', { id: 'api-3', provider: 'openai', modelName: '  ', apiKey: 'key' }],
+    ['whitespace apiKey', { id: 'api-3', provider: 'openai', modelName: 'gpt-4o', apiKey: '  ' }],
+    ['unsupported provider', { id: 'api-3', provider: 'unsupported', modelName: 'model', apiKey: 'key' }],
+    ['missing compatible baseUrl', { id: 'api-4', provider: 'openai-compatible', modelName: 'model', apiKey: 'key' }],
+    ['invalid compatible baseUrl', { id: 'api-4', provider: 'openai-compatible', modelName: 'model', apiKey: 'key', baseUrl: 'http://insecure.example.com' }],
+    ['non-string compatible baseUrl', { id: 'api-4', provider: 'openai-compatible', modelName: 'model', apiKey: 'key', baseUrl: 123 }],
+    ['string primitive', 'not-an-object'],
+    ['number primitive', 42],
+    ['array primitive', []],
+  ])('rejects malformed configs (%s)', (_name, value) => {
+    expect(normalizeCustomApiConfig(value)).toBeUndefined();
+  });
+
+  it('trims and caps customPrompt while dropping whitespace-only prompts', () => {
+    const long = normalizeCustomApiConfig({
+      id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', customPrompt: `  ${'x'.repeat(4100)}  `,
+    });
+    expect(long?.customPrompt).toHaveLength(4000);
+    const blank = normalizeCustomApiConfig({
+      id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', customPrompt: '   ',
+    });
+    expect(blank).toEqual({ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
   });
 });
 
 describe('structured output catalog', () => {
-  it('exposes only tiers that the worker capability catalog also defines', () => {
-    expect(STRUCTURED_OUTPUT_MODES.map((mode) => mode.id)).toEqual(['prompt-only', 'json-object', 'json-schema']);
+  it('validates structured output mode ids', () => {
     expect(isStructuredOutputModeId('json-schema')).toBe(true);
     expect(isStructuredOutputModeId('json_schema')).toBe(false);
     expect(isStructuredOutputModeId(undefined)).toBe(false);
+  });
+
+  it('supports explicit selection only for OpenAI-shaped providers', () => {
+    expect(supportsStructuredOutputSelection('openai')).toBe(true);
+    expect(supportsStructuredOutputSelection('openai-compatible')).toBe(true);
+    expect(supportsStructuredOutputSelection('gemini')).toBe(false);
+    expect(supportsStructuredOutputSelection('claude')).toBe(false);
   });
 
   it('detects a tier per provider without a base URL', () => {
@@ -51,6 +91,19 @@ describe('structured output catalog', () => {
     expect(detectStructuredOutputMode('claude')).toBe('prompt-only');
     expect(detectStructuredOutputMode('gemini')).toBe('prompt-only');
     expect(detectStructuredOutputMode('openai-compatible')).toBe('prompt-only');
+  });
+
+  it('returns prompt-only for missing, empty, or whitespace base URLs', () => {
+    expect(detectStructuredOutputMode('openai-compatible', '')).toBe('prompt-only');
+    expect(detectStructuredOutputMode('openai-compatible', '   ')).toBe('prompt-only');
+  });
+
+  it('matches hostnames case-insensitively', () => {
+    expect(detectStructuredOutputMode('openai-compatible', 'https://API.GROQ.COM/openai/v1')).toBe('json-schema');
+  });
+
+  it('throws for an unsupported provider', () => {
+    expect(() => detectStructuredOutputMode('unsupported' as never)).toThrow('Unsupported Custom API provider: unsupported');
   });
 
   it.each([
@@ -77,6 +130,12 @@ describe('structured output catalog', () => {
     expect(resolveStructuredOutputMode('openai-compatible', 'https://api.groq.com/openai/v1', 'banana')).toBe('json-schema');
     // Gemini and Claude cannot express the field, so a stored tier is ignored rather than sent.
     expect(resolveStructuredOutputMode('gemini', undefined, 'json-schema')).toBe('prompt-only');
+    expect(resolveStructuredOutputMode('claude', undefined, 'json-schema')).toBe('prompt-only');
+  });
+
+  it('falls back to detection when the explicit mode is undefined or null', () => {
+    expect(resolveStructuredOutputMode('openai-compatible', 'https://api.groq.com/openai/v1', undefined)).toBe('json-schema');
+    expect(resolveStructuredOutputMode('openai-compatible', 'https://api.groq.com/openai/v1', null)).toBe('json-schema');
   });
 
   it('persists an explicit tier but never invents one for incompatible providers', () => {

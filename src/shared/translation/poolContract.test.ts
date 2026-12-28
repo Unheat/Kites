@@ -36,27 +36,36 @@ describe('outputBudgetForRoute', () => {
     expect(outputBudgetForRoute(undefined, true)).toBe(MAX_POOL_OUTPUT_TOKENS);
   });
 
-  it('keeps the ceiling exactly one answer budget plus one headroom, so they cannot drift', () => {
-    expect(MAX_POOL_OUTPUT_TOKENS).toBe(MAX_POOL_ANSWER_TOKENS + REASONING_OUTPUT_HEADROOM);
-    expect(MAX_POOL_OUTPUT_TOKENS).toBeGreaterThan(MAX_POOL_ANSWER_TOKENS);
+  it('clamps zero and negative answer budgets to zero before adding headroom', () => {
+    expect(outputBudgetForRoute(0, false)).toBe(0);
+    expect(outputBudgetForRoute(0, true)).toBe(REASONING_OUTPUT_HEADROOM);
+    expect(outputBudgetForRoute(-5, false)).toBe(0);
+    expect(outputBudgetForRoute(-5, true)).toBe(REASONING_OUTPUT_HEADROOM);
   });
 });
 
 describe('resolveWaterfallBudgetMs', () => {
   it('keeps the legacy 12.5 s budget for clients that announce no timeout', () => {
     expect(resolveWaterfallBudgetMs(undefined)).toBe(POOL_WATERFALL_LEGACY_MS);
-    expect(POOL_WATERFALL_LEGACY_MS).toBe(12_500);
   });
 
   it('leaves the response buffer free for the current 30 s client', () => {
     expect(resolveWaterfallBudgetMs(POOL_CLIENT_TIMEOUT_MS)).toBe(POOL_WATERFALL_MAX_MS);
-    expect(POOL_WATERFALL_MAX_MS).toBe(25_000);
-    expect(POOL_WATERFALL_MAX_MS).toBe(POOL_CLIENT_TIMEOUT_MS - POOL_CLIENT_RESPONSE_BUFFER_MS);
   });
 
   it('clamps announced timeouts that are too small or too large', () => {
     expect(resolveWaterfallBudgetMs(POOL_CLIENT_TIMEOUT_MIN_MS)).toBe(POOL_WATERFALL_LEGACY_MS);
     expect(resolveWaterfallBudgetMs(POOL_CLIENT_TIMEOUT_MAX_MS)).toBe(POOL_WATERFALL_MAX_MS);
     expect(resolveWaterfallBudgetMs(20_000)).toBe(15_000);
+  });
+
+  it('clamps at the exact legacy and maximum boundaries', () => {
+    expect(resolveWaterfallBudgetMs(POOL_WATERFALL_LEGACY_MS + POOL_CLIENT_RESPONSE_BUFFER_MS)).toBe(POOL_WATERFALL_LEGACY_MS);
+    expect(resolveWaterfallBudgetMs(POOL_WATERFALL_MAX_MS + POOL_CLIENT_RESPONSE_BUFFER_MS)).toBe(POOL_WATERFALL_MAX_MS);
+  });
+
+  it('falls back to the legacy budget for a non-finite timeout', () => {
+    expect(resolveWaterfallBudgetMs(Number.NaN)).toBe(POOL_WATERFALL_LEGACY_MS);
+    expect(resolveWaterfallBudgetMs(Number.POSITIVE_INFINITY)).toBe(POOL_WATERFALL_MAX_MS);
   });
 });

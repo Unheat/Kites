@@ -39,4 +39,37 @@ describe('kana transliteration echoes', () => {
   it('does not apply to a Japanese target', () => {
     expect(isKanaTransliterationEcho('待たせたわね', 'mataseta wa ne', 'ja')).toBe(false);
   });
+
+  it.each(['zh', 'ko', ' JA '])('does not apply to CJK target %s', (target) => {
+    expect(isKanaTransliterationEcho('待たせたわね…', 'tsu datsu wa ne…', target)).toBe(false);
+  });
+
+  it('defaults a missing or empty target language to English', () => {
+    expect(isKanaTransliterationEcho('待たせたわね…', 'tsu datsu wa ne…')).toBe(true);
+    expect(isKanaTransliterationEcho('待たせたわね…', 'tsu datsu wa ne…', '')).toBe(true);
+  });
+
+  it('flags a transliteration with a short shared run but high ordered coverage', () => {
+    expect(isKanaTransliterationEcho('あいうえお', 'aueio', 'en')).toBe(true);
+  });
+
+  it('ignores a Han-only source with no kana evidence', () => {
+    expect(isKanaTransliterationEcho('東京大学', 'tokyo daigaku', 'en')).toBe(false);
+  });
+
+  it('ignores answers with fewer than three Latin letters or no convertible kana', () => {
+    expect(isKanaTransliterationEcho('待たせたわね…', 'ts', 'en')).toBe(false);
+    expect(isKanaTransliterationEcho('待たせたわね…', 'はい', 'en')).toBe(false);
+    expect(isKanaTransliterationEcho('待たせたわね…', 'bcdf', 'en')).toBe(false);
+  });
+
+  it('requires at least four source kana before judging', () => {
+    expect(isKanaTransliterationEcho('猫がすき', 'neko ga suki', 'en')).toBe(false);
+    expect(isKanaTransliterationEcho('犬がすきだ', 'inu ga suki da', 'en')).toBe(true);
+  });
+
+  it('requires at least three Latin letters before judging', () => {
+    expect(isKanaTransliterationEcho('あいあい', 'ai', 'en')).toBe(false);
+    expect(isKanaTransliterationEcho('あいあい', 'aia', 'en')).toBe(true);
+  });
 });

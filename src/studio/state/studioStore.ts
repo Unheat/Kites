@@ -320,7 +320,9 @@ class StudioStore {
    * @param targetZoom - Unclamped target zoom factor.
    */
   public setClampedZoom = (targetZoom: number): void => {
-    const clamped = Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, targetZoom));
+    const clamped = Number.isNaN(targetZoom)
+      ? MIN_ZOOM_LEVEL
+      : Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, targetZoom));
     this.setState({ zoom: clamped });
   };
 

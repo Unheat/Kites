@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImageLayerSettings } from './ImageLayerSettings';
 import { studioStore } from '../state/studioStore';
+import { studioUndoStack } from '../state/undoStack';
+import type { ImageLayer } from '../types';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -63,6 +65,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   studioStore.setState({ imageLayers: [], selectedImageLayerId: null });
+  studioUndoStack.clear();
 });
 
 afterEach(() => {
@@ -195,5 +198,94 @@ describe('ImageLayerSettings page upload', () => {
     });
     expect(studioStore.getState().imageLayers).toHaveLength(1);
     expect(studioStore.getState().imageLayers[0].flipH).toBe(false);
+  });
+
+  it('hides the page and folder inputs when onUploadPage is undefined', () => {
+    act(() => {
+      root.render(<ImageLayerSettings />);
+    });
+
+    expect(container.querySelector('input[aria-label="Upload and translate pages"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Upload and translate folder"]')).toBeNull();
+  });
+
+  it('shows the multi-file progress label, bar width, and current filename', () => {
+    act(() => {
+      root.render(
+        <ImageLayerSettings
+          onUploadPage={vi.fn(async () => {})}
+          isUploadingPage={true}
+          uploadProgress={{ current: 2, total: 5, currentFileName: 'page2.png' }}
+        />
+      );
+    });
+
+    expect(container.textContent).toContain('Queueing 2/5…');
+    expect(container.textContent).toContain('page2.png');
+    const bar = container.querySelector<HTMLElement>('div[style*="width"]');
+    expect(bar?.style.width).toBe('40%');
+  });
+
+  it('reports an error when the folder selection is empty', async () => {
+    const { onUploadPage, onUploadError } = renderSettings();
+    const folderInput = container.querySelector(
+      'input[aria-label="Upload and translate folder"]'
+    ) as HTMLInputElement;
+
+    await selectFiles(folderInput, []);
+
+    expect(onUploadPage).not.toHaveBeenCalled();
+    expect(onUploadError).toHaveBeenCalledWith('No supported images found in the selected folder.');
+  });
+
+  it('ignores folder selections while an upload is already in flight', async () => {
+    const { onUploadPage, onUploadError } = renderSettings({ isUploadingPage: true });
+    const folderInput = container.querySelector(
+      'input[aria-label="Upload and translate folder"]'
+    ) as HTMLInputElement;
+
+    await selectFiles(folderInput, [folderFile('Chapter 1/page1.png')]);
+
+    expect(onUploadPage).not.toHaveBeenCalled();
+    expect(onUploadError).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImageLayerSettings sticker undo', () => {
+  const layer: ImageLayer = {
+    id: 'sticker-1', src: 'blob:sticker', x: 50, y: 50, width: 100, height: 80,
+    rotation: 0, opacity: 1, flipH: false, flipV: false,
+  };
+
+  it('pushes an undo entry when updating the selected sticker', () => {
+    studioStore.setState({ imageLayers: [layer], selectedImageLayerId: layer.id });
+    renderSettings();
+
+    const flipButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Flip Horizontal'))!;
+    act(() => flipButton.click());
+    expect(studioStore.getState().imageLayers[0].flipH).toBe(true);
+    expect(studioUndoStack.canUndo()).toBe(true);
+
+    act(() => {
+      studioUndoStack.undo({ applyImageLayers: (layers) => studioStore.setState({ imageLayers: layers }) });
+    });
+    expect(studioStore.getState().imageLayers[0].flipH).toBe(false);
+  });
+
+  it('pushes an undo entry when deleting the selected sticker', () => {
+    studioStore.setState({ imageLayers: [layer], selectedImageLayerId: layer.id });
+    renderSettings();
+
+    const deleteButton = container.querySelector<HTMLButtonElement>('button[title="Delete sticker"]')!;
+    act(() => deleteButton.click());
+    expect(studioStore.getState().imageLayers).toEqual([]);
+    expect(studioStore.getState().selectedImageLayerId).toBeNull();
+    expect(studioUndoStack.canUndo()).toBe(true);
+
+    act(() => {
+      studioUndoStack.undo({ applyImageLayers: (layers) => studioStore.setState({ imageLayers: layers }) });
+    });
+    expect(studioStore.getState().imageLayers).toEqual([layer]);
   });
 });
