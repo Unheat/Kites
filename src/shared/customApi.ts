@@ -148,22 +148,32 @@ export function resolveStructuredOutputMode(
   return detectStructuredOutputMode(provider, baseUrl);
 }
 
+/** Machine-readable reason a compatible base URL was rejected. */
+export type CompatibleBaseUrlErrorCode = 'invalid-url' | 'insecure-url';
+
 /**
  * Validates and normalizes a user-configured OpenAI-compatible API root.
  *
  * @param baseUrl - The API root entered by the user.
- * @returns A normalized API root or an explanatory validation error.
+ * @returns A normalized API root, or an explanatory validation error with its error code.
  */
-export function validateCompatibleBaseUrl(baseUrl: string): { normalized?: string; error?: string } {
+export function validateCompatibleBaseUrl(baseUrl: string): {
+  normalized?: string;
+  error?: string;
+  errorCode?: CompatibleBaseUrlErrorCode;
+} {
   let url: URL;
   try {
     url = new URL(baseUrl.trim());
   } catch {
-    return { error: 'Base URL must be an absolute HTTP(S) URL.' };
+    return { error: 'Base URL must be an absolute HTTP(S) URL.', errorCode: 'invalid-url' };
   }
   const localhost = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
   if ((url.protocol !== 'https:' && !(localhost && url.protocol === 'http:')) || url.username || url.password) {
-    return { error: 'Base URL must use HTTPS (or HTTP localhost) and cannot contain credentials.' };
+    return {
+      error: 'Base URL must use HTTPS (or HTTP localhost) and cannot contain credentials.',
+      errorCode: 'insecure-url',
+    };
   }
   const normalized = url.toString()
     .replace(/\/+$/, '')

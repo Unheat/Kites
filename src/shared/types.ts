@@ -5,6 +5,7 @@ import { DEFAULT_OCR_TIER_ID } from './ocrTiers';
 import { DEFAULT_BUBBLE_MODE } from './bubbleTiers';
 import { DEFAULT_SFX_POLICY, type SfxPolicyId } from './sfx/sfxPolicy';
 import { DEFAULT_ON_PAGE_OPACITY, DEFAULT_READER_PILL_OPACITY } from './onPageVisibility';
+import { DEFAULT_UI_LANGUAGE_SETTING, type UiLanguageSetting } from './i18n/uiLanguages';
 export type MessageType = 
   | 'TRANSLATE_IMAGE'    // Content -> Background
   | 'PROCESS_JOB'        // Background -> Offscreen (job queue dispatch)
@@ -374,6 +375,8 @@ export interface PopupState {
   readerPillOpacity: number;
   concurrency: number;
   isDark: boolean;
+  /** Interface language preference; `auto` follows Chrome's UI language and stays stored as `auto`. */
+  uiLanguage: UiLanguageSetting;
   sourceLang: string;
   targetLang: string;
   activeEngineId: string;
@@ -427,6 +430,7 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   readerPillOpacity: DEFAULT_READER_PILL_OPACITY,
   concurrency: 1,
   isDark: true,
+  uiLanguage: DEFAULT_UI_LANGUAGE_SETTING,
   sourceLang: 'auto',
   targetLang: 'en',
   activeEngineId: DEFAULT_TRANSLATION_ENGINE_ID,

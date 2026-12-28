@@ -1,0 +1,681 @@
+{
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "close": "Close",
+    "clear": "Clear",
+    "loading": "Loading...",
+    "off": "Off",
+    "auto": "Auto",
+    "custom": "Custom",
+    "helpInformation": "Help information"
+  },
+  "popup": {
+    "tabs": {
+      "home": "Home",
+      "batch": "Chapter Page Scanner & Batch Translate",
+      "settings": "Settings"
+    },
+    "header": {
+      "disableKites": "Disable Kites",
+      "enableKites": "Enable Kites",
+      "switchToLight": "Switch to Light Mode",
+      "switchToDark": "Switch to Dark Mode",
+      "sectionsLabel": "Popup sections",
+      "offBadge": "OFF",
+      "pausedBadge": "PAUSED"
+    },
+    "domain": {
+      "reEnable": "Re-enable Kites on {{domain}}",
+      "disable": "Disable Kites on {{domain}}",
+      "disabledEnable": "Disabled · Enable",
+      "disableOnSite": "Disable on site"
+    },
+    "home": {
+      "cropTitle": "Drag a rectangle across any on-screen manga panel, canvas, or video to translate it",
+      "cropLabel": "Crop & Translate Area",
+      "openStudio": "Open Edit Studio",
+      "openStudioTitle": "Open manga editing studio in a new tab"
+    },
+    "engineDropdown": {
+      "gpuOffTitle": "GPU Acceleration is off for active model",
+      "gpuOffBody": "The selected model ({{model}}) needs GPU acceleration to run.",
+      "enableGpu": "Enable GPU",
+      "useGoogleTranslate": "Use Google Translate"
+    },
+    "autoTranslate": {
+      "label": "Auto-Translate",
+      "toggle": "Toggle auto-translate"
+    },
+    "cloudPass": {
+      "title": "Cloud Shared Pool",
+      "badge": "Kites Cloud Pass",
+      "quotaScopeHint": "Quota applies only to Cloud Shared Pool translations.",
+      "quotaScopeTooltip": "Google Translate, WebGPU models, and custom APIs do not use your Cloud Pass quota.",
+      "quotaLeft": "{{remaining}} / {{total}} translations left",
+      "leftCompact": "{{remaining}} / {{total}} left",
+      "freePerDay": "{{total}} free/day",
+      "signInCancelled": "Sign in cancelled",
+      "signOutFailed": "Sign out failed",
+      "userAlt": "User",
+      "googleUser": "Google User",
+      "active": "Active",
+      "signingOut": "Signing out...",
+      "signOut": "Sign out",
+      "connecting": "Connecting...",
+      "signIn": "Sign in",
+      "signInUnlock": "Sign in to unlock <strong>{{total}} free cloud translations/day</strong> across Gemma, Mistral, and NVIDIA models.",
+      "connectingGoogle": "Connecting Google...",
+      "signInWithGoogle": "Sign in with Google"
+    },
+    "export": {
+      "noPagesTitle": "No translated pages on this tab yet. Translate images to export chapter as ZIP.",
+      "downloadZipTitle": "Download all translated pages as a ZIP archive",
+      "exporting": "Exporting…",
+      "exportingPercent": "Exporting {{percent}}%",
+      "redownload": "Re-download Chapter ZIP",
+      "downloadPages": "Download {{count}} Translated Pages",
+      "downloadZero": "Download Chapter ZIP (0 pages)"
+    },
+    "reader": {
+      "noPagesTitle": "No translated pages on this tab yet. Translate images to view in distraction-free reader.",
+      "open": "Open Chapter Reader",
+      "openTitle": "Open distraction-free fullscreen reader for this chapter"
+    },
+    "storyContext": {
+      "title": "Story context",
+      "help": "Live chapter context: your note plus previous translated pages, sent only to Custom APIs that opted in. Glossary wins on conflicts.",
+      "unavailable": "Live chapter context is unavailable in this browser.",
+      "notChapterPage": "Not a chapter page",
+      "noteLabel": "Chapter story context",
+      "notePlaceholder": "Story so far, names, relationships, tone…",
+      "tokens": "~{{count}} tokens",
+      "previousPages": "Previous pages: {{pages}} pages / {{lines}} lines will be included",
+      "noPreviousPages": "No previous translated pages yet.",
+      "saving": "Saving…",
+      "clearing": "Clearing…",
+      "engineHint": "Story context is only sent to Custom APIs with \"Send story context\" enabled. Enable it in Settings → Advanced → API settings.",
+      "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project.",
+      "linkedProject": "Linked Studio project",
+      "none": "None",
+      "linked": "Linked: {{title}}",
+      "projectFallback": "Project {{id}}",
+      "unlink": "Unlink",
+      "projectNoteLabel": "Project note (edit in Studio)",
+      "projectNotePreview": "Project note preview",
+      "creating": "Creating…",
+      "createProject": "Create Studio project from this chapter",
+      "requestFailed": "Story context request failed.",
+      "saved": "Saved",
+      "cleared": "Cleared",
+      "unlinked": "Unlinked",
+      "linkedStatus": "Linked",
+      "createFailed": "Failed to create Studio project.",
+      "alreadyLinked": "Already linked to \"{{title}}\"",
+      "created": "Created \"{{title}}\" ({{count}} pages adopted)"
+    },
+    "batch": {
+      "currentPage": "Current Page",
+      "history": "History",
+      "pagesCount": "{{selected}} / {{total}} pages",
+      "totalSelected": "({{count}} total selected)",
+      "rescanTitle": "Rescan current page DOM",
+      "fastScanTitle": "Auto-scroll reader page to mount all lazy-loaded comic panels",
+      "scanning": "Scanning…",
+      "fastScan": "Fast Scan",
+      "refreshTitle": "Refresh saved translation history",
+      "refresh": "Refresh",
+      "extensionUpdated": "Extension Updated",
+      "reloadPrompt": "Please reload this tab to connect the updated extension.",
+      "reloadNow": "Reload Tab Now",
+      "detectingPanels": "Detecting comic panels on page…",
+      "loadingHistory": "Loading saved history…",
+      "noPanels": "No Comic Panels Detected",
+      "noHistory": "No Saved History Yet",
+      "noPanelsHint": "Try running Fast Scan to scroll through virtualized readers, or check page elements.",
+      "noHistoryHint": "Translated images will automatically save here so you can re-open or export them later.",
+      "pageAlt": "Page {{index}}",
+      "done": "Done",
+      "retry": "Retry",
+      "ready": "Ready",
+      "translated": "Translated",
+      "failed": "Failed",
+      "queueingPages": "Queueing Pages…",
+      "selectPages": "Select Pages to Translate",
+      "translateWithSkipped": "Translate {{count}} Pages ({{skipped}} already done)",
+      "translateSelected": "Translate {{count}} Selected Pages",
+      "allDone": "All {{count}} Selected Pages Done",
+      "openReaderSelectedTitle": "Open reader displaying {{count}} selected pages",
+      "openReaderAllTitle": "Open reader displaying all {{count}} pages",
+      "readerSelected": "Reader ({{count}})",
+      "openReaderAll": "Open Reader ({{count}})",
+      "noExportTitle": "No translated pages ready to export yet",
+      "downloadZipTitle_one": "Download {{count}} translated page as ZIP",
+      "downloadZipTitle_other": "Download {{count}} translated pages as ZIP",
+      "exporting": "Exporting…",
+      "exportZip": "Export ZIP ({{count}})",
+      "source": {
+        "page": "page",
+        "history": "history"
+      },
+      "jobStatus": {
+        "queued": "queued",
+        "downloading": "downloading",
+        "processing": "processing",
+        "completed": "completed",
+        "error": "error"
+      },
+      "status": {
+        "autoScrolling": "Auto-scrolling page to mount lazy comic panels...",
+        "discovered": "Discovered {{count}} panels total.",
+        "fastScanError": "Fast-scan encountered an error.",
+        "queueing": "Queueing pages for translation...",
+        "queuedPartial": "Queued {{accepted}} of {{total}} pages. {{rejected}} could not be queued{{reason}}",
+        "queuedAll": "Queued {{count}} pages. Starting sequential translation.",
+        "queueFailed": "Failed to queue translations.",
+        "queueError": "Error sending translations to background queue.",
+        "noExport": "No translated pages ready to export.",
+        "preparingZip": "Preparing {{count}} pages for ZIP export…",
+        "zipFailed": "ZIP Export failed.",
+        "zipStarted": "ZIP Download started ({{count}} pages).",
+        "zipTriggerFailed": "Failed to trigger ZIP export on active tab."
+      }
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "sectionsLabel": "Settings sections",
+    "panes": {
+      "engines": "Engines",
+      "reading": "Reading",
+      "advanced": "Advanced"
+    },
+    "backToAdvanced": "Advanced",
+    "language": {
+      "section": "Language",
+      "label": "Interface Language",
+      "auto": "Auto (follow browser)",
+      "detected": "Detected: {{language}}"
+    },
+    "selection": {
+      "title": "Selection",
+      "manualMethod": "Manual Selection Method",
+      "hover": "Hover",
+      "persistent": "Persistent",
+      "hoverHint": "translate button appears when hovering over images",
+      "persistentHint": "translate button is pinned to every detectable image"
+    },
+    "floatingControls": {
+      "title": "Floating Controls",
+      "opacity": "Opacity",
+      "opacityAria": "{{control}} opacity",
+      "opacityValue": "{{opacity}}% ({{state}})"
+    },
+    "history": {
+      "title": "History",
+      "autoDelete": "Auto-delete History",
+      "hintNever": "Auto-delete is disabled. History is kept until you delete it manually.",
+      "hintWindow": "Deletes inactive job records and their cached images and text older than the selected window. Queued, downloading, and processing jobs are kept.",
+      "oneDay": "1 day",
+      "oneWeek": "1 week",
+      "oneMonth": "1 month",
+      "never": "Never"
+    },
+    "sound": {
+      "title": "Sound",
+      "sfx": "Sound Effects"
+    },
+    "shortcuts": {
+      "title": "Shortcuts",
+      "heading": "Keyboard Shortcuts",
+      "translateLabel": "Translate or toggle original",
+      "translateNote": "Translates hovered image, or toggles between original/translation if already translated.",
+      "cropLabel": "Screen crop selection",
+      "cropNote": "Draw a rectangle on screen to capture and translate.",
+      "repeatLabel": "Repeat previous screen crop",
+      "repeatNote": "Instantly re-translates the exact same screen crop coordinates.",
+      "readerLabel": "Open Chapter Reader",
+      "readerNote": "Launch fullscreen distraction-free reader for translated pages.",
+      "peekLabel": "Toggle original / hold to peek",
+      "peekNote": "Tap to switch views, or hold to temporarily peek at the original artwork.",
+      "footer": "Action shortcuts work in-page with both Ctrl and Alt/Option. Global browser shortcuts can be customized at <mono>chrome://extensions/shortcuts</mono>. The unmodified F key is fixed."
+    },
+    "performance": {
+      "title": "Performance"
+    },
+    "integrations": {
+      "title": "Integrations",
+      "manageApis": "Manage Custom APIs",
+      "fallbackChain": "Configure Fallback Chain",
+      "glossary": "Name Dictionary",
+      "customPrompt": "Custom Prompt",
+      "siteRules": "Site Rules & Domains"
+    },
+    "queue": {
+      "title": "Queue",
+      "maxCapacity": "Max Queue Capacity",
+      "maxCapacityHint": "Maximum images allowed in translation queue. Processed sequentially for GPU stability.",
+      "maxCapacityAria": "Max queue capacity",
+      "valueOfMax": "{{value}} of 5"
+    },
+    "engines": {
+      "translationEngine": "Translation Engine",
+      "translationEngineAria": "Translation engine",
+      "translationHelp": "<cpu>[CPU] Local</cpu> models run on your processor. <webgpu>[WEBGPU] Local</webgpu> models use your graphics card for faster speeds.",
+      "searchModels": "Search models...",
+      "showingMatches": "Showing {{shown}} of {{total}} — refine your search.",
+      "storyContextBadge": "[Story context]",
+      "signInRequired": "[Sign In Required]",
+      "gpuOffSuffix": " · GPU OFF",
+      "freeNoQuota": "Free · no quota",
+      "freeNoQuotaSuffix": " · Free · no quota",
+      "cloudPassQuotaSuffix": " · Kites Cloud Pass",
+      "local": "Local",
+      "noModels": "No models found",
+      "addCustomApi": "Add Custom API Key",
+      "downloadModel": "Download model",
+      "downloadModelAria": "Download {{name}}",
+      "deleteModel": "Delete downloaded model",
+      "deleteModelAria": "Delete {{name}}",
+      "deleteConfirm": "Delete <strong>{{name}}</strong>? It must be downloaded again to use it.",
+      "deleteConfirmShort": "Delete <strong>{{name}}</strong>? Download again to use it.",
+      "deleted": "Deleted {{name}}. Download it again to use it.",
+      "deletedShared": "Deleted {{name}}. {{alsoRemoved}} also lost the same files and must be downloaded again.",
+      "deleteFailed": "Delete failed: {{message}}",
+      "downloadFailed": "Failed: {{message}}",
+      "downloadQueued": "Queued",
+      "downloadStatusDownloading": "Downloading...",
+      "downloadStatusOcr": "Downloading OCR weights...",
+      "downloadStatusWeights": "Downloading weights...",
+      "downloadStatusBubble": "Downloading bubble weights...",
+      "downloadStatusColor": "Downloading color weights...",
+      "downloadNotAcknowledged": "Download request was not acknowledged",
+      "deleteNotAcknowledged": "Delete request was not acknowledged",
+      "modelDownloadProgress": "Model download progress",
+      "signInTooltip": "Sign in with Google <above>above</above> to use the free shared pool (100 free translations/day).",
+      "imageCleaningEngine": "Image Cleaning Engine",
+      "imageCleaningAria": "Image cleaning engine",
+      "imageCleaningHelp": "Select inpainting engine for text removal. Higher tiers like LaMa & AOT-GAN provide seamless results.",
+      "mangaColorization": "Manga Colorization",
+      "mangaColorizationAria": "Manga colorization",
+      "mangaColorizationHelp": "Colorizes black-and-white manga pages using neural SEResNeXt U-Net with CIELAB line preservation.",
+      "ocrEngine": "OCR Engine",
+      "ocrEngineAria": "OCR engine",
+      "ocrHelp": "Select PaddleOCR text detection and recognition model tier. {{defaultTier}} is the default balanced tier. Higher tiers provide enhanced precision for specialized scripts.",
+      "layoutBubbleFit": "Layout & Bubble Fit",
+      "layoutBubbleFitAria": "Layout and Bubble Fit",
+      "layoutBubbleFitHelp": "Speech bubbles expand horizontal layout space and center translated text inside the balloon chamber, preventing tiny 6px fonts.",
+      "yoloBubble": "YOLO Bubble",
+      "renderFont": "Render Font",
+      "renderFontHelp": "Typography used when rendering translated text back onto comic speech bubbles and artwork.",
+      "textRenderingOptions": "Text Rendering Options",
+      "textRenderingOptionsAria": "Text Rendering Options",
+      "customBadge": "Custom",
+      "bold": "Bold",
+      "boldAria": "Toggle Bold Font",
+      "boldOnTitle": "Bold text enabled (Click to use regular)",
+      "boldOffTitle": "Bold text disabled (Click to enable bold)",
+      "italic": "Italic",
+      "italicAria": "Toggle Italic Font",
+      "italicOnTitle": "Italic text enabled",
+      "italicOffTitle": "Italic text disabled",
+      "disableStroke": "Disable Stroke",
+      "strokeAria": "Toggle Text Stroke",
+      "strokeOffTitle": "Outline stroke disabled",
+      "strokeOnTitle": "Outline stroke enabled",
+      "textAlignment": "Text Alignment",
+      "minFontSize": "Min Font Size",
+      "pxValue": "{{size}}px"
+    },
+    "gpu": {
+      "title": "GPU Acceleration",
+      "help": "Run models locally on your graphics card for maximum speed. Turn off specific pipelines below if memory is limited.",
+      "supported": "Supported✓",
+      "unsupported": "Unsupported✗",
+      "recheck": "Re-check",
+      "toggleMaster": "Toggle WebGPU Master",
+      "translation": "Translation",
+      "imageCleaning": "Image Cleaning",
+      "textDetection": "Text Detection",
+      "bubbleDetection": "Bubble Detection",
+      "colorization": "Colorization",
+      "paddleOcr": "PaddleOCR • ~30 MB",
+      "mangaColorizer": "Manga Colorizer • ~150 MB",
+      "offZero": "Off • 0 MB",
+      "inpaintFallback": "Inpaint Engine • ~50 MB",
+      "googleTranslateZero": "Google Translate • 0 MB",
+      "inpaint": {
+        "none": "Off • 0 MB",
+        "simple": "Simple Fill • 0 MB",
+        "telea": "Telea Diffusion • 0 MB",
+        "aotgan": "AOT-GAN • ~50 MB",
+        "lamaManga": "LaMa Manga • ~200 MB"
+      },
+      "bubble": {
+        "off": "Off • 0 MB",
+        "heuristic": "Heuristic • 0 MB",
+        "neural": "YOLO Bubble • ~15 MB"
+      }
+    },
+    "api": {
+      "manageTitle": "Manage Custom APIs",
+      "addNew": "Add New API",
+      "closePanel": "Close Panel",
+      "storyContextBadge": "Story context",
+      "storyContextBadgeTitle": "Story context is sent to this API",
+      "edit": "Edit API",
+      "delete": "Delete API",
+      "deleteConfirm": "Delete <strong>{{provider}}</strong>? It is also removed from the active engine and fallback chain.",
+      "empty": "No custom APIs configured.",
+      "form": {
+        "restored": "Restored unsaved draft.",
+        "autosave": "Draft saves automatically.",
+        "openInSidebar": "Open in sidebar",
+        "openInSidebarTitle": "Open this form in the browser side panel so it stays open while you copy values from other windows",
+        "provider": "Provider",
+        "providerOpenai": "OpenAI",
+        "providerOpenaiCompatible": "OpenAI Compatible (e.g. OpenRouter)",
+        "providerGemini": "Google Gemini",
+        "providerClaude": "Anthropic Claude",
+        "modelName": "Model Name",
+        "modelPlaceholder": "e.g. gpt-4o or claude-3-5-sonnet",
+        "baseUrl": "Base URL",
+        "baseUrlPlaceholder": "https://openrouter.ai/api/v1",
+        "outputConstraints": "Output Constraints",
+        "autoDetected": "Auto-detected: {{mode}}",
+        "resetToAuto": "Manual · reset to auto",
+        "outputConstraintsAria": "Output constraints",
+        "apiKey": "API Key",
+        "apiKeyKeepPlaceholder": "Leave blank to keep the current key",
+        "apiKeyPlaceholder": "sk-...",
+        "advancedOptions": "Advanced Options (Custom Prompt, Story Context, Context Window)",
+        "customPromptPlaceholder": "Detailed system prompt for this API (overrides global prompt)...",
+        "overridesGlobalPrompt": "Overrides global Custom Prompt for this API.",
+        "sendStoryContext": "Send story context (Story so far + previous pages) to this API",
+        "sendStoryContextHint": "Sends your Story so far note and previous pages' translated dialogue to this API only. Off by default.",
+        "contextWindow": "Context window (tokens)",
+        "storyBudget": "Story context budget (tokens)",
+        "defaultsHint": "Leave blank for defaults: 8192-token context window and 8192-token story context budget (bounded by the model's input headroom).",
+        "testing": "Testing API...",
+        "saveChanges": "Save Changes",
+        "saveApi": "Save API",
+        "modelRequired": "Model name is required.",
+        "modelAndKeyRequired": "Model name and API key are required.",
+        "contextWindowRange": "Context window must be a number between {{min}} and {{max}}.",
+        "storyBudgetRange": "Story context budget must be a number between {{min}} and {{max}}.",
+        "noValidatorResponse": "No response from background validator.",
+        "connectFailed": "Failed to connect to API with provided credentials.",
+        "validateError": "Error validating custom API.",
+        "structuredOutputHint": "This endpoint rejected structured output; switch Output Constraints to JSON Object or Prompt Only and retry.",
+        "baseUrlInvalid": "Base URL must be an absolute HTTP(S) URL.",
+        "baseUrlInsecure": "Base URL must use HTTPS (or HTTP localhost) and cannot contain credentials."
+      }
+    },
+    "fallback": {
+      "title": "Waterfall Fallback Chain",
+      "description": "If the primary engine fails (e.g. rate limit, WebGPU crash), Kites will automatically try the engines below in order.",
+      "primary": "Primary: {{name}}",
+      "unknown": "Unknown",
+      "setInHome": "Set in Home",
+      "availableEngines": "Available Engines",
+      "customApis": "Custom APIs",
+      "remove": "Remove Fallback",
+      "add": "Add Fallback Engine"
+    },
+    "glossary": {
+      "title": "Translation Glossary",
+      "help": "Map source terms to preferred translations for WebLLM, Custom API, and Shared Pool. LLMs may not always follow these preferences. Google Translate does not support glossary in Kites.",
+      "helpCloud": "When using Custom API or Shared Pool, glossary terms are included in translation prompts sent to the respective cloud provider. Do not add sensitive data.",
+      "enable": "Enable translation glossary",
+      "close": "Close translation glossary",
+      "entriesCount": "{{count}}/{{max}} entries",
+      "duplicateError": "An entry with source \"{{source}}\" already exists.",
+      "fileTooLarge": "{{file}}: file is too large (maximum {{max}} bytes).",
+      "unsupportedType": "{{file}}: Unsupported file type. Use .json, .tsv, or .txt.",
+      "noEntries": "{{file}}: no glossary entries found.",
+      "importFailed": "{{file}}: {{message}}",
+      "importFailedFallback": "could not import glossary file.",
+      "importSummary": {
+        "imported_one": "Imported {{count}} entry{{suffix}}.",
+        "imported_other": "Imported {{count}} entries{{suffix}}.",
+        "replaced_one": "Replaced glossary with {{count}} entry{{suffix}}.",
+        "replaced_other": "Replaced glossary with {{count}} entries{{suffix}}.",
+        "noNew": "No new entries imported{{suffix}}.",
+        "duplicates_one": "{{count}} duplicate skipped",
+        "duplicates_other": "{{count}} duplicates skipped",
+        "dropped": "{{count}} dropped ({{limit}}-entry limit)",
+        "truncated_one": "{{count}} value shortened",
+        "truncated_other": "{{count}} values shortened"
+      },
+      "editor": {
+        "source": "Source",
+        "sourcePlaceholder": "e.g. 先輩",
+        "preferred": "Preferred",
+        "preferredPlaceholder": "e.g. Senpai",
+        "saveEntry": "Save entry",
+        "maxReached": "Maximum {{max}} entries reached",
+        "addEntry": "Add glossary entry",
+        "cancelEdit": "Cancel edit",
+        "toggleOptional": "Toggle optional fields",
+        "hideOptional": "Hide optional fields",
+        "optionalFields": "Optional fields",
+        "category": "Category",
+        "categoryPlaceholder": "e.g. character",
+        "gender": "Gender",
+        "genderPlaceholder": "e.g. male",
+        "origin": "Origin",
+        "notSet": "Not set",
+        "user": "User",
+        "ai": "AI",
+        "aliases": "Aliases",
+        "aliasesPlaceholder": "e.g. Senpai, せんぱい",
+        "description": "Description",
+        "descriptionPlaceholder": "Optional usage note"
+      },
+      "list": {
+        "originTitle": "Origin: {{origin}}",
+        "editEntry": "Edit entry",
+        "editAria": "Edit {{source}}",
+        "removeEntry": "Remove entry",
+        "removeAria": "Remove {{source}}",
+        "category": "Category: {{category}}",
+        "gender": "Gender: {{gender}}",
+        "aliases": "Aliases: {{aliases}}"
+      },
+      "io": {
+        "importFile": "Import glossary file",
+        "import": "Import",
+        "importMode": "Import mode",
+        "merge": "Merge",
+        "replace": "Replace",
+        "exportFormat": "Export format",
+        "exportGlossary": "Export glossary",
+        "export": "Export"
+      }
+    },
+    "prompt": {
+      "title": "Custom Prompt",
+      "help": "Guide translation tone and phrasing across all engines. Kept concise so on-device WebLLM won't run out of GPU memory.",
+      "close": "Close Custom Prompt",
+      "description": "Guide the character voice, phrasing, and translation rules across all models.",
+      "presets": {
+        "honorifics": {
+          "label": "Keep Honorifics",
+          "text": "Keep -san/-kun honorifics."
+        },
+        "slang": {
+          "label": "Casual Slang",
+          "text": "Use natural modern conversational slang."
+        },
+        "literal": {
+          "label": "Literal Accuracy",
+          "text": "Prioritize literal accuracy over localization."
+        }
+      },
+      "placeholder": "e.g. Natural casual dialogue, keep -san/-kun honorifics, pirate slang...",
+      "highUsage": "▲ High WebLLM usage",
+      "compatible": "● WebLLM & Cloud compatible",
+      "clear": "Clear",
+      "microcopy": "ℹ️ Kept brief so local WebLLM won't exceed WebGPU memory. Need longer guidelines? Configure per API in <strong>Manage Custom APIs</strong>."
+    },
+    "siteRules": {
+      "title": "Site Rules & Domains",
+      "help": "Disable Kites on specific domains or configure custom CSS image selectors for complex manga reader sites.",
+      "close": "Close site rules panel",
+      "tabDisabled": "Disabled Sites ({{count}})",
+      "tabSelectors": "Custom Selectors ({{count}})",
+      "disabledDescription": "Kites runs everywhere by default. Sites listed below will be completely ignored.",
+      "domainPlaceholder": "e.g. twitter.com or *.bato.to",
+      "addDisabled": "Add to disabled sites",
+      "reEnableDomain": "Re-enable domain",
+      "noDisabled": "No domains disabled. Kites is active on all supported pages.",
+      "selectorsDescription": "Specify CSS image selectors to accurately target chapter panels on tricky reader layouts.",
+      "ruleDomainPlaceholder": "Domain (e.g. mangadex.org)",
+      "ruleSelectorPlaceholder": "CSS Selector (e.g. #readerarea img)",
+      "saveRule": "Save site selector rule",
+      "save": "Save",
+      "disableRule": "Disable rule",
+      "enableRule": "Enable rule",
+      "deleteRule": "Delete rule",
+      "noRules": "No custom rules. Standard auto-detection and built-in manga presets are used."
+    }
+  },
+  "catalog": {
+    "sfx": {
+      "preserve": {
+        "label": "Leave as artwork",
+        "description": "Sound effects stay as drawn. Erasing hand lettering cannot be undone, so the drawing is kept until it can be replaced in a matching style."
+      },
+      "translate-plainly": {
+        "label": "Translate plainly",
+        "description": "Erase the sound effect and render the translation in the normal display font. Understandable, but visibly different from the original lettering."
+      }
+    },
+    "opacityStates": {
+      "hidden": "Hidden",
+      "dim": "Dim",
+      "faint": "Faint",
+      "visible": "Visible"
+    },
+    "floatingControls": {
+      "translateButton": {
+        "label": "Translate Button",
+        "hint": "Off hides the floating translate button on images. Right-click an image and choose Translate Image instead."
+      },
+      "readerPill": {
+        "label": "Open Reader Pill",
+        "hint": "Shows the Open Reader pill at the bottom-right when translated pages are available."
+      }
+    },
+    "engines": {
+      "custom-api": "Custom API (BYOK)",
+      "webllm": "WebLLM (local)",
+      "cloudflare-translate": "Cloud Shared Pool",
+      "gg-translate": "Google Translate"
+    },
+    "outputModes": {
+      "prompt-only": {
+        "label": "Prompt Only",
+        "description": "Sends no response_format field. The safest choice for unknown hosts, proxies, and local servers."
+      },
+      "json-object": {
+        "label": "JSON Object",
+        "description": "Sends { type: \"json_object\" }. Guarantees valid JSON syntax; b0..bN keys stay prompt-enforced."
+      },
+      "json-schema": {
+        "label": "JSON Schema",
+        "description": "Sends a strict keyed schema. Token-level constrained decoding guarantees the exact b0..bN keys."
+      }
+    },
+    "bubbleModes": {
+      "off": {
+        "name": "Off",
+        "tooltip": "Tightly hugs source text lines without bubble expansion (Cotrans MST)."
+      },
+      "heuristic": {
+        "name": "Heuristic",
+        "tooltip": "Expands into white bubble whitespace with tail severing. Fast (<1ms), zero download."
+      },
+      "neural": {
+        "name": "YOLO (AI)",
+        "tooltip": "Neural segmentation mask with morphological tail severing on AI contours (~11 MB)."
+      }
+    },
+    "inpaintTiers": {
+      "none": {
+        "name": "Off"
+      },
+      "simple": {
+        "name": "Simple Fill"
+      },
+      "stroke-fill": {
+        "name": "Precise Fill"
+      },
+      "telea": {
+        "name": "Telea Diffusion"
+      },
+      "lama-manga": {
+        "name": "LaMa Manga"
+      },
+      "aotgan": {
+        "name": "AOT-GAN"
+      }
+    },
+    "colorTiers": {
+      "none": {
+        "name": "Off"
+      },
+      "manga-colorization-v2": {
+        "name": "Manga Colorizer (AI)"
+      }
+    },
+    "ocrTiers": {
+      "v6-small": {
+        "name": "PaddleOCR v6 Small"
+      },
+      "v6-medium": {
+        "name": "PaddleOCR v6 Medium"
+      },
+      "v6-tiny": {
+        "name": "PaddleOCR v6 Tiny"
+      },
+      "v5-mobile": {
+        "name": "PaddleOCR v5 Mobile"
+      },
+      "v5-server": {
+        "name": "PaddleOCR v5 Server"
+      },
+      "v5-en-mobile": {
+        "name": "PaddleOCR v5 English Mobile"
+      },
+      "v4-mobile": {
+        "name": "PaddleOCR v4 Mobile"
+      },
+      "v4-server": {
+        "name": "PaddleOCR v4 Server"
+      },
+      "v3-mobile": {
+        "name": "PaddleOCR v3 Mobile"
+      },
+      "v3-japanese-mobile": {
+        "name": "PaddleOCR v3 Japanese Mobile"
+      }
+    }
+  },
+  "fontPicker": {
+    "failed": "Font picker failed to load. Reopen to retry.",
+    "search": "Search fonts…",
+    "presets": "Presets",
+    "installed": "Installed",
+    "available": "Available to download",
+    "noMatch": "No fonts match “{{query}}”.",
+    "importFile": "Import font file…",
+    "imported": "Imported · renders on this machine",
+    "removeAria": "Remove {{name}}",
+    "downloadAria": "Download {{name}}",
+    "font": "Font",
+    "importFailed": "Could not load that file as a font: {{message}}",
+    "sizeLicense": "{{size}} KB · {{license}}"
+  }
+}

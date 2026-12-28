@@ -61,6 +61,7 @@
     "clipper-lib": "^6.4.2",
     "dexie": "^4.4.7",
     "eld": "^2.1.1",
+    "i18next": "^27.2.17",
     "jszip": "3.10.2",
     "linebreak": "^1.1.0",
     "lucide-react": "^1.96.0",
@@ -69,6 +70,7 @@
     "ppu-paddle-ocr": "^6.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.5",
     "wanakana": "^5.3.1"
   },
   "devDependencies": {
