@@ -5,7 +5,6 @@ import { resizeRegionToFontSize, measureDefaultLayout } from './cotransDefaultRe
 import { decollideBoxes } from './typesetLayout';
 import {
   renderTextBlocksBatch,
-  drawTextInPolygon,
   getRenderedBlockGeometry,
   measureBubbleLayoutFontSize,
   type TextBlockItem,
@@ -602,13 +601,6 @@ describe('Canvas Typesetting', () => {
       { width: 100, height: 100 }
     );
     expect(strokedCtx.strokeText).toHaveBeenCalled();
-  });
-
-  it('draws a single polygon through drawTextInPolygon with vertical punctuation conversion', () => {
-    const mockCtx = createMockCtx();
-    drawTextInPolygon(mockCtx, '「あ」', quad(0, 0, 100, 100), '#000000', '#FFFFFF', 'ja', 'v');
-    expect(vi.mocked(mockCtx.fillText).mock.calls.map((call) => call[0]).join('')).toBe('﹁あ﹂');
-    expect(vi.mocked(mockCtx.strokeText).mock.calls.map((call) => call[0]).join('')).toBe('﹁あ﹂');
   });
 
   it('returns 0 from measureBubbleLayoutFontSize for empty text or invalid box dimensions', () => {

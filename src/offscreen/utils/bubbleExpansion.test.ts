@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   bubbleCore,
-  subChamberCore,
-  clampBoxToCore,
   deriveCarrierBoxGeometric,
   validTailCutCarrier,
   dampedSlackExpansion,
@@ -13,6 +11,12 @@ import {
   pairwiseClampBox,
   applySiblingBoundaryConstraints,
   boxIoU,
+  SHARED_CHAMBER_MAX_V_GROWTH,
+  SIBLING_GAP,
+  type BoxRect
+} from './bubbleExpansion';
+import { subChamberCore, clampBoxToCore } from './geometry/sharedContainerPartition';
+import {
   turn,
   distSq,
   pointSegmentDistance,
@@ -29,11 +33,8 @@ import {
   polygonAreaFromIndices,
   decomposeLobes,
   topologicalFlowCells,
-  SHARED_CHAMBER_MAX_V_GROWTH,
-  SIBLING_GAP,
-  type BoxRect
-} from './bubbleExpansion';
-import { MAX_CONTOUR_POINTS } from './geometry/polygonMath';
+  MAX_CONTOUR_POINTS
+} from './geometry/polygonMath';
 
 describe('bubbleExpansion', () => {
   describe('bubbleCore', () => {

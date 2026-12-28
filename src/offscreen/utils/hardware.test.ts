@@ -279,22 +279,3 @@ describe('probeWebGPUAdapter', () => {
     expect(second).toEqual(first);
   });
 });
-
-describe('forceRecheckWebGPU', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.unstubAllGlobals();
-  });
-
-  it('clears the cache and re-runs validation', async () => {
-    const { adapter } = workingAdapter();
-    const requestAdapter = vi.fn().mockResolvedValue(adapter);
-    const storage = installEnvironment(true, { requestAdapter });
-    const { forceRecheckWebGPU } = await import('./hardware');
-
-    await expect(forceRecheckWebGPU()).resolves.toBe(true);
-    expect(storage.remove).toHaveBeenCalledWith(CACHE_KEY);
-    expect(requestAdapter).toHaveBeenCalledOnce();
-    expect(storage.set).toHaveBeenCalledWith({ [CACHE_KEY]: true });
-  });
-});

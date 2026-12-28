@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createCanvas } from 'canvas';
-import { calcHorizontal, compactSpecialSymbols, resizeRegionToFontSize, measureDefaultLayout, renderRegionDefault, rotatePoint } from './cotransDefaultRenderer';
+import { calcHorizontal, compactSpecialSymbols, resizeRegionToFontSize, measureDefaultLayout, renderRegionDefault } from './cotransDefaultRenderer';
+import { rotatePoint } from './renderer/regionGeometry';
 import { fitFontSizeWithLines } from './typesetLayout';
 import { sanitizeTypesetText } from '../../shared/utils/textCleaning';
 import { loadHyphenationLanguage } from './hyphenation';

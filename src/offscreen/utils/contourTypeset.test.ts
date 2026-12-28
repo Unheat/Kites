@@ -7,10 +7,9 @@ import {
   largestFittingFontSize,
   wrapTextContour,
   generateBubbleContour,
-  extractStemAndPunct,
-  WRAP_HYPHEN_MARKER,
 } from './contourTypeset';
 import { loadHyphenationLanguage } from './hyphenation';
+import { WRAP_HYPHEN_MARKER } from './typography/lineJoin';
 import type { Point2D } from '../../shared/utils/geometry';
 
 /** Runs the solver for a valid frame and narrows away its null invalid-frame result. */
@@ -289,17 +288,6 @@ describe('Koharu contourTypeset', () => {
       expect(generateBubbleContour(200, -100)).toEqual([
         { x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: -100 }, { x: 0, y: -100 },
       ]);
-    });
-  });
-
-  describe('extractStemAndPunct', () => {
-    it.each([
-      { input: 'hello!', stem: 'hello', trailingPunct: '!' },
-      { input: 'wait...', stem: 'wait', trailingPunct: '...' },
-      { input: 'plain', stem: 'plain', trailingPunct: '' },
-      { input: '…', stem: '', trailingPunct: '…' },
-    ])('splits $input into stem and trailing punctuation', ({ input, stem, trailingPunct }) => {
-      expect(extractStemAndPunct(input)).toEqual({ stem, trailingPunct });
     });
   });
 
