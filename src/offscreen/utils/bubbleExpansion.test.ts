@@ -695,6 +695,7 @@ describe('bubbleExpansion', () => {
       expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 })).toBe(false);
       expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 1 }, { x: 10, y: 1 })).toBe(false);
       expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 0 }, { x: 15, y: 0 })).toBe(true);
+      expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 15, y: 0 }, { x: 25, y: 0 })).toBe(false);
     });
 
     it('convexHull returns counter-clockwise hull vertices and handles degenerate inputs', () => {

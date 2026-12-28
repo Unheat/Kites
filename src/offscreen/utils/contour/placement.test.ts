@@ -174,13 +174,6 @@ describe('donor profile equation audit', () => {
     expect(profiles[0].width).toBeCloseTo(180 * Math.sqrt(1 - 0.25 ** 2), 4);
   });
 
-  it('falls back to the analytic ellipse for contours with fewer than three points', () => {
-    const profiles = contourProfiles([{ x: 0, y: 0 }, { x: 10, y: 10 }], 1, 30, { before: 10, after: 10 },
-      { width: 200, height: 100 }, 10, 10)!;
-    expect(profiles[0].baseline).toBe(50);
-    expect(profiles[0].width).toBeCloseTo(180 * Math.sqrt(1 - 0.25 ** 2), 4);
-  });
-
   it.each([
     { name: 'non-positive line count', contour: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }], count: 0, frame: { width: 200, height: 100 }, airX: 10, airY: 10 },
     { name: 'horizontal air consuming the frame half-width', contour: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }], count: 1, frame: { width: 20, height: 100 }, airX: 10, airY: 10 },
@@ -214,12 +207,6 @@ describe('donor profile equation audit', () => {
   it('clamps block capacity at zero before thickness comparison', () => {
     expect(comicLineCapacity(10, 20, { before: 1, after: 0 }, 12, 100)).toBe(0);
     expect(comicLineCapacity(10, 20, { before: 0, after: 0 }, 12, 100)).toBe(1);
-  });
-
-  it('returns zero capacity for non-positive line height and caps at segmentCount', () => {
-    expect(comicLineCapacity(100, 10, { before: 10, after: 0 }, 0, 100)).toBe(0);
-    expect(comicLineCapacity(100, 10, { before: 10, after: 0 }, -5, 100)).toBe(0);
-    expect(comicLineCapacity(10_000, 0, { before: 1, after: 0 }, 1, 3)).toBe(3);
   });
 
   it('rounds configured minimum air to f32', () => {

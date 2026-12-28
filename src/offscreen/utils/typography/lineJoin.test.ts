@@ -106,6 +106,7 @@ describe('tokenizeDialogue', () => {
     { input: '   ', expected: ['   '] },
     { input: 'Wait    what', expected: ['Wait', 'what'] },
     { input: '... !', expected: ['... !'] },
+    { input: '! ...', expected: ['!', '...'] },
     { input: 'He said "stop"', expected: ['He', 'said', '"stop"'] },
     { input: 'Wait\nwhat', expected: ['Wait', 'what'] },
   ])('tokenizes $input', ({ input, expected }) => {

@@ -15,17 +15,6 @@ describe('ellipseTypeset module', () => {
       expect(tokens).toEqual(['Wait ,', 'what ?']);
     });
 
-    it.each([
-      { input: '', expected: [''] },
-      { input: '   ', expected: ['   '] },
-      { input: 'Wait    what', expected: ['Wait', 'what'] },
-      { input: 'Wait\nwhat', expected: ['Wait', 'what'] },
-      { input: '... !', expected: ['... !'] },
-      { input: '! ...', expected: ['!', '...'] },
-      { input: 'He said "stop"', expected: ['He', 'said', '"stop"'] },
-    ])('tokenizes $input', ({ input, expected }) => {
-      expect(tokenizeDialogue(input)).toEqual(expected);
-    });
   });
 
   describe('wrapRectangular', () => {

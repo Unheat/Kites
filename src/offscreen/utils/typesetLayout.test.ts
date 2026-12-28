@@ -85,7 +85,7 @@ describe('typesetLayout', () => {
         const lines = balancedWrapText(mockCtx, text, w);
         for (const line of lines) {
           // No line should consist solely of punctuation marks
-          expect(/^[!?~.．…·:;,\"'']+$/.test(line)).toBe(false);
+          expect(/^[!?~.．…·:;,"'']+$/.test(line)).toBe(false);
         }
       }
     });

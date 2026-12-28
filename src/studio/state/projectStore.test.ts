@@ -13,8 +13,6 @@ import {
   getStorageQuota,
   updateProjectStoryContext,
   requestPersistentStorage,
-  HIGH_STORAGE_WARNING_THRESHOLD_PERCENT,
-  DEFAULT_PROJECT_TITLE,
 } from './projectStore';
 import { getProjectLibraryRevision } from '../../shared/libraryRevision';
 import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../../shared/storyContext';
@@ -519,11 +517,6 @@ describe('projectStore database operations', () => {
     } else {
       expect(warnSpy).not.toHaveBeenCalled();
     }
-  });
-
-  it('exposes the storage warning threshold and default project title constants', () => {
-    expect(HIGH_STORAGE_WARNING_THRESHOLD_PERCENT).toBe(80);
-    expect(DEFAULT_PROJECT_TITLE).toBe('Untitled Manga');
   });
 
   it('updates the project story context with normalized text, timestamps, and a library notification', async () => {

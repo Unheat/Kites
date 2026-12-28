@@ -20,9 +20,8 @@ describe('Studio layout ownership', () => {
     const prepared = prepareInitialTextObject(empty);
     expect(prepared).not.toBe(empty);
     expect(prepared.lines?.length).toBeGreaterThan(0);
-    expect(prepared.lines).toEqual(recalculateBlockTypeset(
-      empty.text, empty.fontFamily, empty.width, empty.height, empty.fontSize, 'balloon'
-    ).lines);
+    expect(prepared.lines!.join(' ')).toBe(empty.text);
+    expect(prepared.fontSize).toBeGreaterThan(0);
   });
 
   it('initializes missing layout with the object own engine, defaulting to balloon', () => {

@@ -475,6 +475,17 @@ describe('contour core donor semantics', () => {
     expect(fill.fontSize).toBe(30);
   });
 
+  it('forwards targetLang to hyphenation', () => {
+    const unsupported = mustWrap('the reinforcements', rect(200, 200), mockCanvas(), 'sans-serif', {
+      minFontSize: 9, maxFontSize: 30, frame: { width: 200, height: 200 }, sizingPolicy: 'fill', targetLang: 'xx',
+    });
+    const english = mustWrap('the reinforcements', rect(200, 200), mockCanvas(), 'sans-serif', {
+      minFontSize: 9, maxFontSize: 30, frame: { width: 200, height: 200 }, sizingPolicy: 'fill', targetLang: 'en',
+    });
+    expect(unsupported.fontSize).toBeLessThan(20);
+    expect(english.fontSize).toBe(30);
+  });
+
   it('applies bold and italic to every measured font spec', () => {
     const seenFonts: string[] = [];
     const result = mustWrap('Hi', rect(200, 200), mockCanvas(seenFonts), 'sans-serif', {

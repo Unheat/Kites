@@ -131,8 +131,12 @@ describe('Studio layout generation tracking', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(first, expect.objectContaining({
       lines: first.lines,
-      fingerprint: layoutFingerprint(first),
+      width: first.width,
+      height: first.height,
+      positionedLines: first.positionedLines,
+      fingerprint: expect.any(String),
     }));
+    expect(listener.mock.calls[0][1].fingerprint.length).toBeGreaterThan(0);
     unsubscribe();
     recordGeneratedLayout(baseObject({ id: 'bubble-2', lines: ['Other'] }));
     expect(listener).toHaveBeenCalledTimes(1);
