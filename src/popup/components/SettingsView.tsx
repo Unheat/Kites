@@ -3,6 +3,14 @@ import type { PopupState, HistoryRetentionPeriod } from '../../shared/types';
 import { DEFAULT_POPUP_STATE } from '../../shared/types';
 import { DEFAULT_SFX_POLICY, SFX_POLICIES, type SfxPolicyId } from '../../shared/sfx/sfxPolicy';
 import {
+  DEFAULT_UI_LANGUAGE_SETTING,
+  UI_LANGUAGES,
+  getUiLanguageLabel,
+  resolveUiLanguage,
+  type UiLanguageSetting,
+} from '../../shared/i18n/uiLanguages';
+import { useI18n } from '../../shared/i18n';
+import {
   KeyRound,
   Network,
   BookOpen,
@@ -46,10 +54,10 @@ type SettingsPane = 'engines' | 'reading' | 'advanced';
 /** Integration panels that open inside the Advanced pane. */
 type IntegrationPanel = 'api' | 'fallback' | 'glossary' | 'prompt' | 'siteRules';
 
-const SETTINGS_PANES: { id: SettingsPane; label: string }[] = [
-  { id: 'engines', label: 'Engines' },
-  { id: 'reading', label: 'Reading' },
-  { id: 'advanced', label: 'Advanced' },
+const SETTINGS_PANES: { id: SettingsPane; labelKey: string }[] = [
+  { id: 'engines', labelKey: 'settings.panes.engines' },
+  { id: 'reading', labelKey: 'settings.panes.reading' },
+  { id: 'advanced', labelKey: 'settings.panes.advanced' },
 ];
 
 /**
@@ -70,11 +78,18 @@ export default function SettingsView({
   initialPanel,
   initialDraftTarget,
 }: SettingsViewProps) {
+  const { t } = useI18n();
   const [pane, setPane] = useState<SettingsPane>(initialPane ?? 'engines');
   const [openPanel, setOpenPanel] = useState<IntegrationPanel | null>(initialPanel ?? null);
   const [pendingDraftTarget, setPendingDraftTarget] = useState<string | null>(initialDraftTarget ?? null);
 
   const concurrency = Math.min(5, Math.max(1, state.concurrency));
+  const uiLanguageSetting = state.uiLanguage ?? DEFAULT_UI_LANGUAGE_SETTING;
+  const isUiLanguageAuto = uiLanguageSetting === 'auto';
+  const detectedUiLanguageLabel = getUiLanguageLabel(resolveUiLanguage('auto'));
+  const activeSfxPolicy = SFX_POLICIES.find(
+    (policy) => policy.id === (state.sfxPolicy ?? DEFAULT_SFX_POLICY)
+  );
 
   const closePanel = () => {
     setOpenPanel(null);
@@ -120,11 +135,11 @@ export default function SettingsView({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <h2 className="sr-only">Settings</h2>
+      <h2 className="sr-only">{t('settings.title')}</h2>
 
       <div
         role="tablist"
-        aria-label="Settings sections"
+        aria-label={t('settings.sectionsLabel')}
         className="kites-tab-strip"
         onKeyDown={(event) => {
           if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
@@ -159,7 +174,7 @@ export default function SettingsView({
               }}
               className="kites-tab flex-1"
             >
-              {item.label}
+              {t(item.labelKey)}
             </button>
           );
         })}
@@ -172,6 +187,36 @@ export default function SettingsView({
         hidden={pane !== 'engines'}
         className="flex flex-col gap-3.5"
       >
+          <SettingsSection title={t('settings.language.section')}>
+            <SettingsRow
+              label={t('settings.language.label')}
+              htmlFor="ui-language"
+              control={
+                <select
+                  id="ui-language"
+                  aria-describedby={isUiLanguageAuto ? 'ui-language-detected' : undefined}
+                  value={uiLanguageSetting}
+                  onChange={(e) =>
+                    updateState({ uiLanguage: e.target.value as UiLanguageSetting })
+                  }
+                  className={SETTINGS_SELECT_CLASS}
+                >
+                  <option value="auto">{t('settings.language.auto')}</option>
+                  {UI_LANGUAGES.map((language) => (
+                    <option key={language.id} value={language.id}>
+                      {language.label}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+            {isUiLanguageAuto ? (
+              <p id="ui-language-detected" className="text-[11px] text-[var(--color-muted)] px-0.5">
+                {t('settings.language.detected', { language: detectedUiLanguageLabel })}
+              </p>
+            ) : null}
+          </SettingsSection>
+
           <AccountCard
             userAccount={state.userAccount}
             onAccountChange={(account) => {
@@ -200,9 +245,9 @@ export default function SettingsView({
         hidden={pane !== 'reading'}
         className="flex flex-col gap-4"
       >
-          <SettingsSection title="Selection">
+          <SettingsSection title={t('settings.selection.title')}>
             <div className="flex flex-col gap-2">
-              <span className="font-medium block text-sm px-0.5">Manual Selection Method</span>
+              <span className="font-medium block text-sm px-0.5">{t('settings.selection.manualMethod')}</span>
               <div className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md">
                 <button
                   onClick={() => updateState({ manualMode: 'hover' })}
@@ -212,7 +257,7 @@ export default function SettingsView({
                       : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  Hover
+                  {t('settings.selection.hover')}
                 </button>
                 <button
                   onClick={() => updateState({ manualMode: 'persistent' })}
@@ -222,28 +267,28 @@ export default function SettingsView({
                       : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  Persistent
+                  {t('settings.selection.persistent')}
                 </button>
               </div>
               <p className="text-xs text-[var(--color-muted)] px-0.5 leading-relaxed">
                 {state.manualMode === 'hover'
-                  ? 'translate button appears when hovering over images'
-                  : 'translate button is pinned to every detectable image'}
+                  ? t('settings.selection.hoverHint')
+                  : t('settings.selection.persistentHint')}
               </p>
             </div>
           </SettingsSection>
 
           <FloatingVisibilityControls state={state} updateState={updateState} />
 
-          <SettingsSection title="History">
+          <SettingsSection title={t('settings.history.title')}>
             <SettingsRow
-              label="Auto-delete History"
+              label={t('settings.history.autoDelete')}
               htmlFor="history-retention"
               hint={
                 <FieldHint id="history-retention-description">
                   {state.historyRetention === 'never'
-                    ? 'Auto-delete is disabled. History is kept until you delete it manually.'
-                    : 'Deletes inactive job records and their cached images and text older than the selected window. Queued, downloading, and processing jobs are kept.'}
+                    ? t('settings.history.hintNever')
+                    : t('settings.history.hintWindow')}
                 </FieldHint>
               }
               control={
@@ -256,26 +301,26 @@ export default function SettingsView({
                   }
                   className={SETTINGS_SELECT_CLASS}
                 >
-                  <option value="1day">1 day</option>
-                  <option value="1week">1 week</option>
-                  <option value="1month">1 month</option>
-                  <option value="never">Never</option>
+                  <option value="1day">{t('settings.history.oneDay')}</option>
+                  <option value="1week">{t('settings.history.oneWeek')}</option>
+                  <option value="1month">{t('settings.history.oneMonth')}</option>
+                  <option value="never">{t('settings.history.never')}</option>
                 </select>
               }
             />
           </SettingsSection>
 
-          <SettingsSection title="Sound">
+          <SettingsSection title={t('settings.sound.title')}>
             <SettingsRow
-              label="Sound Effects"
+              label={t('settings.sound.sfx')}
               htmlFor="sfx-policy"
               hint={
                 <FieldHint id="sfx-policy-description">
-                  {
-                    SFX_POLICIES.find(
-                      (policy) => policy.id === (state.sfxPolicy ?? DEFAULT_SFX_POLICY)
-                    )?.description
-                  }
+                  {activeSfxPolicy
+                    ? t(`catalog.sfx.${activeSfxPolicy.id}.description`, {
+                        defaultValue: activeSfxPolicy.description,
+                      })
+                    : undefined}
                 </FieldHint>
               }
               control={
@@ -288,7 +333,7 @@ export default function SettingsView({
                 >
                   {SFX_POLICIES.map((policy) => (
                     <option key={policy.id} value={policy.id}>
-                      {policy.label}
+                      {t(`catalog.sfx.${policy.id}.label`, { defaultValue: policy.label })}
                     </option>
                   ))}
                 </select>
@@ -296,7 +341,7 @@ export default function SettingsView({
             />
           </SettingsSection>
 
-          <SettingsSection title="Shortcuts">
+          <SettingsSection title={t('settings.shortcuts.title')}>
             <ReadingShortcutsHelp />
           </SettingsSection>
       </div>
@@ -316,17 +361,17 @@ export default function SettingsView({
                 className="flex w-fit items-center gap-1 text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
               >
                 <ChevronLeft size={14} aria-hidden="true" />
-                Advanced
+                {t('settings.backToAdvanced')}
               </button>
               {renderIntegrationPanel()}
             </div>
           ) : (
             <>
-              <SettingsSection title="Performance">
+              <SettingsSection title={t('settings.performance.title')}>
                 <GpuAccelerationPanel state={state} updateState={updateState} />
               </SettingsSection>
 
-              <SettingsSection title="Integrations">
+              <SettingsSection title={t('settings.integrations.title')}>
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
@@ -335,7 +380,7 @@ export default function SettingsView({
                   >
                     <div className="flex items-center gap-2">
                       <KeyRound size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">Manage Custom APIs</span>
+                      <span className="font-medium text-sm">{t('settings.integrations.manageApis')}</span>
                     </div>
                     <Pencil
                       size={14}
@@ -351,7 +396,7 @@ export default function SettingsView({
                   >
                     <div className="flex items-center gap-2">
                       <Network size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">Configure Fallback Chain</span>
+                      <span className="font-medium text-sm">{t('settings.integrations.fallbackChain')}</span>
                     </div>
                     <Pencil
                       size={14}
@@ -367,7 +412,7 @@ export default function SettingsView({
                   >
                     <div className="flex items-center gap-2">
                       <BookOpen size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">Name Dictionary</span>
+                      <span className="font-medium text-sm">{t('settings.integrations.glossary')}</span>
                     </div>
                     <Pencil
                       size={14}
@@ -383,7 +428,7 @@ export default function SettingsView({
                   >
                     <div className="flex items-center gap-2">
                       <MessageSquare size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">Custom Prompt</span>
+                      <span className="font-medium text-sm">{t('settings.integrations.customPrompt')}</span>
                     </div>
                     <Pencil
                       size={14}
@@ -399,7 +444,7 @@ export default function SettingsView({
                   >
                     <div className="flex items-center gap-2">
                       <Globe size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">Site Rules &amp; Domains</span>
+                      <span className="font-medium text-sm">{t('settings.integrations.siteRules')}</span>
                     </div>
                     <Pencil
                       size={14}
@@ -410,16 +455,15 @@ export default function SettingsView({
                 </div>
               </SettingsSection>
 
-              <SettingsSection title="Queue">
+              <SettingsSection title={t('settings.queue.title')}>
                 <div className="flex flex-col gap-1.5">
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-1.5">
                       <label htmlFor="max-queue-capacity" className="font-medium text-sm">
-                        Max Queue Capacity
+                        {t('settings.queue.maxCapacity')}
                       </label>
                       <FieldHint>
-                        Maximum images allowed in translation queue. Processed sequentially for GPU
-                        stability.
+                        {t('settings.queue.maxCapacityHint')}
                       </FieldHint>
                     </div>
                     <span className="text-sm font-bold text-[var(--color-editorial)]">
@@ -429,8 +473,8 @@ export default function SettingsView({
                   <input
                     id="max-queue-capacity"
                     type="range"
-                    aria-label="Max queue capacity"
-                    aria-valuetext={`${concurrency} of 5`}
+                    aria-label={t('settings.queue.maxCapacityAria')}
+                    aria-valuetext={t('settings.queue.valueOfMax', { value: concurrency })}
                     min="1"
                     max="5"
                     value={concurrency}

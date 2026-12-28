@@ -20,16 +20,13 @@ import {
   STORY_CONTEXT_MAX_TOKEN_BUDGET,
   STORY_CONTEXT_MIN_TOKEN_BUDGET,
 } from '../../shared/storyContext';
+import { useI18n } from '../../shared/i18n';
 
 /**
  * Matches upstream rejections caused by the structured-output request fields themselves, so the
  * inline error can name the exact control the user has to change.
  */
 const STRUCTURED_OUTPUT_REJECTION_PATTERN = /response_format|json_schema|json_object|structured output/i;
-
-/** Appended to a rejection error so the fix is actionable without reading provider docs. */
-const STRUCTURED_OUTPUT_REJECTION_HINT =
-  ' This endpoint rejected structured output; switch Output Constraints to JSON Object or Prompt Only and retry.';
 
 /**
  * Points the browser side panel at the Custom API form for one draft target.
@@ -63,6 +60,7 @@ interface AddApiFormProps {
 }
 
 export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormProps) {
+  const { t } = useI18n();
   const draftTarget = customApiDraftTarget(initialApi);
   const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
   const canOpenSidePanel = typeof chrome !== 'undefined' && typeof chrome.sidePanel?.open === 'function';
@@ -154,7 +152,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     const effectiveApiKey = newApiKey.trim() || initialApi?.apiKey;
     if (!newModelName.trim() || !effectiveApiKey) {
       setValidationError(
-        initialApi ? 'Model name is required.' : 'Model name and API key are required.'
+        initialApi ? t('settings.api.form.modelRequired') : t('settings.api.form.modelAndKeyRequired')
       );
       return;
     }
@@ -163,7 +161,13 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       ? validateCompatibleBaseUrl(newBaseUrl)
       : undefined;
     if (compatibleBaseUrl?.error) {
-      setValidationError(compatibleBaseUrl.error);
+      setValidationError(
+        compatibleBaseUrl.errorCode === 'invalid-url'
+          ? t('settings.api.form.baseUrlInvalid')
+          : compatibleBaseUrl.errorCode === 'insecure-url'
+            ? t('settings.api.form.baseUrlInsecure')
+            : compatibleBaseUrl.error
+      );
       return;
     }
 
@@ -176,7 +180,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
         || parsedContextWindow > CUSTOM_API_MAX_CONTEXT_WINDOW)
     ) {
       setValidationError(
-        `Context window must be a number between ${CUSTOM_API_MIN_CONTEXT_WINDOW} and ${CUSTOM_API_MAX_CONTEXT_WINDOW}.`,
+        t('settings.api.form.contextWindowRange', {
+          min: CUSTOM_API_MIN_CONTEXT_WINDOW,
+          max: CUSTOM_API_MAX_CONTEXT_WINDOW,
+        }),
       );
       return;
     }
@@ -188,7 +195,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
         || parsedStoryBudget > STORY_CONTEXT_MAX_TOKEN_BUDGET)
     ) {
       setValidationError(
-        `Story context budget must be a number between ${STORY_CONTEXT_MIN_TOKEN_BUDGET} and ${STORY_CONTEXT_MAX_TOKEN_BUDGET}.`,
+        t('settings.api.form.storyBudgetRange', {
+          min: STORY_CONTEXT_MIN_TOKEN_BUDGET,
+          max: STORY_CONTEXT_MAX_TOKEN_BUDGET,
+        }),
       );
       return;
     }
@@ -220,7 +230,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           if (chrome.runtime.lastError) {
             resolve({ status: 'error', error: chrome.runtime.lastError.message });
           } else {
-            resolve(res || { status: 'error', error: 'No response from background validator.' });
+            resolve(res || { status: 'error', error: t('settings.api.form.noValidatorResponse') });
           }
         });
       });
@@ -230,15 +240,15 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
         await onSave(newApi);
         closeSidePanel();
       } else {
-        const message = response.error || 'Failed to connect to API with provided credentials.';
+        const message = response.error || t('settings.api.form.connectFailed');
         setValidationError(
           STRUCTURED_OUTPUT_REJECTION_PATTERN.test(message)
-            ? `${message}${STRUCTURED_OUTPUT_REJECTION_HINT}`
+            ? `${message} ${t('settings.api.form.structuredOutputHint')}`
             : message
         );
       }
     } catch (err: any) {
-      setValidationError(err?.message || 'Error validating custom API.');
+      setValidationError(err?.message || t('settings.api.form.validateError'));
     } finally {
       setIsValidating(false);
     }
@@ -328,22 +338,22 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     <div className="p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded flex flex-col gap-3 mt-2 text-left">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-[var(--color-muted)]">
-          {draftState.restored ? 'Restored unsaved draft.' : 'Draft saves automatically.'}
+          {draftState.restored ? t('settings.api.form.restored') : t('settings.api.form.autosave')}
         </span>
         {!isSidePanelView && canOpenSidePanel && (
           <button
             type="button"
             onClick={handleOpenInSidebar}
             disabled={isValidating}
-            title="Open this form in the browser side panel so it stays open while you copy values from other windows"
+            title={t('settings.api.form.openInSidebarTitle')}
             className="text-[11px] text-[var(--color-editorial)] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
           >
-            Open in sidebar
+            {t('settings.api.form.openInSidebar')}
           </button>
         )}
       </div>
       <div>
-        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">Provider</label>
+        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">{t('settings.api.form.provider')}</label>
         <select 
           value={provider}
           onChange={(e) => {
@@ -354,19 +364,19 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           disabled={isValidating}
           className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors cursor-pointer"
         >
-          <option value="openai">OpenAI</option>
-          <option value="openai-compatible">OpenAI Compatible (e.g. OpenRouter)</option>
-          <option value="gemini">Google Gemini</option>
-          <option value="claude">Anthropic Claude</option>
+          <option value="openai">{t('settings.api.form.providerOpenai')}</option>
+          <option value="openai-compatible">{t('settings.api.form.providerOpenaiCompatible')}</option>
+          <option value="gemini">{t('settings.api.form.providerGemini')}</option>
+          <option value="claude">{t('settings.api.form.providerClaude')}</option>
         </select>
       </div>
 
       <div>
-        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">Model Name</label>
+        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">{t('settings.api.form.modelName')}</label>
         <input 
           autoFocus
           type="text" 
-          placeholder="e.g. gpt-4o or claude-3-5-sonnet" 
+          placeholder={t('settings.api.form.modelPlaceholder')} 
           value={newModelName}
           onChange={(e) => {
             markDirty();
@@ -379,10 +389,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
 
       {provider === 'openai-compatible' && (
         <div>
-          <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">Base URL</label>
+          <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">{t('settings.api.form.baseUrl')}</label>
           <input 
             type="text" 
-            placeholder="https://openrouter.ai/api/v1" 
+            placeholder={t('settings.api.form.baseUrlPlaceholder')} 
             value={newBaseUrl}
             onChange={(e) => {
               markDirty();
@@ -397,10 +407,14 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       {showOutputModeControl && (
         <div>
           <div className="flex items-baseline justify-between mb-1 gap-2">
-            <label className="text-xs font-semibold text-[var(--color-muted)] uppercase">Output Constraints</label>
+            <label className="text-xs font-semibold text-[var(--color-muted)] uppercase">{t('settings.api.form.outputConstraints')}</label>
             {outputModeOverride === null ? (
               <span className="text-[11px] text-[var(--color-muted)] truncate">
-                Auto-detected: {effectiveOutputModeEntry.label}
+                {t('settings.api.form.autoDetected', {
+                  mode: t(`catalog.outputModes.${effectiveOutputModeEntry.id}.label`, {
+                    defaultValue: effectiveOutputModeEntry.label,
+                  }),
+                })}
               </span>
             ) : (
               <button
@@ -412,11 +426,11 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                 disabled={isValidating}
                 className="text-[11px] text-[var(--color-editorial)] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
               >
-                Manual · reset to auto
+                {t('settings.api.form.resetToAuto')}
               </button>
             )}
           </div>
-          <div role="group" aria-label="Output constraints" className="grid grid-cols-3 gap-1">
+          <div role="group" aria-label={t('settings.api.form.outputConstraintsAria')} className="grid grid-cols-3 gap-1">
             {STRUCTURED_OUTPUT_MODES.map((mode) => {
               const selected = mode.id === effectiveOutputMode;
               return (
@@ -436,23 +450,25 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                       : 'bg-[var(--color-paper)] text-[var(--color-ink)] border-[var(--color-dust)] hover:bg-[var(--color-dust)]'
                   }`}
                 >
-                  {mode.label}
+                  {t(`catalog.outputModes.${mode.id}.label`, { defaultValue: mode.label })}
                 </button>
               );
             })}
           </div>
           <p className="mt-1 text-[11px] text-[var(--color-muted)] leading-tight">
-            {effectiveOutputModeEntry.description}
+            {t(`catalog.outputModes.${effectiveOutputModeEntry.id}.description`, {
+              defaultValue: effectiveOutputModeEntry.description,
+            })}
           </p>
         </div>
       )}
 
       <div>
-        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">API Key</label>
+        <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">{t('settings.api.form.apiKey')}</label>
         <input 
           type="password" 
           autoComplete="new-password"
-          placeholder={initialApi ? 'Leave blank to keep the current key' : 'sk-...'} 
+          placeholder={initialApi ? t('settings.api.form.apiKeyKeepPlaceholder') : t('settings.api.form.apiKeyPlaceholder')} 
           value={newApiKey}
           onChange={(e) => {
             markDirty();
@@ -472,13 +488,13 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           }}
           className="text-xs text-[var(--color-editorial)] font-medium hover:underline flex items-center gap-1 cursor-pointer"
         >
-          <span>{showAdvanced ? '▾' : '▸'} Advanced Options (Custom Prompt, Story Context, Context Window)</span>
+          <span>{showAdvanced ? '▾' : '▸'} {t('settings.api.form.advancedOptions')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2 flex flex-col gap-1">
             <textarea
-              placeholder="Detailed system prompt for this API (overrides global prompt)..."
+              placeholder={t('settings.api.form.customPromptPlaceholder')}
               value={customPrompt}
               onChange={(e) => {
                 markDirty();
@@ -489,7 +505,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
               className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)] resize-none"
             />
             <div className="flex justify-between items-center text-[11px] text-[var(--color-muted)]">
-              <span>Overrides global Custom Prompt for this API.</span>
+              <span>{t('settings.api.form.overridesGlobalPrompt')}</span>
               <span className="font-mono">{customPrompt.length}/4000</span>
             </div>
 
@@ -507,9 +523,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                   className="mt-0.5"
                 />
                 <span>
-                  <span className="font-semibold block">Send story context (Story so far + previous pages) to this API</span>
+                  <span className="font-semibold block">{t('settings.api.form.sendStoryContext')}</span>
                   <span className="text-[11px] text-[var(--color-muted)] block leading-tight">
-                    Sends your Story so far note and previous pages&apos; translated dialogue to this API only. Off by default.
+                    {t('settings.api.form.sendStoryContextHint')}
                   </span>
                 </span>
               </label>
@@ -520,7 +536,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                     htmlFor="custom-api-context-window"
                     className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
                   >
-                    Context window (tokens)
+                    {t('settings.api.form.contextWindow')}
                   </label>
                   <input
                     id="custom-api-context-window"
@@ -543,7 +559,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                     htmlFor="custom-api-story-budget"
                     className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
                   >
-                    Story context budget (tokens)
+                    {t('settings.api.form.storyBudget')}
                   </label>
                   <input
                     id="custom-api-story-budget"
@@ -563,8 +579,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                 </div>
               </div>
               <p className="text-[11px] text-[var(--color-muted)] leading-tight">
-                Leave blank for defaults: 8192-token context window and 8192-token story context budget
-                (bounded by the model&apos;s input headroom).
+                {t('settings.api.form.defaultsHint')}
               </p>
             </div>
           </div>
@@ -579,14 +594,14 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           disabled={isValidating}
           className="flex-1 py-2 bg-[var(--color-ink)] text-[var(--color-paper)] text-sm font-bold rounded hover:bg-[var(--color-accent-fill)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isValidating ? 'Testing API...' : initialApi ? 'Save Changes' : 'Save API'}
+          {isValidating ? t('settings.api.form.testing') : initialApi ? t('settings.api.form.saveChanges') : t('settings.api.form.saveApi')}
         </button>
         <button 
           onClick={() => void handleCancel()}
           disabled={isValidating}
           className="flex-1 py-2 bg-transparent border border-[var(--color-dust)] text-[var(--color-ink)] text-sm font-bold rounded hover:bg-[var(--color-dust)] transition-colors cursor-pointer disabled:opacity-50"
         >
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     </div>

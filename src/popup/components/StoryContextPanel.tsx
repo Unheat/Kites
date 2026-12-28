@@ -3,12 +3,10 @@ import HelpTooltip from './HelpTooltip';
 import StoryContextNoteEditor from './StoryContextNoteEditor';
 import StoryContextProjectSection from './StoryContextProjectSection';
 import { useStoryContextPanel } from './useStoryContextPanel';
-import {
-  formatStoryContextScopeLabel,
-  STORY_CONTEXT_PRIVACY_NOTE,
-} from './storyContextPanelHelpers';
+import { formatStoryContextScopeLabel } from './storyContextPanelHelpers';
 import { engineSupportsStoryContext } from '../../shared/translationEngines';
 import type { PopupState } from '../../shared/types';
+import { useI18n } from '../../shared/i18n';
 
 export interface StoryContextPanelProps {
   /** Saved popup state (active engine and custom APIs). */
@@ -36,6 +34,7 @@ export default function StoryContextPanel({
   activeTabTitle,
   activeTabUrl,
 }: StoryContextPanelProps) {
+  const { t } = useI18n();
   const {
     response,
     projects,
@@ -59,7 +58,7 @@ export default function StoryContextPanel({
   const hasScope = Boolean(response?.scopeKey);
   const engineSupported = response?.activeEngineSupportsStoryContext
     ?? engineSupportsStoryContext(state.activeEngineId, state.customApis);
-  const scopeLabel = formatStoryContextScopeLabel(response?.scopeKey, response?.chapterLike, activeTabUrl);
+  const scopeLabel = formatStoryContextScopeLabel(response?.scopeKey, response?.chapterLike, activeTabUrl, t);
   const canEdit = supported && hasScope;
   const projectId = response?.projectId ?? null;
 
@@ -68,11 +67,11 @@ export default function StoryContextPanel({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <BookOpen size={15} className="text-[var(--color-editorial)]" />
-          <h3 className="text-sm font-bold text-[var(--color-editorial)]">Story context</h3>
+          <h3 className="text-sm font-bold text-[var(--color-editorial)]">{t('popup.storyContext.title')}</h3>
           <HelpTooltip
             id="story-context-help"
             size="sm"
-            content="Live chapter context: your note plus previous translated pages, sent only to Custom APIs that opted in. Glossary wins on conflicts."
+            content={t('popup.storyContext.help')}
           />
         </div>
         <span className="text-[10px] text-[var(--color-muted)] truncate max-w-[150px]" title={scopeLabel}>
@@ -82,7 +81,7 @@ export default function StoryContextPanel({
 
       {!supported ? (
         <p role="status" className="text-[11px] text-[var(--color-muted)] leading-relaxed">
-          Live chapter context is unavailable in this browser.
+          {t('popup.storyContext.unavailable')}
         </p>
       ) : (
         <>
@@ -106,7 +105,7 @@ export default function StoryContextPanel({
               disabled={isSaving || !canEdit || draft === (response?.note ?? '')}
               className="flex-1 py-1.5 px-2 rounded bg-[var(--color-editorial)] text-[var(--color-paper)] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
-              {isSaving ? 'Saving…' : 'Save'}
+              {isSaving ? t('popup.storyContext.saving') : t('common.save')}
             </button>
             <button
               type="button"
@@ -114,7 +113,7 @@ export default function StoryContextPanel({
               disabled={isClearing || !canEdit || (!draft && projectId === null)}
               className="py-1.5 px-2 rounded border border-[var(--color-dust)] text-[var(--color-ink)] text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
-              {isClearing ? 'Clearing…' : 'Clear'}
+              {isClearing ? t('popup.storyContext.clearing') : t('common.clear')}
             </button>
           </div>
 
@@ -132,8 +131,7 @@ export default function StoryContextPanel({
 
           {!engineSupported && (
             <p className="text-[11px] text-[var(--color-warn)] leading-relaxed">
-              Story context is only sent to Custom APIs with &quot;Send story context&quot; enabled. Enable it in
-              Settings → Advanced → API settings.
+              {t('popup.storyContext.engineHint')}
             </p>
           )}
 
@@ -148,7 +146,7 @@ export default function StoryContextPanel({
             </p>
           )}
 
-          <p className="text-[10px] text-[var(--color-muted)] leading-relaxed">{STORY_CONTEXT_PRIVACY_NOTE}</p>
+          <p className="text-[10px] text-[var(--color-muted)] leading-relaxed">{t('popup.storyContext.privacyNote')}</p>
         </>
       )}
     </div>

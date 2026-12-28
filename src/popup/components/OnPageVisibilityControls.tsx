@@ -15,6 +15,7 @@ import {
 } from '../../shared/onPageVisibility';
 import HelpTooltip from './HelpTooltip';
 import { SettingsSection } from './SettingsSection';
+import { useI18n } from '../../shared/i18n';
 
 interface OnPageVisibilityControlsProps {
   state: PopupState;
@@ -121,11 +122,18 @@ function FloatingControlCard({
   state,
   updateState,
 }: OnPageVisibilityControlsProps & { control: OnPageFloatingControl }) {
+  const { t } = useI18n();
   const show = state[control.showField] !== false;
   const opacity = clampOnPageOpacity(state[control.opacityField]);
   const visible = isOnPageControlVisible(show, opacity);
   const opacityState = visible ? getOnPageOpacityState(opacity) : 'hidden';
-  const opacityLabel = visible ? getOnPageOpacityLabel(opacity) : 'Hidden';
+  const opacityLabel = visible
+    ? t(`catalog.opacityStates.${getOnPageOpacityState(opacity)}`, {
+        defaultValue: getOnPageOpacityLabel(opacity),
+      })
+    : t('catalog.opacityStates.hidden');
+  const controlLabel = t(`catalog.floatingControls.${control.id}.label`, { defaultValue: control.label });
+  const controlHint = t(`catalog.floatingControls.${control.id}.hint`, { defaultValue: control.hint });
   const nameId = `${control.id}-name`;
   const hintId = `${control.switchId}-description`;
   const [isDragging, setIsDragging] = useState(false);
@@ -163,15 +171,15 @@ function FloatingControlCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span id={nameId} className="whitespace-nowrap text-sm font-medium">
-            {control.label}
+            {controlLabel}
           </span>
-          <HelpTooltip id={hintId} content={control.hint} size="sm" />
+          <HelpTooltip id={hintId} content={controlHint} size="sm" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <ControlPreview control={control} opacity={opacity} visible={visible} />
           <SettingsSwitch
             id={control.switchId}
-            label={control.label}
+            label={controlLabel}
             checked={visible}
             describedBy={hintId}
             onChange={handleShowChange}
@@ -181,7 +189,7 @@ function FloatingControlCard({
 
       <div className="flex items-center gap-2">
         <label htmlFor={control.sliderId} className="shrink-0 text-xs text-[var(--color-muted)]">
-          Opacity
+          {t('settings.floatingControls.opacity')}
         </label>
         <input
           id={control.sliderId}
@@ -191,8 +199,8 @@ function FloatingControlCard({
           step={ON_PAGE_OPACITY_STEP}
           value={opacity}
           disabled={!visible && !isInteracting}
-          aria-label={`${control.label} opacity`}
-          aria-valuetext={`${opacity}% (${opacityLabel})`}
+          aria-label={t('settings.floatingControls.opacityAria', { control: controlLabel })}
+          aria-valuetext={t('settings.floatingControls.opacityValue', { opacity, state: opacityLabel })}
           onChange={(event) => handleOpacityChange(Number(event.target.value))}
           onPointerDown={() => setIsDragging(true)}
           onPointerUp={() => setIsDragging(false)}
@@ -227,8 +235,9 @@ function FloatingControlCard({
  * @returns Floating Controls section with the translate-button and reader-pill cards.
  */
 export function FloatingVisibilityControls({ state, updateState }: OnPageVisibilityControlsProps) {
+  const { t } = useI18n();
   return (
-    <SettingsSection title="Floating Controls">
+    <SettingsSection title={t('settings.floatingControls.title')}>
       <div className="flex flex-col gap-2">
         {ON_PAGE_FLOATING_CONTROLS.map((control) => (
           <FloatingControlCard

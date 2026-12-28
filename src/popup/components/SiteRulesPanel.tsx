@@ -3,6 +3,7 @@ import { X, Plus, Globe, Trash2 } from 'lucide-react';
 import type { PopupState, SiteSelectorRule } from '../../shared/types';
 import { normalizeDomain, isValidCssSelector } from '../../shared/siteRules';
 import HelpTooltip from './HelpTooltip';
+import { useI18n } from '../../shared/i18n';
 
 interface SiteRulesPanelProps {
   state: PopupState;
@@ -17,6 +18,7 @@ interface SiteRulesPanelProps {
  * @returns The rendered site rules configuration panel.
  */
 export default function SiteRulesPanel({ state, updateState, onClose }: SiteRulesPanelProps) {
+  const { t } = useI18n();
   const disabledDomains = state.disabledDomains || [];
   const siteRules = state.siteRules || [];
 
@@ -79,14 +81,14 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Globe size={16} className="text-[var(--color-muted)]" />
-          <span className="font-medium text-sm">Site Rules & Domains</span>
+          <span className="font-medium text-sm">{t('settings.siteRules.title')}</span>
           <HelpTooltip
             size="sm"
-            content="Disable Kites on specific domains or configure custom CSS image selectors for complex manga reader sites."
+            content={t('settings.siteRules.help')}
           />
         </div>
         <button
-          aria-label="Close site rules panel"
+          aria-label={t('settings.siteRules.close')}
           onClick={onClose}
           className="p-1 hover:bg-[var(--color-dust)] hover:bg-opacity-30 rounded cursor-pointer"
         >
@@ -104,7 +106,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
               : 'border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]'
           }`}
         >
-          Disabled Sites ({disabledDomains.length})
+          {t('settings.siteRules.tabDisabled', { count: disabledDomains.length })}
         </button>
         <button
           onClick={() => setActiveTab('selectors')}
@@ -114,7 +116,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
               : 'border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]'
           }`}
         >
-          Custom Selectors ({siteRules.length})
+          {t('settings.siteRules.tabSelectors', { count: siteRules.length })}
         </button>
       </div>
 
@@ -122,14 +124,14 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
       {activeTab === 'disabled' && (
         <div className="flex flex-col gap-2.5">
           <p className="text-[11px] text-[var(--color-muted)]">
-            Kites runs everywhere by default. Sites listed below will be completely ignored.
+            {t('settings.siteRules.disabledDescription')}
           </p>
 
           {/* Add input */}
           <div className="flex gap-2">
             <input
               type="text"
-              placeholder="e.g. twitter.com or *.bato.to"
+              placeholder={t('settings.siteRules.domainPlaceholder')}
               value={newDomain}
               onChange={(e) => setNewDomain(e.target.value)}
               onKeyDown={(e) => {
@@ -141,7 +143,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
               onClick={handleAddDisabledDomain}
               disabled={!newDomain.trim()}
               className="p-1.5 bg-[var(--color-ink)] text-[var(--color-paper)] rounded disabled:opacity-40 cursor-pointer"
-              title="Add to disabled sites"
+              title={t('settings.siteRules.addDisabled')}
             >
               <Plus size={14} />
             </button>
@@ -159,7 +161,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                   <button
                     onClick={() => handleRemoveDisabledDomain(domain)}
                     className="p-0.5 hover:text-[var(--color-danger)] text-[var(--color-muted)] transition-colors cursor-pointer"
-                    title="Re-enable domain"
+                    title={t('settings.siteRules.reEnableDomain')}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -168,7 +170,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
             </div>
           ) : (
             <p className="text-[11px] text-[var(--color-muted)] text-center py-2 italic">
-              No domains disabled. Kites is active on all supported pages.
+              {t('settings.siteRules.noDisabled')}
             </p>
           )}
         </div>
@@ -178,14 +180,14 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
       {activeTab === 'selectors' && (
         <div className="flex flex-col gap-2.5">
           <p className="text-[11px] text-[var(--color-muted)]">
-            Specify CSS image selectors to accurately target chapter panels on tricky reader layouts.
+            {t('settings.siteRules.selectorsDescription')}
           </p>
 
           {/* Add rule form */}
           <div className="flex flex-col gap-1.5 p-2 bg-[var(--color-paper)] rounded border border-[var(--color-dust)] border-opacity-30">
             <input
               type="text"
-              placeholder="Domain (e.g. mangadex.org)"
+              placeholder={t('settings.siteRules.ruleDomainPlaceholder')}
               value={newRuleDomain}
               onChange={(e) => setNewRuleDomain(e.target.value)}
               className="px-2 py-1 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] font-mono text-[11px]"
@@ -193,7 +195,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
             <div className="flex gap-1.5">
               <input
                 type="text"
-                placeholder="CSS Selector (e.g. #readerarea img)"
+                placeholder={t('settings.siteRules.ruleSelectorPlaceholder')}
                 value={newRuleSelector}
                 onChange={(e) => setNewRuleSelector(e.target.value)}
                 onKeyDown={(e) => {
@@ -205,10 +207,10 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                 onClick={handleAddSiteRule}
                 disabled={!newRuleDomain.trim() || !newRuleSelector.trim()}
                 className="px-2.5 py-1 bg-[var(--color-ink)] text-[var(--color-paper)] rounded text-xs font-medium disabled:opacity-40 cursor-pointer flex items-center gap-1"
-                title="Save site selector rule"
+                title={t('settings.siteRules.saveRule')}
               >
                 <Plus size={12} />
-                <span>Save</span>
+                <span>{t('settings.siteRules.save')}</span>
               </button>
             </div>
           </div>
@@ -227,7 +229,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                       checked={rule.enabled}
                       onChange={() => handleToggleRule(idx)}
                       className="cursor-pointer accent-[var(--color-editorial)]"
-                      title={rule.enabled ? 'Disable rule' : 'Enable rule'}
+                      title={rule.enabled ? t('settings.siteRules.disableRule') : t('settings.siteRules.enableRule')}
                     />
                     <div className="flex flex-col min-w-0">
                       <span className="font-bold text-[11px] truncate">{rule.domain}</span>
@@ -237,7 +239,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
                   <button
                     onClick={() => handleRemoveSiteRule(idx)}
                     className="p-0.5 hover:text-[var(--color-danger)] text-[var(--color-muted)] transition-colors cursor-pointer shrink-0"
-                    title="Delete rule"
+                    title={t('settings.siteRules.deleteRule')}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -246,7 +248,7 @@ export default function SiteRulesPanel({ state, updateState, onClose }: SiteRule
             </div>
           ) : (
             <p className="text-[11px] text-[var(--color-muted)] text-center py-2 italic">
-              No custom rules. Standard auto-detection and built-in manga presets are used.
+              {t('settings.siteRules.noRules')}
             </p>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { Trans } from 'react-i18next';
 import { Download, ChevronDown, ChevronRight, Plus, Search, Check, Bold, Italic, AlignLeft, AlignCenter, AlignRight, Trash2 } from 'lucide-react';
 import type { PopupState, BubbleDetectionMode } from '../../shared/types';
 import { BUBBLE_MODE_CATALOG, DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
@@ -6,6 +7,14 @@ import AddApiForm from './AddApiForm';
 import MiniSearch from 'minisearch';
 import { formatVramEstimate } from '../../shared/utils/formatVramEstimate';
 import { ModelRegistry } from '../services/ModelRegistry';
+import {
+  formatDownloadStatus,
+  translateBubbleModeName,
+  translateColorTierName,
+  translateEngineName,
+  translateInpaintTierName,
+  translateOcrTierName,
+} from '../services/engineLabels';
 import { isLlmGpuAvailable } from '../../shared/utils/hardwareUtils';
 import { normalizeRenderFontPresetId, CUSTOM_FONT_PREFIX } from '../../shared/renderFontPresets';
 import { FontPickerDropdown, type FontSelection } from '../../shared/ui/FontPickerDropdown';
@@ -20,6 +29,7 @@ import {
 import HelpTooltip from './HelpTooltip';
 import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloudPass';
 import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../shared/translationEngines';
+import { useI18n, t as translate, type TranslateFn } from '../../shared/i18n';
 
 export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
 
@@ -29,11 +39,12 @@ export const BUBBLE_MODE_OPTIONS = BUBBLE_MODE_CATALOG;
 /**
  * Resolves the user-facing label for a bubble-detection mode from the catalog.
  * @param mode - Persisted bubble-detection mode.
- * @returns The catalog name, or the id when the catalog has no entry.
+ * @param t - Active translator function.
+ * @returns The translated catalog name, or the id when the catalog has no entry.
  */
-function bubbleModeLabel(mode: BubbleDetectionMode): string {
+function bubbleModeLabel(mode: BubbleDetectionMode, t: TranslateFn): string {
   const option = BUBBLE_MODE_OPTIONS.find((candidate) => candidate.id === mode);
-  return option ? option.name : mode;
+  return option ? translateBubbleModeName(option.id, option.name, t) : mode;
 }
 
 interface DownloadAcknowledgement {
@@ -84,6 +95,7 @@ export function orderChangedCatalog(engines: readonly Engine[], defaultId: strin
 }
 
 export default function EngineSelectionPanel({ state, updateState }: EngineSelectionPanelProps) {
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [isOpenInpaint, setIsOpenInpaint] = useState(false);
   const [isOpenColor, setIsOpenColor] = useState(false);
@@ -173,12 +185,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         payload: { modelId, category },
       }) as DownloadAcknowledgement | undefined;
       if (!response || response.status !== 'success') {
-        throw new Error(response?.error || 'Download request was not acknowledged');
+        throw new Error(response?.error || t('settings.engines.downloadNotAcknowledged'));
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[EngineSelectionPanel] Failed to queue ${modelId}:`, error);
-      setDownloads(prev => ({ ...prev, [modelId]: { progress: 0, status: `Failed: ${message}` } }));
+      setDownloads(prev => ({ ...prev, [modelId]: { progress: 0, status: t('settings.engines.downloadFailed', { message }) } }));
     } finally {
       setPendingDownloadIds(prev => {
         const next = new Set(prev);
@@ -249,19 +261,20 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         payload: { modelId: engine.id, category },
       }) as DeleteAcknowledgement | undefined;
       if (!response || response.status !== 'success') {
-        throw new Error(response?.error || 'Delete request was not acknowledged');
+        throw new Error(response?.error || t('settings.engines.deleteNotAcknowledged'));
       }
       const alsoRemoved = response.alsoRemoved ?? [];
       markModelsDeleted(engine.id, alsoRemoved, category);
+      const displayName = translateEngineName(engine, t);
       setDeletionNotice(
         alsoRemoved.length > 0
-          ? `Deleted ${engine.name}. ${alsoRemoved.join(', ')} also lost the same files and must be downloaded again.`
-          : `Deleted ${engine.name}. Download it again to use it.`,
+          ? t('settings.engines.deletedShared', { name: displayName, alsoRemoved: alsoRemoved.join(', ') })
+          : t('settings.engines.deleted', { name: displayName }),
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[EngineSelectionPanel] Failed to delete ${engine.id}:`, error);
-      setDeletionNotice(`Delete failed: ${message}`);
+      setDeletionNotice(t('settings.engines.deleteFailed', { message }));
     }
   };
 
@@ -336,7 +349,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           ...prev,
           [message.payload.modelId]: {
             progress: 0,
-            status: `Failed: ${message.payload.error}`
+            status: translate('settings.engines.downloadFailed', { message: message.payload.error })
           }
         }));
       }
@@ -520,7 +533,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
   const activeEngine = allEngines.find((engine) => engine.id === state.activeEngineId && !(engine.type === 'local' && !engine.isDownloaded))
     || allEngines.find((engine) => engine.id === 'gg-translate')
     || allEngines[0]
-    || { name: 'Loading...', id: '' };
+    || { name: t('common.loading'), id: '' };
   const activeRenderFontPresetId = normalizeRenderFontPresetId(state.renderFontPresetId);
 
   return (
@@ -528,14 +541,17 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Translation Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-sm font-medium">Translation Engine</h4>
+          <h4 className="text-sm font-medium">{t('settings.engines.translationEngine')}</h4>
           <HelpTooltip
             size="md"
             content={
-              <>
-                <span className="font-semibold text-[var(--color-paper)]">[CPU] Local</span> models run on your processor.{' '}
-                <span className="font-semibold text-[var(--color-paper)]">[WEBGPU] Local</span> models use your graphics card for faster speeds.
-              </>
+              <Trans
+                i18nKey="settings.engines.translationHelp"
+                components={{
+                  cpu: <span className="font-semibold text-[var(--color-paper)]" />,
+                  webgpu: <span className="font-semibold text-[var(--color-paper)]" />,
+                }}
+              />
             }
           />
         </div>
@@ -544,7 +560,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           <button
             ref={translationTriggerRef}
             type="button"
-            aria-label="Translation engine"
+            aria-label={t('settings.engines.translationEngineAria')}
             aria-expanded={isOpen}
             aria-controls={isOpen ? 'translation-engine-options' : undefined}
             onClick={() => {
@@ -555,10 +571,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="flex min-w-0 flex-col text-left">
-              <span className="font-medium truncate pr-2">{activeEngine.name}</span>
+              <span className="font-medium truncate pr-2">{translateEngineName(activeEngine, t)}</span>
               {activeEngine.id === CLOUD_SHARED_POOL_ENGINE_ID && state.userAccount?.signedIn ? (
                 <span className="text-[10px] font-medium text-[var(--color-muted)] truncate pr-2">
-                  {formatCloudQuota(state.userAccount.quotaRemaining)} · Kites Cloud Pass
+                  {formatCloudQuota(state.userAccount.quotaRemaining, t)}{t('settings.engines.cloudPassQuotaSuffix')}
                 </span>
               ) : null}
             </span>
@@ -574,13 +590,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <div className="mt-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md animate-in fade-in duration-200">
                 <div className="flex justify-between items-end mb-1.5">
                   <span className="text-[10px] font-medium text-[var(--color-muted)] uppercase tracking-wider truncate max-w-[80%]">
-                    {downloadingEngine.name}: {dl.status}
+                    {translateEngineName(downloadingEngine, t)}: {formatDownloadStatus(dl.status, t)}
                   </span>
                   <span className="text-xs font-bold text-[var(--color-ink)]">
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label={t('settings.engines.modelDownloadProgress')}>
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -599,7 +615,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
                       <input 
                         type="text" 
-                        placeholder="Search models..." 
+                        placeholder={t('settings.engines.searchModels')} 
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="w-full pl-8 pr-2 py-1.5 text-sm bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors"
@@ -610,7 +626,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   <div className="overflow-y-auto overflow-x-clip flex-1 py-1 custom-scrollbar">
                     {totalMatches > displayedEngines.length && (
                       <p className="px-2 py-1 text-[11px] text-[var(--color-muted)]" role="status">
-                        Showing {displayedEngines.length} of {totalMatches} — refine your search.
+                        {t('settings.engines.showingMatches', { shown: displayedEngines.length, total: totalMatches })}
                       </p>
                     )}
                     {displayedEngines.length > 0 ? displayedEngines.map((engine) => {
@@ -626,6 +642,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                         && engine.hardware === 'WebGPU'
                         && Boolean(engine.isDownloaded);
                       const isActive = state.activeEngineId === engine.id && isSelectable;
+                      const displayName = translateEngineName(engine, t);
                       return (
                         <div key={engine.id} className="relative">
                           <div className="flex items-center">
@@ -651,30 +668,30 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             }`}
                           >
                             <div className="flex min-w-0 flex-col overflow-hidden">
-                              <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
+                              <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
                               {supportsStoryContext ? (
                                 <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
-                                  [Story context]
+                                  {t('settings.engines.storyContextBadge')}
                                 </span>
                               ) : null}
                               {isAuthRequired ? (
                                 <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
-                                  [Sign In Required]
+                                  {t('settings.engines.signInRequired')}
                                 </span>
                               ) : engine.id === CLOUD_SHARED_POOL_ENGINE_ID ? (
                                 <span className="text-[10px] font-medium text-[var(--color-editorial)]">
-                                  {formatCloudQuota(state.userAccount?.quotaRemaining)} · Kites Cloud Pass
+                                  {formatCloudQuota(state.userAccount?.quotaRemaining, t)}{t('settings.engines.cloudPassQuotaSuffix')}
                                 </span>
                               ) : engine.hardware ? (
                                 <span className={`text-[10px] font-bold uppercase tracking-wider ${isGpuDisabledForModel ? 'text-[var(--color-warn)]/80' : ''}`}>
                                   {/* The estimate replaces the redundant `Local` word: the section already
                                       says it, and how big the model is is the thing being compared here. */}
-                                  [{engine.hardware}{isGpuDisabledForModel ? ' · GPU OFF' : ''}]{' '}
-                                  {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? 'Local' : '')}
-                                  <span className="normal-case font-medium tracking-normal text-[var(--color-muted)]"> · Free · no quota</span>
+                                  [{engine.hardware}{isGpuDisabledForModel ? t('settings.engines.gpuOffSuffix') : ''}]{' '}
+                                  {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? t('settings.engines.local') : '')}
+                                  <span className="normal-case font-medium tracking-normal text-[var(--color-muted)]">{t('settings.engines.freeNoQuotaSuffix')}</span>
                                 </span>
                               ) : engine.id === 'gg-translate' ? (
-                                <span className="text-[10px] font-medium text-[var(--color-muted)]">Free · no quota</span>
+                                <span className="text-[10px] font-medium text-[var(--color-muted)]">{t('settings.engines.freeNoQuota')}</span>
                               ) : null}
                             </div>
                             <div className="flex-shrink-0 ml-2">
@@ -692,8 +709,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                               disabled={pendingDownloadIds.has(engine.id) || downloads[engine.id]?.status === 'Queued'}
                               onClick={() => void requestDownload(engine.id, 'translation')}
                               className="p-2 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-50"
-                              title="Download model"
-                              aria-label={`Download ${engine.name}`}
+                              title={t('settings.engines.downloadModel')}
+                              aria-label={t('settings.engines.downloadModelAria', { name: displayName })}
                             >
                               <Download size={14} />
                             </button>
@@ -708,8 +725,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                 setDeletingEngineId(engine.id);
                               }}
                               className="p-2 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)]"
-                              title="Delete downloaded model"
-                              aria-label={`Delete ${engine.name}`}
+                              title={t('settings.engines.deleteModel')}
+                              aria-label={t('settings.engines.deleteModelAria', { name: displayName })}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -719,7 +736,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                           {deletingEngineId === engine.id ? (
                             <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
                               <span className="text-[var(--color-ink)]">
-                                Delete <strong>{engine.name}</strong>? It must be downloaded again to use it.
+                                <Trans
+                                  i18nKey="settings.engines.deleteConfirm"
+                                  values={{ name: displayName }}
+                                  components={{ strong: <strong /> }}
+                                />
                               </span>
                               <div className="flex gap-2">
                                 <button
@@ -727,14 +748,14 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                   onClick={() => void requestModelDelete(engine)}
                                   className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)] font-medium cursor-pointer"
                                 >
-                                  Delete
+                                  {t('common.delete')}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setDeletingEngineId(null)}
                                   className="px-2 py-1 rounded border border-[var(--color-dust)] cursor-pointer"
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                               </div>
                             </div>
@@ -750,9 +771,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                 size="sm"
                                 width={210}
                                 content={
-                                  <>
-                                    Sign in with Google <span className="font-semibold text-[var(--color-editorial)]">above</span> to use the free shared pool (100 free translations/day).
-                                  </>
+                                  <Trans
+                                    i18nKey="settings.engines.signInTooltip"
+                                    components={{
+                                      above: <span className="font-semibold text-[var(--color-editorial)]" />,
+                                    }}
+                                  />
                                 }
                               />
                             </div>
@@ -761,7 +785,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       );
                     }) : (
                       <div className="p-4 text-center text-sm text-[var(--color-muted)]">
-                        No models found
+                        {t('settings.engines.noModels')}
                       </div>
                     )}
                   </div>
@@ -772,7 +796,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       className="w-full flex items-center gap-2 p-2 text-sm text-left hover:bg-[var(--color-paper)] rounded-sm cursor-pointer transition-colors"
                     >
                       <Plus size={14} className="text-[var(--color-editorial)]" />
-                      <span className="text-[var(--color-editorial)] font-medium">Add Custom API Key</span>
+                      <span className="text-[var(--color-editorial)] font-medium">{t('settings.engines.addCustomApi')}</span>
                     </button>
                   </div>
                 </>
@@ -806,10 +830,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Image Cleaning Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-sm font-medium">Image Cleaning Engine</h4>
+          <h4 className="text-sm font-medium">{t('settings.engines.imageCleaningEngine')}</h4>
           <HelpTooltip
             size="md"
-            content="Select inpainting engine for text removal. Higher tiers like LaMa & AOT-GAN provide seamless results."
+            content={t('settings.engines.imageCleaningHelp')}
           />
         </div>
 
@@ -817,7 +841,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           <button
             ref={inpaintTriggerRef}
             type="button"
-            aria-label="Image cleaning engine"
+            aria-label={t('settings.engines.imageCleaningAria')}
             aria-expanded={isOpenInpaint}
             aria-controls={isOpenInpaint ? 'image-cleaning-engine-options' : undefined}
             onClick={() => {
@@ -828,9 +852,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
-              {inpaintBaseEngines.find((engine) => engine.id === state.activeInpaintId && engine.isDownloaded)?.name
-                || inpaintBaseEngines.find((engine) => engine.id === 'simple')?.name
-                || 'Loading...'}
+              {(() => {
+                const activeInpaint = inpaintBaseEngines.find((engine) => engine.id === state.activeInpaintId && engine.isDownloaded)
+                  || inpaintBaseEngines.find((engine) => engine.id === 'simple');
+                return activeInpaint
+                  ? translateInpaintTierName(activeInpaint.id, activeInpaint.name, t)
+                  : t('common.loading');
+              })()}
             </span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenInpaint ? 'rotate-180' : ''}`} />
           </button>
@@ -844,13 +872,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <div className="mt-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md animate-in fade-in duration-200">
                 <div className="flex justify-between items-end mb-1.5">
                   <span className="text-[10px] font-medium text-[var(--color-muted)] uppercase tracking-wider truncate max-w-[80%]">
-                    {downloadingInpaint.name}: {dl.status}
+                    {translateInpaintTierName(downloadingInpaint.id, downloadingInpaint.name, t)}: {formatDownloadStatus(dl.status, t)}
                   </span>
                   <span className="text-xs font-bold text-[var(--color-ink)]">
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label={t('settings.engines.modelDownloadProgress')}>
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -866,6 +894,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 {inpaintBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = state.activeInpaintId === engine.id && !isUninstalled;
+                  const displayName = translateInpaintTierName(engine.id, engine.name, t);
                   return (
                     <button
                       key={engine.id}
@@ -885,7 +914,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       }`}
                     >
                       <div className="flex min-w-0 flex-col overflow-hidden">
-                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
                       </div>
                       <div className="flex-shrink-0 ml-2">
                         {isActive ? (
@@ -897,7 +926,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                               void requestDownload(engine.id, 'inpaint');
                             }}
                             className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer text-[var(--color-ink)]"
-                            title="Download model"
+                            title={t('settings.engines.downloadModel')}
                           >
                             <Download size={14} />
                           </div>
@@ -915,10 +944,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Manga Colorization Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-sm font-medium">Manga Colorization</h4>
+          <h4 className="text-sm font-medium">{t('settings.engines.mangaColorization')}</h4>
           <HelpTooltip
             size="md"
-            content="Colorizes black-and-white manga pages using neural SEResNeXt U-Net with CIELAB line preservation."
+            content={t('settings.engines.mangaColorizationHelp')}
           />
         </div>
 
@@ -926,7 +955,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           <button
             ref={colorTriggerRef}
             type="button"
-            aria-label="Manga colorization"
+            aria-label={t('settings.engines.mangaColorizationAria')}
             aria-expanded={isOpenColor}
             aria-controls={isOpenColor ? 'manga-colorization-options' : undefined}
             onClick={() => {
@@ -937,9 +966,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
-              {colorBaseEngines.find((engine) => engine.id === (state.activeColorId || 'none') && engine.isDownloaded)?.name
-                || colorBaseEngines.find((engine) => engine.id === 'none')?.name
-                || 'Off'}
+              {(() => {
+                const activeColor = colorBaseEngines.find((engine) => engine.id === (state.activeColorId || 'none') && engine.isDownloaded)
+                  || colorBaseEngines.find((engine) => engine.id === 'none');
+                return activeColor
+                  ? translateColorTierName(activeColor.id, activeColor.name, t)
+                  : t('common.off');
+              })()}
             </span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenColor ? 'rotate-180' : ''}`} />
           </button>
@@ -953,13 +986,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <div className="mt-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md animate-in fade-in duration-200">
                 <div className="flex justify-between items-end mb-1.5">
                   <span className="text-[10px] font-medium text-[var(--color-muted)] uppercase tracking-wider truncate max-w-[80%]">
-                    {downloadingColor.name}: {dl.status}
+                    {translateColorTierName(downloadingColor.id, downloadingColor.name, t)}: {formatDownloadStatus(dl.status, t)}
                   </span>
                   <span className="text-xs font-bold text-[var(--color-ink)]">
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label={t('settings.engines.modelDownloadProgress')}>
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -975,6 +1008,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 {colorBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeColorId || 'none') === engine.id && !isUninstalled;
+                  const displayName = translateColorTierName(engine.id, engine.name, t);
                   return (
                     <div
                       key={engine.id}
@@ -995,26 +1029,32 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       }`}
                     >
                       <div className="flex min-w-0 flex-col overflow-hidden">
-                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
                       </div>
                           <div className="flex-shrink-0 ml-2 flex items-center gap-1">
                             {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
                             {isUninstalled ? (
-                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'color'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Download model" aria-label={`Download ${engine.name}`}>
+                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'color'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.downloadModel')} aria-label={t('settings.engines.downloadModelAria', { name: displayName })}>
                                 <Download size={14} />
                               </div>
                             ) : engine.id !== 'none' ? (
-                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Delete downloaded model" aria-label={`Delete ${engine.name}`}>
+                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
                                 <Trash2 size={14} />
                               </div>
                             ) : null}
                           </div>
                           {deletingEngineId === engine.id ? (
                             <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
-                              <span>Delete <strong>{engine.name}</strong>? Download again to use it.</span>
+                              <span>
+                                <Trans
+                                  i18nKey="settings.engines.deleteConfirmShort"
+                                  values={{ name: displayName }}
+                                  components={{ strong: <strong /> }}
+                                />
+                              </span>
                               <div className="flex gap-2">
-                                <button type="button" onClick={() => void requestModelDelete(engine, 'color')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">Delete</button>
-                                <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">Cancel</button>
+                                <button type="button" onClick={() => void requestModelDelete(engine, 'color')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">{t('common.delete')}</button>
+                                <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">{t('common.cancel')}</button>
                               </div>
                             </div>
                           ) : null}
@@ -1030,10 +1070,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* OCR Engine Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-sm font-medium">OCR Engine</h4>
+          <h4 className="text-sm font-medium">{t('settings.engines.ocrEngine')}</h4>
               <HelpTooltip
                 size="md"
-                content={`Select PaddleOCR text detection and recognition model tier. ${DEFAULT_OCR_TIER_ID} is the default balanced tier. Higher tiers provide enhanced precision for specialized scripts.`}
+                content={t('settings.engines.ocrHelp', { defaultTier: DEFAULT_OCR_TIER_ID })}
               />
         </div>
 
@@ -1041,7 +1081,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           <button
             ref={ocrTriggerRef}
             type="button"
-            aria-label="OCR engine"
+            aria-label={t('settings.engines.ocrEngineAria')}
             aria-expanded={isOpenOcr}
             aria-controls={isOpenOcr ? 'ocr-engine-options' : undefined}
             onClick={() => {
@@ -1052,9 +1092,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
             className="w-full flex items-center justify-between px-3 py-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer"
           >
             <span className="font-medium truncate pr-2">
-              {ocrBaseEngines.find((engine) => engine.id === (state.activeOcrId || DEFAULT_OCR_TIER_ID) && engine.isDownloaded)?.name
-                || ocrBaseEngines.find((engine) => engine.id === DEFAULT_OCR_TIER_ID)?.name
-                || 'Loading...'}
+              {(() => {
+                const activeOcr = ocrBaseEngines.find((engine) => engine.id === (state.activeOcrId || DEFAULT_OCR_TIER_ID) && engine.isDownloaded)
+                  || ocrBaseEngines.find((engine) => engine.id === DEFAULT_OCR_TIER_ID);
+                return activeOcr
+                  ? translateOcrTierName(activeOcr.id, activeOcr.name, t)
+                  : t('common.loading');
+              })()}
             </span>
             <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenOcr ? 'rotate-180' : ''}`} />
           </button>
@@ -1068,13 +1112,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <div className="mt-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md animate-in fade-in duration-200">
                 <div className="flex justify-between items-end mb-1.5">
                   <span className="text-[10px] font-medium text-[var(--color-muted)] uppercase tracking-wider truncate max-w-[80%]">
-                    {downloadingOcr.name}: {dl.status}
+                    {translateOcrTierName(downloadingOcr.id, downloadingOcr.name, t)}: {formatDownloadStatus(dl.status, t)}
                   </span>
                   <span className="text-xs font-bold text-[var(--color-ink)]">
                     {Math.round(dl.progress * 100)}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
+                <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label={t('settings.engines.modelDownloadProgress')}>
                   <div 
                     className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                     style={{ width: `${dl.progress * 100}%` }}
@@ -1090,6 +1134,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 {ocrBaseEngines.map((engine) => {
                   const isUninstalled = !engine.isDownloaded;
                   const isActive = (state.activeOcrId || DEFAULT_OCR_TIER_ID) === engine.id && !isUninstalled;
+                  const displayName = translateOcrTierName(engine.id, engine.name, t);
                   return (
                     <div
                       key={engine.id}
@@ -1110,34 +1155,40 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       }`}
                     >
                       <div className="flex min-w-0 flex-col overflow-hidden">
-                        <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
+                        <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
                         {engine.hardware && (
                           <span className="text-[10px] font-bold uppercase tracking-wider">
                             [{engine.hardware}]{' '}
-                            {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? 'Local' : '')}
+                            {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? t('settings.engines.local') : '')}
                           </span>
                         )}
                       </div>
                       <div className="flex-shrink-0 ml-2 flex items-center gap-1">
                         {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
                         {isUninstalled ? (
-                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'ocr'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Download model" aria-label={`Download ${engine.name}`}>
+                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'ocr'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.downloadModel')} aria-label={t('settings.engines.downloadModelAria', { name: displayName })}>
                             <Download size={14} />
                           </div>
                         ) : engine.id !== DEFAULT_OCR_TIER_ID ? (
                           // The default tier is re-downloaded at every startup and is the fallback
                           // selection after any deletion, so removing its files is a trap, not a choice.
-                          <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title="Delete downloaded model" aria-label={`Delete ${engine.name}`}>
+                          <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
                             <Trash2 size={14} />
                           </div>
                         ) : null}
                       </div>
                       {deletingEngineId === engine.id ? (
                         <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
-                          <span>Delete <strong>{engine.name}</strong>? Download again to use it.</span>
+                          <span>
+                            <Trans
+                              i18nKey="settings.engines.deleteConfirmShort"
+                              values={{ name: displayName }}
+                              components={{ strong: <strong /> }}
+                            />
+                          </span>
                           <div className="flex gap-2">
-                            <button type="button" onClick={() => void requestModelDelete(engine, 'ocr')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">Delete</button>
-                            <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">Cancel</button>
+                            <button type="button" onClick={() => void requestModelDelete(engine, 'ocr')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">{t('common.delete')}</button>
+                            <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">{t('common.cancel')}</button>
                           </div>
                         </div>
                       ) : null}
@@ -1157,10 +1208,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         return (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 mb-1">
-              <h4 className="text-sm font-medium">Layout & Bubble Fit</h4>
+              <h4 className="text-sm font-medium">{t('settings.engines.layoutBubbleFit')}</h4>
               <HelpTooltip
                 size="md"
-                content="Speech bubbles expand horizontal layout space and center translated text inside the balloon chamber, preventing tiny 6px fonts."
+                content={t('settings.engines.layoutBubbleFitHelp')}
               />
             </div>
 
@@ -1168,7 +1219,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <button
                 ref={bubbleTriggerRef}
                 type="button"
-                aria-label="Layout and Bubble Fit"
+                aria-label={t('settings.engines.layoutBubbleFitAria')}
                 aria-expanded={isOpenBubbleMode}
                 aria-controls={isOpenBubbleMode ? 'bubble-mode-options' : undefined}
                 onClick={() => {
@@ -1180,7 +1231,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               >
                 <span className="font-medium truncate pr-2">
                   {bubbleModeLabel(
-                    activeBubbleMode === 'neural' && !isNeuralDownloaded ? 'off' : activeBubbleMode
+                    activeBubbleMode === 'neural' && !isNeuralDownloaded ? 'off' : activeBubbleMode,
+                    t
                   )}
                 </span>
                 <ChevronDown size={16} className={`text-[var(--color-muted)] transition-transform ${isOpenBubbleMode ? 'rotate-180' : ''}`} />
@@ -1194,13 +1246,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   <div className="mt-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md animate-in fade-in duration-200">
                     <div className="flex justify-between items-end mb-1.5">
                       <span className="text-[10px] font-medium text-[var(--color-muted)] uppercase tracking-wider truncate max-w-[80%]">
-                        YOLO Bubble: {dl.status}
+                        {t('settings.engines.yoloBubble')}: {formatDownloadStatus(dl.status, t)}
                       </span>
                       <span className="text-xs font-bold text-[var(--color-ink)]">
                         {Math.round(dl.progress * 100)}%
                       </span>
                     </div>
-                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label="Model download progress">
+                    <div className="h-1.5 w-full bg-[var(--color-paper)] rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dl.progress * 100)} aria-label={t('settings.engines.modelDownloadProgress')}>
                       <div 
                         className="h-full bg-[var(--color-accent-fill)] transition duration-300 ease-out" 
                         style={{ width: `${dl.progress * 100}%` }}
@@ -1236,7 +1288,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                           }`}
                         >
                           <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                            <span className="truncate pr-1 text-sm">{opt.name}</span>
+                            <span className="truncate pr-1 text-sm">{translateBubbleModeName(opt.id, opt.name, t)}</span>
                             {opt.tooltip && (
                               <span
                                 onClick={(e) => e.stopPropagation()}
@@ -1245,7 +1297,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                 <HelpTooltip
                                   size="sm"
                                   width={220}
-                                  content={opt.tooltip}
+                                  content={t(`catalog.bubbleModes.${opt.id}.tooltip`, { defaultValue: opt.tooltip })}
                                 />
                               </span>
                             )}
@@ -1260,7 +1312,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                                   void requestDownload('bubble-yolo', 'bubble');
                                 }}
                                 className="p-1 -mr-1 rounded hover:bg-[var(--color-vellum)] transition-colors cursor-pointer text-[var(--color-ink)] opacity-100"
-                                title="Download model"
+                                title={t('settings.engines.downloadModel')}
                               >
                                 <Download size={14} />
                               </div>
@@ -1280,15 +1332,15 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
       {/* Render Font Selector */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-sm font-medium">Render Font</h4>
+          <h4 className="text-sm font-medium">{t('settings.engines.renderFont')}</h4>
           <HelpTooltip
             size="sm"
-            content="Typography used when rendering translated text back onto comic speech bubbles and artwork."
+            content={t('settings.engines.renderFontHelp')}
           />
         </div>
 
         <FontPickerDropdown
-          ariaLabel="Render Font"
+          ariaLabel={t('settings.engines.renderFont')}
           variant="popup"
           selection={state.renderFontPresetId.startsWith(CUSTOM_FONT_PREFIX)
             ? { type: 'family', family: state.renderFontPresetId.slice(CUSTOM_FONT_PREFIX.length) }
@@ -1307,7 +1359,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           <button
             ref={fontOptionsTriggerRef}
             type="button"
-            aria-label="Text Rendering Options"
+            aria-label={t('settings.engines.textRenderingOptionsAria')}
             aria-expanded={isOpenFontOptions}
             aria-controls={isOpenFontOptions ? 'text-rendering-options' : undefined}
             onClick={() => {
@@ -1321,10 +1373,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               size={13}
               className={`transition-transform duration-200 text-[var(--color-muted)] ${isOpenFontOptions ? 'rotate-90' : ''}`}
             />
-            <span>Text Rendering Options</span>
+            <span>{t('settings.engines.textRenderingOptions')}</span>
             {(state.renderFontBold || state.renderFontItalic || state.renderFontStrokeDisabled || (state.renderFontAlignment && state.renderFontAlignment !== 'auto') || (state.renderFontMinSize && state.renderFontMinSize !== 6)) && (
               <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-[var(--color-vellum)] text-[var(--color-editorial)] border border-[var(--color-editorial)]/40 ml-1">
-                Custom
+                {t('settings.engines.customBadge')}
               </span>
             )}
           </button>
@@ -1335,8 +1387,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
-                  aria-label="Toggle Bold Font"
-                  title={state.renderFontBold ? 'Bold text enabled (Click to use regular)' : 'Bold text disabled (Click to enable bold)'}
+                  aria-label={t('settings.engines.boldAria')}
+                  title={state.renderFontBold ? t('settings.engines.boldOnTitle') : t('settings.engines.boldOffTitle')}
                   onClick={() => updateState({ renderFontBold: !state.renderFontBold })}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontBold
@@ -1345,13 +1397,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   }`}
                 >
                   <Bold size={13} className={state.renderFontBold ? 'stroke-[2.5]' : 'stroke-[2]'} />
-                  <span>Bold</span>
+                  <span>{t('settings.engines.bold')}</span>
                 </button>
 
                 <button
                   type="button"
-                  aria-label="Toggle Italic Font"
-                  title={state.renderFontItalic ? 'Italic text enabled' : 'Italic text disabled'}
+                  aria-label={t('settings.engines.italicAria')}
+                  title={state.renderFontItalic ? t('settings.engines.italicOnTitle') : t('settings.engines.italicOffTitle')}
                   onClick={() => updateState({ renderFontItalic: !state.renderFontItalic })}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontItalic
@@ -1360,13 +1412,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   }`}
                 >
                   <Italic size={13} className={state.renderFontItalic ? 'stroke-[2.5]' : 'stroke-[2]'} />
-                  <span>Italic</span>
+                  <span>{t('settings.engines.italic')}</span>
                 </button>
 
                 <button
                   type="button"
-                  aria-label="Toggle Text Stroke"
-                  title={state.renderFontStrokeDisabled ? 'Outline stroke disabled' : 'Outline stroke enabled'}
+                  aria-label={t('settings.engines.strokeAria')}
+                  title={state.renderFontStrokeDisabled ? t('settings.engines.strokeOffTitle') : t('settings.engines.strokeOnTitle')}
                   onClick={() => updateState({ renderFontStrokeDisabled: !state.renderFontStrokeDisabled })}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer border ${
                     state.renderFontStrokeDisabled
@@ -1374,13 +1426,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       : 'bg-transparent border-[var(--color-dust)] text-[var(--color-muted)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  <span>Disable Stroke</span>
+                  <span>{t('settings.engines.disableStroke')}</span>
                 </button>
               </div>
 
               {/* Row 2: Text Alignment (Auto | Left | Center | Right) */}
               <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--color-muted)] font-medium">Text Alignment</span>
+                <span className="text-xs text-[var(--color-muted)] font-medium">{t('settings.engines.textAlignment')}</span>
                 <div className="flex items-center rounded-md border border-[var(--color-dust)] bg-[var(--color-paper)] p-0.5">
                   {(['auto', 'left', 'center', 'right'] as const).map((align) => {
                     const activeAlign = state.renderFontAlignment || 'auto';
@@ -1396,7 +1448,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                             : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
                         }`}
                       >
-                        {align === 'auto' ? 'Auto' : align === 'left' ? <AlignLeft size={12} /> : align === 'center' ? <AlignCenter size={12} /> : <AlignRight size={12} />}
+                        {align === 'auto' ? t('common.auto') : align === 'left' ? <AlignLeft size={12} /> : align === 'center' ? <AlignCenter size={12} /> : <AlignRight size={12} />}
                       </button>
                     );
                   })}
@@ -1405,7 +1457,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
 
               {/* Row 3: Minimum Font Size */}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-[var(--color-muted)] font-medium shrink-0">Min Font Size</span>
+                <span className="text-xs text-[var(--color-muted)] font-medium shrink-0">{t('settings.engines.minFontSize')}</span>
                 <div className="flex items-center gap-2 flex-1 max-w-[170px]">
                   <input
                     type="range"
@@ -1417,7 +1469,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     className="w-full accent-[var(--color-editorial)] cursor-pointer"
                   />
                   <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded bg-[var(--color-paper)] border border-[var(--color-dust)] min-w-[34px] text-center">
-                    {state.renderFontMinSize ?? 6}px
+                    {t('settings.engines.pxValue', { size: state.renderFontMinSize ?? 6 })}
                   </span>
                 </div>
               </div>

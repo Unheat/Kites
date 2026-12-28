@@ -1,4 +1,5 @@
 import React, { useState, useRef, useLayoutEffect, useEffect, useCallback } from 'react';
+import { useI18n } from '../../shared/i18n';
 
 /** Minimum safe clearance in pixels between tooltip bubble and viewport boundary. */
 export const VIEWPORT_PADDING_PX = 8;
@@ -52,10 +53,12 @@ export default function HelpTooltip({
   size = 'sm',
   width,
   id,
-  ariaLabel = 'Help information',
+  ariaLabel,
   className = '',
   tooltipClassName = '',
 }: HelpTooltipProps) {
+  const { t } = useI18n();
+  const resolvedAriaLabel = ariaLabel ?? t('common.helpInformation');
   const [isVisible, setIsVisible] = useState(false);
   const containerRef = useRef<HTMLSpanElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -234,7 +237,7 @@ export default function HelpTooltip({
       <span
         role="button"
         tabIndex={0}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         aria-expanded={isVisible}
         onClick={handleClick}
         onKeyDown={(e) => {

@@ -8,6 +8,7 @@ import type {
   StoryContextProjectsResponse,
   StoryContextResponse,
 } from '../../shared/types';
+import { useI18n } from '../../shared/i18n';
 
 /**
  * Owns the popup story-context panel's loading, saving, linking, and promotion state.
@@ -22,6 +23,7 @@ export function useStoryContextPanel(
   activeTabId: number | undefined,
   activeTabTitle: string | undefined,
 ) {
+  const { t } = useI18n();
   const [response, setResponse] = useState<StoryContextResponse | null>(null);
   const [projects, setProjects] = useState<StoryContextProjectsResponse['projects']>([]);
   const [draft, setDraft] = useState('');
@@ -63,7 +65,7 @@ export function useStoryContextPanel(
 
   const applyResponse = (next: StoryContextResponse | null, message?: string) => {
     if (!next || next.status !== 'success') {
-      setError(next?.error || 'Story context request failed.');
+      setError(next?.error || t('popup.storyContext.requestFailed'));
       return;
     }
     setResponse(next);
@@ -85,7 +87,7 @@ export function useStoryContextPanel(
         request: true,
         payload: { note: draft, tabId: activeTabId },
       });
-      applyResponse(next, 'Saved');
+      applyResponse(next, t('popup.storyContext.saved'));
     } finally {
       setIsSaving(false);
     }
@@ -104,7 +106,7 @@ export function useStoryContextPanel(
         request: true,
         payload: { tabId: activeTabId },
       });
-      applyResponse(next, 'Cleared');
+      applyResponse(next, t('popup.storyContext.cleared'));
     } finally {
       setIsClearing(false);
     }
@@ -123,7 +125,10 @@ export function useStoryContextPanel(
         request: true,
         payload: { projectId, tabId: activeTabId },
       });
-      applyResponse(next, projectId === null ? 'Unlinked' : 'Linked');
+      applyResponse(
+        next,
+        projectId === null ? t('popup.storyContext.unlinked') : t('popup.storyContext.linkedStatus'),
+      );
     } finally {
       setIsLinking(false);
     }
@@ -143,13 +148,16 @@ export function useStoryContextPanel(
         payload: { title: activeTabTitle, tabId: activeTabId },
       });
       if (!created || created.status !== 'success') {
-        setError(created?.error || 'Failed to create Studio project.');
+        setError(created?.error || t('popup.storyContext.createFailed'));
         return;
       }
       setStatus(
         created.alreadyLinked
-          ? `Already linked to "${created.title}"`
-          : `Created "${created.title}" (${created.adoptedJobCount ?? 0} pages adopted)`,
+          ? t('popup.storyContext.alreadyLinked', { title: created.title })
+          : t('popup.storyContext.created', {
+              title: created.title,
+              count: created.adoptedJobCount ?? 0,
+            }),
       );
       await loadContext();
       await loadProjects();
