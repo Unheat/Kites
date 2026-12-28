@@ -165,6 +165,44 @@ describe('normalizePopupState', () => {
     expect(normalizePopupState(saved)).toEqual({ state: saved, changed: false });
   });
 
+  it('preserves richer glossary fields at the storage boundary', () => {
+    const saved: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      glossaryEnabled: true,
+      glossaryEntries: [{
+        source: '先輩',
+        target: 'Senpai',
+        category: 'character',
+        gender: 'male',
+        aliases: ['せんぱい'],
+        description: 'Upperclassman',
+        origin: 'ai',
+      }],
+    };
+    expect(normalizePopupState(saved)).toEqual({ state: saved, changed: false });
+  });
+
+  it('drops invalid optional glossary fields at the storage boundary', () => {
+    const saved = {
+      ...DEFAULT_POPUP_STATE,
+      glossaryEnabled: true,
+      glossaryEntries: [{
+        source: '先輩',
+        target: 'Senpai',
+        category: 5,
+        gender: '',
+        aliases: ['せんぱい', 42],
+        description: '  ',
+        origin: 'robot',
+      }],
+    } as unknown as PopupState;
+    const result = normalizePopupState(saved);
+    expect(result.state.glossaryEntries).toEqual([
+      { source: '先輩', target: 'Senpai', aliases: ['せんぱい'] },
+    ]);
+    expect(result.changed).toBe(true);
+  });
+
   it('normalizes disabledDomains and siteRules at storage boundary', () => {
     const raw = {
       ...DEFAULT_POPUP_STATE,

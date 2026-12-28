@@ -1,12 +1,28 @@
 import { useState } from 'react';
-import { X, Plus, BookOpen, Trash2 } from 'lucide-react';
+import { X, BookOpen } from 'lucide-react';
 import {
   normalizeGlossaryEntries,
+  parseGlossaryFile,
+  mergeGlossaryEntries,
+  detectGlossaryFormat,
   MAX_GLOSSARY_ENTRIES,
-  MAX_GLOSSARY_TERM_LENGTH,
+  MAX_GLOSSARY_IMPORT_BYTES,
   type GlossaryEntry,
 } from '../../shared/glossary';
 import HelpTooltip from './HelpTooltip';
+import GlossaryEntryList from './GlossaryEntryList';
+import GlossaryEntryEditor from './GlossaryEntryEditor';
+import GlossaryImportExport from './GlossaryImportExport';
+import {
+  EMPTY_GLOSSARY_DRAFT,
+  buildGlossaryDraftEntry,
+  draftFromGlossaryEntry,
+  formatGlossaryImportSummary,
+  hasOptionalFields,
+  type GlossaryDraft,
+  type GlossaryImportMode,
+  type GlossaryImportStatus,
+} from './glossaryPanelHelpers';
 
 /**
  * Minimal glossary state slice; the caller owns persistence and complete popup state.
@@ -35,36 +51,156 @@ export default function GlossaryPanel({
   updateState,
   onClose,
 }: GlossaryPanelProps) {
-  const [draftSource, setDraftSource] = useState('');
-  const [draftTarget, setDraftTarget] = useState('');
+  const [draft, setDraft] = useState<GlossaryDraft>(EMPTY_GLOSSARY_DRAFT);
+  const [showDetails, setShowDetails] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [status, setStatus] = useState<GlossaryImportStatus | null>(null);
 
   const entries = normalizeGlossaryEntries(glossaryEntries);
   const atCapacity = entries.length >= MAX_GLOSSARY_ENTRIES;
+  const editing = editingIndex !== null;
 
   /**
-   * Normalizes, deduplicates, and persists a new mapping from the draft fields.
-   * Silently ignores empty or duplicate source terms.
-   * @returns Nothing; persists valid drafts through updateState.
+   * Updates one or more draft editor fields.
+   * @param patch - Partial draft values to merge.
+   * @returns Nothing.
    */
-  const handleAdd = () => {
-    const source = draftSource.trim().slice(0, MAX_GLOSSARY_TERM_LENGTH).trim();
-    const target = draftTarget.trim().slice(0, MAX_GLOSSARY_TERM_LENGTH).trim();
-    if (!source || !target) return;
-    if (entries.some((e) => e.source === source)) return; // duplicate source
+  const updateDraft = (patch: Partial<GlossaryDraft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+  };
+
+  /**
+   * Clears the draft editor and exits edit mode.
+   * @returns Nothing.
+   */
+  const resetDraft = () => {
+    setDraft(EMPTY_GLOSSARY_DRAFT);
+    setEditingIndex(null);
+    setShowDetails(false);
+  };
+
+  /**
+   * Adds a new mapping or saves the entry currently being edited.
+   * Reports duplicate sources and ignores empty drafts.
+   * @returns Nothing; persists valid changes through updateState.
+   */
+  const handleAddOrSave = () => {
+    const entry = buildGlossaryDraftEntry(draft);
+    if (!entry) return;
+    if (editingIndex !== null) {
+      if (entries.some((existing, index) => index !== editingIndex && existing.source === entry.source)) {
+        setStatus({ kind: 'error', message: `An entry with source "${entry.source}" already exists.` });
+        return;
+      }
+      updateState({
+        glossaryEntries: entries.map((existing, index) => (index === editingIndex ? entry : existing)),
+      });
+      resetDraft();
+      setStatus(null);
+      return;
+    }
+    if (entries.some((existing) => existing.source === entry.source)) {
+      setStatus({ kind: 'error', message: `An entry with source "${entry.source}" already exists.` });
+      return;
+    }
     if (atCapacity) return;
-    updateState({ glossaryEntries: [...entries, { source, target }] });
-    setDraftSource('');
-    setDraftTarget('');
+    updateState({ glossaryEntries: [...entries, entry] });
+    setDraft(EMPTY_GLOSSARY_DRAFT);
+    setStatus(null);
+  };
+
+  /**
+   * Loads an entry into the draft editor.
+   * @param index - Position of the entry to edit.
+   * @returns Nothing.
+   */
+  const handleEdit = (index: number) => {
+    const entry = entries[index];
+    if (!entry) return;
+    setDraft(draftFromGlossaryEntry(entry));
+    setEditingIndex(index);
+    setShowDetails(hasOptionalFields(entry));
+    setStatus(null);
+  };
+
+  /**
+   * Cancels edit mode and clears the draft.
+   * @returns Nothing.
+   */
+  const handleCancelEdit = () => {
+    resetDraft();
+    setStatus(null);
   };
 
   /**
    * Removes a mapping by index and persists the reduced set.
-   *
    * @param index - Position of the entry to remove.
    * @returns Nothing; persists the remaining normalized mappings.
    */
   const handleRemove = (index: number) => {
     updateState({ glossaryEntries: entries.filter((_, i) => i !== index) });
+    if (editingIndex === index) resetDraft();
+    else if (editingIndex !== null && editingIndex > index) setEditingIndex(editingIndex - 1);
+  };
+
+  /**
+   * Reads, validates, and merges or replaces entries from a selected glossary file.
+   * @param file - Selected glossary file.
+   * @param mode - Whether to merge with or replace saved entries.
+   * @returns Nothing; persists valid imports and reports errors in the status line.
+   */
+  const handleImportFile = async (file: File, mode: GlossaryImportMode) => {
+    if (file.size > MAX_GLOSSARY_IMPORT_BYTES) {
+      setStatus({
+        kind: 'error',
+        message: `${file.name}: file is too large (maximum ${MAX_GLOSSARY_IMPORT_BYTES} bytes).`,
+      });
+      return;
+    }
+    const format = detectGlossaryFormat(file.name);
+    if (!format) {
+      setStatus({ kind: 'error', message: `${file.name}: Unsupported file type. Use .json, .tsv, or .txt.` });
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = parseGlossaryFile(text, format);
+      if (parsed.entries.length === 0) {
+        setStatus({ kind: 'info', message: `${file.name}: no glossary entries found.` });
+        return;
+      }
+      if (mode === 'replace') {
+        updateState({ glossaryEntries: parsed.entries });
+        setStatus({
+          kind: 'info',
+          message: formatGlossaryImportSummary(
+            'Replaced glossary with',
+            parsed.entries.length,
+            parsed.duplicateCount,
+            parsed.droppedCount,
+            parsed.truncatedValueCount
+          ),
+        });
+        return;
+      }
+      const merged = mergeGlossaryEntries(entries, parsed.entries);
+      updateState({ glossaryEntries: merged.entries });
+      setStatus({
+        kind: 'info',
+        message: formatGlossaryImportSummary(
+          'Imported',
+          merged.addedCount,
+          parsed.duplicateCount + merged.duplicateCount,
+          parsed.droppedCount + merged.droppedCount,
+          parsed.truncatedValueCount
+        ),
+      });
+    } catch (error) {
+      setStatus({
+        kind: 'error',
+        message: `${file.name}: ${error instanceof Error ? error.message : 'could not import glossary file.'}`,
+      });
+    }
   };
 
   return (
@@ -110,68 +246,18 @@ export default function GlossaryPanel({
         </div>
       </div>
 
-      {/* Existing entries */}
-      {entries.length > 0 && (
-        <div className="flex flex-col gap-1.5 mb-3 max-h-36 overflow-y-auto">
-          {entries.map((entry, index) => (
-            <div
-              key={`${entry.source}-${index}`}
-              className="flex items-center gap-2 text-xs bg-[var(--color-paper)] rounded px-2 py-1.5 border border-[var(--color-dust)] border-opacity-30"
-            >
-              <span className="flex-1 truncate font-medium" title={entry.source}>
-                {entry.source}
-              </span>
-              <span className="text-[var(--color-muted)]">&rarr;</span>
-              <span className="flex-1 truncate" title={entry.target}>
-                {entry.target}
-              </span>
-              <button
-                onClick={() => handleRemove(index)}
-                className="p-0.5 hover:bg-red-100 dark:hover:bg-red-900 rounded cursor-pointer text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors"
-                title="Remove entry"
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <GlossaryEntryList entries={entries} onEdit={handleEdit} onRemove={handleRemove} />
 
-      {/* Add new entry row */}
-      <div className="flex gap-1.5 items-end">
-        <div className="flex-1">
-          <label className="text-[10px] text-[var(--color-muted)] block mb-0.5">Source</label>
-          <input
-            type="text"
-            aria-label="Source"
-            value={draftSource}
-            onChange={(e) => setDraftSource(e.target.value)}
-            placeholder="e.g. 先輩"
-            maxLength={MAX_GLOSSARY_TERM_LENGTH}
-            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
-          />
-        </div>
-        <div className="flex-1">
-          <label className="text-[10px] text-[var(--color-muted)] block mb-0.5">Preferred</label>
-          <input
-            type="text"
-            aria-label="Preferred"
-            value={draftTarget}
-            onChange={(e) => setDraftTarget(e.target.value)}
-            placeholder="e.g. Senpai"
-            maxLength={MAX_GLOSSARY_TERM_LENGTH}
-            className="w-full px-2 py-1 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-editorial)] text-[var(--color-ink)]"
-          />
-        </div>
-        <button
-          onClick={handleAdd}
-          disabled={atCapacity || !draftSource.trim() || !draftTarget.trim()}
-          className="p-1.5 bg-[var(--color-accent-fill)] text-white rounded hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-opacity"
-          title={atCapacity ? `Maximum ${MAX_GLOSSARY_ENTRIES} entries reached` : 'Add glossary entry'}
-        >
-          <Plus size={14} />
-        </button>
-      </div>
+      <GlossaryEntryEditor
+        draft={draft}
+        editing={editing}
+        atCapacity={atCapacity}
+        showDetails={showDetails}
+        onChange={updateDraft}
+        onToggleDetails={() => setShowDetails((open) => !open)}
+        onSubmit={handleAddOrSave}
+        onCancelEdit={handleCancelEdit}
+      />
 
       {/* Capacity indicator */}
       {entries.length > 0 && (
@@ -179,6 +265,12 @@ export default function GlossaryPanel({
           {entries.length}/{MAX_GLOSSARY_ENTRIES} entries
         </p>
       )}
+
+      <GlossaryImportExport
+        entries={entries}
+        status={status}
+        onImport={(file, mode) => { void handleImportFile(file, mode); }}
+      />
     </div>
   );
 }
