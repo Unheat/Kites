@@ -475,6 +475,8 @@ describe('StoryContextSection', () => {
     const toggle = container.querySelector<HTMLButtonElement>('#story-context-feature-toggle')!;
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(toggle.getAttribute('aria-label')).toBe('Enable Story context');
+    expect(container.querySelector('#story-context-feature-label')?.textContent).toBe('Enabled');
+    expect(container.textContent).not.toContain('Enable Story context');
     expect(container.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
     expect(sendMessage).not.toHaveBeenCalled();
 
