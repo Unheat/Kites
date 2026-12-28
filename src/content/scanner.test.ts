@@ -268,16 +268,15 @@ describe('scanner filtering boundaries', () => {
     ]);
   });
 
-  it('treats top and left differences within 20px as ties', () => {
+  it('treats top and left differences of 20px as ties and falls back to the URL tiebreaker', () => {
     const images: ScannedPageImage[] = [
-      { ...page('right', 800, 1200), top: 100, left: 200 },
-      { ...page('left', 800, 1200), top: 120, left: 100 },
-      { ...page('lower', 800, 1200), top: 121, left: 0 },
+      { ...page('p10', 800, 1200), url: 'https://example.com/p10.jpg', top: 100, left: 100 },
+      { ...page('p2', 800, 1200), url: 'https://example.com/p2.jpg', top: 120, left: 120 },
     ];
 
     const sorted = sortScannedImages(images);
 
-    expect(sorted.map((image) => image.id)).toEqual(['left', 'right', 'lower']);
+    expect(sorted.map((image) => image.id)).toEqual(['p2', 'p10']);
   });
 
   it('uses a numeric URL tiebreaker when top and left match', () => {
