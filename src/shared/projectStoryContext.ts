@@ -261,7 +261,8 @@ export function fitProjectStoryContext(
   const span = resolveProjectStoryContextSpan(source);
   const manualNote = normalizeStoryContextNote(source.storyContext);
   const directive = normalizeStoryContextDirective(source.storyContextDirective);
-  const boundedPages = previousPages
+  const boundedPages = [...previousPages]
+    .sort((a, b) => a.page - b.page)
     .slice(-span.maxPages)
     .map((entry) => ({ page: entry.page, lines: entry.lines.slice(0, span.linesPerPage) }));
   const raw: StoryContextPayload = {

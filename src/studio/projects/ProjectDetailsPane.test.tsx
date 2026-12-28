@@ -6,6 +6,7 @@ import { act } from 'react';
 import { db } from '../../db';
 import { ProjectDetailsPane } from './ProjectDetailsPane';
 import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../../shared/storyContext';
+import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 import type { PopupState } from '../../shared/types';
 import { DEFAULT_POPUP_STATE } from '../../shared/types';
 
@@ -300,9 +301,7 @@ describe('ProjectDetailsPane story context', () => {
         />,
       );
     });
-    await flush();
-
-    expect(container.textContent).toContain('3 previous pages included');
+    await waitForText(container, '3 previous pages included');
     const threePageTokens = getResolvedTokenCount(container);
     expect(threePageTokens).toBeGreaterThan(0);
 
@@ -310,9 +309,7 @@ describe('ProjectDetailsPane story context', () => {
     await act(async () => {
       selectValue(maxPages, '1');
     });
-    await flush();
-
-    expect(container.textContent).toContain('1 previous page included');
+    await waitForText(container, '1 previous page included');
     const onePageTokens = getResolvedTokenCount(container);
     expect(onePageTokens).toBeLessThan(threePageTokens);
 
@@ -321,6 +318,45 @@ describe('ProjectDetailsPane story context', () => {
       typeInto(directive, 'Keep a formal tone and preserve honorifics throughout the chapter.');
     });
     expect(getResolvedTokenCount(container)).toBeGreaterThan(onePageTokens);
+  });
+
+  it('reloads previous pages and the resolved estimate after a library revision bump', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await waitForText(container, '0 previous pages included');
+    const beforeTokens = getResolvedTokenCount(container);
+
+    await addProjectJob(projectId, 0, ['Earlier dialogue line.']);
+    await act(async () => {
+      notifyProjectLibraryChanged();
+    });
+    await waitForText(container, '1 previous page included');
+
+    expect(getResolvedTokenCount(container)).toBeGreaterThan(beforeTokens);
   });
 
   it('shows a trimmed-to-fit hint when the configured budget trims the payload', async () => {
@@ -364,9 +400,7 @@ describe('ProjectDetailsPane story context', () => {
         />,
       );
     });
-    await flush();
-
-    expect(container.textContent).toContain('budget 512 tokens');
+    await waitForText(container, 'budget 512 tokens');
     expect(container.textContent).toContain('trimmed to fit budget');
   });
 

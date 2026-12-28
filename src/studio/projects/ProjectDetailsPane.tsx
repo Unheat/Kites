@@ -120,7 +120,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project?.id, maxPagesDraft, linesPerPageDraft]);
+  }, [project?.id, maxPagesDraft, linesPerPageDraft, libraryRevision]);
 
   const previousPages = previousPagesState && previousPagesState.folderId === project?.id
     ? previousPagesState.pages
