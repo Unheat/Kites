@@ -58,5 +58,3 @@ export const HYPHER_TRIE_LOADERS: Record<string, HypherTrieLoader> = {
   "tr": () => import('./tries/tr'),
   "uk": () => import('./tries/uk'),
 };
-
-export const HYPHER_TRIE_LANGUAGES = Object.keys(HYPHER_TRIE_LOADERS);

@@ -2,11 +2,10 @@
  * Entry point for the on-demand hyphenation subsystem.
  */
 
-export * from './types';
-export * from './LiangEngine';
-export * from './syllableRules';
-export * from './HyphenationService';
-export * from './hypherCompat';
+export { WRAP_HYPHEN_MARKER } from './types';
+export { parseHyphenationPatterns, hyphenationPoints, syllablesFromPoints } from './LiangEngine';
+export { HyphenationService } from './HyphenationService';
+export { hyphenation_lang_from_tag, hasHypherSupport } from './hypherCompat';
 
 import { HyphenationService } from './HyphenationService';
 import { HYPHEN_MIN_SIDE } from './types';

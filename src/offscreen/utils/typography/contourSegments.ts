@@ -11,10 +11,7 @@ import type {
 } from './contourSegmentTypes';
 
 export { computeLineBreakOpportunities } from './contourOpportunities';
-export type {
-  ContourHyphenationOptions, ContourLineBreakOpportunity, ContourLineBreakSuffix,
-  ContourSegmentTemplate,
-} from './contourSegmentTypes';
+export type { ContourSegmentTemplate } from './contourSegmentTypes';
 
 /** Donor layout.rs HYPHENATION_MIN_WORD_LEN = 5 (56787dc9, line 24). */
 export const DEFAULT_CONTOUR_MINIMUM_WORD_LENGTH = 5;

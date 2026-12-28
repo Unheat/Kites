@@ -13,10 +13,8 @@ import { mul, sub } from './numeric';
 import { finalizeContourLayout } from './placement';
 
 export {
-  buildSegmentTemplates, measureSegments, buildSegmentMeasures, exactProfiledLineBreaks,
-  uniformWithPolicy, betterLineBreak, largestFittingFontSize, searchLastResort, searchFillPolicy,
-  contourProfiles, computeContourProfiles, polygonInlineSpans, resolveMetrics,
-  resolveBalloonAir, comicLineCapacity,
+  buildSegmentMeasures, exactProfiledLineBreaks, largestFittingFontSize,
+  computeContourProfiles, polygonInlineSpans,
 };
 
 /** Explicit frame plus legacy translation back to source coordinates. */

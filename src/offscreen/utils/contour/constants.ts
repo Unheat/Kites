@@ -22,9 +22,6 @@ export const UNIFORM_OVERFLOW_MULTIPLIER = 10_000;
 export const COMIC_MAX_LINES = 64;
 /** Donor small safety pad around actual ink bounds. */
 export const INK_PAD = 1;
-/** Exact donor minimum hyphenatable word length and compact fragment bounds. */
-export const MIN_HYPHEN_WORD_LENGTH = 5;
-export const MIN_HYPHEN_SIDE_LENGTH = 2;
 /**
  * Kites fill policy: minimum relative font-size gain the hyphenated candidate must offer over
  * the clean fit before the split wins. Kites extension constant — not a donor value. Calibrated
@@ -44,15 +41,3 @@ export const CONTOUR_FILL_EXTRA_CUT_PENALTY = 0.2;
 export const CONTOUR_ELLIPSE_POINTS = 32;
 /** Existing rounded-rectangle approximation resolution. */
 export const CORNER_CONTOUR_SEGMENTS = 8;
-/** @deprecated No fixed font ceiling applies; automatic maximum is frame width. */
-export const MAXIMUM_EVALUATED_FONT_SIZE = Infinity;
-/** @deprecated No fixed font ceiling applies. */
-export const DIALOGUE_SENTENCE_MAX_FONT_SIZE = MAXIMUM_EVALUATED_FONT_SIZE;
-/** @deprecated No fixed font ceiling applies. */
-export const DIALOGUE_DENSE_MAX_FONT_SIZE = MAXIMUM_EVALUATED_FONT_SIZE;
-/** @deprecated Frame width is used without a percentage reduction. */
-export const CONTAINER_WIDTH_CEILING_RATIO = 1;
-/** @deprecated No height percentage ceiling applies. */
-export const CONTAINER_HEIGHT_CEILING_RATIO = 1;
-/** @deprecated No ink-ratio assumption is used by core; retained export only. */
-export const GLYPH_INK_HEIGHT_RATIO = 0.8;

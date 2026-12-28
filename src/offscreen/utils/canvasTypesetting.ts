@@ -496,37 +496,6 @@ export interface RenderImageBounds {
 }
 
 /**
- * Single polygon renderer (convenience wrapper over renderTextBlocksBatch).
- *
- * @param ctx - Target canvas context with the clean (inpainted) page already drawn.
- * @param text - Translated text to draw.
- * @param polygon - The destination region polygon.
- * @param textColor - Fill color.
- * @param strokeColor - Outline color.
- * @param targetLang - Target language code (decides renderer orientation).
- * @param sourceDirection - Source reading direction from OCR.
- * @param fontFamily - CSS font-family stack to render and measure with.
- */
-export function drawTextInPolygon(
-  ctx: OffscreenCanvasRenderingContext2D,
-  text: string,
-  polygon: Point2D[],
-  textColor: string = '#000000',
-  strokeColor: string = '#FFFFFF',
-  targetLang: string = 'en',
-  sourceDirection: 'h' | 'v' = 'h',
-  fontFamily: string = DEFAULT_RENDER_FONT_FAMILY
-) {
-  renderTextBlocksBatch(
-    ctx,
-    [{ text, polygon, direction: sourceDirection, textColor, strokeColor }],
-    targetLang,
-    undefined,
-    fontFamily
-  );
-}
-
-/**
  * Samples the mean background color under a text quad on the already-drawn page.
  * 1:1 port of XianScan `sampleBackground` (color.ts): insets to the 20%-80% window of
  * the quad's AABB so glyph fringes at the edges don't skew the mean; falls back to the
