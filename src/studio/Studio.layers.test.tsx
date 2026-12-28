@@ -1,0 +1,199 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Studio } from './Studio';
+import { studioStore } from './state/studioStore';
+import { studioUndoStack } from './state/undoStack';
+import { BACKGROUND_LAYER_ID, createDefaultLayerTree, findLayer, imageLayerId, textLayerId } from './layers/tree';
+import type { ImageLayer, TextObject } from './types';
+
+vi.mock('./canvas/StudioCanvas', () => ({ StudioCanvas: () => null }));
+vi.mock('./tools/TypographySettings', () => ({ TypographySettings: () => null }));
+vi.mock('./canvas/studioTypeset', () => ({
+  prepareInitialTextObject: (object: TextObject) => object,
+}));
+
+let root: Root;
+let container: HTMLDivElement;
+
+function textObject(id: string, text: string): TextObject {
+  return {
+    id,
+    x: 10,
+    y: 20,
+    width: 100,
+    height: 40,
+    text,
+    fontSize: 16,
+    fontFamily: 'sans-serif',
+    color: '#000000',
+  };
+}
+
+function row(layerId: string): HTMLElement {
+  const element = container.querySelector(`[data-layer-id="${layerId}"]`);
+  if (!element) throw new Error(`Missing layer row ${layerId}`);
+  return element as HTMLElement;
+}
+
+beforeEach(() => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  studioUndoStack.clear();
+  studioStore.setState({
+    textObjects: [],
+    imageLayers: [],
+    layerTree: createDefaultLayerTree(),
+    selectedLayerId: null,
+    selectedTextId: null,
+    selectedImageLayerId: null,
+    editingTextId: null,
+    activeTool: 'text',
+    activeModal: null,
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+describe('Studio layer integration', () => {
+  it('loads the page layer tree and keeps canvas and panel selection in sync', () => {
+    const textObjects = [textObject('t-1', 'First'), textObject('t-2', 'Second')];
+    const tree = createDefaultLayerTree({ textObjects });
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={textObjects} initialLayerTree={tree} />
+      );
+    });
+
+    expect(studioStore.getState().layerTree.layers.map((layer) => layer.id)).toEqual([
+      BACKGROUND_LAYER_ID,
+      'layer:raster',
+      textLayerId('t-1'),
+      textLayerId('t-2'),
+    ]);
+
+    act(() => studioStore.setState({ selectedTextId: 't-1' }));
+    expect(studioStore.getState().selectedLayerId).toBe(textLayerId('t-1'));
+
+    act(() => row(textLayerId('t-2')).click());
+    expect(studioStore.getState().selectedTextId).toBe('t-2');
+    expect(studioStore.getState().selectedLayerId).toBe(textLayerId('t-2'));
+
+    act(() => studioStore.setState({ selectedTextId: null }));
+    expect(studioStore.getState().selectedLayerId).toBeNull();
+  });
+
+  it('resets the layer tree and stickers when switching pages', () => {
+    const pageA = [textObject('a-1', 'Page A')];
+    const pageB = [textObject('b-1', 'Page B')];
+    const treeA = createDefaultLayerTree({ textObjects: pageA });
+    const treeB = createDefaultLayerTree({ textObjects: pageB });
+
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={pageA} initialLayerTree={treeA} />
+      );
+    });
+    const sticker: ImageLayer = {
+      id: 'sticker-a',
+      src: 'blob:sticker-a',
+      x: 1,
+      y: 2,
+      width: 3,
+      height: 4,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    act(() => studioStore.setState({ imageLayers: [sticker] }));
+    expect(studioStore.getState().imageLayers).toHaveLength(1);
+
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={pageB} initialLayerTree={treeB} />
+      );
+    });
+
+    expect(studioStore.getState().layerTree.layers.map((layer) => layer.refId ?? layer.kind)).toEqual([
+      'background',
+      'raster',
+      'b-1',
+    ]);
+    expect(studioStore.getState().textObjects.map((obj) => obj.id)).toEqual(['b-1']);
+    expect(studioStore.getState().imageLayers).toEqual([]);
+  });
+
+  it('saves the reconciled layer tree including stickers through onSave', async () => {
+    const onSave = vi.fn(async () => {});
+    const textObjects = [textObject('t-1', 'Saved text')];
+    const tree = createDefaultLayerTree({ textObjects });
+    const renamed = {
+      ...tree,
+      layers: tree.layers.map((layer) =>
+        layer.id === textLayerId('t-1') ? { ...layer, name: 'Custom bubble' } : layer
+      ),
+    };
+    const blob = new Blob(['sticker-bytes'], { type: 'image/png' });
+    const sticker: ImageLayer = {
+      id: 'sticker-1',
+      name: 'Star',
+      src: 'blob:sticker-1',
+      blob,
+      x: 4,
+      y: 5,
+      width: 6,
+      height: 7,
+      rotation: 0,
+      opacity: 0.9,
+      flipH: false,
+      flipV: false,
+    };
+
+    act(() => {
+      root.render(
+        <Studio
+          originalImage={null}
+          cleanedImage={null}
+          initialTextObjects={textObjects}
+          initialLayerTree={renamed}
+          onSave={onSave}
+        />
+      );
+    });
+    act(() => studioStore.setState({ imageLayers: [sticker] }));
+
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((callback: BlobCallback) => callback(new Blob(['clean'], { type: 'image/png' })));
+
+    const saveButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Save to DB')
+    );
+    expect(saveButton).toBeDefined();
+    await act(async () => {
+      saveButton!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(toBlobSpy).toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [, savedObjects, savedTree] = onSave.mock.calls[0] as unknown as [
+      Blob,
+      TextObject[],
+      typeof tree
+    ];
+    expect(savedObjects.map((obj) => obj.id)).toEqual(['t-1']);
+    expect(findLayer(savedTree, textLayerId('t-1'))?.name).toBe('Custom bubble');
+    const imageNode = findLayer(savedTree, imageLayerId('sticker-1'));
+    expect(imageNode).toMatchObject({ kind: 'image', refId: 'sticker-1', name: 'Star', opacity: 0.9 });
+    expect(imageNode?.image?.blob).toBe(blob);
+  });
+});
