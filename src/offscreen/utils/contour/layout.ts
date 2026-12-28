@@ -1,4 +1,6 @@
 import type { Point2D } from '../../../shared/utils/geometry';
+import { isCjkCatalogFamily } from '../../../shared/fontCatalog';
+import { CJK_FONT_STACK } from '../typesetLayout';
 import type {
   WrapContourOptions, WrapContourResult, SegmentTemplate, LineBreakResult,
 } from './types';
@@ -62,8 +64,10 @@ export function wrapTextContour(text: string, contour: Point2D[], ctx: CanvasRen
   const maxFont = options.maxFontSize ? Math.max(minFont, options.maxFontSize) : Math.max(minFont, frame.width);
 
   const family = (fontFamily || 'sans-serif').trim();
-  const familyStack = family.includes(',') ? family
+  const baseStack = family.includes(',') ? family
     : (family.startsWith('"') || family.startsWith("'") ? family : `"${family}"`);
+  // A selected CJK catalog family keeps the same CJK fallback stack as fontSpec() so fit and paint match.
+  const familyStack = isCjkCatalogFamily(family) ? `${baseStack}, ${CJK_FONT_STACK}` : baseStack;
   const stylePrefix = `${options.isItalic ? 'italic ' : ''}${options.isBold ? 'bold ' : ''}`;
   // Preserve fractional probe sizes: donor shapes and measures at unrounded f32 sizes.
   const fontSpec = (size: number): string => `${stylePrefix}${size}px ${familyStack}`;

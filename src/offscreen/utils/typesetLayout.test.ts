@@ -6,7 +6,10 @@ import {
   decollideBoxes,
   isHardLineBreak,
   NO_LINE_START_RE,
+  fontSpec,
+  CJK_FONT_STACK,
 } from './typesetLayout';
+import { wrapTextContour } from './contourTypeset';
 import { loadHyphenationLanguage } from './hyphenation';
 
 describe('typesetLayout', () => {
@@ -303,6 +306,77 @@ describe('typesetLayout', () => {
         20, 20, 10, 20);
       expect(result.size).toBe(6);
       expect(result.lines.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('CJK catalog family face consistency', () => {
+    const CJK_TEXT = 'どこに行くの？待って！';
+
+    /**
+     * Recording context whose glyph width depends on whether the selected face leads ctx.font.
+     * @param selectedEm - Width per character when the selected family leads the stack.
+     * @param fallbackEm - Width per character when the system CJK stack leads the stack.
+     * @returns The context and every font string assigned to it.
+     */
+    function faceAwareCtx(selectedEm: number, fallbackEm: number) {
+      const fonts: string[] = [];
+      const ctx = {
+        _font: '16px sans-serif',
+        textAlign: 'left',
+        textBaseline: 'alphabetic',
+        get font(): string { return this._font; },
+        set font(value: string) { this._font = value; fonts.push(value); },
+        measureText(text: string) {
+          const size = Number(this._font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 16);
+          const selected = /^(?:bold )?\d+(?:\.\d+)?px (?:"Klee One"|Klee One)(?:,|$)/.test(this._font);
+          const em = selected ? selectedEm : fallbackEm;
+          return {
+            width: text.length * size * em,
+            actualBoundingBoxAscent: size * 0.8,
+            actualBoundingBoxDescent: size * 0.1,
+          };
+        },
+      };
+      return { ctx, fonts };
+    }
+
+    it('puts the selected CJK catalog family before the system CJK stack for CJK text', () => {
+      const spec = fontSpec(16, 'Klee One', CJK_TEXT);
+      expect(spec.startsWith('16px Klee One,')).toBe(true);
+      expect(spec.indexOf('Klee One')).toBeLessThan(spec.indexOf('Microsoft YaHei'));
+      expect(spec).toContain(CJK_FONT_STACK);
+    });
+
+    it('keeps the system CJK stack first for non-CJK families and Latin text', () => {
+      expect(fontSpec(16, 'Bangers', CJK_TEXT).startsWith('16px "Microsoft YaHei Bold"')).toBe(true);
+      expect(fontSpec(16, 'Bangers', 'Hello').startsWith('16px Bangers,')).toBe(true);
+      expect(fontSpec(16, 'Klee One', 'Hello').startsWith('16px Klee One,')).toBe(true);
+    });
+
+    it('fits CJK text with the selected CJK catalog family on every measurement pass', () => {
+      const selected = faceAwareCtx(0.5, 1);
+      const system = faceAwareCtx(0.5, 1);
+      const fitted = fitFontSizeWithLines(selected.ctx, CJK_TEXT, 'Klee One', 180, 140, 14, 48);
+      const systemFit = fitFontSizeWithLines(system.ctx, CJK_TEXT, 'Not A Catalog CJK', 180, 140, 14, 48);
+      expect(selected.fonts.length).toBeGreaterThan(0);
+      expect(selected.fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px Klee One(?:,|$)/.test(font))).toBe(true);
+      expect(selected.ctx.font).toMatch(/^\d+(?:\.\d+)?px Klee One(?:,|$)/);
+      expect(fitted.size).toBeGreaterThan(systemFit.size);
+    });
+
+    it('measures contour layout with the selected CJK catalog family and the same CJK fallback stack', () => {
+      const { ctx, fonts } = faceAwareCtx(0.5, 1);
+      const contour = Array.from({ length: 32 }, (_, i) => {
+        const t = (i / 32) * Math.PI * 2;
+        return { x: 90 + 86 * Math.cos(t), y: 70 + 66 * Math.sin(t) };
+      });
+      const result = wrapTextContour(CJK_TEXT, contour, ctx as any, 'Klee One', {
+        frame: { width: 180, height: 140 }, minFontSize: 9, targetLang: 'ja', sizingPolicy: 'fill',
+      });
+      expect(result).not.toBeNull();
+      expect(fonts.length).toBeGreaterThan(0);
+      expect(fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px "Klee One"(?:,|$)/.test(font))).toBe(true);
+      expect(fonts.every((font) => font.includes(CJK_FONT_STACK))).toBe(true);
     });
   });
 
