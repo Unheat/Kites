@@ -1,7 +1,8 @@
 import type { GlossarySettings } from '../../../shared/glossary';
+import type { StoryContextSettings } from '../../../shared/storyContext';
 
 /** Per-request context. Non-LLM engines may ignore terminology preferences or custom prompts. */
-export interface TranslationOptions extends Readonly<GlossarySettings> {
+export interface TranslationOptions extends Readonly<GlossarySettings & StoryContextSettings> {
   readonly customPrompt?: string;
 }
 

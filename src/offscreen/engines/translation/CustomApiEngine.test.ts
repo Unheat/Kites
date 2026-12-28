@@ -6,6 +6,7 @@ import {
   CUSTOM_API_DEFAULT_MAX_TOKENS,
 } from './CustomApiEngine';
 import type { CustomApiConfig } from '../../../shared/types';
+import { estimateTokenCount } from '../../../shared/translation/tokenEstimation';
 
 const openAiConfig: CustomApiConfig = { id: 'api-openai', provider: 'openai', modelName: 'gpt-test', apiKey: 'secret' };
 
@@ -383,5 +384,167 @@ describe('CustomApiEngine', () => {
     for (const call of fetchMock.mock.calls) {
       expect(JSON.parse(call[1]?.body as string).response_format.type).toBe('json_schema');
     }
+  });
+});
+
+describe('CustomApiEngine story context and context window', () => {
+  const storySettings = {
+    storyContextEnabled: true,
+    storyContext: { manualNote: 'Hero is a knight.' },
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setOracleDisabledForTests(true);
+  });
+
+  it('sends STORY_CONTEXT_JSON only when the API opted in and the request enabled it', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(validOpenAiReply));
+    const optedIn = await createEngine({ ...openAiConfig, storyContextEnabled: true });
+
+    await optedIn.translate(['hello'], 'en', 'fr', storySettings);
+    const optedInBody = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(JSON.stringify(optedInBody)).toContain('STORY_CONTEXT_JSON');
+    expect(JSON.stringify(optedInBody)).toContain('Hero is a knight.');
+    expect(optedInBody.messages.find((m: any) => m.role === 'system').content).toContain('Story context:');
+
+    // Default off: the same request options must not leak story context to an API without opt-in.
+    const optedOut = await createEngine(openAiConfig);
+    await optedOut.translate(['hello'], 'en', 'fr', storySettings);
+    const optedOutBody = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+    expect(JSON.stringify(optedOutBody)).not.toContain('STORY_CONTEXT_JSON');
+    expect(JSON.stringify(optedOutBody)).not.toContain('Hero is a knight.');
+
+    // Defense in depth: an opted-in API still requires the request-level enable flag.
+    await optedIn.translate(['hello'], 'en', 'fr', {
+      storyContextEnabled: false,
+      storyContext: { manualNote: 'Hero is a knight.' },
+    });
+    const disabledBody = JSON.parse(fetchMock.mock.calls[2][1]?.body as string);
+    expect(JSON.stringify(disabledBody)).not.toContain('STORY_CONTEXT_JSON');
+  });
+
+  it('keeps the default 8192/4000/4096 window when contextWindow is unset', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const engine = await createEngine();
+
+    expect((engine as any).maxContextWindow).toBe(8192);
+    expect((engine as any).maxInputTokens).toBe(4000);
+    await engine.translate(['hello'], 'en', 'fr');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/chat/completions',
+      expect.objectContaining({ body: expect.stringContaining('"max_tokens":4096') }),
+    );
+  });
+
+  it.each([
+    [2048, 2048, 1008, 1024],
+    [4096, 4096, 2032, 2048],
+    [8192, 8192, 4080, 4096],
+    [32768, 32768, 28656, 4096],
+    [131072, 131072, 126960, 4096],
+    [1000, 2048, 1008, 1024],
+    [999_999, 131072, 126960, 4096],
+  ])(
+    'derives window, input budget, and completion floor from contextWindow=%s',
+    async (configured, expectedWindow, expectedInput, expectedFloor) => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+      const engine = await createEngine({ ...openAiConfig, contextWindow: configured });
+
+      expect((engine as any).maxContextWindow).toBe(expectedWindow);
+      expect((engine as any).maxInputTokens).toBe(expectedInput);
+      expect((engine as any).completionTokenFloor).toBe(expectedFloor);
+      // Input budget + completion floor + ChatML framing must fit the configured window.
+      expect(expectedInput + expectedFloor + 16).toBeLessThanOrEqual(expectedWindow);
+
+      await engine.translate(['hello'], 'en', 'fr');
+      const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+      expect(body.max_tokens).toBe(expectedFloor);
+    },
+  );
+
+  it('caps the completion floor by the output space left for an oversized single segment', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: JSON.stringify({ b0: 'bonjour' }) },
+        finish_reason: 'stop',
+      }],
+    }));
+    const engine = await createEngine({ ...openAiConfig, contextWindow: 2048 });
+
+    await engine.translate(['word '.repeat(1200).trim()], 'en', 'fr');
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    // The uncapped floor (1024) would overflow the 2048 window once the oversized input is sent.
+    expect(body.max_tokens).toBeLessThan(1024);
+    expect(body.max_tokens).toBeGreaterThanOrEqual(64);
+  });
+
+  it('measures story-context overhead and keeps a short-line page inside a small window', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: JSON.stringify({ b0: 'Salut', b1: "D'accord", b2: 'Non !' }) },
+        finish_reason: 'stop',
+      }],
+    }));
+    const shortLines = ['Hi', 'OK', 'No!'];
+    const storyContext = {
+      manualNote: 'Hero is a knight. The villain is a duke.',
+      previousPages: [
+        { page: 1, lines: ['Where are we?', 'At the castle gate.'] },
+        { page: 2, lines: ['Open the door!', 'Who goes there?'] },
+      ],
+    };
+    const engine = await createEngine({
+      ...openAiConfig,
+      contextWindow: 4096,
+      storyContextEnabled: true,
+      storyContextTokenBudget: 512,
+    });
+
+    await engine.translate(shortLines, 'en', 'fr', { storyContextEnabled: true, storyContext });
+    await engine.translate(shortLines, 'en', 'fr', { storyContextEnabled: false, storyContext });
+
+    const withStory = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    const withoutStory = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+    const promptTokens = (body: any): number => body.messages.reduce(
+      (sum: number, message: any) => sum + estimateTokenCount(String(message.content)),
+      0,
+    );
+    const withStoryTokens = promptTokens(withStory);
+    const withoutStoryTokens = promptTokens(withoutStory);
+
+    expect(JSON.stringify(withStory)).toContain('STORY_CONTEXT_JSON');
+    expect(JSON.stringify(withoutStory)).not.toContain('STORY_CONTEXT_JSON');
+    expect(withStoryTokens).toBeGreaterThan(withoutStoryTokens);
+    // Measured overhead stays bounded and the request fits the 4096-token window.
+    expect(withStoryTokens - withoutStoryTokens).toBeLessThanOrEqual(512);
+    expect(withStoryTokens + withStory.max_tokens + 16).toBeLessThanOrEqual(4096);
+    expect(withoutStoryTokens + withoutStory.max_tokens + 16).toBeLessThanOrEqual(4096);
+
+    // Measured edge: a 2048-token window leaves no story headroom after the 1024-token bubble
+    // reserve, so story context is dropped instead of overflowing the window.
+    const tinyWindow = await createEngine({
+      ...openAiConfig,
+      contextWindow: 2048,
+      storyContextEnabled: true,
+      storyContextTokenBudget: 512,
+    });
+    await tinyWindow.translate(shortLines, 'en', 'fr', { storyContextEnabled: true, storyContext });
+    const tinyBody = JSON.parse(fetchMock.mock.calls[2][1]?.body as string);
+    expect(JSON.stringify(tinyBody)).not.toContain('STORY_CONTEXT_JSON');
+    expect(promptTokens(tinyBody) + tinyBody.max_tokens + 16).toBeLessThanOrEqual(2048);
+  });
+
+  it('clamps storyContextTokenBudget to 512..65536 and defaults to 8192', async () => {
+    expect(((await createEngine()) as any).storyContextTokenBudget).toBe(8192);
+    expect(((await createEngine({ ...openAiConfig, storyContextTokenBudget: 4096 })) as any).storyContextTokenBudget).toBe(4096);
+    expect(((await createEngine({ ...openAiConfig, storyContextTokenBudget: 100 })) as any).storyContextTokenBudget).toBe(512);
+    expect(((await createEngine({ ...openAiConfig, storyContextTokenBudget: 999_999 })) as any).storyContextTokenBudget).toBe(65536);
   });
 });

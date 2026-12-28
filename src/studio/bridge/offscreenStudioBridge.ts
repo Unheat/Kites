@@ -70,6 +70,8 @@ export async function requestStudioOcr(
     translate?: boolean;
     inpaint?: boolean;
     backgroundPatchBase64?: string;
+    projectId?: number;
+    jobId?: number;
   }
 ): Promise<{
   inpaintedImage: HTMLImageElement;
@@ -136,6 +138,8 @@ export async function requestStudioOcr(
           translate: overrides?.translate,
           inpaint: overrides?.inpaint,
           backgroundPatchBase64: overrides?.backgroundPatchBase64,
+          ...(overrides?.projectId !== undefined ? { projectId: overrides.projectId } : {}),
+          ...(overrides?.jobId !== undefined ? { jobId: overrides.jobId } : {}),
         },
       },
       (res) => {

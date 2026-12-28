@@ -11,6 +11,7 @@ import { resolveRenderFontFamily } from '../../../shared/renderFontPresets';
 import type { ColorTierId } from '../../../shared/colorTiers';
 import type { InitializationLifecycleCallback, OcrTier } from '../OcrManager';
 import type { InpaintTier } from '../InpaintManager';
+import { normalizeStoryContextPayload, type StoryContextPayload } from '../../../shared/storyContext';
 
 /** Fallback source language when popup state is absent or field is empty. */
 const DEFAULT_SOURCE_LANG = 'auto';
@@ -61,6 +62,8 @@ export interface PipelineConfig {
   readonly renderFontAlignment?: 'auto' | 'left' | 'center' | 'right';
   /** Optional user minimum font size override. */
   readonly renderFontMinSize?: number;
+  /** Story context resolved by the background for this job; absent when no engine supports it. */
+  readonly storyContext?: StoryContextPayload;
   /** Raw popup state for APIs that need the complete settings object. */
   readonly popupState?: PopupState;
 }
@@ -148,15 +151,18 @@ export function requestPopupState(): Promise<PopupState | undefined> {
  * @param popupState - Raw popup state, or undefined when unavailable.
  * @param resolveInpaintTier - Resolver that verifies the requested inpaint model is cached.
  * @param resolveColorTier - Resolver that verifies the requested color model is cached.
+ * @param storyContext - Optional story context resolved by the background for this job.
  * @returns Normalized configuration for the run.
  */
 export async function resolvePipelineConfig(
   popupState: PopupState | undefined,
   resolveInpaintTier: (requestedTier: string) => Promise<InpaintTier>,
   resolveColorTier: (requestedTier: string) => Promise<ColorTierId>,
+  storyContext?: StoryContextPayload,
 ): Promise<PipelineConfig> {
   const requestedInpaintTier = popupState?.activeInpaintId || DEFAULT_INPAINT_TIER;
   const requestedColorTier = popupState?.activeColorId || DEFAULT_COLOR_TIER;
+  const normalizedStoryContext = normalizeStoryContextPayload(storyContext);
   const inpaintTier = await resolveInpaintTier(requestedInpaintTier);
   const colorTier = await resolveColorTier(requestedColorTier);
 
@@ -176,6 +182,7 @@ export async function resolvePipelineConfig(
     renderFontStrokeDisabled: popupState?.renderFontStrokeDisabled === true,
     renderFontAlignment: popupState?.renderFontAlignment,
     renderFontMinSize: popupState?.renderFontMinSize,
+    ...(normalizedStoryContext ? { storyContext: normalizedStoryContext } : {}),
     popupState,
   };
 }

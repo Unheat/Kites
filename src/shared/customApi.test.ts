@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CUSTOM_API_DEFAULT_CONTEXT_WINDOW,
+  CUSTOM_API_MAX_CONTEXT_WINDOW,
+  CUSTOM_API_MIN_CONTEXT_WINDOW,
   STRUCTURED_OUTPUT_MODES,
+  clampCustomApiContextWindow,
   detectStructuredOutputMode,
   isStructuredOutputModeId,
   normalizeCustomApiConfig,
@@ -93,5 +97,64 @@ describe('structured output catalog', () => {
     expect(normalizeCustomApiConfig({
       id: 'api-7', provider: 'claude', modelName: 'claude-3', apiKey: 'key', outputMode: 'json-schema',
     })).toEqual({ id: 'api-7', provider: 'claude', modelName: 'claude-3', apiKey: 'key' });
+  });
+});
+
+describe('story context and context window configuration', () => {
+  it('keeps storyContextEnabled only when explicitly true', () => {
+    expect(normalizeCustomApiConfig({
+      id: 'api-8', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true,
+    })).toEqual({
+      id: 'api-8', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true,
+    });
+    // False, absent, and non-boolean values stay omitted so old snapshots keep their shape.
+    expect(normalizeCustomApiConfig({
+      id: 'api-9', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: false,
+    })).toEqual({ id: 'api-9', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
+    expect(normalizeCustomApiConfig({
+      id: 'api-10', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: 'yes',
+    })).toEqual({ id: 'api-10', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
+  });
+
+  it('clamps contextWindow to 2048..131072 and drops invalid values', () => {
+    expect(CUSTOM_API_DEFAULT_CONTEXT_WINDOW).toBe(8192);
+    expect(CUSTOM_API_MIN_CONTEXT_WINDOW).toBe(2048);
+    expect(CUSTOM_API_MAX_CONTEXT_WINDOW).toBe(131072);
+    expect(clampCustomApiContextWindow(1024)).toBe(2048);
+    expect(clampCustomApiContextWindow(32768)).toBe(32768);
+    expect(clampCustomApiContextWindow(999_999)).toBe(131072);
+    expect(clampCustomApiContextWindow(Number.NaN)).toBeUndefined();
+    expect(clampCustomApiContextWindow('8192')).toBeUndefined();
+
+    expect(normalizeCustomApiConfig({
+      id: 'api-11', provider: 'openai-compatible', modelName: 'local', apiKey: 'key',
+      baseUrl: 'http://localhost:11434/v1', contextWindow: 1000,
+    })).toEqual({
+      id: 'api-11', provider: 'openai-compatible', modelName: 'local', apiKey: 'key',
+      baseUrl: 'http://localhost:11434/v1', contextWindow: 2048,
+    });
+    expect(normalizeCustomApiConfig({
+      id: 'api-12', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', contextWindow: 'big',
+    })).toEqual({ id: 'api-12', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
+  });
+
+  it('clamps storyContextTokenBudget to 512..65536 and drops invalid values', () => {
+    expect(normalizeCustomApiConfig({
+      id: 'api-13', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      storyContextEnabled: true, storyContextTokenBudget: 100,
+    })).toEqual({
+      id: 'api-13', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      storyContextEnabled: true, storyContextTokenBudget: 512,
+    });
+    expect(normalizeCustomApiConfig({
+      id: 'api-14', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      storyContextTokenBudget: 999_999,
+    })).toEqual({
+      id: 'api-14', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      storyContextTokenBudget: 65536,
+    });
+    expect(normalizeCustomApiConfig({
+      id: 'api-15', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextTokenBudget: 'lots',
+    })).toEqual({ id: 'api-15', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
   });
 });

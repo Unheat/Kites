@@ -1,5 +1,6 @@
 import { db } from '../../db';
 import type { ModelInitializationStage } from '../../shared/types';
+import type { StoryContextPayload } from '../../shared/storyContext';
 import { analyzePageText } from './PageTextAnalysis';
 import { loadHyphenationLanguage } from '../utils/hyphenation';
 import { OcrManager } from './OcrManager';
@@ -202,6 +203,7 @@ export class PipelineOrchestrator {
    *
    * @param jobId - Translation job identifier from the background queue.
    * @param onInitialization - Optional callback for model-initialization start and finish events.
+   * @param storyContext - Optional story context resolved by the background for this job.
    * @returns Base64 data URL of the page with translated text burned in.
    */
   async runPipeline(
@@ -212,6 +214,7 @@ export class PipelineOrchestrator {
       stage?: ModelInitializationStage,
       modelName?: string,
     ) => void,
+    storyContext?: StoryContextPayload,
   ): Promise<string> {
     const lifecycle = createPipelineLifecycle(jobId, onInitialization);
     let sourceBitmap: ImageBitmap | null = null;
@@ -227,6 +230,7 @@ export class PipelineOrchestrator {
         await requestPopupState(),
         (requestedTier) => this.resolveInstalledInpaintTier(requestedTier),
         (requestedTier) => this.resolveInstalledColorTier(requestedTier),
+        storyContext,
       );
       const hyphenationPromise = loadHyphenationLanguage(config.targetLang);
 

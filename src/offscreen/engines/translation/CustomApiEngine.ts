@@ -2,9 +2,24 @@ import { generateText, type ModelMessage } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import type { CustomApiConfig } from '../../../shared/types';
-import { resolveStructuredOutputMode, type StructuredOutputModeId } from '../../../shared/customApi';
+import {
+  CUSTOM_API_DEFAULT_CONTEXT_WINDOW,
+  clampCustomApiContextWindow,
+  resolveStructuredOutputMode,
+  type StructuredOutputModeId,
+} from '../../../shared/customApi';
+import {
+  STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+  clampStoryContextTokenBudget,
+  type StoryContextPayload,
+} from '../../../shared/storyContext';
 import type { TranslationOptions } from './BaseEngine';
-import { BaseLlmTranslationEngine, type LlmChatMessage } from './BaseLlmTranslationEngine';
+import {
+  BaseLlmTranslationEngine,
+  CHATML_FRAMING_TOKENS,
+  type LlmChatMessage,
+  type LlmRequestHints,
+} from './BaseLlmTranslationEngine';
 import {
   requestStructuredChatCompletion,
   StructuredOutputUnsupportedError,
@@ -28,6 +43,15 @@ const OPENROUTER_HOST_SUFFIX = 'openrouter.ai';
 /** Default token floor for custom API completions ensuring large batches and reasoning models have room */
 export const CUSTOM_API_DEFAULT_MAX_TOKENS = 4096;
 
+/** Output tokens reserved when an explicit context window is configured (capped at half the window). */
+export const CUSTOM_API_OUTPUT_RESERVE_TOKENS = 4096;
+
+/** Minimum input token budget derived from an explicit small context window. */
+export const CUSTOM_API_MIN_INPUT_TOKENS = 512;
+
+/** Minimum completion floor for an explicit small context window. */
+export const CUSTOM_API_MIN_COMPLETION_TOKENS = 512;
+
 /**
  * Translates OCR text through one configured remote API provider using Vercel AI SDK.
  * Extends BaseLlmTranslationEngine for shared prompt assembly, batching, and parsing.
@@ -38,6 +62,8 @@ export const CUSTOM_API_DEFAULT_MAX_TOKENS = 4096;
 export class CustomApiEngine extends BaseLlmTranslationEngine {
   private initialized = false;
   private readonly config: CustomApiConfig;
+  /** Completion token floor; 4096 for the default window, derived from explicit small windows. */
+  private readonly completionTokenFloor: number;
   /**
    * Set once an endpoint answers 400 to a structured request. Retrying the structured tier on
    * every later batch of the same engine instance would spend a doomed round-trip per page.
@@ -53,7 +79,24 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     super();
     this.config = config;
     this.batchSize = DEFAULT_CUSTOM_API_BATCH_SIZE;
-    this.maxContextWindow = 8192;
+    const explicitWindow = clampCustomApiContextWindow(config.contextWindow);
+    this.maxContextWindow = explicitWindow ?? CUSTOM_API_DEFAULT_CONTEXT_WINDOW;
+    if (explicitWindow !== undefined) {
+      const reserve = Math.min(CUSTOM_API_OUTPUT_RESERVE_TOKENS, Math.floor(explicitWindow / 2));
+      // Keep ChatML framing out of the input budget so input + floor + framing never exceeds the
+      // configured window; the floor is also capped by the request's remaining output space.
+      this.maxInputTokens = Math.max(
+        CUSTOM_API_MIN_INPUT_TOKENS,
+        explicitWindow - reserve - CHATML_FRAMING_TOKENS,
+      );
+      this.completionTokenFloor = Math.max(CUSTOM_API_MIN_COMPLETION_TOKENS, reserve);
+    } else {
+      this.completionTokenFloor = CUSTOM_API_DEFAULT_MAX_TOKENS;
+    }
+    this.supportsStoryContext = true;
+    this.storyContextTokenBudget = clampStoryContextTokenBudget(
+      config.storyContextTokenBudget ?? STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+    );
     this.throwOnCountMismatch = true; // Preserve strict delimiter verification for custom API tests
     this.strictKeyedParsing = true;
   }
@@ -66,6 +109,17 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    */
   override resolveCustomPrompt(options?: TranslationOptions): string | undefined {
     return this.config.customPrompt?.trim() || options?.customPrompt?.trim() || undefined;
+  }
+
+  /**
+   * Resolves story context only when this saved API opted in.
+   *
+   * @param options - Request translation options.
+   * @returns Frozen story-context snapshot, or undefined when disabled for this API.
+   */
+  protected override resolveStoryContext(options?: TranslationOptions): StoryContextPayload | undefined {
+    if (this.config.storyContextEnabled !== true) return undefined;
+    return super.resolveStoryContext(options);
   }
 
   /**
@@ -176,6 +230,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    * @param schema - Strict keyed JSON schema for this batch's b0..bN slots.
    * @param signal - Optional AbortSignal.
    * @param maxTokens - Optional maximum tokens allowed.
+   * @param hints - Request hints carrying the output space left in the model window.
    * @returns Raw response content from the remote provider.
    */
   protected async requestLlm(
@@ -183,7 +238,8 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     messages?: LlmChatMessage[],
     schema?: Record<string, unknown>,
     signal?: AbortSignal,
-    maxTokens?: number
+    maxTokens?: number,
+    hints?: LlmRequestHints
   ): Promise<string> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -195,7 +251,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
       }
 
       try {
-        return await this.requestProvider(prompt, messages, schema, controller.signal, maxTokens);
+        return await this.requestProvider(prompt, messages, schema, controller.signal, maxTokens, hints);
       } catch (error) {
         lastError = error;
         if (attempt === MAX_ATTEMPTS || !this.isTransientFailure(error)) throw error;
@@ -220,6 +276,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    * @param schema - Strict keyed JSON schema for this batch.
    * @param signal - AbortSignal.
    * @param maxTokens - Optional maximum tokens allowed.
+   * @param hints - Request hints carrying the output space left in the model window.
    * @returns Provider response text.
    */
   private async requestProvider(
@@ -227,9 +284,15 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     messages: LlmChatMessage[] | undefined,
     schema: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    maxTokens: number | undefined
+    maxTokens: number | undefined,
+    hints?: LlmRequestHints
   ): Promise<string> {
-    const effectiveMaxTokens = Math.max(maxTokens ?? CUSTOM_API_DEFAULT_MAX_TOKENS, CUSTOM_API_DEFAULT_MAX_TOKENS);
+    // The completion floor must never push input + output past the model window; when a single
+    // oversized segment leaves less output space than the floor, the remaining space wins.
+    const floor = hints?.maxAvailableOutput !== undefined
+      ? Math.min(this.completionTokenFloor, Math.max(64, hints.maxAvailableOutput))
+      : this.completionTokenFloor;
+    const effectiveMaxTokens = Math.max(maxTokens ?? floor, floor);
 
     switch (this.config.provider) {
       case 'openai':

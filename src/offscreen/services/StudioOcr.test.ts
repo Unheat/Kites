@@ -398,4 +398,40 @@ describe('Studio OCR popup policy and typography parity', () => {
       strokeColor: 'transparent',
     });
   });
+
+  it('forwards explicit payload story context to the translation manager', async () => {
+    const storyContext = {
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    };
+
+    await runStudioOcr({ ...payload, inpaint: false, storyContext }, mocks.dependencies);
+
+    expect(mocks.processTranslation).toHaveBeenCalledWith(
+      ['こんにちは'],
+      'ja',
+      'vi',
+      undefined,
+      popupState,
+      storyContext,
+    );
+  });
+
+  it('never reads story context from popup state', async () => {
+    mocks.getPopupState.mockResolvedValue({
+      ...popupState,
+      storyContextEnabled: true,
+      storyContext: { manualNote: 'Popup note must not travel.' },
+    } as typeof popupState);
+
+    await runStudioOcr({ ...payload, inpaint: false }, mocks.dependencies);
+
+    expect(mocks.processTranslation).toHaveBeenCalledWith(
+      ['こんにちは'],
+      'ja',
+      'vi',
+      undefined,
+      expect.anything(),
+    );
+  });
 });

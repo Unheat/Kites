@@ -1,3 +1,5 @@
+import { escapeJsonForPrompt } from './promptData';
+
 /** Maximum saved mappings; bounds storage and LLM context overhead. */
 export const MAX_GLOSSARY_ENTRIES = 100;
 /** Maximum UTF-16 characters per source or preferred translation. */
@@ -227,12 +229,7 @@ export function getEnabledGlossary(settings?: GlossarySettings): readonly Glossa
  * @returns Escaped JSON string.
  */
 function serializePromptEntries(entries: readonly Record<string, unknown>[]): string {
-  return JSON.stringify(entries)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
+  return escapeJsonForPrompt(JSON.stringify(entries));
 }
 
 /**

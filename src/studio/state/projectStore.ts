@@ -1,5 +1,6 @@
 import { db, deleteJobs } from '../../db';
 import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
+import { normalizeStoryContextNote } from '../../shared/storyContext';
 
 /** Default fallback name for newly created manga projects. */
 export const DEFAULT_PROJECT_TITLE = 'Untitled Manga';
@@ -68,6 +69,25 @@ export async function renameProject(projectId: number, title: string): Promise<v
   await db.projectFolders.update(projectId, {
     title: cleanTitle,
     updatedAt: Date.now(),
+  });
+
+  notifyProjectLibraryChanged();
+}
+
+/**
+ * Persists the project's "Story so far" note, normalized and capped.
+ *
+ * @param projectId - Target project ID.
+ * @param text - Raw note text from the editor.
+ * @returns Resolves once the note and timestamps are committed.
+ */
+export async function updateProjectStoryContext(projectId: number, text: string): Promise<void> {
+  const normalized = normalizeStoryContextNote(text);
+  const now = Date.now();
+  await db.projectFolders.update(projectId, {
+    storyContext: normalized,
+    storyContextUpdatedAt: now,
+    updatedAt: now,
   });
 
   notifyProjectLibraryChanged();

@@ -12,10 +12,13 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { db, type ProjectFolder } from '../../db';
-import { getProjectStats, type ProjectStats } from '../state/projectStore';
+import { getProjectStats, updateProjectStoryContext, type ProjectStats } from '../state/projectStore';
 import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 import type { BatchExportFormat } from '../export/batchExport';
+import type { PopupState } from '../../shared/types';
+import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
+import { estimateTokenCount } from '../../shared/translation/tokenEstimation';
 
 export interface ProjectDetailsPaneProps {
   project: ProjectFolder | null;
@@ -33,10 +36,54 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const [stats, setStats] = useState<ProjectStats | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [storyContextDraft, setStoryContextDraft] = useState('');
+  const [storyContextSaved, setStoryContextSaved] = useState(false);
+  const [isSavingStoryContext, setIsSavingStoryContext] = useState(false);
+  const [storyContextEngines, setStoryContextEngines] = useState<string[]>([]);
 
   // Re-read on library writes directly instead of relying on the dashboard handing down a new
   // project object; memoizing that list later must not bring the stale pane back.
   const libraryRevision = useProjectLibraryRevision();
+
+  useEffect(() => {
+    setStoryContextDraft(project?.storyContext ?? '');
+    setStoryContextSaved(false);
+  }, [project?.id, project?.storyContext]);
+
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+    let isCancelled = false;
+    chrome.runtime.sendMessage(
+      { type: 'GET_POPUP_STATE', target: 'background', source: 'studio', request: true },
+      (state?: Partial<PopupState>) => {
+        if (isCancelled || chrome.runtime.lastError || !state) return;
+        setStoryContextEngines(
+          (state.customApis ?? [])
+            .filter((api) => api.storyContextEnabled === true)
+            .map((api) => api.modelName),
+        );
+      },
+    );
+    return () => {
+      isCancelled = true;
+    };
+  }, [project?.id]);
+
+  /**
+   * Persists the project's "Story so far" note through the project store.
+   *
+   * @returns Resolves after the write and library notification complete.
+   */
+  const handleSaveStoryContext = async (): Promise<void> => {
+    if (!project?.id || isSavingStoryContext) return;
+    setIsSavingStoryContext(true);
+    try {
+      await updateProjectStoryContext(project.id, storyContextDraft);
+      setStoryContextSaved(true);
+    } finally {
+      setIsSavingStoryContext(false);
+    }
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -198,6 +245,45 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             </span>
             <span className="text-slate-400">{updatedDate}</span>
           </div>
+        </div>
+
+        {/* Story Context Section */}
+        <div className="flex flex-col gap-2 p-3 rounded-xl bg-[#161924] border border-[#262a3b]">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+            <span>Story context</span>
+            <span className="text-[0.65rem] font-normal text-[var(--color-studio-muted)] tabular-nums">
+              ~{estimateTokenCount(storyContextDraft)} tokens
+            </span>
+          </div>
+          <textarea
+            aria-label="Story so far"
+            placeholder="Story so far: names, relationships, tone, and events from earlier pages..."
+            value={storyContextDraft}
+            onChange={(e) => {
+              setStoryContextDraft(e.target.value.slice(0, MAX_STORY_CONTEXT_CHARS));
+              setStoryContextSaved(false);
+            }}
+            rows={5}
+            maxLength={MAX_STORY_CONTEXT_CHARS}
+            className="w-full p-2 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 placeholder:text-slate-600 resize-y focus:border-[#e85c82] focus:outline-none select-text"
+          />
+          <div className="flex items-center justify-between text-[0.65rem] text-[var(--color-studio-muted)]">
+            <span>Sent only to Custom APIs with story context enabled.</span>
+            <span className="tabular-nums">{storyContextDraft.length}/{MAX_STORY_CONTEXT_CHARS}</span>
+          </div>
+          <p className="text-[0.65rem] leading-relaxed text-[var(--color-studio-muted)]">
+            {storyContextEngines.length > 0
+              ? `Story context will be sent to: ${storyContextEngines.join(', ')}.`
+              : 'No Custom API has story context enabled yet — enable it in the API settings.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleSaveStoryContext()}
+            disabled={isSavingStoryContext || storyContextDraft === (project.storyContext ?? '')}
+            className="w-full py-1.5 px-3 rounded-lg bg-[#d23360] hover:bg-[#bb2952] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition cursor-pointer"
+          >
+            {isSavingStoryContext ? 'Saving…' : storyContextSaved ? 'Saved' : 'Save story context'}
+          </button>
         </div>
       </div>
 

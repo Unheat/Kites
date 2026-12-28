@@ -990,4 +990,29 @@ describe('PipelineOrchestrator', () => {
     expect(blocks[0]).toHaveProperty('translatedText');
     auditMock.isEnabled.mockReset();
   });
+
+  it('forwards explicit story context to the translation manager and omits it when absent', async () => {
+    ((db.images as any).first as any).mockResolvedValue({
+      id: 1,
+      jobId: 1300,
+      rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }),
+    });
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback?.({ activeInpaintId: 'none', bubbleMode: 'off', targetLang: 'en' });
+    });
+    const processTranslation = vi.fn().mockResolvedValue(['Hello', 'World']);
+    (pipelineOrchestrator.getTranslationManager().processTranslation as any) = processTranslation;
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
+    const storyContext = {
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    };
+
+    await pipelineOrchestrator.runPipeline(1300, undefined, storyContext);
+    expect(processTranslation.mock.calls[0][5]).toEqual(storyContext);
+
+    await pipelineOrchestrator.runPipeline(1300);
+    expect(processTranslation.mock.calls[1][5]).toBeUndefined();
+    blobSpy.mockRestore();
+  });
 });

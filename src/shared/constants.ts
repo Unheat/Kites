@@ -28,6 +28,19 @@ export const STORAGE_KEYS = {
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
 
 /**
+ * Single Source of Truth for `chrome.storage.session` keys.
+ *
+ * Session storage is in-memory and cleared on browser restart or extension reload. Content scripts
+ * and the offscreen document cannot read it; the background owns every read and write.
+ */
+export const SESSION_STORAGE_KEYS = {
+  /** Map of live chapter story-context sessions keyed by `buildStoryContextKey` (PR 2). */
+  STORY_CONTEXT_SESSION: 'kites_story_context_session',
+} as const;
+
+export type SessionStorageKey = (typeof SESSION_STORAGE_KEYS)[keyof typeof SESSION_STORAGE_KEYS];
+
+/**
  * CacheStorage cache names WebLLM writes model artifacts into.
  *
  * The scope string is used verbatim as the cache name by WebLLM's `createScopedArtifactCache`.

@@ -197,8 +197,7 @@ To provide an immersive comic reading experience without intrusive webpage clutt
 
 ```mermaid
 flowchart TD
-    PageImages["Translated Webpage / Gallery Images"] --> ScopeResolver["Canonical Chapter Scope Resolver<br/>(getChapterScopeId)"]
-    ScopeResolver --> StackHub["Stack & Batch Scan Hub"]
+    PageImages["Translated Webpage / Gallery Images"] --> StackHub["Stack & Batch Scan Hub"]
     StackHub --> ReaderTrigger{"User Action"}
     ReaderTrigger -->|Open Reader| ModalView["Fullscreen Reader Modal<br/>(CSS Isolated Container)"]
     ReaderTrigger -->|Export ZIP| ZipExporter["Ordered Chapter ZIP Archiver<br/>(128 MiB Session Budget Guard)"]
@@ -221,6 +220,7 @@ flowchart TD
 - Defined in `src/shared/siteRules.ts` as the single source of truth across the Reader modal, ZIP exporter, and Stack selection hub.
 - **Paginated Gallery Normalization:** Automatically strips trailing numeric page segments (e.g. `https://nhentai.net/g/677759/6/` $\to$ `https://nhentai.net/g/677759/`), allowing translated pages across sequential URL navigations to accumulate under one unified chapter gallery.
 - **Reader Resume Key:** `ChapterReaderModal` keys saved reading positions by `getChapterScopeId(window.location.href)` (or an explicit `scopeId` prop), so paginated page URLs resolve to one chapter entry.
+- **Story context (PR 2):** Reserved for live chapter story-context keying (`TranslationJob.chapterScopeKey` / `buildStoryContextKey`); see [story-context.md](story-context.md).
 
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.

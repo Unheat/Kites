@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TranslationManager } from './TranslationManager';
-import { DEFAULT_POPUP_STATE } from '../../shared/types';
+import { DEFAULT_POPUP_STATE, type CustomApiConfig } from '../../shared/types';
 import type { TranslationOptions } from '../engines/translation/BaseEngine';
 
 type Deferred<T> = {
@@ -607,5 +607,111 @@ describe('TranslationManager Waterfall Logic', () => {
     await expect(manager.processTranslation(['Retry'])).resolves.toEqual(['Mock translated from fallback']);
     expect(mocks.instantiatedIds).toEqual(['gg-translate', 'SmolLM2-135M-Instruct-q0f16-MLC']);
     expect(mocks.destroyedIds).toEqual(['gg-translate']);
+  });
+
+  it('forwards story context to an opted-in Custom API', async () => {
+    const customApis: CustomApiConfig[] = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+    respondWith('api-1', [], customApis);
+    const storyContext = { manualNote: 'Hero is a knight.', previousPages: [{ page: 1, lines: ['Hello.'] }] };
+
+    await manager.processTranslation(['Hello'], 'ja', 'en', undefined, undefined, storyContext);
+
+    expect(mocks.translateArguments[0][3]).toEqual({ storyContextEnabled: true, storyContext });
+  });
+
+  it.each(['gg-translate', 'cloudflare-translate', 'SmolLM2-135M-Instruct-q0f16-MLC'])(
+    'strips story context for %s',
+    async (engineId) => {
+      const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+      respondWith(engineId, [], customApis);
+
+      await manager.processTranslation(['Hello'], 'ja', 'en', undefined, undefined, { manualNote: 'Hero.' });
+
+      expect(mocks.translateArguments[0][3]).toBeUndefined();
+    },
+  );
+
+  it('gates story context per engine across the waterfall', async () => {
+    const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+    respondWith('api-1', ['gg-translate'], customApis);
+    mocks.failFirstTranslate = true;
+
+    await manager.processTranslation(['Hello'], 'ja', 'en', undefined, undefined, { manualNote: 'Hero.' });
+
+    expect(mocks.translateArguments[0][3]).toEqual({
+      storyContextEnabled: true,
+      storyContext: { manualNote: 'Hero.' },
+    });
+    expect(mocks.translateArguments[1][3]).toBeUndefined();
+  });
+
+  it('freezes story context before awaits and keeps it across fallback', async () => {
+    const gate = createDeferred<void>();
+    const started = createDeferred<void>();
+    mocks.initGates.set('custom-api', gate.promise);
+    mocks.initStartedSignals.set('custom-api', () => started.resolve(undefined));
+    const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+    respondWith('api-1', [], customApis);
+    const storyContext = { manualNote: 'Original note.' };
+
+    const request = manager.processTranslation(['Hello'], 'ja', 'en', undefined, undefined, storyContext);
+    await started.promise;
+    storyContext.manualNote = 'Edited note.';
+    gate.resolve(undefined);
+    await request;
+
+    const options = mocks.translateArguments[0][3] as TranslationOptions;
+    expect(options.storyContext).toEqual({ manualNote: 'Original note.' });
+    expect(Object.isFrozen(options)).toBe(true);
+    expect(Object.isFrozen(options.storyContext)).toBe(true);
+    expect(Reflect.set(options.storyContext!, 'manualNote', 'Changed')).toBe(false);
+  });
+
+  it('preserves story context alongside glossary and per-API customPrompt', async () => {
+    const customApis: CustomApiConfig[] = [{
+      id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      storyContextEnabled: true, customPrompt: 'Profile prompt.',
+    }];
+    respondWith('api-1', [], customApis);
+
+    await manager.processTranslation(['Name'], 'ja', 'en', undefined, {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'api-1',
+      fallbackChain: [],
+      customApis,
+      glossaryEnabled: true,
+      glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
+    }, { manualNote: 'Hero.' });
+
+    expect(mocks.translateArguments[0][3]).toEqual({
+      glossaryEnabled: true,
+      glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
+      customPrompt: 'Profile prompt.',
+      storyContextEnabled: true,
+      storyContext: { manualNote: 'Hero.' },
+    });
+  });
+
+  it('does not forward story options when the payload is empty', async () => {
+    const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+    respondWith('api-1', [], customApis);
+
+    await manager.processTranslation(['Hello'], 'ja', 'en', undefined, undefined, {});
+
+    expect(mocks.translateArguments[0]).toEqual([['Hello'], 'ja', 'en']);
+  });
+
+  it('uses only the explicit story-context argument, never popup state', async () => {
+    const customApis: CustomApiConfig[] = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true }];
+    respondWith('api-1', [], customApis);
+
+    await manager.processTranslation(['Hello'], 'ja', 'en', undefined, {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'api-1',
+      fallbackChain: [],
+      customApis,
+    });
+
+    expect(mocks.translateArguments[0][3]).toBeUndefined();
   });
 });

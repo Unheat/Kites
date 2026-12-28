@@ -114,6 +114,7 @@ export async function resolvePipelineStages(input: PipelineStageInput): Promise<
         config.targetLang,
         makeLifecycle('translation', translationEngineId),
         config.popupState,
+        config.storyContext,
       )
       .then((results) => {
         if (import.meta.env.DEV) {

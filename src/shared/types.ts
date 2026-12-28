@@ -33,7 +33,15 @@ export type MessageType =
   | 'STUDIO_INPAINT' // Studio -> Background -> Offscreen
   | 'STUDIO_OCR' // Studio -> Background -> Offscreen
   | 'STUDIO_COLORIZE' // Studio -> Background -> Offscreen
-  | 'ENQUEUE_STUDIO_JOB'; // Studio -> Background serialized queue
+  | 'ENQUEUE_STUDIO_JOB' // Studio -> Background serialized queue
+  | 'GET_STORY_CONTEXT' // Popup/Content -> Background (PR 2)
+  | 'SET_STORY_CONTEXT' // Popup/Content -> Background (PR 2)
+  | 'GET_STORY_CONTEXT_PROJECTS' // Popup/Content -> Background (PR 2)
+  | 'SET_CHAPTER_PROJECT' // Popup/Content -> Background (PR 2)
+  | 'CREATE_PROJECT_FROM_CHAPTER' // Popup/Content -> Background (PR 2)
+  | 'CLEAR_STORY_CONTEXT_SESSION' // Popup/Content -> Background (PR 2)
+  | 'STORY_CONTEXT_CHAPTER_ACTIVE' // Content -> Background (PR 2)
+  | 'STORY_CONTEXT_UPDATED'; // Background -> Content (PR 2)
 
 export interface TranslateImageMessage {
   type: 'TRANSLATE_IMAGE';
@@ -57,6 +65,8 @@ export interface ProcessJobMessage {
     jobId: number;
     /** Set when the pipeline stage audit is enabled; the offscreen document cannot read storage. */
     debugPipelineAudit?: boolean;
+    /** Story context resolved by the background for this job; absent when no engine supports it. */
+    storyContext?: StoryContextPayload;
   };
 }
 
@@ -113,6 +123,12 @@ export interface StudioOcrPayload {
   ocrEngineId?: string;
   inpaintEngineId?: string;
   translationEngineId?: string;
+  /** Studio project that owns the page being re-OCR'd or retranslated. */
+  projectId?: number;
+  /** Studio page job being re-OCR'd or retranslated; excluded from its own previous-pages window. */
+  jobId?: number;
+  /** Story context resolved by the background for this Studio request. */
+  storyContext?: StoryContextPayload;
 }
 export type ModelCategory = 'translation' | 'inpaint' | 'ocr' | 'bubble' | 'color';
 
@@ -237,6 +253,84 @@ export interface CustomApiConfig {
    * keep working without a migration.
    */
   outputMode?: StructuredOutputModeId;
+  /**
+   * Whether this API may receive story context (the "Story so far" note and previous pages'
+   * translated dialogue). Opt-in and off by default; only Custom APIs can enable it.
+   */
+  storyContextEnabled?: boolean;
+  /**
+   * Model context window in tokens. Absent keeps the default 8192-token window; explicit values
+   * are clamped to 2048..131072 and derive the engine's input budget and completion floor.
+   */
+  contextWindow?: number;
+  /**
+   * Story-context token budget for this API. Absent keeps the default 8192-token budget; explicit
+   * values are clamped to 512..65536 and further bounded by the model's input headroom.
+   */
+  storyContextTokenBudget?: number;
+}
+
+/** Background response for live chapter story-context queries (PR 2). */
+export interface StoryContextResponse {
+  /** Whether the request succeeded. */
+  status: 'success' | 'error';
+  /** Canonical chapter scope key for the active tab, when known. */
+  scopeKey?: string;
+  /** Whether the page looks like a chapter reader. */
+  chapterLike?: boolean;
+  /** Effective chapter note text. */
+  note?: string;
+  /** Linked Studio project id, or null when unlinked. */
+  projectId?: number | null;
+  /** Linked Studio project title. */
+  projectTitle?: string;
+  /** Linked Studio project "Story so far" note. */
+  projectNote?: string;
+  /** Number of previous pages in the resolved window. */
+  previousPagesCount?: number;
+  /** Number of dialogue lines across the previous pages. */
+  previousLinesCount?: number;
+  /** Whether the active engine supports story context. */
+  supported?: boolean;
+  /** Whether the active engine opted into story context. */
+  activeEngineSupportsStoryContext?: boolean;
+  /** Epoch ms of the last note update. */
+  updatedAt?: number;
+  /** Failure detail when status is error. */
+  error?: string;
+}
+
+/** Background response listing Studio projects available for chapter linking (PR 2). */
+export interface StoryContextProjectsResponse {
+  /** Whether the request succeeded. */
+  status: 'success' | 'error';
+  /** Projects that can be linked to the live chapter. */
+  projects?: Array<{
+    /** Project id. */
+    id: number;
+    /** Project title. */
+    title: string;
+    /** Whether the project already has a "Story so far" note. */
+    hasStoryContext: boolean;
+  }>;
+  /** Failure detail when status is error. */
+  error?: string;
+}
+
+/** Background response for promoting a live chapter session into a Studio project (PR 2). */
+export interface CreateProjectFromChapterResponse {
+  /** Whether the request succeeded. */
+  status: 'success' | 'error';
+  /** Created or linked project id. */
+  projectId?: number;
+  /** Project title. */
+  title?: string;
+  /** Number of chapter jobs adopted into the project. */
+  adoptedJobCount?: number;
+  /** True when the chapter was already linked to a project. */
+  alreadyLinked?: boolean;
+  /** Failure detail when status is error. */
+  error?: string;
 }
 
 export interface UserAccountInfo {
@@ -254,6 +348,7 @@ import type { StructuredOutputModeId } from './customApi';
 import type { RenderFontPresetId } from './renderFontPresets';
 import type { GlossaryEntry } from './glossary';
 import type { ColorTierId } from './colorTiers';
+import type { StoryContextPayload } from './storyContext';
 
 export type BubbleDetectionMode = 'off' | 'heuristic' | 'neural';
 export type HistoryRetentionPeriod = '1day' | '1week' | '1month' | 'never';

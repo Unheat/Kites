@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomApiConfig } from '../../shared/types';
 import {
+  CUSTOM_API_MAX_CONTEXT_WINDOW,
+  CUSTOM_API_MIN_CONTEXT_WINDOW,
   STRUCTURED_OUTPUT_MODES,
   detectStructuredOutputMode,
   supportsStructuredOutputSelection,
@@ -14,6 +16,10 @@ import {
   isSidePanelPath,
 } from '../services/customApiDraft';
 import { useCustomApiDraft } from '../services/useCustomApiDraft';
+import {
+  STORY_CONTEXT_MAX_TOKEN_BUDGET,
+  STORY_CONTEXT_MIN_TOKEN_BUDGET,
+} from '../../shared/storyContext';
 
 /**
  * Matches upstream rejections caused by the structured-output request fields themselves, so the
@@ -67,7 +73,19 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
   const [newApiKey, setNewApiKey] = useState('');
   const [newBaseUrl, setNewBaseUrl] = useState(initialApi?.baseUrl ?? '');
   const [customPrompt, setCustomPrompt] = useState(initialApi?.customPrompt ?? '');
-  const [showAdvanced, setShowAdvanced] = useState(Boolean(initialApi?.customPrompt));
+  const [storyContextEnabled, setStoryContextEnabled] = useState(initialApi?.storyContextEnabled === true);
+  const [contextWindow, setContextWindow] = useState(
+    initialApi?.contextWindow !== undefined ? String(initialApi.contextWindow) : '',
+  );
+  const [storyContextTokenBudget, setStoryContextTokenBudget] = useState(
+    initialApi?.storyContextTokenBudget !== undefined ? String(initialApi.storyContextTokenBudget) : '',
+  );
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(
+    initialApi?.customPrompt
+      || initialApi?.storyContextEnabled
+      || initialApi?.contextWindow !== undefined
+      || initialApi?.storyContextTokenBudget !== undefined,
+  ));
   const [validationError, setValidationError] = useState('');
   const [isValidating, setIsValidating] = useState(false);
   // null means "follow detection"; any id means the user pinned that tier for this form session.
@@ -83,6 +101,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       customPrompt,
       showAdvanced,
       outputModeOverride,
+      storyContextEnabled,
+      contextWindow,
+      storyContextTokenBudget,
     },
     (restored) => {
       setProvider(restored.provider);
@@ -92,6 +113,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       setCustomPrompt(restored.customPrompt);
       setShowAdvanced(restored.showAdvanced);
       setOutputModeOverride(restored.outputModeOverride);
+      setStoryContextEnabled(restored.storyContextEnabled);
+      setContextWindow(restored.contextWindow);
+      setStoryContextTokenBudget(restored.storyContextTokenBudget);
     }
   );
   const markDirty = draftState.markDirty;
@@ -144,6 +168,30 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     }
 
     const trimmedCustomPrompt = customPrompt.trim().slice(0, 4000);
+    const parsedContextWindow = contextWindow.trim() ? Number(contextWindow.trim()) : undefined;
+    if (
+      parsedContextWindow !== undefined
+      && (!Number.isFinite(parsedContextWindow)
+        || parsedContextWindow < CUSTOM_API_MIN_CONTEXT_WINDOW
+        || parsedContextWindow > CUSTOM_API_MAX_CONTEXT_WINDOW)
+    ) {
+      setValidationError(
+        `Context window must be a number between ${CUSTOM_API_MIN_CONTEXT_WINDOW} and ${CUSTOM_API_MAX_CONTEXT_WINDOW}.`,
+      );
+      return;
+    }
+    const parsedStoryBudget = storyContextTokenBudget.trim() ? Number(storyContextTokenBudget.trim()) : undefined;
+    if (
+      parsedStoryBudget !== undefined
+      && (!Number.isFinite(parsedStoryBudget)
+        || parsedStoryBudget < STORY_CONTEXT_MIN_TOKEN_BUDGET
+        || parsedStoryBudget > STORY_CONTEXT_MAX_TOKEN_BUDGET)
+    ) {
+      setValidationError(
+        `Story context budget must be a number between ${STORY_CONTEXT_MIN_TOKEN_BUDGET} and ${STORY_CONTEXT_MAX_TOKEN_BUDGET}.`,
+      );
+      return;
+    }
     const newApi: CustomApiConfig = {
       id: initialApi?.id ?? `api_${crypto.randomUUID()}`,
       provider,
@@ -152,6 +200,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       ...(compatibleBaseUrl?.normalized ? { baseUrl: compatibleBaseUrl.normalized } : {}),
       ...(trimmedCustomPrompt ? { customPrompt: trimmedCustomPrompt } : {}),
       ...(showOutputModeControl ? { outputMode: effectiveOutputMode } : {}),
+      ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
+      ...(parsedContextWindow !== undefined ? { contextWindow: Math.round(parsedContextWindow) } : {}),
+      ...(parsedStoryBudget !== undefined ? { storyContextTokenBudget: Math.round(parsedStoryBudget) } : {}),
     };
 
     setIsValidating(true);
@@ -421,7 +472,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           }}
           className="text-xs text-[var(--color-editorial)] font-medium hover:underline flex items-center gap-1 cursor-pointer"
         >
-          <span>{showAdvanced ? '▾' : '▸'} Custom Prompt Override (Optional)</span>
+          <span>{showAdvanced ? '▾' : '▸'} Advanced Options (Custom Prompt, Story Context, Context Window)</span>
         </button>
 
         {showAdvanced && (
@@ -440,6 +491,81 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             <div className="flex justify-between items-center text-[11px] text-[var(--color-muted)]">
               <span>Overrides global Custom Prompt for this API.</span>
               <span className="font-mono">{customPrompt.length}/4000</span>
+            </div>
+
+            <div className="mt-2 flex flex-col gap-2 border-t border-[var(--color-dust)] pt-2">
+              <label className="flex items-start gap-2 text-xs text-[var(--color-ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={storyContextEnabled}
+                  onChange={(e) => {
+                    markDirty();
+                    setStoryContextEnabled(e.target.checked);
+                    setValidationError('');
+                  }}
+                  disabled={isValidating}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-semibold block">Send story context (Story so far + previous pages) to this API</span>
+                  <span className="text-[11px] text-[var(--color-muted)] block leading-tight">
+                    Sends your Story so far note and previous pages&apos; translated dialogue to this API only. Off by default.
+                  </span>
+                </span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="custom-api-context-window"
+                    className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+                  >
+                    Context window (tokens)
+                  </label>
+                  <input
+                    id="custom-api-context-window"
+                    type="number"
+                    min={CUSTOM_API_MIN_CONTEXT_WINDOW}
+                    max={CUSTOM_API_MAX_CONTEXT_WINDOW}
+                    step={256}
+                    placeholder="8192"
+                    value={contextWindow}
+                    onChange={(e) => {
+                      markDirty();
+                      setContextWindow(e.target.value);
+                    }}
+                    disabled={isValidating}
+                    className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="custom-api-story-budget"
+                    className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+                  >
+                    Story context budget (tokens)
+                  </label>
+                  <input
+                    id="custom-api-story-budget"
+                    type="number"
+                    min={STORY_CONTEXT_MIN_TOKEN_BUDGET}
+                    max={STORY_CONTEXT_MAX_TOKEN_BUDGET}
+                    step={256}
+                    placeholder="8192"
+                    value={storyContextTokenBudget}
+                    onChange={(e) => {
+                      markDirty();
+                      setStoryContextTokenBudget(e.target.value);
+                    }}
+                    disabled={isValidating}
+                    className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-[var(--color-muted)] leading-tight">
+                Leave blank for defaults: 8192-token context window and 8192-token story context budget
+                (bounded by the model&apos;s input headroom).
+              </p>
             </div>
           </div>
         )}

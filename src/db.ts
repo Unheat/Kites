@@ -36,6 +36,10 @@ export interface TranslationJob {
   targetLang?: string;
   completedAt?: number;
   durationMs?: number;
+  /** Canonical chapter scope key captured at queue time for live story-context windows (PR 2). */
+  chapterScopeKey?: string;
+  /** 1-based page position within the chapter when known; orders live story-context windows. */
+  chapterPageIndex?: number;
 }
 
 export interface ProjectFolder {
@@ -47,6 +51,10 @@ export interface ProjectFolder {
   coverJobId?: number;
   customOrder?: number[];
   description?: string;
+  /** User-authored "Story so far" note for this project; sent only to opted-in Custom APIs. */
+  storyContext?: string;
+  /** Epoch ms of the last story-context edit. */
+  storyContextUpdatedAt?: number;
 }
 
 export interface ImageRecord {

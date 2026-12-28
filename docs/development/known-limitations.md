@@ -145,6 +145,37 @@ once bubbles shorter than 4 Latin letters are excluded.
 - **Storage is bounded to the newest 50 chapters and 30 days**; older entries are pruned on save.
   A storage read/write failure logs and skips persistence rather than interrupting reading.
 
+## Story context (v1)
+
+- **Custom API only, opt-in default off.** WebLLM, Google Translate and the Cloudflare shared pool
+  never receive story context; `TranslationManager` strips it for those engines even when a fallback
+  chain contains an opted-in Custom API. A saved API must set `storyContextEnabled: true`.
+- **Studio project context only in PR 1.** The "Story so far" note and previous-pages window resolve
+  for Studio projects (`ProjectFolder.storyContext`, completed jobs in the same `folderId`). Live
+  chapter sessions, reader-mode editing, select-to-add, promote-to-project, auto-summary and term
+  suggestions are PR 2/v2 and are not available yet.
+- **Previous-pages ordering and fallback.** Pages are ordered by `projectOrder` (then
+  `completedAt ?? timestamp`, then id) and only completed jobs before the current job contribute.
+  When the current job's `projectOrder` is unknown, the fallback is the last N completed jobs in that
+  order. Jobs created before `chapterScopeKey` existed cannot contribute to live chapter windows
+  (PR 2); there is no backfill of pre-existing translations.
+- **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line,
+  newest-first within the remaining budget; manual note/summary capped at 4000 characters and
+  `min(2048, floor(budget/4))` tokens; default budget 8192 tokens (clamped 512..65536). Screen crops
+  are excluded in v1.
+- **Token counts are estimates.** `estimateTokenCount` is a heuristic, not the provider tokenizer, so
+  the budget is a safety margin rather than an exact count. The engine still drops story layers when
+  the prompt leaves less than 64 tokens for bubbles.
+- **Measured small-window edge.** With `contextWindow: 2048`, `maxInputTokens` is 1008 and the
+  1024-token bubble reserve leaves zero story headroom, so story context is dropped instead of
+  overflowing the window. With `contextWindow: 4096`, a 512-token story budget fits a short-line
+  fixture (`CustomApiEngine.test.ts` measurement test: story overhead ≤ 512 tokens, prompt +
+  `max_tokens` + 16 framing ≤ 4096).
+- **The WebLLM translation gate does not exercise the Custom API prompt path.** Story context is off
+  for WebLLM, so the gate guards regressions in the shared engine; Custom API story context is
+  covered by mocked-provider unit tests and the short-line measurement fixture, not by a live
+  provider run.
+
 ## Verification caveats
 
 - **This machine cannot produce clean timings.** The harness and its helpers keep the GPU at

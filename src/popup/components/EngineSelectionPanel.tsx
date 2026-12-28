@@ -19,6 +19,7 @@ import {
 } from '../../shared/engineOrdering';
 import HelpTooltip from './HelpTooltip';
 import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloudPass';
+import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../shared/translationEngines';
 
 export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
 
@@ -615,7 +616,9 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                     {displayedEngines.length > 0 ? displayedEngines.map((engine) => {
                       const isGpuDisabledForModel = engine.hardware === 'WebGPU' && !isLlmGpuAvailable(state);
                       const isUninstalledLocal = engine.type === 'local' && !engine.isDownloaded;
-                      const isAuthRequired = engine.id === 'cloudflare-translate' && !state.userAccount?.signedIn;
+                      const isAuthRequired = resolveTranslationEngineKind(engine.id, state.customApis) === 'cloudflare-translate'
+                        && !state.userAccount?.signedIn;
+                      const supportsStoryContext = engineSupportsStoryContext(engine.id, state.customApis);
                       const isSelectable = !isGpuDisabledForModel && !isUninstalledLocal && !isAuthRequired;
                       // Deletion stays available when GPU acceleration is off: that is exactly when a
                       // user wants the gigabytes back, and deleting files needs no WebGPU session.
@@ -649,6 +652,11 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                           >
                             <div className="flex min-w-0 flex-col overflow-hidden">
                               <span className="line-clamp-2 break-words pr-2 text-sm" title={engine.name}>{engine.name}</span>
+                              {supportsStoryContext ? (
+                                <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
+                                  [Story context]
+                                </span>
+                              ) : null}
                               {isAuthRequired ? (
                                 <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--color-editorial)]">
                                   [Sign In Required]

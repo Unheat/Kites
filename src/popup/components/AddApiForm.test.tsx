@@ -197,13 +197,23 @@ describe('AddApiForm draft persistence', () => {
       typeInto(apiKeyInput, 'sk-draft-secret');
     });
 
-    const advancedToggle = findButton(container, '▸ Custom Prompt Override (Optional)');
+    const advancedToggle = findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)');
     await act(async () => {
       advancedToggle?.click();
     });
     const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
       typeInto(promptArea, 'Translate into terse manga dialogue.');
+    });
+    const storyContextCheckbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    await act(async () => {
+      storyContextCheckbox.click();
+    });
+    const contextWindowInput = container.querySelector('#custom-api-context-window') as HTMLInputElement;
+    const storyBudgetInput = container.querySelector('#custom-api-story-budget') as HTMLInputElement;
+    await act(async () => {
+      typeInto(contextWindowInput, '16384');
+      typeInto(storyBudgetInput, '4096');
     });
 
     const jsonObjectButton = findButton(container, 'JSON Object');
@@ -228,6 +238,9 @@ describe('AddApiForm draft persistence', () => {
     expect((container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]') as HTMLInputElement).value).toBe('https://api.deepseek.com/v1');
     expect((container.querySelector('input[type="password"]') as HTMLInputElement).value).toBe('sk-draft-secret');
     expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Translate into terse manga dialogue.');
+    expect((container.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
+    expect((container.querySelector('#custom-api-context-window') as HTMLInputElement).value).toBe('16384');
+    expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
     expect(findButton(container, 'JSON Object')?.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain('Restored unsaved draft.');
   });
@@ -887,5 +900,167 @@ describe('AddApiForm draft persistence', () => {
 
     expect(findButton(container, 'Open in sidebar')).toBeUndefined();
     expect(sidePanel.setOptions).not.toHaveBeenCalled();
+  });
+});
+
+describe('AddApiForm story context controls', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    container.remove();
+    delete (globalThis as any).chrome;
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('keeps story context off by default and omits the optional fields on save', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o');
+      typeInto(container.querySelector('input[type="password"]') as HTMLInputElement, 'sk-test');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const saved = onSave.mock.calls[0][0] as CustomApiConfig;
+    expect(saved).toMatchObject({ provider: 'openai', modelName: 'gpt-4o', apiKey: 'sk-test' });
+    expect(saved.storyContextEnabled).toBeUndefined();
+    expect(saved.contextWindow).toBeUndefined();
+    expect(saved.storyContextTokenBudget).toBeUndefined();
+  });
+
+  it('saves the opt-in checkbox, context window, and story budget from the advanced section', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o');
+      typeInto(container.querySelector('input[type="password"]') as HTMLInputElement, 'sk-test');
+    });
+
+    const advancedToggle = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Advanced Options'),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      advancedToggle.click();
+    });
+
+    const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    await act(async () => {
+      checkbox.click();
+    });
+    expect(checkbox.checked).toBe(true);
+
+    await act(async () => {
+      typeInto(container.querySelector('#custom-api-context-window') as HTMLInputElement, '4096');
+      typeInto(container.querySelector('#custom-api-story-budget') as HTMLInputElement, '2048');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-test',
+      storyContextEnabled: true,
+      contextWindow: 4096,
+      storyContextTokenBudget: 2048,
+    });
+  });
+
+  it.each([
+    ['context window', '#custom-api-context-window', '1024', 'Context window must be a number between 2048 and 131072.'],
+    ['story budget', '#custom-api-story-budget', '100', 'Story context budget must be a number between 512 and 65536.'],
+  ])('rejects an out-of-range %s before contacting the provider', async (_label, selector, value, message) => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o');
+      typeInto(container.querySelector('input[type="password"]') as HTMLInputElement, 'sk-test');
+    });
+    const advancedToggle = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Advanced Options'),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      advancedToggle.click();
+    });
+    await act(async () => {
+      typeInto(container.querySelector(selector) as HTMLInputElement, value);
+    });
+    await act(async () => {
+      findButton(container, 'Save API')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message);
+  });
+
+  it('prefills saved story context settings when editing an API', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+    const initialApi: CustomApiConfig = {
+      id: 'api_saved',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-saved',
+      storyContextEnabled: true,
+      contextWindow: 16384,
+      storyContextTokenBudget: 4096,
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm initialApi={initialApi} onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+
+    expect((container.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
+    expect((container.querySelector('#custom-api-context-window') as HTMLInputElement).value).toBe('16384');
+    expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
   });
 });

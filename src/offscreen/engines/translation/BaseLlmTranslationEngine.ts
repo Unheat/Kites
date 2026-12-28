@@ -1,5 +1,17 @@
 import type { ITranslationEngine, TranslationOptions } from './BaseEngine';
 import { buildGlossaryPrompt, GLOSSARY_PROMPT_RULES, getEnabledGlossary, filterRelevantGlossary, type GlossaryEntry } from '../../../shared/glossary';
+import {
+  STORY_CONTEXT_BUBBLE_RESERVE_TOKENS,
+  STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
+  STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS,
+  STORY_CONTEXT_PROMPT_RULES,
+  buildStoryContextPrompt,
+  fitStoryContextToBudget,
+  getEnabledStoryContext,
+  normalizeStoryContextPayload,
+  truncateStoryContextToTokens,
+  type StoryContextPayload,
+} from '../../../shared/storyContext';
 import { getLanguageName } from '../../../shared/utils/LanguageRegistry';
 import { hasNativeScriptForLang, isSourceScriptEcho, isUntranslatedEcho } from '../../../shared/utils/textCleaning';
 import { resolvePageSourceLanguage } from '../../../shared/utils/sourceLanguageHint';
@@ -94,6 +106,8 @@ interface ChunkPromptContext {
   dynamicOverhead: number;
   sourceLangId: string;
   targetLangId: string;
+  /** Story context kept after budget fitting; forwarded to the first pass and every recovery. */
+  storyContext?: StoryContextPayload;
   recovery?: boolean;
   recoveryAttempt?: number;
 }
@@ -111,10 +125,12 @@ interface ChunkPromptContext {
 export interface LlmRequestHints {
   recovery?: boolean;
   recoveryAttempt?: number;
+  /** Output tokens that still fit the model window for this request; caps engine completion floors. */
+  maxAvailableOutput?: number;
 }
 
 /** Role framing and separators ChatML adds around the two messages the planner does not send. */
-const CHATML_FRAMING_TOKENS = 16;
+export const CHATML_FRAMING_TOKENS = 16;
 
 /**
  * Whether a slot value is only JSON punctuation, i.e. a leftover of the protocol.
@@ -234,6 +250,18 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
   protected lastCompletionTruncated = false;
 
   /**
+   * Whether this engine may receive story context. Only Custom API opts in; WebLLM, Google
+   * Translate, and the Cloudflare shared pool keep this false.
+   */
+  protected supportsStoryContext = false;
+
+  /** Configured story-context token budget for this engine. */
+  protected storyContextTokenBudget = STORY_CONTEXT_DEFAULT_TOKEN_BUDGET;
+
+  /** Input tokens reserved for the page's bubbles when bounding the story-context budget. */
+  protected storyContextBubbleReserveTokens = STORY_CONTEXT_BUBBLE_RESERVE_TOKENS;
+
+  /**
    * Resolves the effective custom prompt for this engine request.
    * Subclasses (e.g. WebLLMEngine) can override to enforce strict token budgets.
    *
@@ -242,6 +270,62 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    */
   protected resolveCustomPrompt(options?: TranslationOptions): string | undefined {
     return options?.customPrompt?.trim() || undefined;
+  }
+
+  /**
+   * Resolves the story context for this engine request.
+   * Subclasses (CustomApiEngine) override to require their saved per-API opt-in flag.
+   *
+   * @param options - Translation options for the request.
+   * @returns Frozen story-context snapshot, or undefined when unsupported or disabled.
+   */
+  protected resolveStoryContext(options?: TranslationOptions): StoryContextPayload | undefined {
+    if (!this.supportsStoryContext) return undefined;
+    return getEnabledStoryContext(options);
+  }
+
+  /**
+   * Drops the next story-context layer when the prompt budget is too tight.
+   *
+   * Order: previous pages, then summary, then truncate the manual note to the remaining budget,
+   * then drop all story context. Glossary is never dropped.
+   *
+   * @param storyContext - Current story-context payload.
+   * @param overheadFor - Computes the prompt overhead for a candidate payload.
+   * @returns The reduced payload, or undefined when nothing remains.
+   */
+  private dropStoryContextLayer(
+    storyContext: StoryContextPayload,
+    overheadFor: (storyContext?: StoryContextPayload) => number,
+  ): StoryContextPayload | undefined {
+    if (storyContext.previousPages?.length) {
+      return normalizeStoryContextPayload({ ...storyContext, previousPages: undefined });
+    }
+    if (storyContext.summary) {
+      return normalizeStoryContextPayload({ ...storyContext, summary: undefined });
+    }
+    if (storyContext.manualNote) {
+      const maxAllowedOverhead = Math.min(
+        this.maxInputTokens - STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS,
+        this.maxContextWindow - STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS,
+      );
+      let low = 0;
+      let high = estimateTokenCount(storyContext.manualNote);
+      let best: string | undefined;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const attempt = truncateStoryContextToTokens(storyContext.manualNote, mid);
+        if (attempt && overheadFor({ manualNote: attempt }) <= maxAllowedOverhead) {
+          best = attempt;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      if (!best || best === storyContext.manualNote) return undefined;
+      return normalizeStoryContextPayload({ manualNote: best });
+    }
+    return undefined;
   }
 
   /**
@@ -278,6 +362,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     // This must stay the first thing after the passthrough split: the oracle below awaits.
     const rawGlossary = getEnabledGlossary(options);
     const customPrompt = this.resolveCustomPrompt(options);
+    const rawStoryContext = this.resolveStoryContext(options);
 
     // A Latin line that is *already* the target language must not be sent: measured on a page with
     // two French and two English lines, both English lines were re-asked as if they had failed,
@@ -342,11 +427,46 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     // If 0 terms match, activeGlossary is empty -> zero glossary prompt overhead.
     const activeGlossary = filterRelevantGlossary(rawGlossary, toTranslate.map((s) => s.text));
 
-    // 3. Compute dynamic prompt overhead (system prompt + user template + matched glossary + ChatML tokens)
-    const emptySystemPrompt = this.buildSystemPrompt(sourceLang, targetLang, activeGlossary, customPrompt);
-    const emptyUserPrompt =
-      `${this.buildUserInstruction(sourceLang, targetLang)}\n\nSOURCE:\n{}` + buildGlossaryPrompt(activeGlossary);
-    const dynamicOverhead = estimateTokenCount(emptySystemPrompt) + estimateTokenCount(emptyUserPrompt) + CHATML_FRAMING_TOKENS;
+    // 3. Compute dynamic prompt overhead (system prompt + user template + matched glossary +
+    // story context + ChatML tokens). Story context is bounded by the configured budget and the
+    // model's remaining input headroom, with a reserve kept for the page's own bubbles.
+    const computeOverhead = (storyContext?: StoryContextPayload): number => {
+      const systemPrompt = this.buildSystemPrompt(sourceLang, targetLang, activeGlossary, customPrompt, storyContext);
+      const userPrompt =
+        `${this.buildUserInstruction(sourceLang, targetLang)}\n\nSOURCE:\n{}` +
+        buildStoryContextPrompt(storyContext) +
+        buildGlossaryPrompt(activeGlossary);
+      return estimateTokenCount(systemPrompt) + estimateTokenCount(userPrompt) + CHATML_FRAMING_TOKENS;
+    };
+    const baseOverhead = computeOverhead(undefined);
+    const storyHeadroom = Math.max(
+      0,
+      this.maxInputTokens - baseOverhead - this.storyContextBubbleReserveTokens,
+    );
+    let storyContext = rawStoryContext
+      ? fitStoryContextToBudget(rawStoryContext, {
+          tokenBudget: this.storyContextTokenBudget,
+          maxTokens: storyHeadroom,
+        }).payload
+      : undefined;
+    let dynamicOverhead = computeOverhead(storyContext);
+
+    // Drop-when-tight safety net: if the prompt still leaves less than the minimum bubble
+    // headroom, drop story layers in order (previous pages -> summary -> manual note -> all).
+    // Glossary is never dropped.
+    let loggedStoryContextDrop = false;
+    while (
+      storyContext &&
+      (this.maxInputTokens - dynamicOverhead < STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS ||
+        dynamicOverhead > this.maxContextWindow - STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS)
+    ) {
+      if (!loggedStoryContextDrop) {
+        console.log('[BaseLlmTranslationEngine] Story context dropped: insufficient prompt budget');
+        loggedStoryContextDrop = true;
+      }
+      storyContext = this.dropStoryContextLayer(storyContext, computeOverhead);
+      dynamicOverhead = computeOverhead(storyContext);
+    }
 
     // 4. Process remaining meaningful segments in bounded batches respecting both
     // bubble count (batchSize), dynamic token budget, and serialized payload budget
@@ -355,6 +475,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
       targetLang,
       glossary: activeGlossary,
       customPrompt,
+      storyContext,
     });
 
     // Recovery is a property of the page, not of one chunk: a model that fails on the first chunk
@@ -370,6 +491,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
         dynamicOverhead,
         sourceLangId: effectiveSourceLangId,
         targetLangId,
+        storyContext,
       };
 
       const first = await this.requestChunk(chunk, chunkGlossary, promptContext);
@@ -515,8 +637,8 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     glossary: readonly GlossaryEntry[],
     context: ChunkPromptContext
   ): Promise<ChunkResult> {
-    const prompt = this.buildPrompt(chunk, context.sourceLang, context.targetLang, glossary, context.customPrompt);
-    const messages = this.buildJsonMessages(chunk, context.sourceLang, context.targetLang, glossary, context.customPrompt);
+    const prompt = this.buildPrompt(chunk, context.sourceLang, context.targetLang, glossary, context.customPrompt, context.storyContext);
+    const messages = this.buildJsonMessages(chunk, context.sourceLang, context.targetLang, glossary, context.customPrompt, context.storyContext);
     if (context.recovery && messages[0]) {
       messages[0] = { role: messages[0].role, content: `${messages[0].content}\n${RECOVERY_INSTRUCTION}` };
     }
@@ -543,6 +665,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     const rawOutput = await this.requestLlm(prompt, messages, schema, undefined, maxTokens, {
       recovery: context.recovery,
       recoveryAttempt: context.recoveryAttempt,
+      maxAvailableOutput,
     });
     const { translations, parsedKeys } = this.parseKeyedOutputWithMetadata(rawOutput, chunk);
     this.lastParsedKeys = new Set(parsedKeys);
@@ -705,6 +828,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    * @param targetLang - Resolved target language name.
    * @param glossary - Immutable literal terminology mappings for this request.
    * @param customPrompt - Optional user custom prompt or tone instruction.
+   * @param storyContext - Optional story context kept after budget fitting.
    * @returns Formatted prompt string.
    */
   protected buildPrompt(
@@ -712,19 +836,22 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     sourceLang: string,
     targetLang: string,
     glossary: readonly GlossaryEntry[] = [],
-    customPrompt?: string
+    customPrompt?: string,
+    storyContext?: StoryContextPayload
   ): string {
     const sourceObj: Record<string, string> = {};
     chunk.forEach((item, index) => {
       sourceObj[`b${index}`] = item.text;
     });
+    const storyPrompt = buildStoryContextPrompt(storyContext);
 
     return (
       `${this.buildUserInstruction(sourceLang, targetLang)}\n\n` +
       `Return only one JSON object with the exact same keys as SOURCE, mapping each key to its translated text.` +
       (customPrompt?.trim() ? `\n\nAdditional translation guidelines:\n${customPrompt.trim()}` : '') +
+      (storyPrompt ? STORY_CONTEXT_PROMPT_RULES : '') +
       (glossary.length > 0 ? GLOSSARY_PROMPT_RULES : '') + '\n\n' +
-      `SOURCE:\n${JSON.stringify(sourceObj)}` + buildGlossaryPrompt(glossary)
+      `SOURCE:\n${JSON.stringify(sourceObj)}` + storyPrompt + buildGlossaryPrompt(glossary)
     );
   }
 
@@ -734,8 +861,8 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    * Can be overridden by subclasses (e.g. Cloudflare) to enforce cumulative message and serialized byte ceilings.
    *
    * @param segments - Meaningful segments to partition.
-   * @param overheadTokens - Fixed tokens for system prompt, user prompt framing, and matched glossary.
-   * @param _context - Optional language and glossary context.
+   * @param overheadTokens - Fixed tokens for system prompt, user prompt framing, matched glossary, and story context.
+   * @param _context - Optional language, glossary, and story-context context.
    * @returns Array of segmented chunks safe for model context limits.
    */
   partitionIntoChunks(
@@ -746,6 +873,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
       targetLang?: string;
       glossary?: readonly GlossaryEntry[];
       customPrompt?: string;
+      storyContext?: StoryContextPayload;
     }
   ): LlmTranslationSegment[][] {
     if (segments.length === 0) return [];
@@ -789,13 +917,15 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    * @param targetLang - Resolved target language name.
    * @param glossary - Immutable literal terminology mappings for this request.
    * @param customPrompt - Optional user custom prompt or tone instruction.
+   * @param storyContext - Optional story context kept after budget fitting.
    * @returns Clean system prompt string.
    */
   protected buildSystemPrompt(
     sourceLang: string,
     targetLang: string,
     glossary: readonly GlossaryEntry[] = [],
-    customPrompt?: string
+    customPrompt?: string,
+    storyContext?: StoryContextPayload
   ): string {
     let prompt =
       `You translate manga/comic OCR text from ${sourceLang} into natural ${targetLang}.\n\n` +
@@ -809,6 +939,10 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
 
     if (customPrompt?.trim()) {
       prompt += `\n\nAdditional translation guidelines:\n${customPrompt.trim()}`;
+    }
+
+    if (buildStoryContextPrompt(storyContext)) {
+      prompt += STORY_CONTEXT_PROMPT_RULES;
     }
 
     if (glossary.length > 0) {
@@ -828,6 +962,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    * @param targetLang - Resolved target language name.
    * @param glossary - Immutable literal terminology mappings for this request.
    * @param customPrompt - Optional user custom prompt or tone instruction.
+   * @param storyContext - Optional story context kept after budget fitting.
    * @returns Structured ChatMessage array with system and user turns.
    */
   protected buildJsonMessages(
@@ -835,7 +970,8 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     sourceLang: string,
     targetLang: string,
     glossary: readonly GlossaryEntry[] = [],
-    customPrompt?: string
+    customPrompt?: string,
+    storyContext?: StoryContextPayload
   ): LlmChatMessage[] {
     const sourceObj: Record<string, string> = {};
     chunk.forEach((item, index) => {
@@ -845,13 +981,15 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     return [
       {
         role: 'system',
-        content: this.buildSystemPrompt(sourceLang, targetLang, glossary, customPrompt),
+        content: this.buildSystemPrompt(sourceLang, targetLang, glossary, customPrompt, storyContext),
       },
       {
         role: 'user',
         content:
           `${this.buildUserInstruction(sourceLang, targetLang)}\n\n` +
-          `SOURCE:\n${JSON.stringify(sourceObj)}` + buildGlossaryPrompt(glossary),
+          `SOURCE:\n${JSON.stringify(sourceObj)}` +
+          buildStoryContextPrompt(storyContext) +
+          buildGlossaryPrompt(glossary),
       },
     ];
   }
@@ -863,6 +1001,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
    * @param targetLang - Resolved target language name.
    * @param glossary - Immutable literal terminology mappings for this request.
    * @param customPrompt - Optional per-engine prompt override appended to the system rules.
+   * @param storyContext - Optional story context kept after budget fitting.
    * @returns Structured system rules and user data messages.
    */
   protected buildMessages(
@@ -870,9 +1009,10 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
     sourceLang: string,
     targetLang: string,
     glossary: readonly GlossaryEntry[] = [],
-    customPrompt?: string
+    customPrompt?: string,
+    storyContext?: StoryContextPayload
   ): LlmChatMessage[] {
-    return this.buildJsonMessages(chunk, sourceLang, targetLang, glossary, customPrompt);
+    return this.buildJsonMessages(chunk, sourceLang, targetLang, glossary, customPrompt, storyContext);
   }
 
   /**
