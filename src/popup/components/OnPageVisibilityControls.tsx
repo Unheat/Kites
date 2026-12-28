@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Languages } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import {
@@ -127,6 +128,9 @@ function FloatingControlCard({
   const opacityLabel = visible ? getOnPageOpacityLabel(opacity) : 'Hidden';
   const nameId = `${control.id}-name`;
   const hintId = `${control.switchId}-description`;
+  const [isDragging, setIsDragging] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const isInteracting = isDragging || isFocused;
 
   const handleShowChange = (next: boolean) => {
     if (next && opacity === 0) {
@@ -140,6 +144,10 @@ function FloatingControlCard({
     const next = clampOnPageOpacity(raw);
     if (next === 0) {
       updateState({ [control.opacityField]: 0, [control.showField]: false });
+      return;
+    }
+    if (!show) {
+      updateState({ [control.opacityField]: next, [control.showField]: true });
       return;
     }
     updateState({ [control.opacityField]: next });
@@ -182,10 +190,19 @@ function FloatingControlCard({
           max={MAX_ON_PAGE_OPACITY}
           step={ON_PAGE_OPACITY_STEP}
           value={opacity}
-          disabled={!visible}
+          disabled={!visible && !isInteracting}
           aria-label={`${control.label} opacity`}
           aria-valuetext={`${opacity}% (${opacityLabel})`}
           onChange={(event) => handleOpacityChange(Number(event.target.value))}
+          onPointerDown={() => setIsDragging(true)}
+          onPointerUp={() => setIsDragging(false)}
+          onPointerCancel={() => setIsDragging(false)}
+          onLostPointerCapture={() => setIsDragging(false)}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => {
+            setIsFocused(false);
+            setIsDragging(false);
+          }}
           className="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-lg border border-[var(--color-dust)] bg-[var(--color-paper)] accent-[var(--color-editorial)] disabled:cursor-not-allowed disabled:opacity-50"
         />
         <span className="shrink-0 text-sm font-bold text-[var(--color-editorial)] tabular-nums">

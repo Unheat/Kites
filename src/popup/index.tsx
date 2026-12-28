@@ -1,4 +1,4 @@
-import { StrictMode, useState, useEffect, useRef } from 'react';
+import { StrictMode, useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css'; 
 
@@ -6,6 +6,7 @@ import EngineDropdown from './components/EngineDropdown';
 import SettingsView from './components/SettingsView';
 import BatchScanPanel from './components/BatchScanPanel';
 import { PopupStateContext } from './services/PopupStateContext';
+import { PopupStateWriteTracker } from './services/popupStateWriteTracker';
 
 import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon } from 'lucide-react';
 
@@ -64,6 +65,20 @@ export function PopupApp() {
   const [navKey, setNavKey] = useState(0);
   const explicitNavRef = useRef(false);
   const storageWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  const stateRef = useRef<PopupState>(DEFAULT_POPUP_STATE);
+  const [selfWrites] = useState(() => new PopupStateWriteTracker());
+
+  /**
+   * Applies a popup state update and keeps the synchronous ref mirror in sync.
+   *
+   * @param updater - Next state or a function deriving it from the latest state.
+   * @returns Nothing.
+   */
+  const applyState = useCallback((updater: PopupState | ((prev: PopupState) => PopupState)) => {
+    const next = typeof updater === 'function' ? updater(stateRef.current) : updater;
+    stateRef.current = next;
+    setState(next);
+  }, []);
 
   // popup.html pins the document to 320px for the toolbar popup; the side panel gets a centered column.
   useEffect(() => {
@@ -141,7 +156,7 @@ export function PopupApp() {
       } else if (popupState && typeof popupState === 'object') {
         nextState = completePopupState(popupState as Partial<PopupState>);
       }
-      setState(nextState);
+      applyState(nextState);
 
       if (explicitNavRef.current) {
         setIsLoaded(true);
@@ -179,7 +194,7 @@ export function PopupApp() {
         chrome.storage.local.get(STORAGE_KEYS.WEBGPU_SUPPORTED, (data) => {
           if (!isMounted) return;
           if (data?.[STORAGE_KEYS.WEBGPU_SUPPORTED] === true) {
-            setState(prev => ({ ...prev, webgpuSupported: true }));
+            applyState(prev => ({ ...prev, webgpuSupported: true }));
             return;
           }
 
@@ -188,7 +203,7 @@ export function PopupApp() {
             timedOut = true;
             if (isMounted) {
               console.warn('[Popup] WebGPU capability probe timed out after 3000ms. Defaulting to false in RAM.');
-              setState(prev => ({ ...prev, webgpuSupported: false }));
+              applyState(prev => ({ ...prev, webgpuSupported: false }));
             }
           }, 3000);
 
@@ -199,10 +214,10 @@ export function PopupApp() {
               clearTimeout(timer);
               if (chrome.runtime.lastError || response?.status !== 'success') {
                 console.warn('[Popup] WebGPU support check failed:', chrome.runtime.lastError?.message || response?.error);
-                setState(prev => ({ ...prev, webgpuSupported: false }));
+                applyState(prev => ({ ...prev, webgpuSupported: false }));
                 return;
               }
-              setState(prev => ({ ...prev, webgpuSupported: response.supported === true }));
+              applyState(prev => ({ ...prev, webgpuSupported: response.supported === true }));
             }
           );
         });
@@ -214,9 +229,13 @@ export function PopupApp() {
       changes: { [key: string]: chrome.storage.StorageChange },
       areaName: string
     ) => {
-      if (areaName === 'local' && changes[STORAGE_KEYS.POPUP_STATE]?.newValue) {
-        setState(completePopupState(changes[STORAGE_KEYS.POPUP_STATE].newValue as Partial<PopupState>));
-      }
+      if (areaName !== 'local') return;
+      const newValue = changes[STORAGE_KEYS.POPUP_STATE]?.newValue;
+      if (!newValue) return;
+      // Ignore echoes of this popup's own writes: an older echo arriving after a
+      // newer local update would otherwise rewind sliders and previews mid-drag.
+      if (selfWrites.consumeSelfWrite(newValue)) return;
+      applyState(completePopupState(newValue as Partial<PopupState>));
     };
 
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
@@ -229,7 +248,7 @@ export function PopupApp() {
         chrome.storage.onChanged.removeListener(handleStorageChange);
       }
     };
-  }, [customApiLink, explicitTarget]);
+  }, [customApiLink, explicitTarget, applyState, selfWrites]);
 
   // Apply dark mode to HTML and body tags
   useEffect(() => {
@@ -249,37 +268,38 @@ export function PopupApp() {
    * @returns Nothing.
    */
   const updateState = (updates: Partial<PopupState>): Promise<void> => {
+    const prev = stateRef.current;
+    const newState = completePopupState({
+      ...prev,
+      ...updates,
+      webgpuOverrides: {
+        ...prev.webgpuOverrides,
+        ...(updates.webgpuOverrides ?? {}),
+      },
+    });
+    applyState(newState);
+    // WORKAROUND: Serial writes prevent two rapid toggle updates from persisting
+    // independent snapshots and restoring stale GPU flags behind the live React UI.
+    // Never persist webgpuSupported as false to chrome.storage.local to avoid permanent WASM fallback.
+    const stateToPersist: PopupState = {
+      ...newState,
+      webgpuSupported: newState.webgpuSupported === true ? true : null,
+    };
     let resolveWrite!: () => void;
     const writeDone = new Promise<void>((resolve) => {
       resolveWrite = resolve;
     });
-    setState(prev => {
-      const newState = completePopupState({
-        ...prev,
-        ...updates,
-        webgpuOverrides: {
-          ...prev.webgpuOverrides,
-          ...(updates.webgpuOverrides ?? {}),
-        },
-      });
-      // WORKAROUND: Serial writes prevent two rapid toggle updates from persisting
-      // independent snapshots and restoring stale GPU flags behind the live React UI.
-      // Never persist webgpuSupported as false to chrome.storage.local to avoid permanent WASM fallback.
-      const stateToPersist: PopupState = {
-        ...newState,
-        webgpuSupported: newState.webgpuSupported === true ? true : null,
-      };
-      storageWriteQueue.current = storageWriteQueue.current
-        .catch(() => undefined)
-        .then(async () => {
-          await chrome.storage.local.set({ [STORAGE_KEYS.POPUP_STATE]: stateToPersist });
-        })
-        .catch((error) => {
-          console.error('[Popup] Failed to persist popup state:', error);
-        })
-        .finally(() => resolveWrite());
-      return newState;
-    });
+    storageWriteQueue.current = storageWriteQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        selfWrites.record(stateToPersist);
+        await chrome.storage.local.set({ [STORAGE_KEYS.POPUP_STATE]: stateToPersist });
+      })
+      .catch((error) => {
+        selfWrites.forget(stateToPersist);
+        console.error('[Popup] Failed to persist popup state:', error);
+      })
+      .finally(() => resolveWrite());
     return writeDone;
   };
 
