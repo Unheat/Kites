@@ -105,6 +105,12 @@ extension, not by per-symbol docs.
   which persists and queues pages sequentially with per-page progress and partial-failure errors.
   The relative path is stored in `TranslationJob.srcUrl` so page labels and order match the folder;
   `projectOrder` follows the sorted order. Multi-file selection keeps its original selection order.
+- **Project story context**: `ProjectDetailsPane`'s Story context section edits the project's
+  "Story so far" note, tone/style directive, and context span (previous pages 1..30, lines per page
+  1..8), and shows the resolved token estimate for the fitted payload (note + directive + previous
+  pages) with the active story-context budget. Saving goes through
+  `updateProjectStoryContext(projectId, text, options)`; the resolver and preview share
+  `src/shared/projectStoryContext.ts`.
 - **Shared behaviour**: Studio uses the same page-text prefix (`analyzePageText`) and the same preserved
   artwork rule as the reader. Anything that changes either must be changed in `src/offscreen/`, not
   copied into Studio.

@@ -1,9 +1,10 @@
 # Story context
 
-**Status:** Current as of 2026-12-27 (PR 1: shared core, pipeline integration, Studio project context).
-**Scope:** how a user-authored "Story so far" note and previous pages' translated dialogue reach a
-translation request, which engines may receive them, and how they are bounded. Live chapter sessions,
-reader-mode editing, select-to-add and promote-to-project are PR 2 and are not implemented here.
+**Status:** Current as of 2026-12-27 (PR 1: shared core, pipeline integration, Studio project context; plus per-project directive and context span control).
+**Scope:** how a user-authored "Story so far" note, per-project tone/style directive, and previous
+pages' translated dialogue reach a translation request, which engines may receive them, and how
+they are bounded. Live chapter sessions, reader-mode editing, select-to-add and promote-to-project
+are PR 2 and are not implemented here.
 
 ## Why it exists
 
@@ -14,11 +15,12 @@ only when that saved API explicitly enabled it.
 
 ## Layers and prompt format
 
-A `StoryContextPayload` (`src/shared/storyContext.ts`) carries up to three layers:
+A `StoryContextPayload` (`src/shared/storyContext.ts`) carries up to four layers:
 
 | Layer | Source | v1 |
 | --- | --- | --- |
 | `manualNote` | User-authored "Story so far" note (Studio project `storyContext`) | Yes |
+| `directive` | User-authored per-project tone/style directive (`storyContextDirective`) | Yes |
 | `previousPages` | Translated dialogue from earlier pages in the same Studio project | Yes |
 | `summary` | Rolling summary of earlier pages | Reserved for v2; normalized and budgeted when present |
 
@@ -30,9 +32,14 @@ SOURCE:
 {"b0":"..."}
 
 STORY_CONTEXT_JSON:
-{"manual_note":"...","previous_pages":[{"page":1,"lines":["..."]}]}
+{"manual_note":"...","directive":"...","previous_pages":[{"page":1,"lines":["..."]}]}
 END_STORY_CONTEXT_JSON
 ```
+
+`directive` is user-authored tone/style guidance. It stays inside the untrusted
+`STORY_CONTEXT_JSON` block (never the system prompt); `STORY_CONTEXT_PROMPT_RULES` tells the model
+to apply it only to tone and style and that it never overrides the rules, the required JSON schema
+or `GLOSSARY_JSON`.
 
 `STORY_CONTEXT_PROMPT_RULES` (trusted static text) is appended to the **system** prompt after the
 base rules and any custom prompt, before `GLOSSARY_PROMPT_RULES`. User data never enters the system
@@ -47,25 +54,34 @@ Constants live in `src/shared/storyContext.ts`:
   clamped to `512..65536`.
 - `STORY_CONTEXT_MANUAL_NOTE_MAX_TOKENS = 2048`; the manual note cap is
   `min(2048, floor(effectiveBudget / 4))`.
-- `MAX_STORY_CONTEXT_CHARS = 4000` for stored notes and summaries.
-- Previous-pages window: up to `30` pages, `8` lines per page, `200` characters per line, selected
-  newest-first within the remaining token budget and emitted oldest-first.
+- `STORY_CONTEXT_DIRECTIVE_MAX_TOKENS = 512`; the directive cap is
+  `min(512, floor(effectiveBudget / 8))`.
+- `MAX_STORY_CONTEXT_CHARS = 4000` for stored notes and summaries;
+  `MAX_STORY_CONTEXT_DIRECTIVE_CHARS = 1000` for stored directives.
+- Previous-pages window: hard caps of `30` pages, `8` lines per page and `200` characters per line.
+  A project's `storyContextMaxPages` (1..30, default 30) and `storyContextLinesPerPage` (1..8,
+  default 8) select a smaller span; pages are still chosen newest-first within the remaining token
+  budget and emitted oldest-first.
 - `STORY_CONTEXT_BUBBLE_RESERVE_TOKENS = 1024` and `STORY_CONTEXT_MIN_BUBBLE_HEADROOM_TOKENS = 64`
   keep room for the page's own bubbles.
 
 `fitStoryContextToBudget(payload, { tokenBudget, maxTokens })` computes
-`effectiveBudget = min(clamped tokenBudget, maxTokens)`, fits the manual note first, then the summary,
-then previous pages from the remainder. `dropped` reports the **deepest layer reduced** in drop order
-`previous-pages → summary → manual-note`, or `all` when nothing fits. Because `tokenBudget` clamps to
-512, callers with a tighter ceiling pass it as `maxTokens`.
+`effectiveBudget = min(clamped tokenBudget, maxTokens)`, fits the manual note first, then the
+directive, then the summary, then previous pages from the remainder. `dropped` reports the **deepest
+layer reduced** in drop order `previous-pages → summary → directive → manual-note`, or `all` when
+nothing fits. Because `tokenBudget` clamps to 512, callers with a tighter ceiling pass it as
+`maxTokens`. `estimateStoryContextPromptTokens(payload)` returns the static-rules plus
+`STORY_CONTEXT_JSON` estimate used by the Studio preview.
 
 Inside `BaseLlmTranslationEngine.translate()` the engine snapshots story context before any await,
 computes base prompt overhead without story context, and derives
 `storyHeadroom = max(0, maxInputTokens - baseOverhead - 1024)`. The payload is fitted to
-`min(storyContextTokenBudget, storyHeadroom)`. A drop-when-tight loop then drops previous pages, then
-the summary, then truncates the manual note, then drops all story context if the prompt still leaves
-less than 64 tokens for bubbles or exceeds the context window. Glossary is never dropped. The kept
-payload travels with every chunk and recovery request.
+`min(storyContextTokenBudget, storyHeadroom)`. A drop-when-tight safety net then drops previous
+pages, then the summary, then drops the directive while truncating the manual note, then drops all
+story context if the prompt still leaves less than 64 tokens for bubbles or exceeds the context
+window. The directive cap and the full `previous-pages → summary → directive → manual-note` drop
+order are applied earlier by `fitStoryContextToBudget`. Glossary is never dropped. The kept payload
+travels with every chunk and recovery request.
 
 ## Engine gating
 
@@ -108,9 +124,10 @@ shows a `[Story context]` hint derived from the capability catalog.
 
 ```mermaid
 flowchart TD
-    Project["ProjectFolder.storyContext<br>(Studio ProjectDetailsPane 'Story so far')"]
+    Project["ProjectFolder.storyContext / storyContextDirective<br>storyContextMaxPages / storyContextLinesPerPage"]
     Jobs["Completed project jobs<br>(projectOrder, before current job)"]
     Blocks["Dexie textBlocks.translatedText<br>(non-skipped, non-artwork)"]
+    Shared["shared/projectStoryContext.ts<br>resolveProjectStoryContextPreview / fitProjectStoryContext"]
     Resolver["background/storyContextResolver.ts<br>resolveStoryContextForJob / ForStudioOcr"]
     Fit["fitStoryContextToBudget<br>(project budget, headroom)"]
     Dispatch["PROCESS_JOB payload.storyContext<br>or STUDIO_OCR payload.storyContext"]
@@ -118,24 +135,43 @@ flowchart TD
     Engine["CustomApiEngine<br>(only when opted in)"]
 
     Project --> Resolver
-    Jobs --> Blocks --> Resolver
-    Resolver --> Fit --> Dispatch --> Pipeline --> Engine
+    Jobs --> Blocks --> Shared
+    Resolver --> Shared --> Fit --> Dispatch --> Pipeline --> Engine
 ```
 
-- `ProjectFolder` stores `storyContext` and `storyContextUpdatedAt`; `TranslationJob` stores
-  `chapterScopeKey` and `chapterPageIndex` for PR 2. Neither adds a Dexie version bump.
-- `projectStore.updateProjectStoryContext(projectId, text)` normalizes (trim, control-character
-  strip, 4000-char cap), stamps timestamps and notifies the project library.
-- `buildProjectPreviousPages(folderId, currentJobId)` orders completed jobs by `projectOrder`
-  (falling back to `completedAt ?? timestamp`, then id), keeps only pages before the current job,
-  and reads translated, non-skipped, non-artwork lines. When the current job's `projectOrder` is
-  unknown, the fallback is the last N completed jobs in that same order.
+- `ProjectFolder` stores `storyContext`, `storyContextDirective`, `storyContextMaxPages`,
+  `storyContextLinesPerPage` and `storyContextUpdatedAt`; `TranslationJob` stores
+  `chapterScopeKey` and `chapterPageIndex` for PR 2. None adds a Dexie version bump.
+- `projectStore.updateProjectStoryContext(projectId, text, options?)` normalizes the note (trim,
+  control-character strip, 4000-char cap) and directive (1000-char cap), clamps the span to 1..30
+  pages and 1..8 lines per page, stamps timestamps and notifies the project library. Omitting
+  `options` leaves the stored directive and span untouched.
+- `src/shared/projectStoryContext.ts` holds the project resolution shared by background and Studio:
+  `anyEngineSupportsStoryContext`, `resolveStoryContextTokenBudget`,
+  `resolveProjectStoryContextSpan`, `buildProjectPreviousPages`, `fitProjectStoryContext` and
+  `resolveProjectStoryContextPreview`. `src/background/storyContextResolver.ts` re-exports the
+  existing names and wraps `resolveStoryContextForJob` / `resolveStoryContextForStudioOcr`.
+- `buildProjectPreviousPages(folderId, currentJobId, { maxPages, linesPerPage })` orders completed
+  jobs by `projectOrder` (falling back to `completedAt ?? timestamp`, then id), keeps only pages
+  before the current job, reads translated, non-skipped, non-artwork lines, and slices each page to
+  the configured lines-per-page. When the current job's `projectOrder` is unknown, the fallback is
+  the last N completed jobs in that same order.
 - `resolveStoryContextForJob(job, popupState)` returns `undefined` when the job is not in a project,
-  no waterfall engine supports story context, or the project has no note and no previous pages. The
-  budget is the largest configured budget among supporting engines.
+  no waterfall engine supports story context, or the project has no note, directive or previous
+  pages. The budget is the largest configured budget among supporting engines; the span comes from
+  the project row.
 - `resolveStoryContextForStudioOcr(payload, popupState)` gates on the Studio-selected
   `payload.translationEngineId` when present, falling back to `popupState.activeEngineId` plus the
   fallback chain.
+- `ProjectDetailsPane`'s Story context section edits the note, the "Tone / style directive", and the
+  "Context span" selects (Previous pages 1..30, Lines per page 1..8). It shows the resolved token
+  estimate `~N tokens` for the fitted payload (note + directive + previous pages) plus
+  `N previous pages included · budget B tokens` and `trimmed to fit budget` when a layer was
+  reduced. The preview calls `buildProjectPreviousPages` + `fitProjectStoryContext` with the budget
+  from `resolveStoryContextTokenBudget(GET_POPUP_STATE)`.
+- **Storage decision:** the span is stored per project, not per API. The control lives in the
+  project Story context section, the resolver already reads the project row, and the hard caps
+  (30/8/200) and newest-first rule stay unchanged.
 - Background `processImageTranslation` attaches the resolved payload to `PROCESS_JOB`; the
   `STUDIO_OCR` forward enriches the payload before sending it to offscreen. Resolution failures are
   logged and degrade to no story context, never a failed job.
@@ -149,10 +185,11 @@ flowchart TD
 ## Privacy boundary
 
 - Story context is sent only to Custom APIs whose saved config has `storyContextEnabled: true`.
-- The payload contains the user's note and already-translated previous dialogue; source text is
-  never included.
-- Studio notes live in local IndexedDB (`projectFolders.storyContext`); previous pages are derived
-  from local `textBlocks`. No server stores them.
+- The payload contains the user's note, per-project directive, and already-translated previous
+  dialogue; source text is never included.
+- Studio notes, directives and span settings live in local IndexedDB
+  (`projectFolders.storyContext*`); previous pages are derived from local `textBlocks`. No server
+  stores them.
 - Screen crops and pre-existing translations are excluded in v1; there is no backfill.
 
 ## Deferred to PR 2
