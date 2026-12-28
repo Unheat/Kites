@@ -41,6 +41,18 @@ function page(pageNumber: number, lines: string[]): StoryContextPageDialogue {
   return { page: pageNumber, lines };
 }
 
+describe('narrative-only payload', () => {
+  it('ignores the removed directive field and never serializes it', () => {
+    expect(normalizeStoryContextPayload({ directive: 'Keep a formal tone.' })).toBeUndefined();
+    const payload = normalizeStoryContextPayload({
+      manualNote: 'Hero is a knight.',
+      directive: 'Keep a formal tone.',
+    });
+    expect(payload).toEqual({ manualNote: 'Hero is a knight.' });
+    expect(buildStoryContextPrompt(payload)).not.toContain('directive');
+  });
+});
+
 describe('story context constants', () => {
   it('uses the Captain-decided budget and window bounds', () => {
     expect(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET).toBe(8192);

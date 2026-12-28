@@ -97,6 +97,18 @@ describe('resolveProjectStoryContextSpan', () => {
 });
 
 describe('fitProjectStoryContext', () => {
+  it('omits the removed directive from fitted project payloads', () => {
+    const result = fitProjectStoryContext(
+      {
+        storyContext: 'Hero is a knight.',
+        storyContextDirective: 'Keep a formal tone.',
+      } as any,
+      [],
+      8192,
+    );
+    expect(result.payload).toEqual({ manualNote: 'Hero is a knight.' });
+  });
+
   it('builds a payload from the note, directive, and span-bounded previous pages', () => {
     const pages = [
       { page: 1, lines: ['One A', 'One B'] },

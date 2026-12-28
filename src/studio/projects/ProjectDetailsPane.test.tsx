@@ -436,6 +436,39 @@ describe('ProjectDetailsPane story context', () => {
     expect(textarea.value).toBe('');
   });
 
+  it('does not render a tone/style directive editor', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.querySelector('textarea[aria-label="Tone / style directive"]')).toBeNull();
+    expect(container.textContent).not.toContain('Tone / style directive');
+  });
+
   it('hides the Story context section when the feature toggle is off', async () => {
     const projectId = (await db.projectFolders.add({
       title: 'Chapter 1',

@@ -863,6 +863,21 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
 });
 
 describe('story context feature toggle', () => {
+  it('omits the removed directive from resolved project payloads', async () => {
+    const folderId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextDirective: 'Keep a formal tone.',
+    }))!;
+    const payload = await resolveStoryContextForJob(
+      { id: 1, folderId },
+      { ...popupState('api-1', [], [optedInApi]), storyContextFeatureEnabled: true },
+    );
+    expect(payload).toEqual({ manualNote: 'Hero is a knight.' });
+  });
+
   it('disables engine gating and resolution when the global feature toggle is off', async () => {
     const disabled = { ...popupState('api-1', [], [optedInApi]), storyContextFeatureEnabled: false };
     expect(anyEngineSupportsStoryContext(disabled)).toBe(false);

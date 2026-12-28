@@ -701,7 +701,7 @@ describe('SettingsView', () => {
 });
 
 describe('SettingsView Story context placement', () => {
-  it('renders Story context in the Reading pane with the feature toggle off by default', async () => {
+  it('lists Story context in Advanced -> Integrations with scope labels and the feature toggle off by default', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -710,13 +710,26 @@ describe('SettingsView Story context placement', () => {
       root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
     });
     await openSettingsTab(container, 'Reading');
+    expect(container.querySelector('#settings-panel-reading')?.textContent).not.toContain('Story context');
 
-    const reading = container.querySelector('#settings-panel-reading') as HTMLElement;
-    expect(reading.textContent).toContain('Story context');
-    const toggle = reading.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
+    await openSettingsTab(container, 'Advanced');
+    const advanced = container.querySelector('#settings-panel-advanced') as HTMLElement;
+    expect(advanced.textContent).toContain('Story context');
+    expect(advanced.textContent).toContain('This chapter / this Studio project only');
+    expect(advanced.textContent).toContain('Applies to all images');
+
+    const storyContextRow = Array.from(advanced.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Story context')
+    ) as HTMLButtonElement | undefined;
+    expect(storyContextRow).toBeDefined();
+    await act(async () => {
+      storyContextRow!.click();
+    });
+
+    const toggle = advanced.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
     expect(toggle).not.toBeNull();
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
-    expect(reading.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
+    expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
 
     await act(async () => {
       root.unmount();
