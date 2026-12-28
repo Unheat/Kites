@@ -22,6 +22,10 @@ export const REQUIREMENTS = {
     description: 'colorization ONNX weights under src/test/models/color/',
     check: (fs, path) => fs.existsSync(path.join(process.cwd(), 'src/test/models/color/manga-colorize-fp16.onnx')),
   },
+  'kilo-gateway': {
+    description: 'KITES_RUN_LIVE_GATEWAY=1 and network access to api.kilo.ai',
+    check: () => process.env.KITES_RUN_LIVE_GATEWAY === '1',
+  },
 };
 
 /**
@@ -92,6 +96,14 @@ export const E2E_TESTS = [
     title: 'Lazy reader: data-src pages are queued, never the SVG placeholder',
     script: 'scripts/e2e/reader-lazy.mjs',
     suite: 'extended',
+    timeoutMs: 600_000,
+  },
+  {
+    id: 'custom-api-story-context',
+    title: 'Custom API (Kilo free gateway) sends story context and translates two Studio pages',
+    script: 'scripts/e2e/custom-api-story-context.mjs',
+    suite: 'extended',
+    requires: ['kilo-gateway'],
     timeoutMs: 600_000,
   },
 ];
