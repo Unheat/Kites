@@ -16,13 +16,12 @@ import {
 /** Experimental fit guard, compared only with a caller-supplied valid source reference. */
 export const MIN_SHARED_FONT_RATIO = 0.85;
 /**
- * Fragments up to this fraction of the dominant box's area (AND below the absolute area ceiling)
- * are OCR noise (stray punctuation strokes, unmerged column slivers) rather than real utterances.
+ * Fragments up to this fraction of the dominant box's area are OCR noise (stray punctuation
+ * strokes, unmerged column slivers) rather than real utterances.
  * Substantial stacked siblings (e.g. short dialogue like "HASUMI!" or "DAMN...") are genuine
  * utterances sharing the balloon and keep their own sub-chamber through normal flow-cell partitioning.
  */
 export const NOISE_AREA_RATIO = 0.10;
-export const NOISE_MAX_ABSOLUTE_AREA = 400;
 /**
  * A traced chamber contour may be far larger than its text column: a short line in a large
  * balloon can cover 10-20x the carrier area without being a segmentation leak. A leaked
@@ -32,7 +31,6 @@ export const NOISE_MAX_ABSOLUTE_AREA = 400;
 export const MAX_CONTOUR_PAGE_AREA_RATIO = 0.8;
 
 export type { BubbleGeometry } from '../engines/bubble/BaseBubbleEngine';
-export { BUBBLE_MATCH_COVERAGE } from '../engines/bubble/NeuralBubbleEngine';
 export { computeMaskCurvature } from '../engines/bubble/bubbleGeometry';
 
 export interface BubbleLayoutInput extends BubbleGeometry {
@@ -105,12 +103,6 @@ function sameChamberContours(a?: Point2D[], b?: Point2D[]): boolean {
   const boxB = contourBoundingBox(b);
   return boxA.w > 0 && boxA.h > 0 && boxB.w > 0 && boxB.h > 0
     && boxIoU(boxA, boxB) >= SHARED_CONTAINER_IOU;
-}
-
-/** @param a - First rectangle. @param b - Second rectangle. @returns Positive-area intersection. */
-export function overlaps(a: BoxRect, b: BoxRect): boolean {
-  return Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x)
-    && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
 }
 
 /**
