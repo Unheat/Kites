@@ -69,6 +69,8 @@ export interface StudioProps {
   onBack?: () => void;
   /** Queues one or more uploaded pages through App's persisted full translation pipeline. */
   onUploadPage?: (files: File[]) => Promise<void>;
+  /** Reports an upload selection error that never reached the queue. */
+  onUploadError?: (message: string) => void;
   isUploadingPage?: boolean;
   uploadProgress?: { current: number; total: number; currentFileName: string } | null;
   /** Active project folder context for multi-page workflow. */
@@ -102,6 +104,7 @@ export const Studio: React.FC<StudioProps> = ({
   onSave,
   onBack,
   onUploadPage,
+  onUploadError,
   isUploadingPage = false,
   uploadProgress = null,
   projectId,
@@ -839,6 +842,7 @@ export const Studio: React.FC<StudioProps> = ({
                 {activeTool === 'image' && (
                   <ImageLayerSettings
                     onUploadPage={onUploadPage}
+                    onUploadError={onUploadError}
                     isUploadingPage={isUploadingPage}
                     uploadProgress={uploadProgress}
                   />

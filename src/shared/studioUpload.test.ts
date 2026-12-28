@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db';
 import {
   BatchUploadError,
+  collectFolderUploadFiles,
+  compareNaturalPaths,
+  getUploadDisplayName,
   isSupportedStudioImage,
   uploadStudioPage,
   uploadStudioPagesBatch,
@@ -10,6 +13,20 @@ import {
 } from './studioUpload';
 
 const sendMessage = vi.fn();
+
+/**
+ * Builds a File carrying a folder-relative path, matching `<input webkitdirectory>` output.
+ * @param relativePath Path including the selected root folder.
+ * @param type MIME type; defaults to PNG.
+ * @param content File contents; defaults to non-empty pixels.
+ * @returns File whose `webkitRelativePath` is set.
+ */
+function folderFile(relativePath: string, type = 'image/png', content = 'pixels'): File {
+  const name = relativePath.split('/').pop() ?? relativePath;
+  const file = new File([content], name, { type });
+  Object.defineProperty(file, 'webkitRelativePath', { value: relativePath });
+  return file;
+}
 
 /**
  * Removes upload records between tests.
@@ -128,6 +145,97 @@ describe('isSupportedStudioImage', () => {
   });
 });
 
+describe('compareNaturalPaths', () => {
+  it.each([
+    ['page2.png', 'page10.png', -1],
+    ['page10.png', 'page2.png', 1],
+    ['Chapter 2/page1.png', 'Chapter 10/page1.png', -1],
+    ['Chapter 1/page2.png', 'Chapter 1/page10.png', -1],
+    ['Page2.png', 'page10.png', -1],
+    ['page01.png', 'page1.png', 1],
+    ['page1.png', 'page1.png', 0],
+  ])('orders %s against %s as %i', (a, b, expected) => {
+    expect(Math.sign(compareNaturalPaths(a, b))).toBe(expected);
+  });
+});
+
+describe('getUploadDisplayName', () => {
+  it('prefers the folder-relative path and falls back to the file name', () => {
+    expect(getUploadDisplayName(folderFile('Chapter 1/page1.png'))).toBe('Chapter 1/page1.png');
+    expect(getUploadDisplayName(new File(['pixels'], 'page1.png', { type: 'image/png' }))).toBe('page1.png');
+  });
+});
+
+describe('collectFolderUploadFiles', () => {
+  it('filters unsupported files and sorts supported images by natural relative path', () => {
+    const files = [
+      folderFile('Chapter 10/page1.png'),
+      folderFile('Chapter 2/page10.png'),
+      folderFile('Chapter 2/notes.txt', 'text/plain'),
+      folderFile('Chapter 2/page2.png'),
+      folderFile('Chapter 2/cover.svg', 'image/svg+xml'),
+      folderFile('Chapter 2/page1.png'),
+      folderFile('Chapter 2/.DS_Store', ''),
+      folderFile('Chapter 2/page3.webp', 'image/webp'),
+    ];
+
+    const selection = collectFolderUploadFiles(files);
+
+    expect(selection.files.map((file) => file.webkitRelativePath)).toEqual([
+      'Chapter 2/page1.png',
+      'Chapter 2/page2.png',
+      'Chapter 2/page3.webp',
+      'Chapter 2/page10.png',
+      'Chapter 10/page1.png',
+    ]);
+    expect(selection.skippedCount).toBe(3);
+  });
+
+  it('orders nested directories by path before file name', () => {
+    const files = [
+      folderFile('ch2/page1.png'),
+      folderFile('ch1/page1.png'),
+      folderFile('ch1/extra/page1.png'),
+      folderFile('ch10/page1.png'),
+    ];
+
+    expect(collectFolderUploadFiles(files).files.map((file) => file.webkitRelativePath)).toEqual([
+      'ch1/extra/page1.png',
+      'ch1/page1.png',
+      'ch2/page1.png',
+      'ch10/page1.png',
+    ]);
+  });
+
+  it('falls back to file name order for multi-file selections without relative paths', () => {
+    const files = [
+      new File(['p'], 'page10.png', { type: 'image/png' }),
+      new File(['p'], 'page2.png', { type: 'image/png' }),
+      new File(['p'], 'page1.png', { type: 'image/png' }),
+    ];
+
+    expect(collectFolderUploadFiles(files).files.map((file) => file.name)).toEqual([
+      'page1.png',
+      'page2.png',
+      'page10.png',
+    ]);
+  });
+
+  it('returns an empty selection when a folder has no supported images', () => {
+    const files = [
+      folderFile('Chapter 1/readme.txt', 'text/plain'),
+      folderFile('Chapter 1/cover.svg', 'image/svg+xml'),
+      folderFile('Chapter 1/empty.png', 'image/png', ''),
+    ];
+
+    expect(collectFolderUploadFiles(files)).toEqual({ files: [], skippedCount: 3 });
+  });
+
+  it('handles an empty folder selection', () => {
+    expect(collectFolderUploadFiles([])).toEqual({ files: [], skippedCount: 0 });
+  });
+});
+
 describe('uploadStudioPagesBatch', () => {
   it('rejects empty file list', async () => {
     await expect(uploadStudioPagesBatch([])).rejects.toThrow('Choose a non-empty image file to upload.');
@@ -217,6 +325,26 @@ describe('uploadStudioPagesBatch', () => {
     expect(jobs[0].projectOrder).toBe(0);
     expect(jobs[1].folderId).toBe(99);
     expect(jobs[1].projectOrder).toBe(1);
+  });
+
+  it('preserves folder-relative paths in srcUrl, progress, and project order', async () => {
+    sendMessage.mockResolvedValue({ status: 'queued' });
+    const files = [
+      folderFile('Chapter 2/page1.png'),
+      folderFile('Chapter 2/page2.png'),
+    ];
+    const progressLog: BatchUploadProgress[] = [];
+
+    const jobIds = await uploadStudioPagesBatch(files, (p) => progressLog.push(p), { folderId: 42 });
+
+    expect(jobIds).toHaveLength(2);
+    const jobs = await db.translationJobs.toArray();
+    expect(jobs.map((job) => job.srcUrl)).toEqual(['Chapter 2/page1.png', 'Chapter 2/page2.png']);
+    expect(jobs.map((job) => job.projectOrder)).toEqual([0, 1]);
+    expect(progressLog.map((p) => p.currentFileName)).toEqual([
+      'Chapter 2/page1.png',
+      'Chapter 2/page2.png',
+    ]);
   });
 });
 

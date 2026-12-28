@@ -1,23 +1,26 @@
 import React from 'react';
-import { Upload, FlipHorizontal, FlipVertical, Trash2, Loader } from 'lucide-react';
+import { Upload, FolderOpen, FlipHorizontal, FlipVertical, Trash2, Loader } from 'lucide-react';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import type { ImageLayer } from '../types';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from '../../shared/constants';
+import { collectFolderUploadFiles } from '../../shared/studioUpload';
 
 interface ImageLayerSettingsProps {
   onUploadPage?: (files: File[]) => Promise<void>;
+  onUploadError?: (message: string) => void;
   isUploadingPage?: boolean;
   uploadProgress?: { current: number; total: number; currentFileName: string } | null;
 }
 
 /**
  * Displays sticker-layer controls and a separate full-page upload action.
- * @param props Page-upload callback and shared queue-loading state from App.
+ * @param props Page-upload callback, error callback, and shared queue-loading state from App.
  * @returns Existing sticker controls plus an explicitly labeled page translation control.
  */
 export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
   onUploadPage,
+  onUploadError,
   isUploadingPage = false,
   uploadProgress = null,
 }) => {
@@ -102,6 +105,23 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
   };
 
   /**
+   * Filters and naturally sorts a selected folder, then passes supported pages to App.
+   * @param event Folder file-input change event, never the sticker or multi-file input.
+   * @returns Resolves after App handles persistence, queueing, and failure feedback.
+   */
+  const handleFolderUpload = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const fileList = event.currentTarget.files;
+    const selection = collectFolderUploadFiles(fileList ?? []);
+    event.currentTarget.value = '';
+    if (isUploadingPage || !onUploadPage) return;
+    if (selection.files.length === 0) {
+      onUploadError?.('No supported images found in the selected folder.');
+      return;
+    }
+    await onUploadPage(selection.files);
+  };
+
+  /**
    * Removes selected sticker and records undo history.
    * @returns Nothing; no-op when no sticker is selected.
    */
@@ -140,7 +160,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
       </div>
 
       {onUploadPage && (
-        <div className="pt-3">
+        <div className="pt-3 space-y-2">
           <label className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] transition ${isUploadingPage ? 'opacity-70 cursor-wait' : 'hover:border-[#e85c82] hover:bg-[#12141c] cursor-pointer'}`}>
             {isUploadingPage ? (
               <Loader className="w-5 h-5 text-[#e85c82] mb-1 animate-spin" />
@@ -179,6 +199,21 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
               multiple
               aria-label="Upload and translate pages"
               onChange={handlePageUpload}
+              disabled={isUploadingPage}
+              className="hidden"
+            />
+          </label>
+          <label className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] transition ${isUploadingPage ? 'opacity-70 cursor-wait' : 'hover:border-[#e85c82] hover:bg-[#12141c] cursor-pointer'}`}>
+            <FolderOpen className="w-5 h-5 text-[#e85c82] mb-1" />
+            <span className="font-medium text-slate-200">Upload & translate folder</span>
+            <span className="text-[11px] text-[var(--color-studio-muted)]">
+              PNG, JPG, WebP, AVIF · sorted by path
+            </span>
+            <input
+              type="file"
+              webkitdirectory=""
+              aria-label="Upload and translate folder"
+              onChange={handleFolderUpload}
               disabled={isUploadingPage}
               className="hidden"
             />
