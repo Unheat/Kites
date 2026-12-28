@@ -23,7 +23,7 @@ const NOW = 1729800000000;
  * @returns Resolves after all table records are removed.
  */
 async function clearDatabase(): Promise<void> {
-  await db.transaction('rw', db.translationJobs, db.projectFolders, db.images, db.textBlocks, db.fonts, async () => {
+  await db.transaction('rw', db.tables, async () => {
     await Promise.all(db.tables.map((table) => table.clear()));
   });
 }
