@@ -32,18 +32,18 @@ Make story context usable while reading a live chapter: a chapter note and previ
 
 ## Evidence
 
-**RED checkpoint:** `eddef6f1` `test: add reproducer for story context live sessions` — 9 test files failed, 8 tests failed / 39 passed before implementation.
+**RED checkpoint:** `8fc79bce` `test: add reproducer for story context live sessions` — 9 test files failed, 8 tests failed / 39 passed before implementation.
 
 **Unit and build (2026-12-28, Node 22.23.5):**
 
-- Targeted suites: 10 files / 125 tests passed (`storyContextSession`, `storyContextHandlers`, `storyContextResolver`, `storyContextDispatch`, `chapterDetection`, `storyContextClient`, `ChapterReaderModal`, `readingIntegration`, `StoryContextPanel`, `popup/index`).
-- `npm test` — 172 files / 2161 tests passed (run with `--maxWorkers=2` while other lanes loaded the machine; an earlier full run hit the pre-existing `ProjectDetailsPane.test.tsx` 20 ms timing flake under load, which passes alone).
+- Targeted suites after rebase onto `f58b590f`: 10 files / 155 tests passed (`storyContextSession`, `storyContextHandlers`, `storyContextResolver`, `storyContextDispatch`, `projectStoryContext`, `storyContext`, `ProjectDetailsPane`, `ChapterReaderModal`, `StoryContextPanel`, `popup/index`), including a new live-resolution test that forwards the linked project directive and span.
+- `npm test` — 173 files / 2189 tests passed (default workers; includes #128 tests and the new live directive/span test).
 - `npm run lint` — exit 0, 0 errors, 87 warnings (no new errors; new `react(set-state-in-effect)` warnings are warnings only).
 - `npm run build` — exit 0 (`tsc -b` + Vite build).
 - `npm run docs:check` — exit 0: 852 undocumented symbols (baseline 880, delta −28), 0 docstring shape violations, legacy `param-tag-missing` 122 occurrences on 121 symbols (baseline 122, new 0, removed 1).
 - `npm run docs:api` — exit 0, zero warnings.
 
-**Browser e2e:** `npm run e2e` core suite — 3/3 passed (`smoke-load` 8.9s, `gg-translate` 20.2s, `settings-matrix` 55.1s) using the cached `test/model/.chrome-profile` clone.
+**Browser e2e:** `npm run e2e` core suite after rebase — 3/3 passed (`smoke-load` 2.3s, `gg-translate` 14.3s, `settings-matrix` 43.2s) using the cached `test/model/.chrome-profile` clone.
 
 **Translation gate:** `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` produced `/tmp/kites-matrix-gate.json` (11 combos, 2 repeats; e.g. `auto-en-zh` 0/36, `auto-vi-zh` 7/36, `fr-en-fr` 7/36, `short-vi-zh` 6/16). A concurrent lane overwrote the shared `/tmp/kites-matrix-gate.json` path before recording, so the receipt was recorded from `/tmp/kites-matrix-gate-pr2.json`, an aggregate reconstructed from this run's per-repeat stdout (same per-combo totals). `node scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate-pr2.json --repeats 2 --label gate` wrote `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint `2bf1e90e5b30` over 37 files); `node scripts/translation-gate.mjs --base origin/main` reports "no pipeline files changed, nothing to prove" because `PIPELINE_PATHS` omits the background resolver and shared story-context files. Story context is off for WebLLM, so the matrix is expected to match the baseline.
 
@@ -56,7 +56,11 @@ Make story context usable while reading a live chapter: a chapter note and previ
 - `chrome.contextMenus.update('add-to-story-context', ...)` succeeded (item exists), no context-menu setup warnings, no console errors.
 - Screenshots inspected: `/tmp/kites-manual-story-context/reader-context-panel.png` and `/tmp/kites-manual-story-context/popup-story-context.png`.
 
-**Judge-pr review:** pending before draft PR; result recorded in the PR/worker report.
+**Judge-pr review:** accepted all five rubric checks before the rebase; the rebase resolution (reusing `shared/projectStoryContext.ts` and forwarding the linked project directive/span) is covered by the new live-resolution test and the post-rebase verification above.
+
+## Roadblocks
+
+- **Rebase onto `f58b590f` (#128).** #128 moved project window/budget/directive/span helpers into `src/shared/projectStoryContext.ts` and added `ProjectFolder.storyContextDirective`/`storyContextMaxPages`/`storyContextLinesPerPage`. The duplicate background `storyContextBudget.ts` and `storyContextProjectWindow.ts` modules were removed; `storyContextLiveResolver.ts` now uses `fitProjectStoryContext` and forwards the linked project directive/span, and `storyContextResponse.ts` uses the project span for previous-pages counts. Docs were merged to keep both features and the devlog was renumbered 138 (137 belongs to #128).
 
 ## Decision
 
