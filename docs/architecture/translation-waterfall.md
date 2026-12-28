@@ -126,6 +126,23 @@ and the loop advances. Only the exhaustion of the whole sequence raises
 by the manager even when a fallback chain contains an opted-in Custom API. See
 [story-context.md](story-context.md).
 
+### Google Translate in-tier fallback (`GoogleTranslateEngine`)
+
+The `gg-translate` tier has its own internal fallback, separate from the waterfall loop. For each
+chunk (or single text), `GoogleTranslateEngine` first POSTs the minimal `f.req` form to
+`https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=MkEWBc` with model
+flag `1` (Advanced / Gemini). It accepts that result only when the response parses and, for a
+delimited chunk, splits back into the expected number of blocks. On network error, non-200,
+malformed or empty response, or delimiter mismatch, it falls back to the existing
+`translate.googleapis.com/translate_a/single` path (`dict-chrome-ex`, then `gtx`) for that chunk.
+Once Gemini fails, the rest of the same `translate()` call skips it and goes straight to the
+classic path; the next page retries Gemini. The engine still chunks at 1,800 characters with
+`⟦n⟧` delimiters and keeps the individual-translation fallback when both endpoints drop delimiters.
+
+Google's Advanced model is A/B-gated for anonymous web sessions: the flag is accepted and echoed,
+but the backend may return Classic-quality output. The in-tier fallback is therefore about
+availability and transport, not a guarantee that every request is served by Gemini.
+
 ## 3. WebLLM initialization (`WebLLMEngine.init`)
 
 `src/offscreen/engines/translation/WebLLMEngine.ts`. Guards run in a fixed order:
@@ -326,5 +343,7 @@ Every threshold in this page, with its definition site:
 | `CUSTOM_API_MIN_CONTEXT_WINDOW` / `MAX_CONTEXT_WINDOW` | 2048 / 131072 | `customApi.ts` | Clamp for explicit `contextWindow` |
 | `CUSTOM_API_OUTPUT_RESERVE_TOKENS` / `MIN_INPUT_TOKENS` / `MIN_COMPLETION_TOKENS` | 4096 / 512 / 512 | `CustomApiEngine.ts` | Explicit-window derivation; `maxInputTokens = max(512, window - reserve - 16)` |
 | `CHATML_FRAMING_TOKENS` | 16 | `BaseLlmTranslationEngine.ts` | ChatML framing subtracted from input/output budgets |
+| `MAX_CHUNK_CHAR_LIMIT` | 1800 | `GoogleTranslateEngine.ts` | Keeps payloads below Google's ~2000-character web limit |
+| `GOOGLE_TRANSLATE_TIMEOUT_MS` | 8 000 | `GoogleTranslateEngine.ts` | Per-attempt abort before fallback handling |
 
 Dependencies: `@mlc-ai/web-llm` 0.2.89, `eld` ^2.1.1 (`package.json`).
