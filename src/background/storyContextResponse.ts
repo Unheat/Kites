@@ -54,7 +54,10 @@ export async function loadPopupState(): Promise<PopupState | undefined> {
 /**
  * Resolves the tab id and top-level URL for a story-context message.
  *
- * Content messages use `sender.tab`; popup messages use `payload.tabId` and `chrome.tabs.get`.
+ * Popup messages carry `payload.tabId` and resolve through `chrome.tabs.get`; that explicit id
+ * wins even when the popup page itself is hosted in a tab (for example the side panel or a
+ * popup opened as a tab), where `sender.tab` would point at the extension page. Content messages
+ * carry no `tabId` and use `sender.tab`.
  *
  * @param payload - Message payload.
  * @param sender - Runtime message sender.
@@ -64,6 +67,17 @@ export async function resolveTabForMessage(
   payload: StoryContextMessagePayload | undefined,
   sender: any,
 ): Promise<ResolvedTab> {
+  const payloadTabId = typeof payload?.tabId === 'number' && Number.isInteger(payload.tabId)
+    ? payload.tabId
+    : undefined;
+  if (payloadTabId !== undefined) {
+    try {
+      const tab = await chrome.tabs.get(payloadTabId);
+      return { tabId: payloadTabId, tabUrl: tab?.url };
+    } catch {
+      return { tabId: payloadTabId };
+    }
+  }
   const senderTab = sender?.tab;
   if (senderTab && typeof senderTab.id === 'number') {
     let tabUrl = typeof senderTab.url === 'string' ? senderTab.url : undefined;
@@ -76,16 +90,7 @@ export async function resolveTabForMessage(
     }
     return { tabId: senderTab.id, tabUrl };
   }
-  const tabId = typeof payload?.tabId === 'number' && Number.isInteger(payload.tabId)
-    ? payload.tabId
-    : undefined;
-  if (tabId === undefined) return {};
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    return { tabId, tabUrl: tab?.url };
-  } catch {
-    return { tabId };
-  }
+  return {};
 }
 
 /**

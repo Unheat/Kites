@@ -261,6 +261,21 @@ describe('GET_STORY_CONTEXT', () => {
     expect(response.note).toBe('Popup note.');
   });
 
+  it('prefers payload.tabId over a popup page hosted in a tab', async () => {
+    state.tabs.set(9, { id: 9, url: 'https://example.com/chapter-1' });
+    const scopeKey = buildStoryContextKey('https://example.com/chapter-1', 'ja', 'en')!;
+    seedSession({ [scopeKey]: { note: 'Popup note.', updatedAt: NOW, source: 'manual' } });
+
+    const response = await dispatch(
+      popupMessage('GET_STORY_CONTEXT', { tabId: 9 }),
+      { tab: { id: 42, url: 'chrome-extension://abc/popup.html' }, frameId: 0 },
+    );
+
+    expect(response.status).toBe('success');
+    expect(response.scopeKey).toBe(scopeKey);
+    expect(response.note).toBe('Popup note.');
+  });
+
   it('returns a scope-less response for non-http pages', async () => {
     const response = await dispatch(
       contentMessage('GET_STORY_CONTEXT'),
