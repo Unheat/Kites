@@ -122,10 +122,8 @@ describe('SettingsView', () => {
     expect(hoverBtn).toBeDefined();
     expect(persistentBtn).toBeDefined();
 
-    // Hover is the pressed option in the shared tab-strip control.
-    expect(hoverBtn?.getAttribute('aria-pressed')).toBe('true');
-    expect(persistentBtn?.getAttribute('aria-pressed')).toBe('false');
-    expect(hoverBtn?.className).toContain('kites-tab');
+    // Hover button should have active styles (bg-[var(--color-paper)])
+    expect(hoverBtn?.className).toContain('bg-[var(--color-paper)]');
 
     // Clicking Persistent triggers updateState
     await act(async () => {

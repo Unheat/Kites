@@ -203,24 +203,24 @@ export default function SettingsView({
           <SettingsSection title="Selection">
             <div className="flex flex-col gap-2">
               <span className="font-medium block text-sm px-0.5">Manual Selection Method</span>
-              <div
-                role="group"
-                aria-label="Manual Selection Method"
-                className="kites-tab-strip"
-              >
+              <div className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md">
                 <button
-                  type="button"
-                  aria-pressed={state.manualMode === 'hover'}
                   onClick={() => updateState({ manualMode: 'hover' })}
-                  className="kites-tab flex-1"
+                  className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
+                    state.manualMode === 'hover'
+                      ? 'bg-[var(--color-paper)] text-[var(--color-ink)] shadow-sm'
+                      : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                  }`}
                 >
                   Hover
                 </button>
                 <button
-                  type="button"
-                  aria-pressed={state.manualMode === 'persistent'}
                   onClick={() => updateState({ manualMode: 'persistent' })}
-                  className="kites-tab flex-1"
+                  className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
+                    state.manualMode === 'persistent'
+                      ? 'bg-[var(--color-paper)] text-[var(--color-ink)] shadow-sm'
+                      : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                  }`}
                 >
                   Persistent
                 </button>
