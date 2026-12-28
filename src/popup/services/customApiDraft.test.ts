@@ -56,6 +56,9 @@ const BASE_DRAFT: CustomApiFormDraftInput = {
   customPrompt: 'Translate terse.',
   showAdvanced: true,
   outputModeOverride: 'json-object',
+  storyContextEnabled: true,
+  contextWindow: '16384',
+  storyContextTokenBudget: '4096',
 };
 
 describe('customApiDraft storage', () => {
@@ -131,6 +134,9 @@ describe('customApiDraft storage', () => {
           customPrompt: 'x'.repeat(4500),
           showAdvanced: 'yes',
           outputModeOverride: 'json-schema',
+          storyContextEnabled: 'yes',
+          contextWindow: 4096,
+          storyContextTokenBudget: '2048',
           updatedAt: 10,
         },
         'api_claude': {
@@ -153,6 +159,9 @@ describe('customApiDraft storage', () => {
     expect(drafts.new.customPrompt).toHaveLength(4000);
     expect(drafts.new.showAdvanced).toBe(false);
     expect(drafts.new.outputModeOverride).toBe('json-schema');
+    expect(drafts.new.storyContextEnabled).toBe(false);
+    expect(drafts.new.contextWindow).toBe('');
+    expect(drafts.new.storyContextTokenBudget).toBe('2048');
     // Claude cannot carry a structured-output override, so it is dropped.
     expect(drafts.api_claude.outputModeOverride).toBeNull();
   });
@@ -188,6 +197,9 @@ describe('customApiDraft storage', () => {
       customPrompt: '',
       showAdvanced: false,
       outputModeOverride: null,
+      storyContextEnabled: false,
+      contextWindow: '',
+      storyContextTokenBudget: '',
       updatedAt: 0,
     });
     expect(normalizeCustomApiDraft({ provider: 'bogus' })).toBeUndefined();
@@ -210,6 +222,9 @@ describe('customApiDraft helpers', () => {
       customPrompt: '',
       showAdvanced: false,
       outputModeOverride: null,
+      storyContextEnabled: false,
+      contextWindow: '',
+      storyContextTokenBudget: '',
     };
     expect(isCustomApiDraftBlank(blank)).toBe(true);
     expect(isCustomApiDraftBlank({ ...blank, provider: 'claude' })).toBe(false);
@@ -217,6 +232,9 @@ describe('customApiDraft helpers', () => {
     expect(isCustomApiDraftBlank({ ...blank, apiKey: 'sk-1' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, showAdvanced: true })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, outputModeOverride: 'prompt-only' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, storyContextEnabled: true })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, contextWindow: '8192' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, storyContextTokenBudget: '2048' })).toBe(false);
   });
 
   it('round-trips the side panel deep link and ignores unrelated queries', () => {
