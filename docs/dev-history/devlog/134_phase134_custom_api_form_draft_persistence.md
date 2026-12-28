@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Feature/Task:** KITE-58 — stop `AddApiForm` from losing every entered field when the extension popup closes on focus loss.
-- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `38d7e434`; original base `bcc6750`).
+- **Status:** Completed on `workflow/20261227-customapi-form-draft/customapi-form-draft` (rebased onto `ac3b6cc9`; original base `bcc6750`; sidebar replacement in `77155b37`).
 
 ## Objective
 
@@ -71,19 +71,19 @@ error and draft intact; a manual close leaves the autosaved draft for the next o
 
 ## Evidence
 
-**F2P reproduction (commit `b8e4cab9`):** `npx vitest run src/popup/components/AddApiForm.test.tsx`
+**F2P reproduction (commit `c2212ce3`):** `npx vitest run src/popup/components/AddApiForm.test.tsx`
 exited 1 on untouched code — after typing every field, unmounting, and remounting, the provider
 select was `openai` instead of `openai-compatible`.
 
 **Commands (2026-12-27, Node 22.23.5):**
 
 - `npx vitest run src/popup/components/AddApiForm.test.tsx src/popup/services/customApiDraft.test.ts src/popup/components/ApiManagerPanel.test.tsx src/popup/components/SettingsView.test.tsx src/shared/constants.test.ts src/shared/manifest.test.ts src/popup/index.test.tsx` — exit 0, 7 files / 57 tests passed.
-- `npm test` — exit 0, 160 files / 1855 tests passed (22.61 s).
-- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.43 s); `dist/sidepanel.html` emitted and `dist/manifest.json` carries `side_panel.default_path: "sidepanel.html"`, the `sidePanel` permission, and `action.default_popup: "popup.html"`.
-- `npm run lint` — exit 0, 0 errors, 79 warnings (pre-existing; touched files add none).
-- `npm run docs:check` — exit 0: 876 undocumented symbols (baseline 880, delta −4), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
+- `npm test` — exit 0, 160 files / 1883 tests passed (30.10 s).
+- `npm run build` — exit 0 (`tsc -b` + Vite build, built in 1.45 s); `dist/sidepanel.html` emitted and `dist/manifest.json` carries `side_panel.default_path: "sidepanel.html"`, the `sidePanel` permission, and `action.default_popup: "popup.html"`.
+- `npm run lint` — exit 0, 0 errors, 80 warnings (pre-existing; touched files add none).
+- `npm run docs:check` — exit 0: 860 undocumented symbols (baseline 880, delta −20), 0 shape violations, legacy `param-tag-missing` 123 occurrences on 122 symbols (baseline 122, new 0).
 - `npm run docs:api` — exit 0, zero warnings.
-- `npm run e2e` — exit 0, 3/3 passed (smoke-load 1.9 s, gg-translate 14.4 s, settings-matrix 32.6 s).
+- `npm run e2e` — exit 0, 3/3 passed (smoke-load 1.9 s, gg-translate 14.4 s, settings-matrix 35.1 s).
 - Real Chrome 160 verification (`.workflow/verify-sidepanel.mjs`, 19/19 checks): popup shows "Open in sidebar" and no "Open in tab"; clicking it opens the real side panel at `sidepanel.html?panel=custom-api&draft=new` with the draft restored, widened layout, and button hidden; Save against a local mock OpenAI-compatible server persists the API, clears the draft, and closes the panel; popup reopens on Home; validation failure keeps the panel open with the error and draft intact; Cancel clears the draft and closes the panel; manual close leaves the draft autosaved and restores it on reopen; an already-open side panel switches to a new target from the popup.
 
 **What the unit tests cover:** debounced write, `pagehide` flush, remount restore of all fields,
@@ -131,6 +131,10 @@ real Chrome popup or side panel; the real-browser script above covers that path.
   `src/popup/index.test.tsx` covers both the deep link and popup-reopen paths.
 - **Debounce without flush rejected** — a pending timer dies with the popup; `pagehide` and unmount
   flush the latest snapshot so the last keystrokes survive an immediate focus loss.
+- **Rebase onto `ac3b6cc9` (#119) conflicted in `docs/architecture/frontend.md`** — resolved by
+  keeping both the Floating controls and Custom API drafts bullets; `SettingsView.tsx` and
+  `SettingsView.test.tsx` auto-merged. Targeted tests, full suite, build, lint, docs gates, e2e,
+  and the real Chrome sidebar verification were re-run clean after the rebase.
 
 ## Decision
 
