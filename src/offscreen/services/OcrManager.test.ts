@@ -30,22 +30,28 @@ describe('OcrManager', () => {
   });
 
   describe('isValuableChar & isValuableText', () => {
-    it('identifies valuable characters correctly', () => {
-      expect(isValuableChar('A')).toBe(true);
-      expect(isValuableChar('あ')).toBe(true);
-      expect(isValuableChar('字')).toBe(true);
-      expect(isValuableChar(' ')).toBe(false);
-      expect(isValuableChar('1')).toBe(false);
-      expect(isValuableChar('.')).toBe(false);
-      expect(isValuableChar('!')).toBe(false);
-    });
-
-    it('identifies valuable text strings', () => {
-      expect(isValuableText('Hello world')).toBe(true);
-      expect(isValuableText('日本語')).toBe(true);
-      expect(isValuableText('...')).toBe(false);
-      expect(isValuableText('12345')).toBe(false);
-      expect(isValuableText('')).toBe(false);
+    it.each([
+      { kind: 'char', input: 'A', expected: true },
+      { kind: 'char', input: 'あ', expected: true },
+      { kind: 'char', input: '字', expected: true },
+      { kind: 'char', input: ' ', expected: false },
+      { kind: 'char', input: '1', expected: false },
+      { kind: 'char', input: '.', expected: false },
+      { kind: 'char', input: '!', expected: false },
+      { kind: 'char', input: '\n', expected: false },
+      { kind: 'char', input: '\u0000', expected: false },
+      { kind: 'char', input: '。', expected: false },
+      { kind: 'char', input: '！', expected: false },
+      { kind: 'char', input: '', expected: false },
+      { kind: 'text', input: 'Hello world', expected: true },
+      { kind: 'text', input: '日本語', expected: true },
+      { kind: 'text', input: '...', expected: false },
+      { kind: 'text', input: '12345', expected: false },
+      { kind: 'text', input: '', expected: false },
+      { kind: 'text', input: '。。。', expected: false },
+    ])('classifies $kind $input as valuable=$expected', ({ kind, input, expected }) => {
+      const check = kind === 'char' ? isValuableChar : isValuableText;
+      expect(check(input)).toBe(expected);
     });
   });
 
@@ -153,14 +159,87 @@ describe('OcrManager', () => {
       });
     };
 
-    it('merges the columns when no ownership partitioner is supplied', async () => {
-      installTwoColumnEngine();
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
+    /**
+     * Installs a recognizer returning the supplied lines for the next engine instance.
+     *
+     * @param texts - Recognized line texts.
+     * @param polygons - Axis-aligned line polygons in matching order.
+     */
+    const installEngine = (texts: string[], polygons: { x: number; y: number }[][]) => {
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockResolvedValue(undefined),
+          recognize: vi.fn().mockResolvedValue({
+            texts,
+            polygons,
+            scores: texts.map(() => 0.95),
+            detectionScores: texts.map(() => 0.95),
+            boxes: polygons.map((p) => ({ x: p[0].x, y: p[0].y, w: p[1].x - p[0].x, h: p[2].y - p[0].y })),
+          }),
+          destroy: vi.fn().mockResolvedValue(undefined),
+          isProviderCurrent: vi.fn().mockResolvedValue(true),
+        };
       });
+    };
+
+    it.each([
+      {
+        name: 'merges the columns when no ownership partitioner is supplied',
+        texts: ['最初の列', '二列目'],
+        polygons: twoColumnResult().polygons,
+        partitionLines: undefined,
+        expectedGroupLineIndices: [[1, 0]],
+      },
+      {
+        name: 'keeps a multi-column utterance together when most of it shares one owner',
+        // Three adjacent columns of one sentence: two sit inside the balloon, one column's centre
+        // falls outside it. Splitting them would translate the sentence twice.
+        texts: ['一列目', '二列目', '三列目'],
+        polygons: [100, 150, 200].map((x) => [
+          { x, y: 100 }, { x: x + 40, y: 100 }, { x: x + 40, y: 300 }, { x, y: 300 },
+        ]),
+        partitionLines: [0, 0, 1],
+        expectedContains: '三列目',
+      },
+      {
+        name: 'merges staggered side-by-side columns of one balloon despite size and stagger',
+        // Measured page: one sentence written across columns of very different glyph size and
+        // vertical stagger. The donor rule requires aligned column edges, so it used to arrive as
+        // two regions.
+        texts: ['害我们白费这么多功夫…', '拜你所赐让老师跑掉了啊'],
+        polygons: [
+          [{ x: 300, y: 100 }, { x: 360, y: 100 }, { x: 360, y: 500 }, { x: 300, y: 500 }],
+          [{ x: 180, y: 90 }, { x: 290, y: 90 }, { x: 290, y: 560 }, { x: 180, y: 560 }],
+        ],
+        partitionLines: [0, 0],
+        expectedContains: '拜你所赐',
+      },
+      {
+        name: 'keeps three staggered columns of one sentence together inside one balloon',
+        // The columns drift vertically and the first ends with terminal punctuation, which used to
+        // satisfy the absolute lobe rule. Their shift is a small fraction of the column height, so
+        // they are columns of one sentence, not lobes.
+        texts: ['一列目！', '二列目', '三列目'],
+        polygons: [
+          [{ x: 300, y: 100 }, { x: 360, y: 100 }, { x: 360, y: 400 }, { x: 300, y: 400 }],
+          [{ x: 250, y: 130 }, { x: 310, y: 130 }, { x: 310, y: 450 }, { x: 250, y: 450 }],
+          [{ x: 200, y: 90 }, { x: 260, y: 90 }, { x: 260, y: 400 }, { x: 200, y: 400 }],
+        ],
+        partitionLines: [0, 0, 0],
+      },
+    ])('$name', async ({ texts, polygons, partitionLines, expectedGroupLineIndices, expectedContains }) => {
+      installEngine(texts, polygons);
+      const result = await ocrManager.processImage(
+        new ArrayBuffer(1),
+        'v6-small',
+        { pageWidth: 800, pageHeight: 1200 },
+        undefined,
+        partitionLines ? { partitionLines: vi.fn().mockResolvedValue(partitionLines) } : undefined,
+      );
+
       expect(result.texts).toHaveLength(1);
-      // Vertical manga reading order sorts right-to-left, so the right column leads.
-      expect(result.groupLineIndices).toEqual([[1, 0]]);
+      if (expectedGroupLineIndices) expect(result.groupLineIndices).toEqual(expectedGroupLineIndices);
+      if (expectedContains) expect(result.texts[0]).toContain(expectedContains);
     });
 
     it('refuses to merge lines that the partitioner puts in different buckets', async () => {
@@ -174,133 +253,41 @@ describe('OcrManager', () => {
       expect(result.groupLineIndices).toEqual([[1], [0]]);
     });
 
-    it('keeps a multi-column utterance together when most of it shares one owner', async () => {
-      // Three adjacent columns of one sentence: two sit inside the balloon, one column's centre
-      // falls outside it. Splitting them would translate the sentence twice.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['一列目', '二列目', '三列目'],
-            polygons: [100, 150, 200].map((x) => [
-              { x, y: 100 }, { x: x + 40, y: 100 }, { x: x + 40, y: 300 }, { x, y: 300 },
-            ]),
-            scores: [0.95, 0.95, 0.95],
-            detectionScores: [0.95, 0.95, 0.95],
-            boxes: [100, 150, 200].map((x) => ({ x, y: 100, w: 40, h: 200 })),
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
+    it.each([
+      {
+        name: 'keeps a balloon line split from free lines even when free text holds the proximity majority',
+        // Two free stroke columns (-1) adjacent to one balloon-owned line: free text must
+        // never win a component, or the dialogue is welded onto unowned free text and
+        // typesets outside its balloon.
+        texts: ['一列目', '二列目', '三列目'],
+        xs: [100, 150, 200],
+        partition: [-1, -1, 0],
+        balloonText: '三列目',
+        excluded: ['一列目', '二列目'],
+      },
+      {
+        name: 'does not weld a free sound effect that sits outside the winning balloon',
+        // Two balloon lines form a 2/3 majority; the free SFX is proximity-connected but lies
+        // completely outside the balloon's box. Welding it in widens the region and pushes the
+        // translated dialogue outside the bubble.
+        texts: ['一列目', '二列目', 'ギニニニ'],
+        xs: [100, 150, 220],
+        partition: [0, 0, -1],
+        balloonText: '一列目',
+        excluded: ['ギニニニ'],
+      },
+    ])('$name', async ({ texts, xs, partition, balloonText, excluded }) => {
+      installEngine(texts, xs.map((x) => [
+        { x, y: 100 }, { x: x + 40, y: 100 }, { x: x + 40, y: 300 }, { x, y: 300 },
+      ]));
       const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
         pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 0, 1]) });
-      // 2 of 3 lines confirm bucket 0, so the third column joins them instead of splitting.
-      expect(result.texts).toHaveLength(1);
-      expect(result.texts[0]).toContain('三列目');
-    });
+      }, undefined, { partitionLines: vi.fn().mockResolvedValue(partition) });
 
-    it('still splits a 1:1 weld so a stroke column cannot drag dialogue out of its balloon', async () => {
-      installTwoColumnEngine();
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 1]) });
       expect(result.texts).toHaveLength(2);
-    });
-
-    it('keeps a balloon line split from free lines even when free text holds the proximity majority', async () => {
-      // Two free stroke columns (-1) adjacent to one balloon-owned line: free text must
-      // never win a component, or the dialogue is welded onto unowned free text and
-      // typesets outside its balloon.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['一列目', '二列目', '三列目'],
-            polygons: [100, 150, 200].map((x) => [
-              { x, y: 100 }, { x: x + 40, y: 100 }, { x: x + 40, y: 300 }, { x, y: 300 },
-            ]),
-            scores: [0.95, 0.95, 0.95],
-            detectionScores: [0.95, 0.95, 0.95],
-            boxes: [100, 150, 200].map((x) => ({ x, y: 100, w: 40, h: 200 })),
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([-1, -1, 0]) });
-      // The two free columns may weld to each other, but the balloon line stays its
-      // own region instead of being absorbed by the free pair.
-      expect(result.texts).toHaveLength(2);
-      const balloonRegion = result.texts.find((text) => text.includes('三列目'));
+      const balloonRegion = result.texts.find((text) => text.includes(balloonText));
       expect(balloonRegion).toBeDefined();
-      expect(balloonRegion).not.toContain('一列目');
-      expect(balloonRegion).not.toContain('二列目');
-    });
-
-    it('does not weld a free sound effect that sits outside the winning balloon', async () => {
-      // Two balloon lines form a 2/3 majority; the free SFX is proximity-connected but lies
-      // completely outside the balloon's box. Welding it in widens the region and pushes the
-      // translated dialogue outside the bubble.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['一列目', '二列目', 'ギニニニ'],
-            polygons: [
-              [{ x: 100, y: 100 }, { x: 140, y: 100 }, { x: 140, y: 300 }, { x: 100, y: 300 }],
-              [{ x: 150, y: 100 }, { x: 190, y: 100 }, { x: 190, y: 300 }, { x: 150, y: 300 }],
-              [{ x: 220, y: 100 }, { x: 260, y: 100 }, { x: 260, y: 300 }, { x: 220, y: 300 }],
-            ],
-            scores: [0.95, 0.95, 0.9],
-            detectionScores: [0.95, 0.95, 0.9],
-            boxes: [
-              { x: 100, y: 100, w: 40, h: 200 },
-              { x: 150, y: 100, w: 40, h: 200 },
-              { x: 220, y: 100, w: 40, h: 200 },
-            ],
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 0, -1]) });
-      expect(result.texts).toHaveLength(2);
-      const balloonRegion = result.texts.find((text) => text.includes('一列目'));
-      expect(balloonRegion).toBeDefined();
-      expect(balloonRegion).not.toContain('ギニニニ');
-    });
-
-    it('merges staggered side-by-side columns of one balloon despite size and stagger', async () => {
-      // Measured page: one sentence written across columns of very different glyph size and vertical
-      // stagger. The donor rule requires aligned column edges, so it used to arrive as two regions.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['害我们白费这么多功夫…', '拜你所赐让老师跑掉了啊'],
-            polygons: [
-              [{ x: 300, y: 100 }, { x: 360, y: 100 }, { x: 360, y: 500 }, { x: 300, y: 500 }],
-              [{ x: 180, y: 90 }, { x: 290, y: 90 }, { x: 290, y: 560 }, { x: 180, y: 560 }],
-            ],
-            scores: [0.9, 0.9],
-            detectionScores: [0.9, 0.9],
-            boxes: [{ x: 300, y: 100, w: 60, h: 400 }, { x: 180, y: 90, w: 110, h: 470 }],
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 0]) });
-      expect(result.texts).toHaveLength(1);
-      expect(result.texts[0]).toContain('拜你所赐');
+      for (const text of excluded) expect(balloonRegion).not.toContain(text);
     });
 
     it('keeps stepped free-text caption panels separate instead of welding them into one region', async () => {
@@ -359,38 +346,6 @@ describe('OcrManager', () => {
       expect(result.texts).toHaveLength(2);
       expect(result.texts.some((text) => text.includes('我知道了'))).toBe(true);
       expect(result.texts.some((text) => text.includes('勉强自己'))).toBe(true);
-    });
-
-    it('keeps three staggered columns of one sentence together inside one balloon', async () => {
-      // The columns drift vertically and the first ends with terminal punctuation, which used to
-      // satisfy the absolute lobe rule. Their shift is a small fraction of the column height, so
-      // they are columns of one sentence, not lobes.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['一列目！', '二列目', '三列目'],
-            polygons: [
-              [{ x: 300, y: 100 }, { x: 360, y: 100 }, { x: 360, y: 400 }, { x: 300, y: 400 }],
-              [{ x: 250, y: 130 }, { x: 310, y: 130 }, { x: 310, y: 450 }, { x: 250, y: 450 }],
-              [{ x: 200, y: 90 }, { x: 260, y: 90 }, { x: 260, y: 400 }, { x: 200, y: 400 }],
-            ],
-            scores: [0.9, 0.9, 0.9],
-            detectionScores: [0.9, 0.9, 0.9],
-            boxes: [
-              { x: 300, y: 100, w: 60, h: 300 },
-              { x: 250, y: 130, w: 60, h: 320 },
-              { x: 200, y: 90, w: 60, h: 310 },
-            ],
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 0, 0]) });
-      expect(result.texts).toHaveLength(1);
     });
 
     it('keeps two separate speeches in one balloon apart when they are stacked', async () => {
@@ -733,33 +688,18 @@ describe('OcrManager', () => {
       expect(result.texts.some((text) => text.includes('老信我'))).toBe(true);
     });
 
-    it('keeps a vertical CJK column at any tilt, because a column has no measurable line tilt', async () => {
-      // Reported bug: the bubble column was deleted by the high-tilt rule. It is a portrait box, and
-      // the donor angle function reports portrait boxes as level, so the rule must never see tilt.
-      mockBatteryEngine({
-        texts: ['这下可有的玩了w～', '今日はいい天気'],
-        polygons: [
-          [{ x: 100, y: 100 }, { x: 138.6, y: 110.4 }, { x: 61.0, y: 400.2 }, { x: 22.4, y: 389.8 }],
-          [{ x: 400, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 140 }, { x: 400, y: 140 }]
-        ],
-        scores: [0.35, 0.95]
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'zh', pageWidth: 1280, pageHeight: 1808 });
-      expect(result.texts.some((text) => text.includes('这下可有的玩了'))).toBe(true);
-    });
-
-    it('keeps a skewed native dialogue column that a level-reading filter would drop', async () => {
+    it.each([0.35, 0.45])('keeps a skewed native dialogue column at score %s that a level-reading filter would drop', async (score) => {
       // Reported regression: a vertical Chinese bubble column carries ~15deg tilt because the scan
-      // is not level, and the recognizer is unsure (0.45). It is still dialogue and must reach
-      // translation; the old filter dropped every line past 12deg under 0.60.
-      // A second line is required because the battery only runs on multi-line pages.
+      // is not level, and the recognizer is unsure. It is still dialogue and must reach translation;
+      // the old filter dropped every line past 12deg under 0.60. A second line is required because
+      // the battery only runs on multi-line pages.
       mockBatteryEngine({
         texts: ['这下可有的玩了w～', '今日はいい天気'],
         polygons: [
           [{ x: 100, y: 100 }, { x: 138.6, y: 110.4 }, { x: 61.0, y: 400.2 }, { x: 22.4, y: 389.8 }],
           [{ x: 400, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 140 }, { x: 400, y: 140 }]
         ],
-        scores: [0.45, 0.95]
+        scores: [score, 0.95]
       });
       const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'zh', pageWidth: 1280, pageHeight: 1808 });
       expect(result.texts.some((text) => text.includes('这下可有的玩了'))).toBe(true);
@@ -972,11 +912,19 @@ describe('OcrManager', () => {
   });
 
   describe('processImage & cleanup', () => {
-    it('processes image and returns OCR result with text block merging', async () => {
-      const buffer = new ArrayBuffer(16);
-      const result = await ocrManager.processImage(buffer, 'v6-small');
-      expect(result.texts).toHaveLength(1);
-      expect(result.texts[0]).toBe('Sample text');
+    it('returns an empty result when the engine recognizes no text', async () => {
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockResolvedValue(undefined),
+          recognize: vi.fn().mockResolvedValue({ texts: [], polygons: [], scores: [], detectionScores: [], boxes: [] }),
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+      });
+
+      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small');
+
+      expect(result.texts).toEqual([]);
+      expect(result.rawPolygons).toEqual([]);
     });
 
     it('cleans up and destroys the active engine', async () => {
@@ -984,6 +932,46 @@ describe('OcrManager', () => {
       const engine = vi.mocked(PaddleOcrEngine).mock.results.at(-1)?.value;
       await ocrManager.cleanup();
       expect(engine.destroy).toHaveBeenCalled();
+    });
+
+    it('deleteModel unloads the active engine before removing files', async () => {
+      await ocrManager.processImage(new ArrayBuffer(1), 'v6-small');
+      const engine = vi.mocked(PaddleOcrEngine).mock.results.at(-1)?.value;
+      const order: string[] = [];
+      engine.destroy.mockImplementation(async () => { order.push('destroy'); });
+      const removeFiles = vi.fn(async () => { order.push('remove'); return 3; });
+
+      await expect(ocrManager.deleteModel(removeFiles)).resolves.toBe(3);
+
+      expect(order).toEqual(['destroy', 'remove']);
+    });
+
+    it('destroy is an alias for cleanup', async () => {
+      await ocrManager.processImage(new ArrayBuffer(1), 'v6-small');
+      const engine = vi.mocked(PaddleOcrEngine).mock.results.at(-1)?.value;
+
+      await ocrManager.destroy();
+
+      expect(engine.destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('cleans up a failed engine initialization and retries on the next request', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const destroy = vi.fn().mockResolvedValue(undefined);
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockRejectedValue(new Error('init failed')),
+          recognize: vi.fn(),
+          destroy,
+        };
+      });
+
+      await expect(ocrManager.processImage(new ArrayBuffer(1), 'v6-tiny')).rejects.toThrow('init failed');
+      expect(destroy).toHaveBeenCalledTimes(1);
+
+      await expect(ocrManager.processImage(new ArrayBuffer(1), 'v6-tiny')).resolves.toBeDefined();
+      expect(PaddleOcrEngine).toHaveBeenCalledTimes(2);
+      errorSpy.mockRestore();
     });
   });
 
@@ -1023,6 +1011,10 @@ describe('OcrManager', () => {
       // Horizontal webtoon with a single vertical SFX -> stays LTR
       expect(isRightToLeftReadingOrder('zh', ['h', 'h', 'h', 'v'])).toBe(false);
 
+      // Mixed tie directions -> RTL
+      expect(isRightToLeftReadingOrder('zh', ['v', 'h'])).toBe(true);
+      expect(isRightToLeftReadingOrder('zh', ['v', 'h', 'h'])).toBe(false);
+
       // Default when no directions are available -> LTR
       expect(isRightToLeftReadingOrder('zh')).toBe(false);
       expect(isRightToLeftReadingOrder('zh', [])).toBe(false);
@@ -1038,6 +1030,13 @@ describe('OcrManager', () => {
       expect(isRightToLeftReadingOrder(undefined, ['h', 'h'], ['Hello', 'World'])).toBe(false);
       // Horizontal webtoon with one vertical SFX stays LTR
       expect(isRightToLeftReadingOrder(undefined, ['h', 'h', 'h', 'v'], ['Web', 'Toon', 'Story', 'BOOM'])).toBe(false);
+      expect(isRightToLeftReadingOrder(undefined, [], [])).toBe(false);
+    });
+
+    it('treats auto as unspecified and infers from kana or vertical text', () => {
+      expect(isRightToLeftReadingOrder('auto', ['v', 'v'], ['Hello', 'World'])).toBe(true);
+      expect(isRightToLeftReadingOrder('auto', ['h'], ['こんにちは'])).toBe(true);
+      expect(isRightToLeftReadingOrder('auto', ['h', 'h'], ['Hello', 'World'])).toBe(false);
     });
   });
 
@@ -1092,15 +1091,6 @@ describe('OcrManager', () => {
       });
     }
 
-    it('orders side-by-side bubbles Right-to-Left (manga) when sourceLang is ja', async () => {
-      mockSideBySideBubbles({ leftText: '左のセリフ', rightText: '右のセリフ' });
-      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'ja' });
-      expect(result.texts).toHaveLength(2);
-      // In Japanese manga, Right bubble comes first!
-      expect(result.texts[0]).toBe('右のセリフ');
-      expect(result.texts[1]).toBe('左のセリフ');
-    });
-
     it('orders side-by-side vertical bubbles Right-to-Left for traditional Chinese manhua', async () => {
       mockSideBySideVerticalBubbles({ leftText: '左邊對白', rightText: '右邊對白' });
       const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'zh-TW' });
@@ -1110,30 +1100,15 @@ describe('OcrManager', () => {
       expect(result.texts[1]).toBe('左邊對白');
     });
 
-    it('orders side-by-side horizontal bubbles Left-to-Right for modern Chinese webtoons', async () => {
-      mockSideBySideBubbles({ leftText: '左边对白', rightText: '右边对白' });
-      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'zh' });
-      expect(result.texts).toHaveLength(2);
-      // In horizontal Chinese webtoons, Left bubble comes first (LTR)!
-      expect(result.texts[0]).toBe('左边对白');
-      expect(result.texts[1]).toBe('右边对白');
-    });
-
-    it('orders side-by-side bubbles Left-to-Right (western) when sourceLang is en', async () => {
-      mockSideBySideBubbles({ leftText: 'Left bubble text', rightText: 'Right bubble text' });
-      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'en' });
-      expect(result.texts).toHaveLength(2);
-      // In Western comics, Left bubble comes first!
-      expect(result.texts[0]).toBe('Left bubble text');
-      expect(result.texts[1]).toBe('Right bubble text');
-    });
-
-    it('orders side-by-side bubbles Left-to-Right when sourceLang is vi', async () => {
-      mockSideBySideBubbles({ leftText: 'Bong bóng bên trái', rightText: 'Bong bóng bên phải' });
-      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang: 'vi' });
-      expect(result.texts).toHaveLength(2);
-      expect(result.texts[0]).toBe('Bong bóng bên trái');
-      expect(result.texts[1]).toBe('Bong bóng bên phải');
+    it.each([
+      { sourceLang: 'ja', leftText: '左のセリフ', rightText: '右のセリフ', expected: ['右のセリフ', '左のセリフ'] },
+      { sourceLang: 'zh', leftText: '左边对白', rightText: '右边对白', expected: ['左边对白', '右边对白'] },
+      { sourceLang: 'en', leftText: 'Left bubble text', rightText: 'Right bubble text', expected: ['Left bubble text', 'Right bubble text'] },
+      { sourceLang: 'vi', leftText: 'Bong bóng bên trái', rightText: 'Bong bóng bên phải', expected: ['Bong bóng bên trái', 'Bong bóng bên phải'] },
+    ])('orders side-by-side bubbles for sourceLang $sourceLang', async ({ sourceLang, leftText, rightText, expected }) => {
+      mockSideBySideBubbles({ leftText, rightText });
+      const result = await ocrManager.processImage(new ArrayBuffer(16), 'v6-small', { sourceLang });
+      expect(result.texts).toEqual(expected);
     });
   });
 

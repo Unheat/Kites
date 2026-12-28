@@ -1,5 +1,5 @@
 import { createCanvas } from 'canvas';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StrokeFillInpaintEngine } from './StrokeFillInpaintEngine';
 import type { Point2D } from './BaseInpaintEngine';
 
@@ -16,14 +16,96 @@ function createMockPlatform(sourceCanvas: any) {
 }
 
 describe('StrokeFillInpaintEngine (Precise Fill)', () => {
-  it('returns original imageBuffer when maskPolygons is empty', async () => {
-    const canvas = createCanvas(40, 40);
-    const platform = createMockPlatform(canvas);
+  it('returns original imageBuffer without touching the platform when maskPolygons is empty', async () => {
+    const prepareCanvas = vi.fn();
+    const platform = {
+      canvas: { prepareCanvas },
+      createCanvas: (width: number, height: number) => createCanvas(width, height),
+    };
     const engine = new StrokeFillInpaintEngine(platform);
 
     const dummyBuffer = new ArrayBuffer(8);
     const result = await engine.inpaint(dummyBuffer, []);
     expect(result).toBe(dummyBuffer);
+    expect(prepareCanvas).not.toHaveBeenCalled();
+  });
+
+  it('uses a provided strokeMaskCanvas instead of regenerating the mask', async () => {
+    const width = 80;
+    const height = 80;
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#E6E6FA';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(35, 30, 10, 20);
+    ctx.fillRect(55, 30, 5, 20);
+
+    const maskCanvas = createCanvas(width, height);
+    const maskCtx = maskCanvas.getContext('2d');
+    maskCtx.fillStyle = '#000000';
+    maskCtx.fillRect(0, 0, width, height);
+    maskCtx.fillStyle = '#FFFFFF';
+    maskCtx.fillRect(35, 30, 10, 20);
+
+    const engine = new StrokeFillInpaintEngine(createMockPlatform(canvas));
+    let outputCanvas: any;
+    (engine as any).canvasToArrayBuffer = async (c: any) => {
+      outputCanvas = c;
+      return new ArrayBuffer(1);
+    };
+
+    const poly: Point2D[] = [
+      { x: 20, y: 20 },
+      { x: 70, y: 20 },
+      { x: 70, y: 60 },
+      { x: 20, y: 60 },
+    ];
+    await engine.inpaint(new ArrayBuffer(8), [poly], maskCanvas);
+
+    const outCtx = outputCanvas.getContext('2d');
+    const outData = outCtx.getImageData(0, 0, width, height).data;
+    const textIdx = (40 * width + 40) * 4;
+    expect(outData[textIdx]).toBeGreaterThan(220);
+    expect(outData[textIdx + 1]).toBeGreaterThan(220);
+    expect(outData[textIdx + 2]).toBeGreaterThan(235);
+    const lineIdx = (40 * width + 57) * 4;
+    expect(outData[lineIdx]).toBeLessThan(30);
+  });
+
+  it('erases white text on a dark bubble while keeping dark paper', async () => {
+    const width = 80;
+    const height = 80;
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#050505';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(35, 30, 10, 20);
+
+    const engine = new StrokeFillInpaintEngine(createMockPlatform(canvas));
+    let outputCanvas: any;
+    (engine as any).canvasToArrayBuffer = async (c: any) => {
+      outputCanvas = c;
+      return new ArrayBuffer(1);
+    };
+
+    const poly: Point2D[] = [
+      { x: 20, y: 20 },
+      { x: 60, y: 20 },
+      { x: 60, y: 60 },
+      { x: 20, y: 60 },
+    ];
+    await engine.inpaint(new ArrayBuffer(8), [poly]);
+
+    const outCtx = outputCanvas.getContext('2d');
+    const outData = outCtx.getImageData(0, 0, width, height).data;
+    const textIdx = (40 * width + 40) * 4;
+    expect(outData[textIdx]).toBeLessThanOrEqual(10);
+    expect(outData[textIdx + 1]).toBeLessThanOrEqual(10);
+    expect(outData[textIdx + 2]).toBeLessThanOrEqual(10);
+    const paperIdx = (25 * width + 25) * 4;
+    expect(outData[paperIdx]).toBeLessThanOrEqual(10);
   });
 
   it('erases text strokes with dominant bubble color while keeping bubble paper intact', async () => {

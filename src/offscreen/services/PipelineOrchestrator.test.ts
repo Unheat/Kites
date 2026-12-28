@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { pipelineOrchestrator } from './PipelineOrchestrator';
 import { db } from '../../db';
 import { InpaintCacheManager } from './InpaintCacheManager';
+import { ColorCacheManager } from './ColorCacheManager';
+import { createOriginalPixelRaster } from './pipeline/PipelinePage';
 import { createCanvas, Canvas } from 'canvas';
 import { resolveRenderFontFamily } from '../../shared/renderFontPresets';
 import { DEFAULT_TRANSLATION_ENGINE_ID } from '../../shared/types';
@@ -283,24 +285,6 @@ describe('PipelineOrchestrator', () => {
     blobSpy.mockRestore();
   });
 
-  it('falls back to off bubble ownership when YOLO initialization fails', async () => {
-    const mockImageRecord = { id: 18, jobId: 1800, rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }) };
-    ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
-    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
-      callback({ activeInpaintId: 'simple', renderFontPresetId: 'comic', targetLang: 'en', bubbleMode: 'neural' });
-    });
-    const bubbleManager = (pipelineOrchestrator as any).bubbleManager;
-    const acquire = vi.spyOn(bubbleManager, 'acquireEngine').mockRejectedValue(new Error('missing YOLO weights'));
-    withOwnership({ texts: ['こんにちは'], boxes: [{ x: 10, y: 10, w: 20, h: 20 }], polygons: [[{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }]] });
-    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
-
-    await expect(pipelineOrchestrator.runPipeline(1800)).resolves.toBeDefined();
-    expect(db.translationJobs.update).toHaveBeenCalledWith(1800, expect.objectContaining({ status: 'completed' }));
-
-    acquire.mockRestore();
-    blobSpy.mockRestore();
-  });
-
   it('should handle no text detected', async () => {
     // Setup DB mock for image
     const mockImageRecord = {
@@ -320,10 +304,12 @@ describe('PipelineOrchestrator', () => {
 
     await pipelineOrchestrator.runPipeline(100);
 
-    // Should save the raw image as translated
+    // Should save the raw image as translated and as the delivered page
     expect(db.images.update).toHaveBeenCalledWith(1, expect.objectContaining({
-      translatedImageBlob: mockImageRecord.rawImageBlob
+      translatedImageBlob: mockImageRecord.rawImageBlob,
+      bakedImageBlob: mockImageRecord.rawImageBlob,
     }));
+    expect(db.textBlocks.where).toHaveBeenCalledWith({ imageId: 1 });
 
     // Should not add text blocks
     expect(db.textBlocks.bulkAdd).not.toHaveBeenCalled();
@@ -737,25 +723,6 @@ describe('PipelineOrchestrator', () => {
     inpaintSpy.mockRestore();
   });
 
-  it('supports constructor dependency injection for test isolation', () => {
-    const mockOcr = { processImage: vi.fn() } as any;
-    const mockInpaint = { eraseText: vi.fn() } as any;
-    const mockTranslation = { processTranslation: vi.fn() } as any;
-    const mockBubble = { acquireEngine: vi.fn(), destroy: vi.fn() } as any;
-
-    const custom = new (pipelineOrchestrator.constructor as any)({
-      ocrManager: mockOcr,
-      inpaintManager: mockInpaint,
-      translationManager: mockTranslation,
-      bubbleManager: mockBubble,
-    });
-
-    expect(custom.getOcrManager()).toBe(mockOcr);
-    expect(custom.getInpaintManager()).toBe(mockInpaint);
-    expect(custom.getTranslationManager()).toBe(mockTranslation);
-    expect(custom.getBubbleManager()).toBe(mockBubble);
-  });
-
   it('runs translation and inpainting sequentially when translation engine is webllm', async () => {
     const mockImageRecord = {
       id: 9,
@@ -793,7 +760,18 @@ describe('PipelineOrchestrator', () => {
     blobSpy.mockRestore();
   });
 
-  it('calls inpaintManager.cleanup when inpaintTier is none to prevent zombie models', async () => {
+  it.each([
+    {
+      name: 'calls inpaintManager.cleanup when inpaintTier is none to prevent zombie models',
+      popup: { activeInpaintId: 'none', activeEngineId: 'cloudflare-translate', targetLang: 'en' },
+      target: 'inpaint' as const,
+    },
+    {
+      name: 'calls colorManager.destroy when activeColorId is none to evict VRAM',
+      popup: { activeInpaintId: 'none', activeColorId: 'none', targetLang: 'en' },
+      target: 'color' as const,
+    },
+  ])('$name', async ({ popup, target }) => {
     const mockImageRecord = {
       id: 10,
       jobId: 1000,
@@ -802,16 +780,22 @@ describe('PipelineOrchestrator', () => {
     ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
 
     vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
-      callback({ activeInpaintId: 'none', activeEngineId: 'cloudflare-translate', targetLang: 'en' });
+      callback(popup);
     });
 
     const cleanupMock = vi.fn().mockResolvedValue(undefined);
+    const destroyMock = vi.fn().mockResolvedValue(undefined);
     pipelineOrchestrator.getInpaintManager().cleanup = cleanupMock;
+    pipelineOrchestrator.getColorManager().destroy = destroyMock;
     const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
 
     await pipelineOrchestrator.runPipeline(1000);
 
-    expect(cleanupMock).toHaveBeenCalledOnce();
+    if (target === 'inpaint') {
+      expect(cleanupMock).toHaveBeenCalledOnce();
+    } else {
+      expect(destroyMock).toHaveBeenCalled();
+    }
 
     blobSpy.mockRestore();
   });
@@ -849,29 +833,6 @@ describe('PipelineOrchestrator', () => {
     blobSpy.mockRestore();
   });
 
-  it('calls colorManager.destroy when activeColorId is none to evict VRAM', async () => {
-    const mockImageRecord = {
-      id: 12,
-      jobId: 1200,
-      rawImageBlob: new Blob(['fake image data'], { type: 'image/png' })
-    };
-    ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
-
-    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
-      callback({ activeInpaintId: 'none', activeColorId: 'none', targetLang: 'en' });
-    });
-
-    const destroyMock = vi.fn().mockResolvedValue(undefined);
-    pipelineOrchestrator.getColorManager().destroy = destroyMock;
-    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
-
-    await pipelineOrchestrator.runPipeline(1200);
-
-    expect(destroyMock).toHaveBeenCalled();
-
-    blobSpy.mockRestore();
-  });
-
   it('executes colorization before inpainting and feeds colorized buffer into inpaintManager', async () => {
     const mockImageRecord = {
       id: 13,
@@ -885,7 +846,7 @@ describe('PipelineOrchestrator', () => {
     });
 
     // Mock resolveInstalledColorTier to return manga-colorization-v2
-    vi.spyOn(pipelineOrchestrator as any, 'resolveInstalledColorTier').mockResolvedValue('manga-colorization-v2');
+    const resolveColorSpy = vi.spyOn(pipelineOrchestrator as any, 'resolveInstalledColorTier').mockResolvedValue('manga-colorization-v2');
 
     const colorizedBuffer = new ArrayBuffer(999);
     const colorizeMock = vi.fn().mockResolvedValue(colorizedBuffer);
@@ -903,6 +864,7 @@ describe('PipelineOrchestrator', () => {
     expect(eraseTextMock.mock.calls[0][0]).toBe(colorizedBuffer);
     expect(eraseTextMock.mock.calls[0][2]).toBe('simple');
 
+    resolveColorSpy.mockRestore();
     blobSpy.mockRestore();
   });
 
@@ -1014,5 +976,80 @@ describe('PipelineOrchestrator', () => {
     await pipelineOrchestrator.runPipeline(1300);
     expect(processTranslation.mock.calls[1][5]).toBeUndefined();
     blobSpy.mockRestore();
+  });
+
+  it('marks the job failed, notifies the background, and rethrows when a stage throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    ((db.images as any).first as any).mockResolvedValue({
+      id: 1,
+      jobId: 1500,
+      rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }),
+    });
+    const sendSpy = vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((message: any, callback: any) => {
+      if (message?.type === 'GET_POPUP_STATE') callback?.({ activeInpaintId: 'simple', targetLang: 'en' });
+    });
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockRejectedValue(new Error('blob read failed'));
+
+    await expect(pipelineOrchestrator.runPipeline(1500)).rejects.toThrow('blob read failed');
+
+    expect(db.translationJobs.update).toHaveBeenCalledWith(1500, { status: 'error' });
+    expect(sendSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'JOB_ERROR',
+        payload: expect.objectContaining({ jobId: 1500, error: 'blob read failed' }),
+      }),
+      expect.any(Function),
+    );
+    blobSpy.mockRestore();
+    errorSpy.mockRestore();
+  });
+
+  it('throws when the image record is missing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    ((db.images as any).first as any).mockResolvedValue(undefined);
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback?.({ activeInpaintId: 'simple', targetLang: 'en' });
+    });
+
+    await expect(pipelineOrchestrator.runPipeline(999)).rejects.toThrow('Could not find image record');
+    errorSpy.mockRestore();
+  });
+
+  it('disables colorization when the requested color model is not cached', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(ColorCacheManager, 'isModelCached').mockResolvedValue(false);
+
+    await expect((pipelineOrchestrator as any).resolveInstalledColorTier('manga-colorization-v2')).resolves.toBe('none');
+    warnSpy.mockRestore();
+  });
+
+  it('resolves the aot alias to aotgan when checking installed inpaint tiers', async () => {
+    vi.mocked(InpaintCacheManager.isModelCached).mockResolvedValue(true);
+
+    await expect((pipelineOrchestrator as any).resolveInstalledInpaintTier('aot')).resolves.toBe('aotgan');
+
+    expect(InpaintCacheManager.isModelCached).toHaveBeenCalledWith('https://huggingface.co/Unhead/aotgan/resolve/main/aotgan.onnx');
+    expect(InpaintCacheManager.isModelCached).toHaveBeenCalledWith('https://huggingface.co/Unhead/aotgan/resolve/main/aotgan-dynamic.onnx.data');
+  });
+
+  it('continues when the source bitmap cannot be decoded', async () => {
+    ((db.images as any).first as any).mockResolvedValue({
+      id: 1,
+      jobId: 100,
+      rawImageBlob: new Blob(['fake image data'], { type: 'image/png' }),
+    });
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback({ activeInpaintId: 'simple', targetLang: 'en' });
+    });
+    vi.mocked(global.createImageBitmap).mockRejectedValueOnce(new Error('decode failed'));
+    const blobSpy = vi.spyOn(pipelineOrchestrator as any, 'blobToArrayBuffer').mockResolvedValue(new ArrayBuffer(8));
+
+    await expect(pipelineOrchestrator.runPipeline(100)).resolves.toBeDefined();
+    expect(db.translationJobs.update).toHaveBeenCalledWith(100, expect.objectContaining({ status: 'completed' }));
+    blobSpy.mockRestore();
+  });
+
+  it('returns a null raster when the source bitmap is missing and no dimensions are known', async () => {
+    await expect(createOriginalPixelRaster(null, new Blob(['x']), undefined, undefined)).resolves.toBeNull();
   });
 });

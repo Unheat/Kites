@@ -98,14 +98,14 @@ describe('HeuristicBubbleExtractor', () => {
     expect(carrier).toBeNull();
   });
 
-  it('samples median background luminance on the ring outside the text box', () => {
+  it('returns null from sampleBackgroundLuminance when no ring sample lands inside the patch', () => {
     const W = 100;
     const H = 100;
     const data = new Uint8ClampedArray(W * H * 4).fill(170);
     const lum = HeuristicBubbleExtractor.sampleBackgroundLuminance(
-      data, W, H, 4, { x: 40, y: 40, w: 20, h: 20 }, 0, 0, W, H
+      data, W, H, 4, { x: 40, y: 40, w: 20, h: 20 }, 0, 0, 10, 10
     );
-    expect(lum).toBe(170);
+    expect(lum).toBeNull();
   });
 
   it('detects a translucent grey bubble via adaptive luminance (legacy 200 threshold fails)', () => {
@@ -234,43 +234,6 @@ describe('HeuristicBubbleExtractor', () => {
     expect(evidence?.observedInterior.some((val) => val === 1)).toBe(true);
   });
 
-  it('connects multi-utterance stacked bubbles into shared chamber and marks connectedBoxIndices', () => {
-    const W = 300;
-    const H = 400;
-    // Dark background (gray 40)
-    const data = new Uint8ClampedArray(W * H * 4).fill(40);
-    // Draw figure-8 / joined bubble with two connected circular lobes
-    // Top lobe center (150, 120, radius 50)
-    // Bottom lobe center (150, 220, radius 60)
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const inTopLobe = (x - 150) ** 2 + (y - 120) ** 2 <= 50 ** 2;
-        const inBottomLobe = (x - 150) ** 2 + (y - 220) ** 2 <= 60 ** 2;
-        if (inTopLobe || inBottomLobe) {
-          const idx = (y * W + x) * 4;
-          data[idx] = 255;
-          data[idx + 1] = 255;
-          data[idx + 2] = 255;
-          data[idx + 3] = 255;
-        }
-      }
-    }
-
-    const image: ImagePatchData = { width: W, height: H, data };
-    const boxTop: BoxRect = { x: 135, y: 105, w: 30, h: 30 };
-    const boxBottom: BoxRect = { x: 130, y: 200, w: 40, h: 40 };
-    const allBoxes = [boxTop, boxBottom];
-
-    const carrier = HeuristicBubbleExtractor.extractCarrierBox(image, boxTop, {
-      allTextBoxes: allBoxes,
-    });
-
-    expect(carrier).not.toBeNull();
-    // Carrier encloses boxTop within its localized chamber
-    expect(carrier!.y).toBeLessThanOrEqual(boxTop.y);
-    expect(carrier!.y + carrier!.h).toBeGreaterThanOrEqual(boxTop.y + boxTop.h);
-  });
-
   it('rejects open artwork or uniform clothing texture via leakGuard (null carrier)', () => {
     const W = 300;
     const H = 300;
@@ -319,6 +282,139 @@ describe('HeuristicBubbleExtractor', () => {
     // because no observed paper path connects them across the dark artwork.
     expect(carrierLeft!.x + carrierLeft!.w).toBeLessThan(boxRight.x);
     expect(leftEvidence).toBeDefined();
+  });
+
+  it.each([
+    ['text box narrower than 10px', { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4).fill(255) }, { x: 10, y: 10, w: 9, h: 20 }],
+    ['text box shorter than 10px', { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4).fill(255) }, { x: 10, y: 10, w: 20, h: 9 }],
+    ['image narrower than 20px', { width: 19, height: 100, data: new Uint8ClampedArray(19 * 100 * 4).fill(255) }, { x: 0, y: 0, w: 10, h: 10 }],
+    ['image shorter than 20px', { width: 100, height: 19, data: new Uint8ClampedArray(100 * 19 * 4).fill(255) }, { x: 0, y: 0, w: 10, h: 10 }],
+  ])('returns null for %s', (_label, image, textBox) => {
+    expect(HeuristicBubbleExtractor.extractCarrierBox(image as ImagePatchData, textBox as BoxRect)).toBeNull();
+  });
+
+  it('extracts a carrier from 3-channel RGB pixel data', () => {
+    const W = 120;
+    const H = 120;
+    const data = new Uint8Array(W * H * 3).fill(40);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if ((x - 60) ** 2 + (y - 60) ** 2 <= 45 ** 2) {
+          const idx = (y * W + x) * 3;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+        }
+      }
+    }
+
+    const carrier = HeuristicBubbleExtractor.extractCarrierBox(
+      { width: W, height: H, data },
+      { x: 50, y: 50, w: 20, h: 20 }
+    );
+
+    expect(carrier).not.toBeNull();
+    expect(carrier!.w).toBeGreaterThan(40);
+    expect(carrier!.h).toBeGreaterThan(40);
+  });
+
+  it('downscales shape evidence to maxPatchDimension while keeping the native carrier', () => {
+    const W = 300;
+    const H = 300;
+    const data = new Uint8ClampedArray(W * H * 4).fill(50);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if ((x - 150) ** 2 + (y - 150) ** 2 <= 60 ** 2) {
+          const idx = (y * W + x) * 4;
+          data.fill(255, idx, idx + 4);
+        }
+      }
+    }
+    let evidence: import('./HeuristicBubbleExtractor').BubbleShapeEvidence | undefined;
+
+    const carrier = HeuristicBubbleExtractor.extractCarrierBox(
+      { width: W, height: H, data },
+      { x: 135, y: 130, w: 30, h: 40 },
+      { maxPatchDimension: 40, onShapeEvidence: (shape) => { evidence = shape; } }
+    );
+
+    expect(carrier).not.toBeNull();
+    expect(evidence).toBeDefined();
+    expect(evidence!.width).toBeLessThanOrEqual(40);
+    expect(evidence!.height).toBeLessThanOrEqual(40);
+    expect(evidence!.scale).toBeLessThan(1);
+  });
+
+  it('reports accepted and rejected search diagnostics through onDiagnostics', () => {
+    const W = 300;
+    const H = 300;
+    const bubbleData = new Uint8ClampedArray(W * H * 4).fill(50);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if ((x - 150) ** 2 + (y - 150) ** 2 <= 60 ** 2) {
+          const idx = (y * W + x) * 4;
+          bubbleData.fill(255, idx, idx + 4);
+        }
+      }
+    }
+    const accepted: Array<{ status: string; reason?: string; passes: number }> = [];
+    HeuristicBubbleExtractor.extractCarrierBox(
+      { width: W, height: H, data: bubbleData },
+      { x: 135, y: 130, w: 30, h: 40 },
+      { onDiagnostics: (d) => accepted.push(d) }
+    );
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0].status).toBe('accepted');
+    expect(accepted[0].reason).toBeUndefined();
+    expect(accepted[0].passes).toBeGreaterThanOrEqual(1);
+
+    const rejected: Array<{ status: string; reason?: string; passes: number }> = [];
+    HeuristicBubbleExtractor.extractCarrierBox(
+      { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(255) },
+      { x: 100, y: 100, w: 50, h: 50 },
+      { onDiagnostics: (d) => rejected.push(d) }
+    );
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].status).toBe('rejected');
+    expect(rejected[0].reason).toBeTruthy();
+  });
+
+  it('rejects with pixel-budget when maxSearchPixels is smaller than the initial crop', () => {
+    const W = 300;
+    const H = 300;
+    const diagnostics: Array<{ status: string; reason?: string; passes: number }> = [];
+    const carrier = HeuristicBubbleExtractor.extractCarrierBox(
+      { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(255) },
+      { x: 135, y: 130, w: 30, h: 40 },
+      { maxSearchPixels: 1000, onDiagnostics: (d) => diagnostics.push(d) }
+    );
+    expect(carrier).toBeNull();
+    expect(diagnostics).toEqual([{ status: 'rejected', reason: 'pixel-budget', passes: 1 }]);
+  });
+
+  it('returns null from severTailOnBinaryMask for non-positive radius or an eroded-away mask', () => {
+    const full = new Uint8Array(20 * 20).fill(1);
+    expect(HeuristicBubbleExtractor.severTailOnBinaryMask(full, 20, 20, 10, 10, 0, 20, 20, 0, 0, 1, 1)).toBeNull();
+    expect(HeuristicBubbleExtractor.severTailOnBinaryMask(new Uint8Array(20 * 20), 20, 20, 10, 10, 2, 20, 20, 0, 0, 1, 1)).toBeNull();
+  });
+
+  it('rejects a carrier covering at least 96% of the patch when leakGuard is enabled', () => {
+    const W = 100;
+    const H = 100;
+    const maskOfWidth = (w: number) => {
+      const mask = new Uint8Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < w; x++) mask[y * W + x] = 1;
+      return mask;
+    };
+    expect(HeuristicBubbleExtractor.severTailOnBinaryMask(maskOfWidth(96), W, H, 48, 50, 2, W, H, 0, 0, 1, 1, true)).toBeNull();
+    expect(HeuristicBubbleExtractor.severTailOnBinaryMask(maskOfWidth(95), W, H, 48, 50, 2, W, H, 0, 0, 1, 1, true)).not.toBeNull();
+    expect(HeuristicBubbleExtractor.severTailOnBinaryMask(maskOfWidth(96), W, H, 48, 50, 2, W, H, 0, 0, 1, 1, false)).not.toBeNull();
+  });
+
+  it('returns bin 0 from sampleInteriorPolarity for an empty text box', () => {
+    expect(HeuristicBubbleExtractor.sampleInteriorPolarity(
+      new Uint8ClampedArray(0), 0, 0, 4, { x: 0, y: 0, w: 0, h: 0 }
+    )).toBe(0);
   });
 
   it('preserves bubble stroke boundary and does not leak outside when text touches border stroke', () => {

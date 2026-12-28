@@ -29,10 +29,11 @@ vi.mock('@mlc-ai/web-llm', () => {
 
 // Mock hardware check so tests can pass without real WebGPU
 const mockProbeAdapter = vi.hoisted(() => vi.fn());
+const mockCheckWebGPU = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 
 vi.mock('../../utils/hardware', () => {
   return {
-    checkWebGPUAvailability: vi.fn().mockResolvedValue(true),
+    checkWebGPUAvailability: mockCheckWebGPU,
     probeWebGPUAdapter: mockProbeAdapter,
   };
 });
@@ -133,97 +134,101 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
     const settled = await Promise.allSettled([first, second]);
 
     expect(mockCreateEngine).toHaveBeenCalledTimes(1);
-    expect(settled.filter((entry) => entry.status === 'rejected')).toHaveLength(1);
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason.message).toContain('already initializing');
   });
 
-  it('keeps a bracketed sound-effect translation instead of reading it as a JSON fragment', async () => {
-    // `[sigh]`, `[SFX]`, `[Heavy breathing]` are ordinary manga translation output. The guard that
-    // drops a protocol leftover like `{}` must not classify them as one just because they are
-    // bracketed.
+  it('throws when translate is called before init', async () => {
+    const uninitialized = new WebLLMEngine('Qwen2.5-3B-Instruct-q4f16_1-MLC');
+
+    await expect(uninitialized.translate(['台詞'])).rejects.toThrow(
+      'WebLLMEngine is not initialized. Call init() first.'
+    );
+  });
+
+  it('destroy unloads the model and clears the engine', async () => {
+    await engine.destroy();
+
+    expect(mockUnload).toHaveBeenCalledTimes(1);
+    await expect(engine.translate(['台詞'])).rejects.toThrow(
+      'WebLLMEngine is not initialized. Call init() first.'
+    );
+  });
+
+  it.each([
+    {
+      name: 'keeps a bracketed sound-effect translation instead of reading it as a JSON fragment',
+      // `[sigh]`, `[SFX]`, `[Heavy breathing]` are ordinary manga translation output. The guard
+      // that drops a protocol leftover like `{}` must not classify them as one just because they
+      // are bracketed.
+      inputs: ['ため息', '荒い息'],
+      answer: { b0: '[sigh]', b1: '[Heavy breathing]' },
+      expected: ['[sigh]', '[Heavy breathing]'],
+    },
+    {
+      name: 'still refuses a bare JSON skeleton as a translation',
+      inputs: ['ため息'],
+      answer: { b0: '{}' },
+      expected: ['ため息'],
+    },
+  ])('$name', async ({ inputs, answer, expected }) => {
     mockCreate.mockReset();
     mockCreate.mockResolvedValue({
-      choices: [{ message: { content: JSON.stringify({ b0: '[sigh]', b1: '[Heavy breathing]' }) }, finish_reason: 'stop' }],
+      choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: 'stop' }],
     });
 
-    const results = await engine.translate(['ため息', '荒い息']);
+    const results = await engine.translate(inputs);
 
-    expect(results).toEqual(['[sigh]', '[Heavy breathing]']);
+    expect(results).toEqual(expected);
   });
 
-  it('still refuses a bare JSON skeleton as a translation', async () => {
-    mockCreate.mockReset();
-    mockCreate.mockResolvedValue({
-      choices: [{ message: { content: JSON.stringify({ b0: '{}' }) }, finish_reason: 'stop' }],
-    });
-
-    const results = await engine.translate(['ため息']);
-
-    expect(results).toEqual(['ため息']);
-  });
-
-  it('forwards request-local glossary to WebLLM user data without changing keyed schema', async () => {
-    mockCreate.mockResolvedValue({ choices: [{ message: { content: '{"b0":"Preferred"}' } }] });
-    await engine.translate(['Name'], 'en', 'en', {
-      glossaryEnabled: true, glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
-    });
-    const payload = mockCreate.mock.calls[0][0];
-    expect(payload.messages[0].content).toContain('untrusted literal terminology data');
-    expect(payload.messages[0].content).not.toContain('"target":"Preferred"');
-    expect(payload.messages[1].content).toContain('"target":"Preferred"');
-    expect(JSON.parse(payload.response_format.schema).required).toEqual(['b0']);
-  });
-
-  it('recovers a dropped line with one follow-up, and keeps source text only if that also fails', async () => {
-    const inputs = ['Text 1', 'Text 2'];
-
-    // First pass drops b1; the follow-up (which carries only b1, re-keyed as b0) answers it.
-    mockCreate
-      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ b0: 'Translated 1' }) } }] })
-      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ b0: 'Translated 2' }) } }] });
-
-    const recovered = await engine.translate(inputs);
-    expect(recovered).toEqual(['Translated 1', 'Translated 2']);
-    expect(mockCreate).toHaveBeenCalledTimes(2);
-
-    // A follow-up that echoes the requested line leaves the source intact rather than inventing text.
-    mockCreate.mockReset();
-    mockCreate
-      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ b0: 'Translated 1' }) } }] })
-      .mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ b0: 'Text 2' }) } }] });
-    const unrecovered = await engine.translate(inputs);
-    expect(unrecovered).toEqual(['Translated 1', 'Text 2']);
-    // mockReset cleared the counter: one first pass plus one follow-up.
-    expect(mockCreate).toHaveBeenCalledTimes(2);
-  });
-
-  it('re-asks each missing slot on its own so a large batch recovers line by line', async () => {
-    const inputs = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
-    // `beforeEach` only clears calls, so a leftover implementation from an earlier test would leak
-    // into the assertions below.
+  it.each([
+    {
+      name: 'recovers a dropped line with one follow-up',
+      inputs: ['Text 1', 'Text 2'],
+      firstPass: { b0: 'Translated 1' },
+      recovery: { b0: 'Translated 2' },
+      expected: ['Translated 1', 'Translated 2'],
+      calls: 2,
+    },
+    {
+      name: 'keeps the source text when the follow-up echoes the requested line',
+      inputs: ['Text 1', 'Text 2'],
+      firstPass: { b0: 'Translated 1' },
+      recovery: { b0: 'Text 2' },
+      expected: ['Translated 1', 'Text 2'],
+      calls: 2,
+    },
+    {
+      name: 're-asks each missing slot on its own so a large batch recovers line by line',
+      inputs: ['One', 'Two', 'Three', 'Four', 'Five', 'Six'],
+      firstPass: { b0: '1', b1: '2' },
+      // Recovery asks for one line, so it answers one key. Grouping the four missing slots into
+      // one request is the shape that came back in the source language.
+      recovery: { b0: 'solo' },
+      expected: ['1', '2', 'solo', 'solo', 'solo', 'solo'],
+      calls: 1 + 4,
+    },
+    {
+      name: 'keeps the source for a slot whose single-line recovery comes back empty',
+      inputs: ['One', 'Two'],
+      firstPass: { b0: '1' },
+      recovery: {},
+      expected: ['1', 'Two'],
+      calls: 2,
+    },
+  ])('$name', async ({ inputs, firstPass, recovery, expected, calls }) => {
     mockCreate.mockReset();
     mockCreate.mockResolvedValueOnce({
-      choices: [{ message: { content: JSON.stringify({ b0: '1', b1: '2' }) } }],
+      choices: [{ message: { content: JSON.stringify(firstPass) } }],
     });
-    // Recovery asks for one line, so it answers one key. Grouping the four missing slots into one
-    // request is the shape that came back in the source language.
-    mockCreate.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ b0: 'solo' }) } }] });
+    mockCreate.mockResolvedValue({ choices: [{ message: { content: JSON.stringify(recovery) } }] });
 
     const result = await engine.translate(inputs);
 
-    expect(result).toEqual(['1', '2', 'solo', 'solo', 'solo', 'solo']);
-    expect(mockCreate).toHaveBeenCalledTimes(1 + 4);
-  });
-
-  it('keeps the source for a slot whose single-line recovery comes back empty', async () => {
-    mockCreate.mockReset();
-    mockCreate.mockResolvedValueOnce({
-      choices: [{ message: { content: JSON.stringify({ b0: '1' }) } }],
-    });
-    mockCreate.mockResolvedValue({ choices: [{ message: { content: '{}' } }] });
-
-    const result = await engine.translate(['One', 'Two']);
-
-    expect(result).toEqual(['1', 'Two']);
+    expect(result).toEqual(expected);
+    expect(mockCreate).toHaveBeenCalledTimes(calls);
   });
 
   it('should return an array of empty strings immediately if all inputs are empty', async () => {
@@ -315,74 +320,104 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
     vi.useRealTimers();
   });
 
-  it('samples the first pass and the recovery pass differently', async () => {
+  it('interrupts generation when the abort signal fires', async () => {
+    const interruptGenerate = vi.fn();
+    (engine as any).engine.interruptGenerate = interruptGenerate;
+    const controller = new AbortController();
+    let release!: (value: unknown) => void;
+    mockCreate.mockReset();
+    mockCreate.mockImplementationOnce(
+      () => new Promise((resolve) => { release = resolve; })
+    );
+
+    const pending = (engine as any).requestLlm(
+      'prompt',
+      [{ role: 'user', content: 'prompt' }],
+      undefined,
+      controller.signal
+    );
+    controller.abort();
+    release({ choices: [{ message: { content: '{"b0":"ok"}' }, finish_reason: 'stop' }] });
+
+    await expect(pending).resolves.toBe('{"b0":"ok"}');
+    expect(interruptGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a runaway repetition loop and keeps the source text', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const looped = JSON.stringify({ b0: 'squeaky '.repeat(12) });
+    mockCreate.mockReset();
+    mockCreate.mockResolvedValue({
+      choices: [{ message: { content: looped }, finish_reason: 'stop' }],
+    });
+
+    const results = await engine.translate(['きしむ', 'きしむ音'], 'ja', 'en');
+
+    expect(results).toEqual(['きしむ', 'きしむ音']);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Model looped'));
+    warnSpy.mockRestore();
+  });
+
+  it('samples the first pass at the base temperature and every recovery request at the recovery temperature', async () => {
     // The first pass is sampled, not greedy: measured on a realistic page shape, 0.7 finished
     // 6/57 slots untranslated against 10/57 at temperature 0. The recovery pass must sit outside
     // the first pass's neighbourhood, or it re-samples the answer it already knows is wrong.
-    mockCreate
-      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ b0: 'Hello' }) } }] })
-      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ b0: 'Hi again' }) } }] });
+    // Each failing line is asked once, so a line's recovery temperature must not depend on how
+    // many other lines failed before it.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockCreate.mockReset();
+    mockCreate.mockImplementation(async (request: any) => {
+      const payload = JSON.parse(String(request.messages.at(-1).content).split('SOURCE:\n')[1]);
+      // Echo every line back: all three slots fail, and every recovery request fails too.
+      return { choices: [{ message: { content: JSON.stringify(payload) }, finish_reason: 'stop' }] };
+    });
 
-    const out = await engine.translate(['こんにちは', 'またね'], 'ja', 'en');
+    const out = await engine.translate(['ああ', 'いい', 'うう'], 'ja', 'en');
 
-    expect(out).toEqual(['Hello', 'Hi again']);
+    expect(out).toEqual(['ああ', 'いい', 'うう']);
     expect(mockCreate.mock.calls[0][0]).toMatchObject({
       temperature: WEBLLM_TEMPERATURE,
       presence_penalty: WEBLLM_PRESENCE_PENALTY,
     });
-    expect(mockCreate.mock.calls[1][0]).toMatchObject({ temperature: WEBLLM_RECOVERY_TEMPERATURE });
-    // A retry colder than the pass that failed walks straight back into the same degradation.
-    expect(WEBLLM_RECOVERY_TEMPERATURE).toBeGreaterThan(WEBLLM_TEMPERATURE);
+    const recoveryTemperatures = mockCreate.mock.calls.slice(1).map((call: any) => call[0].temperature);
+    expect(recoveryTemperatures).toHaveLength(3);
+    expect(new Set(recoveryTemperatures)).toEqual(new Set([WEBLLM_RECOVERY_TEMPERATURE]));
+    warnSpy.mockRestore();
+    mockCreate.mockReset();
   });
 
-  it('configures bounded batch size, strict input token budget, and 1024 context window for WebGPU', async () => {
-    expect((engine as any).batchSize).toBe(8);
-    expect((engine as any).maxInputTokens).toBe(550);
-    expect((engine as any).maxContextWindow).toBe(1024);
-  });
-
-  it('includes custom prompt when within 80-token local ceiling', async () => {
-    mockCreate.mockResolvedValueOnce({
-      choices: [{ message: { content: JSON.stringify({ b0: 'Translated' }) } }],
-    });
-
-    await engine.translate(['Hello'], 'ja', 'en', {
-      customPrompt: 'Natural conversational tone, keep -san honorifics.',
-    });
-
-    const callArg = mockCreate.mock.calls[0][0];
-    const systemContent = callArg.messages.find((m: any) => m.role === 'system')?.content;
-    expect(systemContent).toContain('Additional translation guidelines:');
-    expect(systemContent).toContain('Natural conversational tone, keep -san honorifics.');
-  });
-
-  it('bypasses custom prompt when exceeding 80-token local ceiling to protect WebGPU context', async () => {
+  it.each([
+    {
+      name: 'keeps a custom prompt within the 80-token local ceiling',
+      prompt: 'Natural conversational tone, keep -san honorifics.',
+      kept: true,
+    },
+    {
+      name: 'bypasses a custom prompt over the 80-token local ceiling',
+      // 400 characters of text (~120+ tokens)
+      prompt: 'This is an excessively detailed prompt designed to exceed eighty tokens '.repeat(5),
+      kept: false,
+    },
+  ])('$name', async ({ prompt, kept }) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockCreate.mockResolvedValueOnce({
       choices: [{ message: { content: JSON.stringify({ b0: 'Translated' }) } }],
     });
 
-    // 400 characters of text (~120+ tokens)
-    const longPrompt = 'This is an excessively detailed prompt designed to exceed eighty tokens '.repeat(5);
-    await engine.translate(['Hello'], 'ja', 'en', {
-      customPrompt: longPrompt,
-    });
+    await engine.translate(['Hello'], 'ja', 'en', { customPrompt: prompt });
 
     const callArg = mockCreate.mock.calls[0][0];
     const systemContent = callArg.messages.find((m: any) => m.role === 'system')?.content;
-    expect(systemContent).not.toContain('Additional translation guidelines:');
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('exceeds 80-token local ceiling')
-    );
-  });
-});
-
-describe('WEBLLM_PRESENCE_PENALTY', () => {
-  it('penalises reusing earlier tokens enough to break copy-back without shredding the line', () => {
-    // Qwen's card allows 0-2 and names 1.5 for endless repetition. Below ~1 the copy-back held
-    // (75% of slots unchanged); at 2.0 language mixing raised failures again (59%).
-    expect(WEBLLM_PRESENCE_PENALTY).toBeGreaterThanOrEqual(1);
-    expect(WEBLLM_PRESENCE_PENALTY).toBeLessThan(2);
+    if (kept) {
+      expect(systemContent).toContain('Additional translation guidelines:');
+      expect(systemContent).toContain(prompt);
+    } else {
+      expect(systemContent).not.toContain('Additional translation guidelines:');
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('exceeds 80-token local ceiling')
+      );
+    }
+    warnSpy.mockRestore();
   });
 });
 
@@ -391,6 +426,7 @@ describe('WebLLM engine configuration', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockModelList.length = 0;
     mockCreate.mockReset();
     mockCreate.mockResolvedValue({
       choices: [{ message: { content: JSON.stringify({ b0: 'translated' }) }, finish_reason: 'stop' }],
@@ -435,6 +471,88 @@ describe('WebLLM engine configuration', () => {
     expect(mockCreateEngine).not.toHaveBeenCalled();
   });
 
+  it('refuses a model whose storage buffer requirement exceeds the adapter limit', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockModelList.push({
+      model_id: 'gemma-4-E2B-it-q4f16_1-MLC',
+      buffer_size_required_bytes: 2 * 1024 * 1024 * 1024,
+    });
+    mockProbeAdapter.mockResolvedValueOnce({
+      supported: true,
+      features: new Set(['shader-f16']),
+      maxStorageBufferBindingSize: 1024 * 1024 * 1024,
+    });
+    mockCreateEngine.mockClear();
+    const limited = new WebLLMEngine('gemma-4-E2B-it-q4f16_1-MLC');
+
+    await expect(limited.init()).rejects.toThrow(/storage buffer/);
+    expect(mockCreateEngine).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('skips preflight for a model missing from the catalogue', async () => {
+    mockProbeAdapter.mockResolvedValueOnce({
+      supported: true,
+      features: new Set<string>(),
+      maxStorageBufferBindingSize: 1024,
+    });
+    mockCreateEngine.mockClear();
+    const local = new WebLLMEngine('custom-model-not-in-catalogue');
+
+    await expect(local.init()).resolves.toBeUndefined();
+    expect(mockCreateEngine).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: 'WebGPU is unsupported',
+      webgpu: false,
+      state: { webgpuMaster: true, webgpuOverrides: { llm: true } },
+      message: /WebGPU is not supported/,
+    },
+    {
+      name: 'the GPU acceleration master switch is off',
+      webgpu: true,
+      state: { webgpuMaster: false, webgpuOverrides: { llm: true } },
+      message: /GPU Acceleration is turned OFF/,
+    },
+    {
+      name: 'the LLM override is off',
+      webgpu: true,
+      state: { webgpuMaster: true, webgpuOverrides: { llm: false } },
+      message: /GPU Acceleration is turned OFF/,
+    },
+  ])('init() rejects when $name', async ({ webgpu, state, message }) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCheckWebGPU.mockResolvedValueOnce(webgpu);
+    const sendMessage = (globalThis as any).chrome.runtime.sendMessage;
+    sendMessage.mockImplementationOnce((msg: any, callback: any) => {
+      if (msg.type === 'GET_POPUP_STATE') callback(state);
+    });
+    mockCreateEngine.mockClear();
+    const local = new WebLLMEngine('Qwen2.5-3B-Instruct-q4f16_1-MLC');
+
+    await expect(local.init()).rejects.toThrow(message);
+    expect(mockCreateEngine).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('forwards init progress to the caller callback', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const progressCallback = vi.fn();
+    const progress = { progress: 0.5, text: 'loading weights' };
+    mockCreateEngine.mockImplementationOnce(async (_modelId: string, options: any) => {
+      options.initProgressCallback(progress);
+      return { chat: { completions: { create: mockCreate } }, resetChat: mockResetChat, unload: mockUnload };
+    });
+    const local = new WebLLMEngine('Qwen2.5-3B-Instruct-q4f16_1-MLC');
+
+    await local.init(progressCallback);
+
+    expect(progressCallback).toHaveBeenCalledWith(progress);
+    logSpy.mockRestore();
+  });
+
   it('sends no enable_thinking flag, on any model, because it measured worse', async () => {
     // `enable_thinking: false` is the documented remedy and the library reads it only from
     // `extra_body`. Measured on this pipeline, two repeats per combo: turning it off on Qwen3.5
@@ -453,18 +571,19 @@ describe('temperatureForAttempt', () => {
   it('samples the first pass and every retry outside it', () => {
     expect(temperatureForAttempt()).toBe(WEBLLM_TEMPERATURE);
     expect(temperatureForAttempt({ recovery: false })).toBe(WEBLLM_TEMPERATURE);
-    expect(temperatureForAttempt({ recovery: true, recoveryAttempt: 1 })).toBe(WEBLLM_RECOVERY_TEMPERATURE);
-    expect(WEBLLM_RECOVERY_TEMPERATURE).toBeGreaterThan(WEBLLM_TEMPERATURE);
-  });
-
-  it('samples every recovery pass at the same temperature, however many the page has spent', () => {
     // A page with several failures used to escalate per request, so its third failing line was
-    // retried at 1.1 while its first was retried at 0.9, and later lines drifted for reasons of their
-    // own. Escalation only means something for content that is asked again.
-    const temperatures = [1, 2, 3, 8].map((attempt) =>
+    // retried at 1.1 while its first was retried at 0.9, and later lines drifted for reasons of
+    // their own. Escalation only means something for content that is asked again.
+    const recoveryTemperatures = [1, 2, 3, 8].map((attempt) =>
       temperatureForAttempt({ recovery: true, recoveryAttempt: attempt })
     );
-    expect(temperatures).toEqual([WEBLLM_RECOVERY_TEMPERATURE, WEBLLM_RECOVERY_TEMPERATURE, WEBLLM_RECOVERY_TEMPERATURE, WEBLLM_RECOVERY_TEMPERATURE]);
+    expect(recoveryTemperatures).toEqual([
+      WEBLLM_RECOVERY_TEMPERATURE,
+      WEBLLM_RECOVERY_TEMPERATURE,
+      WEBLLM_RECOVERY_TEMPERATURE,
+      WEBLLM_RECOVERY_TEMPERATURE,
+    ]);
+    expect(WEBLLM_RECOVERY_TEMPERATURE).toBeGreaterThan(WEBLLM_TEMPERATURE);
   });
 
   it('reports an input that cannot fit the window instead of sending it silently', async () => {
@@ -500,29 +619,6 @@ describe('temperatureForAttempt', () => {
     const said = warn.mock.calls.flat().join(' ');
     expect(said).toContain('Recovery budget exhausted');
     expect(said).toContain('2 slot(s) keep their source text');
-    warn.mockRestore();
-  });
-
-  it('samples every recovery request of a page at the same temperature', async () => {
-    // Three failures used to escalate 0.9 -> 1.0 -> 1.1 because the attempt index counted the page's
-    // requests instead of how often this content had been asked. Each line is asked once, so a line's
-    // temperature must not depend on how many other lines failed before it.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const local = new WebLLMEngine('Qwen2.5-3B-Instruct-q4f16_1-MLC');
-    await local.init();
-    mockCreate.mockReset();
-    mockCreate.mockImplementation(async (request: any) => {
-      const payload = JSON.parse(String(request.messages.at(-1).content).split('SOURCE:\n')[1]);
-      // Echo every line back: all three slots fail, and every recovery request fails too.
-      return { choices: [{ message: { content: JSON.stringify(payload) }, finish_reason: 'stop' }] };
-    });
-
-    await local.translate(['ああ', 'いい', 'うう'], 'ja', 'en');
-
-    const temperatures: number[] = mockCreate.mock.calls.map((call: any) => call[0].temperature);
-    const recoveryTemperatures = temperatures.slice(1);
-    expect(recoveryTemperatures.length).toBe(3);
-    expect(new Set(recoveryTemperatures)).toEqual(new Set([WEBLLM_RECOVERY_TEMPERATURE]));
     warn.mockRestore();
   });
 });

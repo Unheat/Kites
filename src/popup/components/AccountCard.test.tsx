@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserAccountInfo } from '../../shared/types';
+import { DEFAULT_POPUP_STATE } from '../../shared/types';
 import { AccountCard } from './AccountCard';
+import { PopupStateContext } from '../services/PopupStateContext';
 
 const SIGNED_IN_ACCOUNT: UserAccountInfo = {
   provider: 'google',
@@ -151,5 +153,182 @@ describe('AccountCard Cloud Pass scope', () => {
       root.unmount();
     });
     container.remove();
+  });
+
+  it('falls back to the popup state context when activeEngineId is omitted', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <PopupStateContext.Provider value={{ ...DEFAULT_POPUP_STATE, activeEngineId: 'cloudflare-translate' }}>
+          <AccountCard userAccount={SIGNED_IN_ACCOUNT} onAccountChange={vi.fn()} />
+        </PopupStateContext.Provider>
+      );
+    });
+
+    expect(container.textContent).toContain('Kites Cloud Pass');
+    expect(container.textContent).toContain('Sign out');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it.each([
+    ['an error response', (_runtime: any) => ({ success: false, error: 'Denied' }), 'Denied'],
+    ['lastError', (runtime: any) => {
+      runtime.lastError = { message: 'Network failed' };
+      return undefined;
+    }, 'Network failed'],
+  ])('shows the sign-in failure for %s without changing the account', async (_label, makeResponse, expectedError) => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'SIGN_IN_GOOGLE') {
+        const response = makeResponse(chrome.runtime);
+        callback?.(response);
+        (chrome.runtime as any).lastError = undefined;
+      }
+      return undefined;
+    });
+    const { container, root, onAccountChange } = await renderAccountCard({
+      activeEngineId: 'gg-translate',
+      userAccount: undefined,
+    });
+
+    const signInButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Sign in'
+    );
+    await act(async () => {
+      signInButton?.click();
+    });
+
+    expect(container.textContent).toContain(expectedError);
+    expect(onAccountChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('calls onAccountChange with undefined after a successful sign-out', async () => {
+    const { container, root, onAccountChange } = await renderAccountCard({ activeEngineId: 'cloudflare-translate' });
+
+    const signOutButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Sign out')
+    );
+    await act(async () => {
+      signOutButton?.click();
+    });
+
+    expect(onAccountChange).toHaveBeenCalledWith(undefined);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('shows an error when sign-out fails', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'SIGN_OUT_GOOGLE') {
+        callback?.({ success: false, error: 'Sign out failed remotely' });
+      }
+      return undefined;
+    });
+    const { container, root, onAccountChange } = await renderAccountCard({ activeEngineId: 'cloudflare-translate' });
+
+    const signOutButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Sign out')
+    );
+    await act(async () => {
+      signOutButton?.click();
+    });
+
+    expect(container.textContent).toContain('Sign out failed remotely');
+    expect(onAccountChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('updates the quota through onAccountChange when the mount refresh succeeds', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'REFRESH_CLOUD_QUOTA') {
+        callback?.({ success: true, quota: { remaining: 7, resetsAt: 123 } });
+      }
+      return undefined;
+    });
+    const { container, root, onAccountChange } = await renderAccountCard({ activeEngineId: 'cloudflare-translate' });
+
+    expect(onAccountChange).toHaveBeenCalledWith({
+      ...SIGNED_IN_ACCOUNT,
+      quotaRemaining: 7,
+      quotaResetsAt: 123,
+    });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('ignores a failed quota refresh on mount', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'REFRESH_CLOUD_QUOTA') {
+        callback?.({ success: false });
+      }
+      return undefined;
+    });
+    const { container, root, onAccountChange } = await renderAccountCard({ activeEngineId: 'cloudflare-translate' });
+
+    expect(onAccountChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('defaults a signed-in account without quotaRemaining to 100', async () => {
+    const { container, root } = await renderAccountCard({
+      activeEngineId: 'cloudflare-translate',
+      userAccount: { ...SIGNED_IN_ACCOUNT, quotaRemaining: undefined },
+    });
+
+    expect(container.textContent).toContain('100 / 100 translations left');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('renders the account picture when present and initials otherwise', async () => {
+    const withPicture = await renderAccountCard({
+      activeEngineId: 'cloudflare-translate',
+      userAccount: { ...SIGNED_IN_ACCOUNT, picture: 'https://example.com/avatar.jpg' },
+    });
+    expect(withPicture.container.querySelector('img[alt="User"]')?.getAttribute('src')).toBe(
+      'https://example.com/avatar.jpg'
+    );
+    await act(async () => {
+      withPicture.root.unmount();
+    });
+    withPicture.container.remove();
+
+    const withoutPicture = await renderAccountCard({
+      activeEngineId: 'cloudflare-translate',
+      userAccount: { ...SIGNED_IN_ACCOUNT, picture: undefined },
+    });
+    expect(withoutPicture.container.querySelector('img[alt="User"]')).toBeNull();
+    expect(withoutPicture.container.textContent).toContain('M');
+    await act(async () => {
+      withoutPicture.root.unmount();
+    });
+    withoutPicture.container.remove();
   });
 });

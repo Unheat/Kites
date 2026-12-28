@@ -485,4 +485,110 @@ describe('GlossaryPanel', () => {
       expect(text).toBe('先輩->Senpai # Upperclassman\n');
     }
   });
+
+  it('keeps Add disabled for whitespace-only input and trims values before saving', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <GlossaryPanel
+          glossaryEnabled={true}
+          glossaryEntries={[]}
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const sourceInput = container.querySelector<HTMLInputElement>('input[aria-label="Source"]')!;
+    const targetInput = container.querySelector<HTMLInputElement>('input[aria-label="Preferred"]')!;
+    const addBtn = container.querySelector<HTMLButtonElement>('button[title="Add glossary entry"]')!;
+
+    await act(async () => {
+      setFieldValue(sourceInput, '   ');
+      setFieldValue(targetInput, '   ');
+    });
+    expect(addBtn.disabled).toBe(true);
+
+    await act(async () => {
+      setFieldValue(sourceInput, '  先生  ');
+      setFieldValue(targetInput, '  Sensei  ');
+    });
+    expect(addBtn.disabled).toBe(false);
+
+    await act(async () => {
+      addBtn.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({
+      glossaryEntries: [{ source: '先生', target: 'Sensei' }],
+    });
+    expect(sourceInput.value).toBe('');
+    expect(targetInput.value).toBe('');
+  });
+
+  it('enables the glossary when the toggle is clicked while disabled', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <GlossaryPanel
+          glossaryEnabled={false}
+          glossaryEntries={[]}
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const switchBtn = container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    expect(switchBtn.getAttribute('data-state')).toBe('unchecked');
+
+    await act(async () => {
+      switchBtn.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ glossaryEnabled: true });
+  });
+
+  it('removes the normalized entry when stored rows include invalid entries', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <GlossaryPanel
+          glossaryEnabled={true}
+          glossaryEntries={[
+            { source: '', target: 'invalid' },
+            { source: 'A', target: '1' },
+            { source: 'B', target: '2' },
+          ]}
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const trashButtons = container.querySelectorAll<HTMLButtonElement>('button[title="Remove entry"]');
+    expect(trashButtons.length).toBe(2);
+
+    await act(async () => {
+      trashButtons[0].click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({
+      glossaryEntries: [{ source: 'B', target: '2' }],
+    });
+  });
 });

@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupOldJobs, db, JOB_RETENTION_DAYS, type TranslationJob } from './db';
 import { STORAGE_KEYS } from './shared/constants';
+import { getProjectLibraryRevision } from './shared/libraryRevision';
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-09-07T12:00:00.000Z').getTime();
@@ -290,5 +291,129 @@ describe('translation job cleanup', () => {
 
     expect(job?.chapterScopeKey).toBe('chapter:https%3A%2F%2Fexample.com%2Fmanga%2F1::ja::en');
     expect(job?.chapterPageIndex).toBe(3);
+  });
+
+  it('deletes old jobs with an undefined status', async () => {
+    const oldJobId = (await db.translationJobs.add({
+      timestamp: NOW - 50 * MILLISECONDS_PER_DAY,
+    }))!;
+
+    await cleanupOldJobs('1week');
+
+    expect(await db.translationJobs.get(oldJobId)).toBeUndefined();
+  });
+
+  it('preserves a job whose timestamp is exactly at the retention cutoff', async () => {
+    const boundaryJobId = (await db.translationJobs.add({
+      timestamp: NOW - JOB_RETENTION_DAYS * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    }))!;
+    const oneMsOlderJobId = (await db.translationJobs.add({
+      timestamp: NOW - JOB_RETENTION_DAYS * MILLISECONDS_PER_DAY - 1,
+      status: 'completed',
+    }))!;
+
+    await cleanupOldJobs('1week');
+
+    expect(await db.translationJobs.get(boundaryJobId)).toBeDefined();
+    expect(await db.translationJobs.get(oneMsOlderJobId)).toBeUndefined();
+  });
+
+  it.each(['bogus', 'toString'])('skips cleanup for invalid string retention %s', async (retention) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW - 365 * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    }))!;
+
+    await cleanupOldJobs(retention as any);
+
+    expect(await db.translationJobs.get(jobId)).toBeDefined();
+    expect(errorSpy).toHaveBeenCalledWith('[Database] Invalid retention setting. Skipping cleanup.');
+  });
+
+  it('skips cleanup when the saved historyRetention is invalid instead of defaulting', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('chrome', {
+      storage: { local: { get: vi.fn().mockResolvedValue({
+        [STORAGE_KEYS.POPUP_STATE]: { historyRetention: 'bogus' },
+      }) } },
+    });
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW - 365 * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    }))!;
+
+    await cleanupOldJobs();
+
+    expect(await db.translationJobs.get(jobId)).toBeDefined();
+    expect(errorSpy).toHaveBeenCalledWith('[Database] Invalid retention setting. Skipping cleanup.');
+  });
+
+  it('skips cleanup when chrome.storage.local is unavailable', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('chrome', { storage: {} });
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW - 365 * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    }))!;
+
+    await cleanupOldJobs();
+
+    expect(await db.translationJobs.get(jobId)).toBeDefined();
+    expect(errorSpy).toHaveBeenCalledWith('[Database] Settings storage unavailable. Skipping cleanup.');
+  });
+
+  it.each([null, [], 'bad'])('skips cleanup when saved state is %j', async (savedState) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('chrome', {
+      storage: { local: { get: vi.fn().mockResolvedValue({
+        [STORAGE_KEYS.POPUP_STATE]: savedState,
+      }) } },
+    });
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW - 365 * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    }))!;
+
+    await cleanupOldJobs();
+
+    expect(await db.translationJobs.get(jobId)).toBeDefined();
+    expect(errorSpy).toHaveBeenCalledWith('[Database] Invalid saved settings. Skipping cleanup.');
+  });
+
+  it('logs a database failure without throwing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const transactionSpy = vi.spyOn(db, 'transaction').mockRejectedValue(new Error('db down'));
+
+    await expect(cleanupOldJobs('1week')).resolves.toBeUndefined();
+
+    expect(errorSpy).toHaveBeenCalledWith('[Database] Cleanup failed:', expect.any(Error));
+    transactionSpy.mockRestore();
+  });
+
+  it('notifies project library subscribers when rows are removed', async () => {
+    const before = getProjectLibraryRevision();
+    await db.translationJobs.add({
+      timestamp: NOW - 50 * MILLISECONDS_PER_DAY,
+      status: 'completed',
+    });
+
+    await cleanupOldJobs('1week');
+
+    expect(getProjectLibraryRevision()).toBeGreaterThan(before);
+  });
+
+  it('never deletes error jobs assigned to a project folder regardless of age', async () => {
+    const oldProjectErrorJob = (await db.translationJobs.add({
+      timestamp: NOW - 50 * MILLISECONDS_PER_DAY,
+      status: 'error',
+      folderId: 42,
+    }))!;
+
+    await cleanupOldJobs('1week');
+
+    expect(await db.translationJobs.get(oldProjectErrorJob)).toBeDefined();
+    expect((await db.translationJobs.get(oldProjectErrorJob))?.folderId).toBe(42);
   });
 });

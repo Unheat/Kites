@@ -91,6 +91,46 @@ describe('media target source resolution', () => {
     inlineSvgOnly.src = longSvgPlaceholder;
     expect(resolveImageSource(inlineSvgOnly)).toBe(longSvgPlaceholder);
   });
+
+  it('falls back to a picture source srcset when the image has no direct source', () => {
+    const picture = document.createElement('picture');
+    const source = document.createElement('source');
+    source.setAttribute('srcset', '/pic-small.jpg 400w, /pic-large.jpg 1600w');
+    const img = document.createElement('img');
+    picture.append(source, img);
+    document.body.append(picture);
+
+    expect(resolveImageSource(img)).toBe('/pic-large.jpg');
+  });
+
+  it('normalizes protocol-relative lazy sources', () => {
+    const img = document.createElement('img');
+    img.setAttribute('data-src', '//cdn.example.com/page.jpg');
+
+    expect(resolveImageSource(img)).toBe('http://cdn.example.com/page.jpg');
+  });
+
+  it('resolves the best candidate from a lazy data-srcset attribute', () => {
+    const img = document.createElement('img');
+    img.setAttribute('data-srcset', '/lazy-small.jpg 400w, /lazy-large.jpg 1600w');
+
+    expect(resolveImageSource(img)).toBe('/lazy-large.jpg');
+  });
+
+  it('restores data-kites-orig-src while the translated blob is applied', () => {
+    const img = document.createElement('img');
+    img.setAttribute('data-kites-orig-src', 'https://cdn.example.com/orig.jpg');
+    img.setAttribute('data-kites-applied-src', 'blob:translated');
+    img.src = 'blob:translated';
+
+    expect(resolveImageSource(img)).toBe('https://cdn.example.com/orig.jpg');
+  });
+
+  it('returns an empty string when the image has no source at all', () => {
+    const img = document.createElement('img');
+
+    expect(resolveImageSource(img)).toBe('');
+  });
 });
 
 describe('point-based media target resolution', () => {
@@ -112,7 +152,63 @@ describe('point-based media target resolution', () => {
     expect(resolveMediaTargetAtPoint(200, 150)).toBeNull();
   });
 
-  it('resolves the topmost stacked page, not a covered page image 0.1px larger', () => {
+  it('filters point targets using custom selector when provided', () => {
+    const reader = document.createElement('div');
+    reader.id = 'readerarea';
+    const readerImg = document.createElement('img');
+    readerImg.src = '/chapter1.jpg';
+    setRect(readerImg, LARGE_RECT);
+    reader.append(readerImg);
+    const sidebar = document.createElement('div');
+    sidebar.id = 'sidebar';
+    const sidebarImg = document.createElement('img');
+    sidebarImg.src = '/ad.jpg';
+    setRect(sidebarImg, LARGE_RECT);
+    sidebar.append(sidebarImg);
+    document.body.append(reader, sidebar);
+
+    vi.mocked(document.elementsFromPoint).mockReturnValue([readerImg]);
+    expect(resolveMediaTargetAtPoint(10, 10, '#readerarea img')?.imgElement).toBe(readerImg);
+
+    vi.mocked(document.elementsFromPoint).mockReturnValue([sidebarImg]);
+    expect(resolveMediaTargetAtPoint(10, 10, '#readerarea img')).toBeNull();
+  });
+
+  it('searches descendants when the top hit is a wrapper', () => {
+    const wrapper = document.createElement('div');
+    const img = document.createElement('img');
+    img.src = '/wrapped.jpg';
+    setRect(img, LARGE_RECT);
+    wrapper.append(img);
+    document.body.append(wrapper);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([wrapper]);
+
+    expect(resolveMediaTargetAtPoint(10, 10)?.imgElement).toBe(img);
+  });
+
+  it('skips the descendant fallback when a container holds more than 12 media elements', () => {
+    const wrapper = document.createElement('div');
+    for (let index = 0; index < 13; index += 1) {
+      const img = document.createElement('img');
+      img.src = `/page-${index}.jpg`;
+      setRect(img, LARGE_RECT);
+      wrapper.append(img);
+    }
+    document.body.append(wrapper);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([wrapper]);
+
+    expect(resolveMediaTargetAtPoint(10, 10)).toBeNull();
+  });
+
+  it('returns null when elementsFromPoint is unavailable', () => {
+    Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: undefined });
+
+    expect(resolveMediaTargetAtPoint(10, 10)).toBeNull();
+  });
+});
+
+describe('stacked page resolution', () => {
+  const createStackedPages = () => {
     // Manga viewer overlay pattern: the visible page sits in a fixed reader above the artwork
     // page's own <img>, whose aspect-ratio rounding makes it a fraction of a pixel wider.
     const coveredPage = document.createElement('img');
@@ -127,8 +223,17 @@ describe('point-based media target resolution', () => {
     document.body.append(coveredPage, viewer);
 
     vi.mocked(document.elementsFromPoint).mockReturnValue([visiblePage, viewer, coveredPage, document.body]);
+    return { visiblePage, viewer };
+  };
 
-    expect(resolveMediaTargetAtPoint(200, 150)?.imgElement).toBe(visiblePage);
+  it.each([
+    ['resolveMediaTargetAtPoint', () => resolveMediaTargetAtPoint(200, 150)],
+    ['resolveHoverMediaTarget', ({ visiblePage, viewer }: { visiblePage: HTMLImageElement; viewer: HTMLDivElement }) =>
+      resolveHoverMediaTarget(createHoverEvent(visiblePage, [visiblePage, viewer, document.body, document]))],
+  ])('resolves the topmost stacked page via %s, not a covered page image 0.1px larger', (_label, resolve) => {
+    const fixture = createStackedPages();
+
+    expect(resolve(fixture)?.imgElement).toBe(fixture.visiblePage);
   });
 });
 
@@ -223,6 +328,127 @@ describe('media target discovery', () => {
 
     expect(discoverMediaTargets()).toHaveLength(1);
   });
+
+  it('returns null for an image with no source', () => {
+    const img = document.createElement('img');
+    setRect(img, LARGE_RECT);
+
+    expect(createMediaTarget(img)).toBeNull();
+  });
+
+  it('returns null for a too-small image with no associated surface', () => {
+    const img = document.createElement('img');
+    img.src = '/tiny.jpg';
+    setRect(img, SMALL_RECT);
+    document.body.append(img);
+
+    expect(createMediaTarget(img)).toBeNull();
+  });
+
+  it('matches a hidden backing image to a similarly sized surface without a matching background', () => {
+    const surface = document.createElement('div');
+    setRect(surface, LARGE_RECT);
+    const img = document.createElement('img');
+    img.src = '/page.jpg';
+    img.style.opacity = '0';
+    setRect(img, LARGE_RECT);
+    surface.append(img);
+    document.body.append(surface);
+
+    expect(createMediaTarget(img)).toMatchObject({
+      imgElement: img,
+      surfaceElement: surface,
+      hiddenBacking: true,
+    });
+  });
+
+  it('discovers an SVG image target anchored through its owner SVG', () => {
+    const wrapper = document.createElement('div');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    image.setAttribute('href', '/svg-page.png');
+    setRect(image, LARGE_RECT);
+    svg.append(image);
+    wrapper.append(svg);
+    document.body.append(wrapper);
+
+    expect(discoverMediaTargets()).toContainEqual(expect.objectContaining({
+      kind: 'svg-image',
+      sourceElement: image,
+      surfaceElement: wrapper,
+      anchorElement: wrapper,
+      srcUrl: '/svg-page.png',
+    }));
+  });
+
+  it('returns null for a canvas whose toDataURL throws', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 300;
+    setRect(canvas, LARGE_RECT);
+    vi.spyOn(canvas, 'toDataURL').mockImplementation(() => {
+      throw new Error('tainted canvas');
+    });
+    document.body.append(canvas);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([canvas]);
+
+    expect(resolveMediaTargetAtPoint(10, 10)).toBeNull();
+  });
+
+  it('uses a custom selector override even inside noise containers', () => {
+    const aside = document.createElement('aside');
+    aside.className = 'sidebar';
+    const img = document.createElement('img');
+    img.src = '/custom.jpg';
+    setRect(img, LARGE_RECT);
+    aside.append(img);
+    document.body.append(aside);
+
+    expect(discoverMediaTargets()).toEqual([]);
+    expect(discoverMediaTargets(document, 'aside img')).toContainEqual(
+      expect.objectContaining({ imgElement: img })
+    );
+  });
+
+  it('falls back to the default scan when the custom selector is invalid', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const img = document.createElement('img');
+    img.src = '/default.jpg';
+    setRect(img, LARGE_RECT);
+    document.body.append(img);
+
+    expect(discoverMediaTargets(document, '[')).toContainEqual(expect.objectContaining({ imgElement: img }));
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('excludes noise containers from the default scan', () => {
+    const aside = document.createElement('aside');
+    aside.className = 'sidebar';
+    const img = document.createElement('img');
+    img.src = '/banner.jpg';
+    setRect(img, LARGE_RECT);
+    aside.append(img);
+    document.body.append(aside);
+
+    expect(discoverMediaTargets()).toEqual([]);
+  });
+
+  it('scans only the provided subtree root', () => {
+    const container = document.createElement('div');
+    const inside = document.createElement('img');
+    inside.src = '/inside.jpg';
+    setRect(inside, LARGE_RECT);
+    container.append(inside);
+    const outside = document.createElement('img');
+    outside.src = '/outside.jpg';
+    setRect(outside, LARGE_RECT);
+    document.body.append(container, outside);
+
+    const targets = discoverMediaTargets(container);
+
+    expect(targets).toHaveLength(1);
+    expect(targets[0].imgElement).toBe(inside);
+  });
 });
 
 describe('translated media state', () => {
@@ -274,31 +500,6 @@ describe('hover media resolution', () => {
 
     expect(resolveHoverMediaTarget(createHoverEvent(wrapper, [wrapper, document.body, document])))
       .toMatchObject({ imgElement: large, surfaceElement: large });
-  });
-
-  it('resolves the topmost stacked page, not a covered page image 0.1px larger', () => {
-    // Manga viewer overlay pattern (Pixiv reader): the visible page sits in a fixed reader above
-    // the artwork page's own <img>, whose aspect-ratio rounding makes it a fraction of a pixel
-    // wider. Ranking candidates by area anchored the button to the covered page and queued it for
-    // translation instead of the page under the cursor.
-    const coveredPage = document.createElement('img');
-    coveredPage.src = '/artwork-page-1.jpg';
-    setRect(coveredPage, { ...LARGE_RECT, right: 400.1, width: 400.1 });
-
-    const viewer = document.createElement('div');
-    const visiblePage = document.createElement('img');
-    visiblePage.src = '/viewer-page-2.jpg';
-    setRect(visiblePage, LARGE_RECT);
-    viewer.append(visiblePage);
-    document.body.append(coveredPage, viewer);
-
-    Object.defineProperty(document, 'elementsFromPoint', {
-      configurable: true,
-      value: vi.fn(() => [visiblePage, viewer, coveredPage, document.body]),
-    });
-
-    const event = createHoverEvent(visiblePage, [visiblePage, viewer, coveredPage, document.body, document]);
-    expect(resolveHoverMediaTarget(event)?.surfaceElement).toBe(visiblePage);
   });
 
   it('filters hover targets using custom selector when provided', () => {
@@ -467,6 +668,101 @@ describe('hover media resolution', () => {
     expect(second?.srcUrl).toBe('data:image/png;base64,mockedCanvasData');
     expect(toDataUrlSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('returns null when the custom selector is invalid', () => {
+    const img = document.createElement('img');
+    img.src = '/page.jpg';
+    setRect(img, LARGE_RECT);
+    document.body.append(img);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([img]);
+
+    const event = createHoverEvent(img, [img, document.body, document]);
+    expect(resolveHoverMediaTarget(event, '[')).toBeNull();
+  });
+
+  it('skips the descendant fallback when a container holds more than 12 media elements', () => {
+    const wrapper = document.createElement('div');
+    for (let index = 0; index < 13; index += 1) {
+      const img = document.createElement('img');
+      img.src = `/page-${index}.jpg`;
+      setRect(img, LARGE_RECT);
+      wrapper.append(img);
+    }
+    document.body.append(wrapper);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([wrapper]);
+
+    const event = createHoverEvent(wrapper, [wrapper, document.body, document]);
+    expect(resolveHoverMediaTarget(event)).toBeNull();
+  });
+
+  it('expires the canvas cache after 2000ms and when canvas dimensions change', () => {
+    let now = 1_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 400;
+      canvas.height = 300;
+      setRect(canvas, LARGE_RECT);
+      document.body.append(canvas);
+      const toDataUrlSpy = vi.spyOn(canvas, 'toDataURL')
+        .mockReturnValueOnce('data:image/png;base64,first')
+        .mockReturnValueOnce('data:image/png;base64,second')
+        .mockReturnValueOnce('data:image/png;base64,third');
+      vi.mocked(document.elementsFromPoint).mockReturnValue([canvas]);
+      const event = createHoverEvent(canvas, [canvas, document.body, document]);
+
+      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,first');
+      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,first');
+      expect(toDataUrlSpy).toHaveBeenCalledTimes(1);
+
+      now += 2_001;
+      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,second');
+      expect(toDataUrlSpy).toHaveBeenCalledTimes(2);
+
+      canvas.width = 500;
+      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,third');
+      expect(toDataUrlSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('searches up to two ancestor levels in the hover fallback', () => {
+    const outer = document.createElement('div');
+    const middle = document.createElement('div');
+    const inner = document.createElement('div');
+    const target = document.createElement('div');
+    const img = document.createElement('img');
+    img.src = '/deep.jpg';
+    setRect(img, LARGE_RECT);
+    middle.append(img, inner);
+    inner.append(target);
+    outer.append(middle);
+    document.body.append(outer);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([]);
+
+    const event = createHoverEvent(target, [target, inner, middle, outer, document.body, document]);
+    expect(resolveHoverMediaTarget(event)?.imgElement).toBe(img);
+  });
+
+  it('stops the hover fallback before a third ancestor level', () => {
+    const outer = document.createElement('div');
+    const middle = document.createElement('div');
+    const inner = document.createElement('div');
+    const target = document.createElement('div');
+    const img = document.createElement('img');
+    img.src = '/too-deep.jpg';
+    setRect(img, LARGE_RECT);
+    outer.append(img);
+    middle.append(inner);
+    inner.append(target);
+    outer.append(middle);
+    document.body.append(outer);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([]);
+
+    const event = createHoverEvent(target, [target, inner, middle, outer, document.body, document]);
+    expect(resolveHoverMediaTarget(event)).toBeNull();
+  });
 });
 
 describe('incremental mutation scan helpers', () => {
@@ -545,5 +841,71 @@ describe('incremental mutation scan helpers', () => {
 
     expect(createStyleRevealedTarget(img)).toBeNull();
     expect(createStyleRevealedTarget(plain)).toBeNull();
+  });
+
+  it('warns and still returns default targets when the custom selector is invalid', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const container = document.createElement('div');
+    const img = document.createElement('img');
+    img.src = '/inside.jpg';
+    setRect(img, LARGE_RECT);
+    container.append(img);
+
+    const targets = discoverAddedMediaTargets(container, '[');
+
+    expect(targets).toHaveLength(1);
+    expect(targets[0].imgElement).toBe(img);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('discovers a bare canvas node', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 300;
+    setRect(canvas, LARGE_RECT);
+    vi.spyOn(canvas, 'toDataURL').mockReturnValue('data:image/png;base64,bareCanvas');
+
+    const targets = discoverAddedMediaTargets(canvas);
+
+    expect(targets).toHaveLength(1);
+    expect(targets[0]).toMatchObject({ kind: 'canvas', sourceElement: canvas, srcUrl: 'data:image/png;base64,bareCanvas' });
+  });
+
+  it('discovers a bare SVG image node', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    image.setAttribute('href', '/bare-svg.png');
+    setRect(image, LARGE_RECT);
+    svg.append(image);
+    document.body.append(svg);
+
+    const targets = discoverAddedMediaTargets(image);
+
+    expect(targets).toHaveLength(1);
+    expect(targets[0]).toMatchObject({ kind: 'svg-image', sourceElement: image, srcUrl: '/bare-svg.png' });
+  });
+
+  it('ignores style-revealed targets inside noise containers', () => {
+    const aside = document.createElement('aside');
+    aside.className = 'sidebar';
+    aside.style.backgroundImage = 'url("/noise.jpg")';
+    setRect(aside, LARGE_RECT);
+
+    expect(createStyleRevealedTarget(aside)).toBeNull();
+  });
+
+  it('ignores style-revealed SVG elements', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    setRect(svg, LARGE_RECT);
+
+    expect(createStyleRevealedTarget(svg)).toBeNull();
+  });
+
+  it('ignores style-revealed elements below the eligible rect size', () => {
+    const small = document.createElement('div');
+    small.style.backgroundImage = 'url("/small.jpg")';
+    setRect(small, SMALL_RECT);
+
+    expect(createStyleRevealedTarget(small)).toBeNull();
   });
 });

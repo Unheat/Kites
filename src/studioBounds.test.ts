@@ -100,4 +100,51 @@ describe('Studio Text Block Drag and Resize Bounds', () => {
     expect(bounds.x + bounds.w).toBe(130);
     expect(bounds.y + bounds.h).toBe(160);
   });
+
+  it.each([
+    ['s', 0, 20, { x: 50, y: 60, w: 80, h: 120 }],
+    ['ne', 30, -10, { x: 50, y: 50, w: 110, h: 110 }],
+    ['sw', -20, 20, { x: 30, y: 60, w: 100, h: 120 }],
+  ] as const)('resizes from %s handle', (handle, deltaX, deltaY, expected) => {
+    const drag: ActiveDragState = { ...baseDrag, handle };
+
+    expect(computeNewBounds(drag, deltaX, deltaY, 500, 500)).toEqual(expected);
+  });
+
+  it('skips clamping when the image bounds are unbounded', () => {
+    expect(computeNewBounds(baseDrag, 600, 600, 0, 0)).toEqual({ x: 650, y: 660, w: 80, h: 100 });
+
+    const seDrag: ActiveDragState = { ...baseDrag, handle: 'se' };
+    expect(computeNewBounds(seDrag, 600, 600, 0, 0)).toEqual({ x: 50, y: 60, w: 680, h: 700 });
+  });
+
+  it('clamps west and north resizes to the image origin', () => {
+    const wDrag: ActiveDragState = { ...baseDrag, handle: 'w' };
+    expect(computeNewBounds(wDrag, -1000, 0, 500, 500)).toEqual({ x: 0, y: 60, w: 130, h: 100 });
+
+    const nDrag: ActiveDragState = { ...baseDrag, handle: 'n' };
+    expect(computeNewBounds(nDrag, 0, -1000, 500, 500)).toEqual({ x: 50, y: 0, w: 80, h: 160 });
+
+    const nwDrag: ActiveDragState = { ...baseDrag, handle: 'nw' };
+    expect(computeNewBounds(nwDrag, -1000, -1000, 500, 500)).toEqual({ x: 0, y: 0, w: 130, h: 160 });
+  });
+
+  it('clamps south resizes to the image height', () => {
+    const sDrag: ActiveDragState = { ...baseDrag, handle: 's' };
+    expect(computeNewBounds(sDrag, 0, 1000, 500, 120)).toEqual({ x: 50, y: 60, w: 80, h: 60 });
+
+    const swDrag: ActiveDragState = { ...baseDrag, handle: 'sw' };
+    expect(computeNewBounds(swDrag, -20, 1000, 500, 120)).toEqual({ x: 30, y: 60, w: 100, h: 60 });
+  });
+
+  it('clamps a move to 0 when the block is wider than the image', () => {
+    expect(computeNewBounds(baseDrag, 0, 0, 50, 50)).toEqual({ x: 0, y: 0, w: 80, h: 100 });
+  });
+
+  it('leaves bounds unchanged for a zero-delta drag', () => {
+    expect(computeNewBounds(baseDrag, 0, 0, 500, 500)).toEqual({ x: 50, y: 60, w: 80, h: 100 });
+
+    const eDrag: ActiveDragState = { ...baseDrag, handle: 'e' };
+    expect(computeNewBounds(eDrag, 0, 0, 500, 500)).toEqual({ x: 50, y: 60, w: 80, h: 100 });
+  });
 });

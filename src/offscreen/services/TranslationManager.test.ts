@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TranslationManager } from './TranslationManager';
+import { returnedPageUntranslated, TranslationManager } from './TranslationManager';
 import { DEFAULT_POPUP_STATE, type CustomApiConfig } from '../../shared/types';
 import type { TranslationOptions } from '../engines/translation/BaseEngine';
 
@@ -196,19 +196,41 @@ describe('TranslationManager Waterfall Logic', () => {
     expect(mockChromeSendMessage).not.toHaveBeenCalled();
   });
 
-  it('falls back from WebLLM to Google Translate', async () => {
-    respondWith('SmolLM2-135M-Instruct-q0f16-MLC', ['gg-translate']);
+  it.each([
+    {
+      name: 'falls back from WebLLM to Google Translate',
+      activeEngineId: 'SmolLM2-135M-Instruct-q0f16-MLC',
+      fallbackChain: ['gg-translate'],
+      customApis: [] as unknown[],
+      expectedInstantiated: ['SmolLM2-135M-Instruct-q0f16-MLC', 'gg-translate'],
+    },
+    {
+      name: 'falls back from a failing custom API to Google Translate',
+      activeEngineId: 'api-1',
+      fallbackChain: ['gg-translate'],
+      customApis: [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }],
+      expectedInstantiated: ['custom-api', 'gg-translate'],
+    },
+    {
+      name: 'falls back to custom API when Cloudflare pool fails without pruning cloud engines',
+      activeEngineId: 'cloudflare-translate',
+      fallbackChain: ['api-1'],
+      customApis: [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }],
+      expectedInstantiated: ['cloudflare-translate', 'custom-api'],
+    },
+  ])('$name', async ({ activeEngineId, fallbackChain, customApis, expectedInstantiated }) => {
+    respondWith(activeEngineId, fallbackChain, customApis);
     mocks.failFirstTranslate = true;
 
     await expect(manager.processTranslation(['Hello'])).resolves.toEqual(['Mock translated from fallback']);
-    expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC', 'gg-translate']);
+    expect(mocks.instantiatedIds).toEqual(expectedInstantiated);
   });
 
-  it('treats a page that came back untranslated as an engine failure and falls back', async () => {
+  it.each(['ja', 'auto'])('treats a page that came back untranslated as an engine failure under %s', async (sourceLang) => {
     respondWith('SmolLM2-135M-Instruct-q0f16-MLC', ['gg-translate']);
     mocks.echoFirstEngine = true;
 
-    await expect(manager.processTranslation(['こんにちは'], 'ja', 'en'))
+    await expect(manager.processTranslation(['こんにちは'], sourceLang, 'en'))
       .resolves.toEqual(['Mock translated from fallback']);
     expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC', 'gg-translate']);
   });
@@ -245,18 +267,6 @@ describe('TranslationManager Waterfall Logic', () => {
     expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
   });
 
-  it('still calls a page untranslated when real text comes back unchanged under auto', async () => {
-    respondWith('SmolLM2-135M-Instruct-q0f16-MLC', ['gg-translate']);
-    mocks.echoFirstEngine = true;
-
-    // Negative control for the passthrough skip above: it must not widen into "anything that looks
-    // unchanged is acceptable". Real dialogue under an undeclared source still proves the page
-    // failed, even though punctuation alone no longer can.
-    await expect(manager.processTranslation(['こんにちは'], 'auto', 'en'))
-      .resolves.toEqual(['Mock translated from fallback']);
-    expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC', 'gg-translate']);
-  });
-
   it('reports failure when every retained engine fails', async () => {
     respondWith('SmolLM2-135M-Instruct-q0f16-MLC', ['gg-translate']);
     mocks.failAllTranslate = true;
@@ -271,43 +281,6 @@ describe('TranslationManager Waterfall Logic', () => {
 
     await expect(manager.processTranslation(['Hello'])).resolves.toEqual(['Mock translated text']);
     expect(mocks.instantiatedIds).toEqual(['custom-api']);
-  });
-
-  it('falls back from a failing custom API to Google Translate', async () => {
-    const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }];
-    respondWith('api-1', ['gg-translate'], customApis);
-    mocks.failFirstTranslate = true;
-
-    await expect(manager.processTranslation(['Hello'])).resolves.toEqual(['Mock translated from fallback']);
-    expect(mocks.instantiatedIds).toEqual(['custom-api', 'gg-translate']);
-  });
-
-  it('falls back to custom API when Cloudflare pool fails without pruning cloud engines', async () => {
-    const customApis = [{ id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' }];
-    respondWith('cloudflare-translate', ['api-1'], customApis);
-    mocks.failFirstTranslate = true;
-
-    await expect(manager.processTranslation(['Hello'])).resolves.toEqual(['Mock translated from fallback']);
-    expect(mocks.instantiatedIds).toEqual(['cloudflare-translate', 'custom-api']);
-  });
-
-  it('forwards enabled glossary options to the active engine translate call', async () => {
-    const popupState = {
-      ...DEFAULT_POPUP_STATE,
-      activeEngineId: 'gg-translate',
-      fallbackChain: [],
-      customApis: [],
-      glossaryEnabled: true,
-      glossaryEntries: [{ source: '魔法', target: 'Magic' }],
-    };
-
-    await manager.processTranslation(['テスト'], 'ja', 'en', undefined, popupState);
-    expect(mocks.translateArguments).toHaveLength(1);
-    const [, , , passedOptions] = mocks.translateArguments[0];
-    expect(passedOptions).toEqual({
-      glossaryEnabled: true,
-      glossaryEntries: [{ source: '魔法', target: 'Magic' }],
-    });
   });
 
   it.each(['gg-translate', 'cloudflare-translate', 'SmolLM2-135M-Instruct-q0f16-MLC', 'api-1'])(
@@ -381,24 +354,11 @@ describe('TranslationManager Waterfall Logic', () => {
     expect((mocks.translateArguments[1][3] as TranslationOptions).glossaryEntries?.[0].target).toBe('Second');
     gate.resolve(undefined);
     await Promise.all([first, second]);
-    await manager.processTranslation(['Third'], 'ja', 'en', undefined, { ...state, glossaryEnabled: false });
-    expect(mocks.translateArguments[2][3]).toBeUndefined();
+    await manager.processTranslation(['Third'], 'ja', 'en', undefined, {
+      ...state, glossaryEnabled: false, glossaryEntries: [{ source: '魔法', target: 'Magic' }],
+    });
+    expect(mocks.translateArguments[2]).toEqual([['Third'], 'ja', 'en']);
     expect(mocks.instantiatedIds).toEqual(['gg-translate']);
-  });
-
-  it('does not forward glossary options when glossary is disabled in popupState', async () => {
-    const popupState = {
-      ...DEFAULT_POPUP_STATE,
-      activeEngineId: 'gg-translate',
-      fallbackChain: [],
-      customApis: [],
-      glossaryEnabled: false,
-      glossaryEntries: [{ source: '魔法', target: 'Magic' }],
-    };
-
-    await manager.processTranslation(['テスト'], 'ja', 'en', undefined, popupState);
-    expect(mocks.translateArguments).toHaveLength(1);
-    expect(mocks.translateArguments[0]).toEqual([['テスト'], 'ja', 'en']);
   });
 
   it.each([
@@ -460,26 +420,10 @@ describe('TranslationManager Waterfall Logic', () => {
     expect(mocks.instantiatedIds).toEqual(['gg-translate', 'gg-translate']);
   });
 
-  it('serializes a competing switch behind an in-progress preload', async () => {
-    const initGate = createDeferred<void>();
-    const initStarted = createDeferred<void>();
-    mocks.initGates.set('SmolLM2-135M-Instruct-q0f16-MLC', initGate.promise);
-    mocks.initStartedSignals.set('SmolLM2-135M-Instruct-q0f16-MLC', () => initStarted.resolve(undefined));
-    const preload = manager.preload('SmolLM2-135M-Instruct-q0f16-MLC');
-    await initStarted.promise;
-
-    respondWith('gg-translate');
-    const translation = manager.processTranslation(['Hello']);
-    await vi.waitFor(() => expect(mockChromeSendMessage).toHaveBeenCalledTimes(1));
-    expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
-
-    initGate.resolve(undefined);
-    await preload;
-    await expect(translation).resolves.toEqual(['Mock translated from fallback']);
-    expect(mocks.destroyedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
-  });
-
-  it('protects download initialization and forwards progress and translation arguments', async () => {
+  it.each([
+    { name: 'serializes a competing switch behind an in-progress preload', useDownload: false },
+    { name: 'protects download initialization and forwards progress and translation arguments', useDownload: true },
+  ])('$name', async ({ useDownload }) => {
     const googleEvents: string[] = [];
     const progressCallback = vi.fn();
     const initGate = createDeferred<void>();
@@ -487,9 +431,11 @@ describe('TranslationManager Waterfall Logic', () => {
     mocks.initGates.set('SmolLM2-135M-Instruct-q0f16-MLC', initGate.promise);
     mocks.initStartedSignals.set('SmolLM2-135M-Instruct-q0f16-MLC', () => initStarted.resolve(undefined));
 
-    const download = manager.downloadModel('SmolLM2-135M-Instruct-q0f16-MLC', progressCallback);
+    const startup = useDownload
+      ? manager.downloadModel('SmolLM2-135M-Instruct-q0f16-MLC', progressCallback)
+      : manager.preload('SmolLM2-135M-Instruct-q0f16-MLC');
     await initStarted.promise;
-    expect(mocks.initProgressCallbacks).toEqual([progressCallback]);
+    if (useDownload) expect(mocks.initProgressCallbacks).toEqual([progressCallback]);
 
     respondWith('gg-translate');
     const translation = manager.processTranslation(['Hello'], 'Japanese', 'Vietnamese', (event) => googleEvents.push(event));
@@ -497,10 +443,13 @@ describe('TranslationManager Waterfall Logic', () => {
     expect(mocks.instantiatedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
 
     initGate.resolve(undefined);
-    await download;
-    await translation;
-    expect(googleEvents).toEqual([]);
-    expect(mocks.translateArguments).toContainEqual([['Hello'], 'Japanese', 'Vietnamese']);
+    await startup;
+    await expect(translation).resolves.toEqual(['Mock translated from fallback']);
+    expect(mocks.destroyedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
+    if (useDownload) {
+      expect(googleEvents).toEqual([]);
+      expect(mocks.translateArguments).toContainEqual([['Hello'], 'Japanese', 'Vietnamese']);
+    }
   });
 
   it('keeps WebLLM initialization correct when lifecycle callbacks throw', async () => {
@@ -536,28 +485,6 @@ describe('TranslationManager Waterfall Logic', () => {
     });
     const deletion = manager.deleteModel('SmolLM2-135M-Instruct-q0f16-MLC', removeFiles);
 
-    // The deletion may not touch the files while the generation still holds the weights open.
-    translateGate.resolve(undefined);
-    await translation;
-    await destroyStarted.promise;
-    await deletion;
-
-    expect(order).toEqual(['destroy', 'remove']);
-    expect(mocks.destroyedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
-  });
-
-  it('keeps the files untouched while a translation still holds the lease', async () => {
-    respondWith('SmolLM2-135M-Instruct-q0f16-MLC');
-    const translateGate = createDeferred<void>();
-    const translateStarted = createDeferred<void>();
-    mocks.translateGates.set('SmolLM2-135M-Instruct-q0f16-MLC', translateGate.promise);
-    mocks.translateStartedSignals.set('SmolLM2-135M-Instruct-q0f16-MLC', () => translateStarted.resolve(undefined));
-    const translation = manager.processTranslation(['Hello']);
-    await translateStarted.promise;
-
-    const removeFiles = vi.fn(async () => {});
-    const deletion = manager.deleteModel('SmolLM2-135M-Instruct-q0f16-MLC', removeFiles);
-
     // The engine lease is still held, so neither the unload nor the sweep may start.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mocks.destroyedIds).toEqual([]);
@@ -565,9 +492,10 @@ describe('TranslationManager Waterfall Logic', () => {
 
     translateGate.resolve(undefined);
     await translation;
+    await destroyStarted.promise;
     await deletion;
 
-    expect(removeFiles).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['destroy', 'remove']);
     expect(mocks.destroyedIds).toEqual(['SmolLM2-135M-Instruct-q0f16-MLC']);
   });
 
@@ -713,5 +641,96 @@ describe('TranslationManager Waterfall Logic', () => {
     });
 
     expect(mocks.translateArguments[0][3]).toBeUndefined();
+  });
+
+  it('throws when no popup state is returned', async () => {
+    mockChromeSendMessage.mockImplementation((...args: unknown[]) => {
+      const callback = args.find((argument): argument is (state: unknown) => void => typeof argument === 'function');
+      callback?.(undefined);
+      return undefined;
+    });
+
+    await expect(manager.processTranslation(['Hello'])).rejects.toThrow('No popup state found');
+  });
+
+  it('swallows a preload failure after cleaning up the candidate engine', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.failInitIds.add('gg-translate');
+
+    await expect(manager.preload('gg-translate')).resolves.toBeUndefined();
+
+    expect(mocks.destroyedIds).toEqual(['gg-translate']);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to preload engine'));
+    warnSpy.mockRestore();
+  });
+
+  it('propagates a downloadModel failure after cleaning up the candidate engine', async () => {
+    mocks.failInitIds.add('gg-translate');
+
+    await expect(manager.downloadModel('gg-translate', vi.fn())).rejects.toThrow('Init failed: gg-translate');
+    expect(mocks.destroyedIds).toEqual(['gg-translate']);
+  });
+
+  it('cleanup waits for active translations to finish before unloading the engine', async () => {
+    respondWith('gg-translate');
+    const translateGate = createDeferred<void>();
+    const translateStarted = createDeferred<void>();
+    mocks.translateGates.set('gg-translate', translateGate.promise);
+    mocks.translateStartedSignals.set('gg-translate', () => translateStarted.resolve(undefined));
+    const translation = manager.processTranslation(['Hello']);
+    await translateStarted.promise;
+
+    const cleanup = manager.cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mocks.destroyedIds).toEqual([]);
+
+    translateGate.resolve(undefined);
+    await translation;
+    await cleanup;
+    expect(mocks.destroyedIds).toEqual(['gg-translate']);
+  });
+
+  it('destroy is an alias for cleanup and unloads the active engine', async () => {
+    respondWith('gg-translate');
+    await manager.processTranslation(['Hello']);
+
+    await manager.destroy();
+
+    expect(mocks.destroyedIds).toEqual(['gg-translate']);
+  });
+
+  it('prefers a custom API prompt over the global custom prompt', async () => {
+    await manager.processTranslation(['Name'], 'ja', 'en', undefined, {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: 'api-1',
+      fallbackChain: [],
+      customApis: [{ id: 'api-1', provider: 'openai', modelName: 'test', apiKey: 'key', customPrompt: 'API tone' }],
+      customPrompt: 'Global tone',
+    });
+
+    expect(mocks.translateArguments[0][3]).toEqual({ customPrompt: 'API tone' });
+  });
+
+  it('throws when the popup state names no engine and no fallback', async () => {
+    await expect(manager.processTranslation(['Hello'], 'auto', 'en', undefined, {
+      ...DEFAULT_POPUP_STATE,
+      activeEngineId: '',
+      fallbackChain: [],
+    })).rejects.toThrow('Translation failed unexpectedly.');
+  });
+});
+
+describe('returnedPageUntranslated', () => {
+  it('returns false for empty texts', () => {
+    expect(returnedPageUntranslated([], [], 'ja', 'en')).toBe(false);
+  });
+
+  it('ignores deterministic passthrough lines', () => {
+    expect(returnedPageUntranslated(['……', '!!!'], ['……', '!!!'], 'ja', 'en')).toBe(false);
+  });
+
+  it('returns true only when every translatable line came back unchanged', () => {
+    expect(returnedPageUntranslated(['こんにちは', '世界'], ['こんにちは', '世界'], 'ja', 'en')).toBe(true);
+    expect(returnedPageUntranslated(['こんにちは', '世界'], ['Hello', '世界'], 'ja', 'en')).toBe(false);
   });
 });

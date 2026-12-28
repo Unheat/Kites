@@ -155,4 +155,110 @@ describe('CustomPromptPanel', () => {
 
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('truncates text beyond 250 characters and shows the capped counter', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <CustomPromptPanel
+          customPrompt=""
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(textarea, 'a'.repeat(260));
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    expect(textarea.value).toHaveLength(250);
+    expect(updateState).toHaveBeenCalledWith({ customPrompt: 'a'.repeat(250) });
+    expect(container.textContent).toContain('250/250');
+  });
+
+  it('appends a preset to an existing draft with a single space', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <CustomPromptPanel
+          customPrompt="  Keep it short.  "
+          updateState={updateState}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const honorificsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Keep Honorifics')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      honorificsBtn.click();
+    });
+
+    expect(updateState).toHaveBeenCalledWith({
+      customPrompt: 'Keep it short. Keep -san/-kun honorifics.',
+    });
+  });
+
+  it.each([
+    { length: 180, nearLimit: false },
+    { length: 181, nearLimit: true },
+  ])('shows the high-usage warning only above 180 characters (length $length)', async ({ length, nearLimit }) => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+
+    await act(async () => {
+      root.render(
+        <CustomPromptPanel
+          customPrompt={'a'.repeat(length)}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    if (nearLimit) {
+      expect(container.textContent).toContain('▲ High WebLLM usage');
+      expect(container.textContent).not.toContain('● WebLLM & Cloud compatible');
+    } else {
+      expect(container.textContent).toContain('● WebLLM & Cloud compatible');
+      expect(container.textContent).not.toContain('▲ High WebLLM usage');
+    }
+  });
+
+  it('hides the Clear button when the draft is empty', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+
+    await act(async () => {
+      root.render(
+        <CustomPromptPanel
+          customPrompt=""
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+    });
+
+    const clearBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Clear');
+    expect(clearBtn).toBeUndefined();
+  });
 });

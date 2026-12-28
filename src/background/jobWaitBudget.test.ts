@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildJobWaitBudget } from './jobWaitBudget';
 
 describe('buildJobWaitBudget', () => {
@@ -18,8 +18,17 @@ describe('buildJobWaitBudget', () => {
     expect(budget.readActivityAt()).toBe(1000);
   });
 
-  it('carries the limits through unchanged', () => {
-    const budget = buildJobWaitBudget(4, 60_000, 300_000, () => 0);
-    expect([budget.stallTimeoutMs, budget.maxTotalMs]).toEqual([60_000, 300_000]);
+  it('reads activity lazily with the bound job id', () => {
+    const readActivityAt = vi.fn(() => 1234);
+    const budget = buildJobWaitBudget(4, 60_000, 300_000, readActivityAt);
+
+    expect(readActivityAt).not.toHaveBeenCalled();
+    expect(budget.readActivityAt()).toBe(1234);
+    expect(readActivityAt).toHaveBeenCalledWith(4);
+  });
+
+  it('carries zero and negative limits through unchanged', () => {
+    const budget = buildJobWaitBudget(4, 0, -1, () => 0);
+    expect([budget.stallTimeoutMs, budget.maxTotalMs]).toEqual([0, -1]);
   });
 });

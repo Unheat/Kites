@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImagePatchData } from './HeuristicBubbleExtractor';
-import { discoverHeuristicRegion } from './heuristicRegionSearch';
-import { fillEnclosedInk, samplePaperPatch, selectPaperComponent } from './heuristicPaperComponents';
+import { discoverHeuristicRegion, initialSearchBounds } from './heuristicRegionSearch';
+import { fillEnclosedInk, paperCoverage, samplePaperPatch, selectPaperComponent } from './heuristicPaperComponents';
 
 /** @param width Page width. @param height Page height. @param background Gray tone. @returns Native RGBA fixture. */
 function image(width: number, height: number, background: number): ImagePatchData {
@@ -70,6 +70,80 @@ describe('heuristic paper discovery topology', () => {
     rect(source, 100, 100, 10, 30, 255);
     const result = discoverHeuristicRegion(source, { x: 85, y: 85, w: 50, h: 60 }, { threshold: 60, dark: true });
     expect(result.status).toBe('accepted');
+  });
+
+  it('clamps initialSearchBounds at page edges and for text larger than the page', () => {
+    expect(initialSearchBounds(image(200, 100, 0), { x: 5, y: 5, w: 40, h: 20 })).toEqual({ x: 0, y: 0, w: 95, h: 75 });
+    expect(initialSearchBounds(image(100, 80, 0), { x: -20, y: -10, w: 200, h: 150 })).toEqual({ x: 0, y: 0, w: 100, h: 80 });
+  });
+
+  it('rejects with pass-budget when the paper frontier never closes within ten passes', () => {
+    const source = image(7000, 200, 255);
+    const result = discoverHeuristicRegion(source, { x: 50, y: 50, w: 10, h: 10 }, { threshold: 200, dark: false });
+    expect(result).toEqual({ status: 'rejected', reason: 'pass-budget', passes: 10 });
+  });
+
+  it('rejects with no-observed-paper when no pixel matches the paper threshold', () => {
+    const source = image(200, 200, 30);
+    const result = discoverHeuristicRegion(source, { x: 80, y: 80, w: 40, h: 40 }, { threshold: 200, dark: false });
+    expect(result).toEqual({ status: 'rejected', reason: 'no-observed-paper', passes: 1 });
+  });
+
+  it('rejects with unstable-paper when a small threshold shift changes the cavity', () => {
+    const source = image(300, 300, 200);
+    rect(source, 100, 100, 100, 100, 255);
+    const result = discoverHeuristicRegion(source, { x: 130, y: 130, w: 40, h: 40 }, { threshold: 220, dark: false });
+    expect(result).toEqual({ status: 'rejected', reason: 'unstable-paper', passes: 1 });
+  });
+
+  it('samplePaperPatch supports dark polarity with an inclusive threshold', () => {
+    const source = image(100, 100, 240);
+    rect(source, 20, 20, 60, 60, 20);
+    const patch = samplePaperPatch(source, { x: 0, y: 0, w: 100, h: 100 }, 60, true);
+    expect(patch.mask[50 * 100 + 50]).toBe(1);
+    expect(patch.mask[5 * 100 + 5]).toBe(0);
+
+    const boundary = image(10, 10, 60);
+    expect(samplePaperPatch(boundary, { x: 0, y: 0, w: 10, h: 10 }, 60, true).mask[0]).toBe(1);
+    const above = image(10, 10, 61);
+    expect(samplePaperPatch(above, { x: 0, y: 0, w: 10, h: 10 }, 60, true).mask[0]).toBe(0);
+  });
+
+  it('samplePaperPatch reads 3-channel RGB data', () => {
+    const data = new Uint8Array(10 * 10 * 3).fill(200);
+    data.fill(250, (5 * 10 + 5) * 3, (5 * 10 + 5) * 3 + 3);
+    const patch = samplePaperPatch({ width: 10, height: 10, data }, { x: 0, y: 0, w: 10, h: 10 }, 220, false);
+    expect(patch.mask[5 * 10 + 5]).toBe(1);
+    expect(patch.mask[0]).toBe(0);
+  });
+
+  it('selectPaperComponent returns null when paper exists only outside the text box', () => {
+    const mask = new Uint8Array(100 * 100);
+    for (let y = 0; y < 100; y++) for (let x = 0; x < 10; x++) mask[y * 100 + x] = 1;
+    const patch = { bounds: { x: 0, y: 0, w: 100, h: 100 }, mask };
+    expect(selectPaperComponent(patch, { x: 50, y: 50, w: 10, h: 10 })).toBeNull();
+  });
+
+  it('fillEnclosedInk fills an observed island only when its area is within maxCounterArea', () => {
+    const component = new Uint8Array(25).fill(1);
+    component[2 * 5 + 2] = 0;
+    const observed = new Uint8Array(25).fill(1);
+    expect(fillEnclosedInk(component, 5, observed, 0)[2 * 5 + 2]).toBe(0);
+    expect(fillEnclosedInk(component, 5, observed, 1)[2 * 5 + 2]).toBe(1);
+
+    const large = new Uint8Array(100).fill(1);
+    for (let y = 3; y <= 5; y++) for (let x = 3; x <= 5; x++) large[y * 10 + x] = 0;
+    const observedLarge = new Uint8Array(100).fill(1);
+    expect(fillEnclosedInk(large, 10, observedLarge, 4)[4 * 10 + 4]).toBe(0);
+    expect(fillEnclosedInk(large, 10, observedLarge, 9)[4 * 10 + 4]).toBe(1);
+  });
+
+  it('paperCoverage clamps the text box to bounds and returns 0 for an empty box', () => {
+    const mask = new Uint8Array(100).fill(1);
+    const bounds = { x: 0, y: 0, w: 10, h: 10 };
+    expect(paperCoverage(mask, bounds, { x: 5, y: 5, w: 10, h: 10 })).toBe(0.25);
+    expect(paperCoverage(mask, bounds, { x: 5, y: 5, w: 0, h: 0 })).toBe(0);
+    expect(paperCoverage(mask, bounds, { x: 20, y: 20, w: 5, h: 5 })).toBe(0);
   });
 
   it('rejects smooth threshold contours unsupported by a drawn edge', () => {

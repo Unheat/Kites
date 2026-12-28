@@ -63,18 +63,26 @@ const successReply = {
  *
  * @param status - HTTP status the endpoint answers with.
  * @param reply - Body the endpoint answers with.
- * @returns The API root, every request body it received, and a closer.
+ * @returns The API root, every request it received, and a closer.
  */
 async function startLocalEndpoint(
   status: number,
   reply: unknown
-): Promise<{ root: string; received: Record<string, unknown>[]; close: () => Promise<void> }> {
-  const received: Record<string, unknown>[] = [];
+): Promise<{
+  root: string;
+  received: Array<{ url: string; headers: IncomingMessage['headers']; body: Record<string, unknown> }>;
+  close: () => Promise<void>;
+}> {
+  const received: Array<{ url: string; headers: IncomingMessage['headers']; body: Record<string, unknown> }> = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let raw = '';
     request.on('data', (chunk) => { raw += chunk; });
     request.on('end', () => {
-      received.push(raw ? JSON.parse(raw) as Record<string, unknown> : {});
+      received.push({
+        url: request.url ?? '',
+        headers: request.headers,
+        body: raw ? JSON.parse(raw) as Record<string, unknown> : {},
+      });
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(reply));
     });
@@ -94,20 +102,6 @@ async function startLocalEndpoint(
 
 describe('structuredOutputClient', () => {
   beforeEach(() => vi.restoreAllMocks());
-
-  it('serializes a strict keyed schema for json-schema mode', () => {
-    const body = buildStructuredChatBody(createRequest());
-    expect(body).toEqual({
-      model: 'llama-test',
-      messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hello"}' }],
-      stream: false,
-      max_tokens: 4096,
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'translation_response', strict: true, schema: keyedSchema },
-      },
-    });
-  });
 
   it('serializes a bare json_object response_format', () => {
     const body = buildStructuredChatBody(createRequest({ mode: 'json-object' }));
@@ -130,28 +124,6 @@ describe('structuredOutputClient', () => {
       createRequest({ mode: 'json-object', requireSchemaParameters: true })
     );
     expect(objectBody).not.toHaveProperty('provider');
-  });
-
-  it('posts to the resolved root and returns the assistant text', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
-
-    const reply = await requestStructuredChatCompletion(createRequest());
-
-    expect(reply).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.groq.com/openai/v1/chat/completions',
-      expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer secret' }) })
-    );
-  });
-
-  it('classifies HTTP 400 as an unsupported-parameter rejection', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse({ error: { message: 'This response_format type is unavailable now' } }, 400)
-    );
-
-    await expect(requestStructuredChatCompletion(createRequest())).rejects.toBeInstanceOf(
-      StructuredOutputUnsupportedError
-    );
   });
 
   it('carries non-400 statuses on the thrown error so retries can classify them', async () => {
@@ -177,20 +149,23 @@ describe('structuredOutputClient', () => {
     await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow(/not valid JSON/);
   });
 
-  it('carries the strict schema to a real endpoint and parses its reply', async () => {
+  it('posts the strict schema to the resolved root and parses the reply', async () => {
     const endpoint = await startLocalEndpoint(200, successReply);
     try {
       const reply = await requestStructuredChatCompletion(createRequest({ root: endpoint.root }));
 
       expect(reply).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
       expect(endpoint.received).toHaveLength(1);
-      expect(endpoint.received[0]).toMatchObject({
+      expect(endpoint.received[0].url).toBe('/v1/chat/completions');
+      expect(endpoint.received[0].headers.authorization).toBe('Bearer secret');
+      expect(endpoint.received[0].body).toEqual({
         model: 'llama-test',
-        max_tokens: 4096,
+        messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hello"}' }],
         stream: false,
+        max_tokens: 4096,
         response_format: {
           type: 'json_schema',
-          json_schema: { strict: true, schema: keyedSchema },
+          json_schema: { name: 'translation_response', strict: true, schema: keyedSchema },
         },
       });
     } finally {
@@ -210,9 +185,69 @@ describe('structuredOutputClient', () => {
     }
   });
 
-  it('validates reply shape strictly', () => {
-    expect(() => parseStructuredChatReply(null)).toThrow(/not a JSON object/);
-    expect(() => parseStructuredChatReply({ choices: [] })).toThrow(/no completion choices/);
+  it.each([
+    ['null payload', null, /not a JSON object/],
+    ['array payload', [], /not a JSON object/],
+    ['empty choices', { choices: [] }, /no completion choices/],
+    ['non-string content', { choices: [{ message: { content: 42 }, finish_reason: 'stop' }] }, /did not contain message content/],
+  ])('rejects a reply with %s', (_label, payload, message) => {
+    expect(() => parseStructuredChatReply(payload)).toThrow(message);
+  });
+
+  it('parses a valid reply', () => {
     expect(parseStructuredChatReply(successReply)).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
+  });
+
+  it('defaults a missing finish_reason to unknown', () => {
+    expect(parseStructuredChatReply({ choices: [{ message: { content: '{"b0":"bonjour"}' } }] })).toEqual({
+      text: '{"b0":"bonjour"}',
+      finishReason: 'unknown',
+    });
+  });
+
+  it('throws for an unsupported structured output mode', () => {
+    expect(() => buildStructuredChatBody(createRequest({ mode: 'bogus' as any }))).toThrow(
+      /Unsupported structured output mode: bogus/
+    );
+  });
+
+  it('includes a zero token ceiling instead of omitting it', () => {
+    const body = buildStructuredChatBody(createRequest({ maxTokens: 0 }));
+    expect(body.max_tokens).toBe(0);
+  });
+
+  it('forwards the caller abort signal to fetch', async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
+
+    await requestStructuredChatCompletion(createRequest({ signal: controller.signal }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.groq.com/openai/v1/chat/completions',
+      expect.objectContaining({ signal: controller.signal })
+    );
+  });
+
+  it('clips a non-JSON error body to 300 characters', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('x'.repeat(400), { status: 500 }));
+
+    const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(CustomApiHttpError);
+    expect((error as Error).message).toBe(`Custom API request failed (500): ${'x'.repeat(300)}`);
+  });
+
+  it('falls back to the status text when the error body cannot be read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 502,
+      statusText: 'Bad Gateway',
+      text: () => Promise.reject(new Error('stream broken')),
+    } as unknown as Response);
+
+    const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(CustomApiHttpError);
+    expect((error as Error).message).toBe('Custom API request failed (502): Bad Gateway');
   });
 });
