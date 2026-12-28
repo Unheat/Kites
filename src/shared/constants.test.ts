@@ -24,6 +24,7 @@ describe('Centralized STORAGE_KEYS', () => {
     expect(STORAGE_KEYS.AUTH_TOKEN).toBe('kites_oauth_auth_token');
     expect(STORAGE_KEYS.AUTH_EXPIRES_AT).toBe('kites_oauth_token_expires_at');
     expect(STORAGE_KEYS.WEBGPU_SUPPORTED).toBe('hardware_webgpu_supported');
+    expect(STORAGE_KEYS.CUSTOM_API_DRAFT).toBe('customApiDraft');
   });
 });
 

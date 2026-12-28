@@ -562,4 +562,59 @@ describe('SettingsView', () => {
     });
     container.remove();
   });
+
+  it('opens the Custom API form with its restored draft from initial navigation props', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const drafts = {
+      new: {
+        provider: 'openai-compatible',
+        modelName: 'deepseek-chat',
+        apiKey: 'sk-draft-secret',
+        baseUrl: 'https://api.deepseek.com/v1',
+        customPrompt: '',
+        showAdvanced: false,
+        outputModeOverride: null,
+        updatedAt: 1,
+      },
+    };
+    (globalThis as any).chrome.storage = {
+      local: {
+        get: vi.fn(async () => ({ customApiDraft: drafts })),
+        set: vi.fn(async () => undefined),
+        remove: vi.fn(async () => undefined),
+      },
+    };
+
+    await act(async () => {
+      root.render(
+        <SettingsView
+          state={DEFAULT_POPUP_STATE}
+          updateState={vi.fn()}
+          initialPane="advanced"
+          initialPanel="api"
+          initialDraftTarget="new"
+        />
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((container.querySelector('#settings-panel-advanced') as HTMLElement | null)?.hidden).toBe(false);
+    expect(container.textContent).toContain('Manage Custom APIs');
+    expect(
+      (container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement | null)?.value
+    ).toBe('deepseek-chat');
+    expect(
+      (container.querySelector('input[placeholder="https://openrouter.ai/api/v1"]') as HTMLInputElement | null)?.value
+    ).toBe('https://api.deepseek.com/v1');
+
+    await act(async () => {
+      root.unmount();
+    });
+    delete (globalThis as any).chrome.storage;
+    container.remove();
+  });
 });

@@ -5,6 +5,7 @@ import { act } from 'react';
 import ApiManagerPanel from './ApiManagerPanel';
 import type { CustomApiConfig, PopupState } from '../../shared/types';
 import { DEFAULT_POPUP_STATE } from '../../shared/types';
+import { STORAGE_KEYS } from '../../shared/constants';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -211,5 +212,118 @@ describe('ApiManagerPanel editing', () => {
       ...SAVED_API,
       modelName: 'deepseek-chat-v3',
     });
+  });
+
+  it('opens the add form directly and restores its draft when initialDraftTarget is new', async () => {
+    const drafts = {
+      new: {
+        provider: 'openai-compatible',
+        modelName: 'deepseek-chat',
+        apiKey: 'sk-draft-secret',
+        baseUrl: 'https://api.deepseek.com/v1',
+        customPrompt: '',
+        showAdvanced: false,
+        outputModeOverride: null,
+        updatedAt: 1,
+      },
+    };
+    (globalThis as any).chrome = {
+      runtime: { sendMessage: vi.fn() },
+      storage: {
+        local: {
+          get: vi.fn(async () => ({ [STORAGE_KEYS.CUSTOM_API_DRAFT]: drafts })),
+          set: vi.fn(async () => undefined),
+          remove: vi.fn(async () => undefined),
+        },
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={buildState([SAVED_API])}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+          initialDraftTarget="new"
+        />
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((container.querySelector('select') as HTMLSelectElement | null)?.value).toBe('openai-compatible');
+    expect(
+      (container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement | null)?.value
+    ).toBe('deepseek-chat');
+    expect((container.querySelector('input[type="password"]') as HTMLInputElement | null)?.value).toBe('sk-draft-secret');
+  });
+
+  it('opens the edit form for an existing API draft without exposing the saved key', async () => {
+    const drafts = {
+      api_saved: {
+        provider: 'openai-compatible',
+        modelName: 'deepseek-reasoner',
+        apiKey: '',
+        baseUrl: 'https://api.deepseek.com/v1',
+        customPrompt: 'Translate into terse manga dialogue.',
+        showAdvanced: true,
+        outputModeOverride: 'json-object',
+        updatedAt: 1,
+      },
+    };
+    (globalThis as any).chrome = {
+      runtime: { sendMessage: vi.fn() },
+      storage: {
+        local: {
+          get: vi.fn(async () => ({ [STORAGE_KEYS.CUSTOM_API_DRAFT]: drafts })),
+          set: vi.fn(async () => undefined),
+          remove: vi.fn(async () => undefined),
+        },
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={buildState([SAVED_API])}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+          initialDraftTarget="api_saved"
+        />
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(
+      (container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement | null)?.value
+    ).toBe('deepseek-reasoner');
+    expect((container.querySelector('input[type="password"]') as HTMLInputElement | null)?.value).toBe('');
+    expect((container.querySelector('textarea') as HTMLTextAreaElement | null)?.value).toBe(
+      'Translate into terse manga dialogue.'
+    );
+  });
+
+  it('ignores an initialDraftTarget for an API that no longer exists', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={buildState([SAVED_API])}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+          initialDraftTarget="api_deleted"
+        />
+      );
+    });
+
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.textContent).toContain('deepseek-chat');
   });
 });

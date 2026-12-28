@@ -29,6 +29,23 @@ extension, not by per-symbol docs.
   while opacity is 0% restores 100%; turning the switch off keeps the stored opacity. The
   background normalizer clamps both opacities and folds legacy `{ show: true, opacity: 0 }` into
   off. The separate Reader section is gone.
+- **Custom API drafts**: Chrome closes the popup on focus loss, so `AddApiForm` autosaves an
+  in-progress draft (debounced 250 ms, flushed on `pagehide`/unmount) to `chrome.storage.local`
+  under `STORAGE_KEYS.CUSTOM_API_DRAFT`, keyed by target (`new` or the edited API id) so new and
+  edit drafts never clobber each other. Save and Cancel clear only their own target; editing never
+  writes the saved API key into a draft, only a typed replacement key. On popup reopen,
+  `src/popup/index.tsx` opens Settings → Advanced → Manage Custom APIs → the form for the newest
+  valid draft. **Open in sidebar** preconfigures
+  `sidepanel.html?panel=custom-api&draft=<target>` through `chrome.sidePanel.setOptions`, flushes
+  the draft, and calls `chrome.sidePanel.open({ windowId })` from the click gesture; an
+  already-open panel is told the target through a runtime message. The popup stays the toolbar
+  entry (`action.default_popup: popup.html`); `sidepanel.html` loads the same popup app, widens the
+  320px popup column to a centered 480px column, and hides the button. Saving or cancelling in the
+  side panel clears the draft and closes the panel (`chrome.sidePanel.close({ windowId })`, falling
+  back to `window.close()` or the API list); validation failures keep the panel open with the error
+  and draft intact, and a manual close leaves the autosaved draft for the next open. Storage helpers
+  live in `src/popup/services/customApiDraft.ts`; the `useCustomApiDraft` hook owns restore,
+  debounce, flush, and clear.
 
 ## Content script (`src/content/`)
 

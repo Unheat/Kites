@@ -13,6 +13,21 @@ import type { PopupState } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
+import {
+  NEW_CUSTOM_API_DRAFT_TARGET,
+  OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
+  findLatestCustomApiDraft,
+  isSidePanelPath,
+  parseCustomApiPanelLink,
+  readCustomApiDrafts,
+} from './services/customApiDraft';
+
+/** Navigation state that opens the Custom API form on popup load. */
+interface InitialCustomApiNav {
+  pane: 'advanced';
+  panel: 'api';
+  draftTarget: string | null;
+}
 
 /**
  * Completes persisted popup settings and preserves nested WebGPU defaults.
@@ -31,12 +46,58 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
   };
 }
 
-function PopupApp() {
-  const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>('home');
+export function PopupApp() {
+  const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
+  const [customApiLink] = useState(() =>
+    isSidePanelView ? parseCustomApiPanelLink(window.location.search) : null
+  );
+  const explicitTarget = customApiLink?.target ?? null;
+  const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>(() =>
+    explicitTarget ? 'settings' : 'home'
+  );
   const [isLoaded, setIsLoaded] = useState(false);
   const [state, setState] = useState<PopupState>(DEFAULT_POPUP_STATE);
   const [currentDomain, setCurrentDomain] = useState<string | null>(null);
+  const [initialNav, setInitialNav] = useState<InitialCustomApiNav | null>(() =>
+    explicitTarget ? { pane: 'advanced', panel: 'api', draftTarget: explicitTarget } : null
+  );
+  const [navKey, setNavKey] = useState(0);
+  const explicitNavRef = useRef(false);
   const storageWriteQueue = useRef<Promise<void>>(Promise.resolve());
+
+  // popup.html pins the document to 320px for the toolbar popup; the side panel gets a centered column.
+  useEffect(() => {
+    if (!isSidePanelView) return;
+    for (const element of [document.documentElement, document.body]) {
+      element.style.width = '100%';
+      element.style.minWidth = '0';
+      element.style.maxWidth = 'none';
+    }
+    const rootElement = document.getElementById('root');
+    if (rootElement) {
+      rootElement.style.maxWidth = '480px';
+      rootElement.style.margin = '0 auto';
+    }
+  }, [isSidePanelView]);
+
+  // An already-open side panel receives this message when the popup requests a target.
+  useEffect(() => {
+    if (!isSidePanelView) return;
+    const onMessage = typeof chrome !== 'undefined' ? chrome.runtime?.onMessage : undefined;
+    if (!onMessage?.addListener) return;
+    const handleMessage = (message: unknown) => {
+      if (!message || typeof message !== 'object') return;
+      const candidate = message as { type?: unknown; target?: unknown };
+      if (candidate.type !== OPEN_CUSTOM_API_SIDEPANEL_MESSAGE) return;
+      if (typeof candidate.target !== 'string' || !candidate.target.trim()) return;
+      explicitNavRef.current = true;
+      setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: candidate.target });
+      setNavKey((key) => key + 1);
+      setActiveTab('settings');
+    };
+    onMessage.addListener(handleMessage);
+    return () => onMessage.removeListener(handleMessage);
+  }, [isSidePanelView]);
 
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -74,12 +135,41 @@ function PopupApp() {
 
     chrome.runtime.sendMessage({ type: 'GET_POPUP_STATE' }, (popupState) => {
       if (!isMounted) return;
+      let nextState: PopupState = DEFAULT_POPUP_STATE;
       if (chrome.runtime.lastError) {
         console.warn('[Popup] Failed to load normalized popup state:', chrome.runtime.lastError.message);
       } else if (popupState && typeof popupState === 'object') {
-        setState(completePopupState(popupState as Partial<PopupState>));
+        nextState = completePopupState(popupState as Partial<PopupState>);
       }
-      setIsLoaded(true);
+      setState(nextState);
+
+      if (explicitNavRef.current) {
+        setIsLoaded(true);
+      } else {
+        const targetIsValid = explicitTarget !== null && (
+          explicitTarget === NEW_CUSTOM_API_DRAFT_TARGET ||
+          nextState.customApis.some(api => api.id === explicitTarget)
+        );
+        if (targetIsValid) {
+          setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: explicitTarget });
+          setActiveTab('settings');
+          setIsLoaded(true);
+        } else {
+          // Reopen the form the user was editing before the popup lost focus.
+          void readCustomApiDrafts().then((drafts) => {
+            if (!isMounted) return;
+            const latest = findLatestCustomApiDraft(drafts, nextState.customApis);
+            if (latest) {
+              setInitialNav({ pane: 'advanced', panel: 'api', draftTarget: latest.target });
+              setActiveTab('settings');
+            } else if (explicitTarget !== null) {
+              setInitialNav(null);
+              setActiveTab('home');
+            }
+            setIsLoaded(true);
+          });
+        }
+      }
 
       // WORKAROUND: Probe through offscreen only when hardware WebGPU capability is not
       // yet verified in cache. Popup reads cached success from chrome.storage.local (0ms)
@@ -139,7 +229,7 @@ function PopupApp() {
         chrome.storage.onChanged.removeListener(handleStorageChange);
       }
     };
-  }, []);
+  }, [customApiLink, explicitTarget]);
 
   // Apply dark mode to HTML and body tags
   useEffect(() => {
@@ -158,7 +248,11 @@ function PopupApp() {
    * @param updates - Popup fields to update, including partial nested WebGPU overrides.
    * @returns Nothing.
    */
-  const updateState = (updates: Partial<PopupState>) => {
+  const updateState = (updates: Partial<PopupState>): Promise<void> => {
+    let resolveWrite!: () => void;
+    const writeDone = new Promise<void>((resolve) => {
+      resolveWrite = resolve;
+    });
     setState(prev => {
       const newState = completePopupState({
         ...prev,
@@ -182,9 +276,11 @@ function PopupApp() {
         })
         .catch((error) => {
           console.error('[Popup] Failed to persist popup state:', error);
-        });
+        })
+        .finally(() => resolveWrite());
       return newState;
     });
+    return writeDone;
   };
 
   if (!isLoaded) return null;
@@ -219,21 +315,30 @@ function PopupApp() {
           </button>
           <div className="w-px h-5 bg-[var(--color-dust)] opacity-30 mx-0.5" />
           <button 
-            onClick={() => setActiveTab('home')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('home');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'home' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Home"
           >
             <Home size={18} className="text-[var(--color-ink)]" />
           </button>
           <button 
-            onClick={() => setActiveTab('batch')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('batch');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'batch' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Chapter Page Scanner & Batch Translate"
           >
             <Layers size={18} className="text-[var(--color-ink)]" />
           </button>
           <button 
-            onClick={() => setActiveTab('settings')}
+            onClick={() => {
+              setInitialNav(null);
+              setActiveTab('settings');
+            }}
             className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'settings' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
             title="Settings"
           >
@@ -299,7 +404,14 @@ function PopupApp() {
             <BatchScanPanel />
           ) : (
             <PopupStateContext.Provider value={state}>
-              <SettingsView state={state} updateState={updateState} />
+              <SettingsView
+                key={navKey}
+                state={state}
+                updateState={updateState}
+                initialPane={initialNav?.pane}
+                initialPanel={initialNav?.panel}
+                initialDraftTarget={initialNav?.draftTarget}
+              />
             </PopupStateContext.Provider>
           )}
         </div>
@@ -321,15 +433,17 @@ function PopupApp() {
   );
 }
 
-const container = document.getElementById('root')!;
-let root = (container as any)._reactRoot;
-if (!root) {
-  root = createRoot(container);
-  (container as any)._reactRoot = root;
-}
+const container = document.getElementById('root');
+if (container) {
+  let root = (container as any)._reactRoot;
+  if (!root) {
+    root = createRoot(container);
+    (container as any)._reactRoot = root;
+  }
 
-root.render(
-  <StrictMode>
-    <PopupApp />
-  </StrictMode>
-);
+  root.render(
+    <StrictMode>
+      <PopupApp />
+    </StrictMode>
+  );
+}

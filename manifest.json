@@ -20,6 +20,9 @@
       "128": "icons/icon128.png"
     }
   },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "commands": {
     "translate-hovered-image": {
       "suggested_key": {
@@ -57,7 +60,8 @@
     "offscreen",
     "identity",
     "declarativeNetRequestWithHostAccess",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "sidePanel"
   ],
   "oauth2": {
     "client_id": "13839997652-1pfe7h8arhiqlvh3dtn81tc5aibh8pnm.apps.googleusercontent.com",

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomApiConfig } from '../../shared/types';
 import {
   STRUCTURED_OUTPUT_MODES,
@@ -7,6 +7,13 @@ import {
   validateCompatibleBaseUrl,
   type StructuredOutputModeId,
 } from '../../shared/customApi';
+import {
+  OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
+  buildCustomApiSidePanelPath,
+  customApiDraftTarget,
+  isSidePanelPath,
+} from '../services/customApiDraft';
+import { useCustomApiDraft } from '../services/useCustomApiDraft';
 
 /**
  * Matches upstream rejections caused by the structured-output request fields themselves, so the
@@ -18,14 +25,42 @@ const STRUCTURED_OUTPUT_REJECTION_PATTERN = /response_format|json_schema|json_ob
 const STRUCTURED_OUTPUT_REJECTION_HINT =
   ' This endpoint rejected structured output; switch Output Constraints to JSON Object or Prompt Only and retry.';
 
+/**
+ * Points the browser side panel at the Custom API form for one draft target.
+ *
+ * @param target - `new` or an existing API id.
+ * @returns Nothing; logs configuration failures.
+ */
+function configureSidePanelPath(target: string): void {
+  const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+  if (!sidePanel?.setOptions) return;
+  try {
+    const result = sidePanel.setOptions({
+      path: buildCustomApiSidePanelPath(target),
+      enabled: true,
+    });
+    if (result && typeof result.catch === 'function') {
+      void result.catch((error) => {
+        console.error('[AddApiForm] Failed to configure side panel:', error);
+      });
+    }
+  } catch (error) {
+    console.error('[AddApiForm] Failed to configure side panel:', error);
+  }
+}
+
 interface AddApiFormProps {
   /** Existing configuration to edit; omitted when creating a new API. */
   initialApi?: CustomApiConfig;
-  onSave: (api: CustomApiConfig) => void;
-  onCancel: () => void;
+  onSave: (api: CustomApiConfig) => void | Promise<void>;
+  onCancel: () => void | Promise<void>;
 }
 
 export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormProps) {
+  const draftTarget = customApiDraftTarget(initialApi);
+  const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
+  const canOpenSidePanel = typeof chrome !== 'undefined' && typeof chrome.sidePanel?.open === 'function';
+  const windowIdRef = useRef<number | undefined>(undefined);
   const [provider, setProvider] = useState<CustomApiConfig['provider']>(initialApi?.provider ?? 'openai');
   const [newModelName, setNewModelName] = useState(initialApi?.modelName ?? '');
   // The stored key is never placed in a DOM value; blank means "keep the saved key".
@@ -37,6 +72,45 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
   const [isValidating, setIsValidating] = useState(false);
   // null means "follow detection"; any id means the user pinned that tier for this form session.
   const [outputModeOverride, setOutputModeOverride] = useState<StructuredOutputModeId | null>(initialApi?.outputMode ?? null);
+
+  const draftState = useCustomApiDraft(
+    draftTarget,
+    {
+      provider,
+      modelName: newModelName,
+      apiKey: newApiKey,
+      baseUrl: newBaseUrl,
+      customPrompt,
+      showAdvanced,
+      outputModeOverride,
+    },
+    (restored) => {
+      setProvider(restored.provider);
+      setNewModelName(restored.modelName);
+      setNewApiKey(restored.apiKey);
+      setNewBaseUrl(restored.baseUrl);
+      setCustomPrompt(restored.customPrompt);
+      setShowAdvanced(restored.showAdvanced);
+      setOutputModeOverride(restored.outputModeOverride);
+    }
+  );
+  const markDirty = draftState.markDirty;
+
+  // Preconfigure the side panel path before the click so `sidePanel.open()` can run
+  // synchronously inside the user gesture and the panel lands on this exact target.
+  useEffect(() => {
+    if (isSidePanelView) return;
+    configureSidePanelPath(draftTarget);
+  }, [draftTarget, isSidePanelView]);
+
+  // Capture the browser window id while the form is idle so both opening and closing the
+  // side panel can use it without awaiting an API call inside the click handler.
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.tabs?.query) return;
+    chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+      if (tab?.windowId !== undefined) windowIdRef.current = tab.windowId;
+    });
+  }, []);
 
   const showOutputModeControl = supportsStructuredOutputSelection(provider);
   const detectedOutputMode = useMemo(
@@ -101,7 +175,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       });
 
       if (response.status === 'success') {
-        onSave(newApi);
+        await draftState.clear();
+        await onSave(newApi);
+        closeSidePanel();
       } else {
         const message = response.error || 'Failed to connect to API with provided credentials.';
         setValidationError(
@@ -117,13 +193,110 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     }
   };
 
+  /**
+   * Closes the browser side panel after the form finishes saving or cancelling.
+   *
+   * @returns Nothing; uses `chrome.sidePanel.close` when available and falls back to
+   * `window.close()`, leaving the API list visible when neither closes the panel.
+   */
+  const closeSidePanel = () => {
+    if (!isSidePanelView) return;
+    const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+    const windowId = windowIdRef.current;
+    if (sidePanel && typeof sidePanel.close === 'function' && windowId !== undefined) {
+      try {
+        const result = sidePanel.close({ windowId });
+        if (result && typeof result.catch === 'function') {
+          void result.catch((error) => {
+            console.warn('[AddApiForm] Failed to close side panel:', error);
+            window.close();
+          });
+        }
+        return;
+      } catch (error) {
+        console.warn('[AddApiForm] Failed to close side panel:', error);
+      }
+    }
+    window.close();
+  };
+
+  /**
+   * Discards the in-progress draft and closes the form.
+   *
+   * @returns Nothing; clears the stored draft before invoking the cancel callback.
+   */
+  const handleCancel = async () => {
+    await draftState.clear();
+    await onCancel();
+    closeSidePanel();
+  };
+
+  /**
+   * Flushes the draft and opens the same form in the browser side panel, where focus loss
+   * does not close the page while the user copies values from other windows.
+   *
+   * @returns Nothing; opens the side panel and notifies an already-open panel of the target.
+   */
+  const handleOpenInSidebar = () => {
+    const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+    if (!sidePanel || typeof sidePanel.open !== 'function') return;
+    // Another mounted form may have pointed the panel at a different target since mount.
+    configureSidePanelPath(draftTarget);
+    const openPanel = (windowId: number) => {
+      try {
+        const result = sidePanel.open({ windowId });
+        if (result && typeof result.catch === 'function') {
+          void result.catch((error) => {
+            console.error('[AddApiForm] Failed to open side panel:', error);
+          });
+        }
+      } catch (error) {
+        console.error('[AddApiForm] Failed to open side panel:', error);
+      }
+    };
+    const windowId = windowIdRef.current;
+    if (windowId !== undefined) {
+      openPanel(windowId);
+    } else if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+      chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+        if (tab?.windowId !== undefined) openPanel(tab.windowId);
+      });
+    }
+    void (async () => {
+      await draftState.flush();
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage(
+          { type: OPEN_CUSTOM_API_SIDEPANEL_MESSAGE, target: draftTarget },
+          () => void chrome.runtime.lastError
+        );
+      }
+    })();
+  };
+
   return (
     <div className="p-3 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded flex flex-col gap-3 mt-2 text-left">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-[var(--color-muted)]">
+          {draftState.restored ? 'Restored unsaved draft.' : 'Draft saves automatically.'}
+        </span>
+        {!isSidePanelView && canOpenSidePanel && (
+          <button
+            type="button"
+            onClick={handleOpenInSidebar}
+            disabled={isValidating}
+            title="Open this form in the browser side panel so it stays open while you copy values from other windows"
+            className="text-[11px] text-[var(--color-editorial)] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            Open in sidebar
+          </button>
+        )}
+      </div>
       <div>
         <label className="text-xs font-semibold text-[var(--color-muted)] uppercase mb-1 block">Provider</label>
         <select 
           value={provider}
           onChange={(e) => {
+            markDirty();
             setProvider(e.target.value as CustomApiConfig['provider']);
             setValidationError('');
           }}
@@ -144,7 +317,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           type="text" 
           placeholder="e.g. gpt-4o or claude-3-5-sonnet" 
           value={newModelName}
-          onChange={(e) => setNewModelName(e.target.value)}
+          onChange={(e) => {
+            markDirty();
+            setNewModelName(e.target.value);
+          }}
           disabled={isValidating}
           className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
         />
@@ -157,7 +333,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             type="text" 
             placeholder="https://openrouter.ai/api/v1" 
             value={newBaseUrl}
-            onChange={(e) => setNewBaseUrl(e.target.value)}
+            onChange={(e) => {
+              markDirty();
+              setNewBaseUrl(e.target.value);
+            }}
             disabled={isValidating}
             className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
           />
@@ -175,7 +354,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             ) : (
               <button
                 type="button"
-                onClick={() => setOutputModeOverride(null)}
+                onClick={() => {
+                  markDirty();
+                  setOutputModeOverride(null);
+                }}
                 disabled={isValidating}
                 className="text-[11px] text-[var(--color-editorial)] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
               >
@@ -193,6 +375,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                   aria-pressed={selected}
                   disabled={isValidating}
                   onClick={() => {
+                    markDirty();
                     setOutputModeOverride(mode.id);
                     setValidationError('');
                   }}
@@ -220,7 +403,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           autoComplete="new-password"
           placeholder={initialApi ? 'Leave blank to keep the current key' : 'sk-...'} 
           value={newApiKey}
-          onChange={(e) => setNewApiKey(e.target.value)}
+          onChange={(e) => {
+            markDirty();
+            setNewApiKey(e.target.value);
+          }}
           disabled={isValidating}
           className="w-full p-2 text-sm bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
         />
@@ -229,7 +415,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       <div className="pt-1">
         <button
           type="button"
-          onClick={() => setShowAdvanced(!showAdvanced)}
+          onClick={() => {
+            markDirty();
+            setShowAdvanced(!showAdvanced);
+          }}
           className="text-xs text-[var(--color-editorial)] font-medium hover:underline flex items-center gap-1 cursor-pointer"
         >
           <span>{showAdvanced ? '▾' : '▸'} Custom Prompt Override (Optional)</span>
@@ -240,7 +429,10 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
             <textarea
               placeholder="Detailed system prompt for this API (overrides global prompt)..."
               value={customPrompt}
-              onChange={(e) => setCustomPrompt(e.target.value.slice(0, 4000))}
+              onChange={(e) => {
+                markDirty();
+                setCustomPrompt(e.target.value.slice(0, 4000));
+              }}
               disabled={isValidating}
               rows={3}
               className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)] resize-none"
@@ -264,7 +456,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
           {isValidating ? 'Testing API...' : initialApi ? 'Save Changes' : 'Save API'}
         </button>
         <button 
-          onClick={onCancel}
+          onClick={() => void handleCancel()}
           disabled={isValidating}
           className="flex-1 py-2 bg-transparent border border-[var(--color-dust)] text-[var(--color-ink)] text-sm font-bold rounded hover:bg-[var(--color-dust)] transition-colors cursor-pointer disabled:opacity-50"
         >

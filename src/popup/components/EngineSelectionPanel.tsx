@@ -48,7 +48,7 @@ interface DeleteAcknowledgement {
 
 interface EngineSelectionPanelProps {
   state: PopupState;
-  updateState: (updates: Partial<PopupState>) => void;
+  updateState: (updates: Partial<PopupState>) => void | Promise<void>;
 }
 
 export interface Engine {
@@ -772,9 +772,10 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                 <div className="p-2 overflow-y-auto flex-1 custom-scrollbar">
                   <AddApiForm
                     onSave={(api) => {
-                      updateState({ customApis: [...state.customApis, api] });
+                      const write = updateState({ customApis: [...state.customApis, api] });
                       setShowAddApi(false);
                       setIsOpen(false);
+                      return write;
                     }}
                     onCancel={() => setShowAddApi(false)}
                   />
