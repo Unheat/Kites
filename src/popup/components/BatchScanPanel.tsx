@@ -16,6 +16,7 @@ import {
 import type { ScannedPageImage } from '../../content/scanner';
 import type { ChapterReaderPage } from '../../content/ChapterReaderModal';
 import { db, type ImageRecord } from '../../db';
+import { useI18n } from '../../shared/i18n';
 
 export interface UnifiedGalleryItem {
   id: string; // `page:${url}` or `history:${jobId}`
@@ -45,6 +46,7 @@ interface QueueJobStatus {
  * @returns The rendered batch scanner panel.
  */
 export default function BatchScanPanel() {
+  const { t } = useI18n();
   const [activeSource, setActiveSource] = useState<'page' | 'history'>('page');
   const [pageItems, setPageItems] = useState<UnifiedGalleryItem[]>([]);
   const [historyItems, setHistoryItems] = useState<UnifiedGalleryItem[]>([]);
@@ -223,7 +225,7 @@ export default function BatchScanPanel() {
   const handleFastScan = async () => {
     if (isFastScanning) return;
     setIsFastScanning(true);
-    setStatusMessage('Auto-scrolling page to mount lazy comic panels...');
+    setStatusMessage(t('popup.batch.status.autoScrolling'));
     try {
       const tab = await getActiveTab();
       if (!tab?.id) return;
@@ -262,11 +264,11 @@ export default function BatchScanPanel() {
           }
           return next;
         });
-        setStatusMessage(`Discovered ${items.length} panels total.`);
+        setStatusMessage(t('popup.batch.status.discovered', { count: items.length }));
       }
     } catch (err: any) {
       console.warn('[BatchScan] Fast-scroll preload failed:', err);
-      setStatusMessage('Fast-scan encountered an error.');
+      setStatusMessage(t('popup.batch.status.fastScanError'));
     } finally {
       if (mountedRef.current) setIsFastScanning(false);
     }
@@ -317,7 +319,7 @@ export default function BatchScanPanel() {
   const handleQueueSelected = async () => {
     if (isQueueing || pendingToTranslate.length === 0) return;
     setIsQueueing(true);
-    setStatusMessage('Queueing pages for translation...');
+    setStatusMessage(t('popup.batch.status.queueing'));
 
     try {
       const urlsToQueue = pendingToTranslate.map((item) => item.url).filter(Boolean);
@@ -343,8 +345,13 @@ export default function BatchScanPanel() {
         const rejectedSuffix = sharedReason ? `: ${sharedReason}` : '.';
         setStatusMessage(
           rejectedUrls.size > 0
-            ? `Queued ${accepted.size} of ${urlsToQueue.length} pages. ${rejectedUrls.size} could not be queued${rejectedSuffix}`
-            : `Queued ${accepted.size} pages. Starting sequential translation.`
+            ? t('popup.batch.status.queuedPartial', {
+                accepted: accepted.size,
+                total: urlsToQueue.length,
+                rejected: rejectedUrls.size,
+                reason: rejectedSuffix,
+              })
+            : t('popup.batch.status.queuedAll', { count: accepted.size })
         );
 
         const markQueued = (item: UnifiedGalleryItem): UnifiedGalleryItem => {
@@ -356,11 +363,11 @@ export default function BatchScanPanel() {
         setPageItems((prev) => prev.map(markQueued));
         setHistoryItems((prev) => prev.map(markQueued));
       } else {
-        setStatusMessage(res?.error || 'Failed to queue translations.');
+        setStatusMessage(res?.error || t('popup.batch.status.queueFailed'));
       }
     } catch (err: any) {
       console.warn('[BatchScan] Queue dispatch failed:', err);
-      setStatusMessage('Error sending translations to background queue.');
+      setStatusMessage(t('popup.batch.status.queueError'));
     } finally {
       if (mountedRef.current) setIsQueueing(false);
     }
@@ -428,12 +435,12 @@ export default function BatchScanPanel() {
       const readyItems = targetItems.filter((item) => item.isTranslated && item.translatedUrl);
 
       if (readyItems.length === 0) {
-        setStatusMessage('No translated pages ready to export.');
+        setStatusMessage(t('popup.batch.status.noExport'));
         return;
       }
 
       setIsExportingZip(true);
-      setStatusMessage(`Preparing ${readyItems.length} pages for ZIP export…`);
+      setStatusMessage(t('popup.batch.status.preparingZip', { count: readyItems.length }));
 
       const recordsToExport = readyItems.map((item, idx) => ({
         originalUrl: item.url,
@@ -457,13 +464,13 @@ export default function BatchScanPanel() {
       );
 
       if (res?.phase === 'error') {
-        setStatusMessage(res.message || 'ZIP Export failed.');
+        setStatusMessage(res.message || t('popup.batch.status.zipFailed'));
       } else {
-        setStatusMessage(`ZIP Download started (${readyItems.length} pages).`);
+        setStatusMessage(t('popup.batch.status.zipStarted', { count: readyItems.length }));
       }
     } catch (err: any) {
       console.warn('[BatchScan] Export ZIP dispatch failed:', err);
-      setStatusMessage('Failed to trigger ZIP export on active tab.');
+      setStatusMessage(t('popup.batch.status.zipTriggerFailed'));
     } finally {
       if (mountedRef.current) setIsExportingZip(false);
     }
@@ -509,7 +516,7 @@ export default function BatchScanPanel() {
           }`}
         >
           <Layers size={13} className={activeSource === 'page' ? 'text-[var(--color-editorial)]' : ''} />
-          <span>Current Page</span>
+          <span>{t('popup.batch.currentPage')}</span>
           <span className="font-mono text-[10px] opacity-75 font-normal">({pageItems.length})</span>
         </button>
         <button
@@ -525,7 +532,7 @@ export default function BatchScanPanel() {
           }`}
         >
           <History size={13} className={activeSource === 'history' ? 'text-[var(--color-editorial)]' : ''} />
-          <span>History</span>
+          <span>{t('popup.batch.history')}</span>
           <span className="font-mono text-[10px] opacity-75 font-normal">({historyItems.length})</span>
         </button>
       </div>
@@ -541,10 +548,10 @@ export default function BatchScanPanel() {
             className="rounded border-[var(--color-dust)] text-[var(--color-editorial)] focus:ring-0 cursor-pointer"
           />
           <span className="font-mono text-[11px] text-[var(--color-ink)] truncate">
-            {selectedCountInView} / {currentViewItems.length} pages
+            {t('popup.batch.pagesCount', { selected: selectedCountInView, total: currentViewItems.length })}
             {selectedList.length > 0 && selectedList.length !== selectedCountInView && (
               <span className="text-[var(--color-editorial)] font-semibold ml-1">
-                ({selectedList.length} total selected)
+                {t('popup.batch.totalSelected', { count: selectedList.length })}
               </span>
             )}
           </span>
@@ -557,7 +564,7 @@ export default function BatchScanPanel() {
                 onClick={scanPages}
                 disabled={isScanning || isFastScanning}
                 className="p-1 rounded hover:bg-[var(--color-paper)] text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-                title="Rescan current page DOM"
+                title={t('popup.batch.rescanTitle')}
               >
                 <RotateCcw size={14} className={isScanning ? 'animate-spin' : ''} />
               </button>
@@ -566,14 +573,14 @@ export default function BatchScanPanel() {
                 onClick={handleFastScan}
                 disabled={isFastScanning || isScanning}
                 className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
-                title="Auto-scroll reader page to mount all lazy-loaded comic panels"
+                title={t('popup.batch.fastScanTitle')}
               >
                 {isFastScanning ? (
                   <Loader size={12} className="animate-spin" />
                 ) : (
                   <Zap size={12} className="text-[var(--color-warn)]" />
                 )}
-                <span>{isFastScanning ? 'Scanning…' : 'Fast Scan'}</span>
+                <span>{isFastScanning ? t('popup.batch.scanning') : t('popup.batch.fastScan')}</span>
               </button>
             </>
           ) : (
@@ -581,10 +588,10 @@ export default function BatchScanPanel() {
               onClick={loadHistoryItems}
               disabled={isLoadingHistory}
               className="px-2 py-1 rounded bg-[var(--color-paper)] hover:bg-[var(--color-accent-fill)] hover:text-white border border-[var(--color-dust)] border-opacity-30 font-semibold transition flex items-center gap-1 text-[11px] cursor-pointer shadow-sm disabled:opacity-50"
-              title="Refresh saved translation history"
+              title={t('popup.batch.refreshTitle')}
             >
               <RotateCcw size={12} className={isLoadingHistory ? 'animate-spin' : ''} />
-              <span>Refresh</span>
+              <span>{t('popup.batch.refresh')}</span>
             </button>
           )}
         </div>
@@ -596,8 +603,8 @@ export default function BatchScanPanel() {
           <div className="flex items-start gap-2">
             <AlertCircle size={15} className="shrink-0 mt-0.5 text-[var(--color-warn)]" />
             <div className="text-[11px] leading-snug">
-              <p className="font-semibold text-[var(--color-ink)]">Extension Updated</p>
-              <p className="opacity-80 mt-0.5">Please reload this tab to connect the updated extension.</p>
+              <p className="font-semibold text-[var(--color-ink)]">{t('popup.batch.extensionUpdated')}</p>
+              <p className="opacity-80 mt-0.5">{t('popup.batch.reloadPrompt')}</p>
             </div>
           </div>
           <button
@@ -610,7 +617,7 @@ export default function BatchScanPanel() {
             }}
             className="w-full py-1 bg-amber-500 text-black font-bold rounded text-[11px] cursor-pointer hover:bg-amber-400 transition-colors shadow-sm"
           >
-            Reload Tab Now
+            {t('popup.batch.reloadNow')}
           </button>
         </div>
       )}
@@ -629,19 +636,19 @@ export default function BatchScanPanel() {
           <div className="py-12 flex flex-col items-center justify-center text-[var(--color-muted)] gap-2">
             <Loader size={20} className="animate-spin text-[var(--color-editorial)]" />
             <span className="text-[11px]">
-              {activeSource === 'page' ? 'Detecting comic panels on page…' : 'Loading saved history…'}
+              {activeSource === 'page' ? t('popup.batch.detectingPanels') : t('popup.batch.loadingHistory')}
             </span>
           </div>
         ) : currentViewItems.length === 0 ? (
           <div className="py-8 px-4 flex flex-col items-center justify-center text-center text-[var(--color-muted)]">
             <BookOpen size={28} className="mb-2 opacity-50" />
             <p className="font-semibold text-xs text-[var(--color-ink)]">
-              {activeSource === 'page' ? 'No Comic Panels Detected' : 'No Saved History Yet'}
+              {activeSource === 'page' ? t('popup.batch.noPanels') : t('popup.batch.noHistory')}
             </p>
             <p className="text-[11px] mt-1 leading-relaxed opacity-80">
               {activeSource === 'page'
-                ? 'Try running Fast Scan to scroll through virtualized readers, or check page elements.'
-                : 'Translated images will automatically save here so you can re-open or export them later.'}
+                ? t('popup.batch.noPanelsHint')
+                : t('popup.batch.noHistoryHint')}
             </p>
           </div>
         ) : (
@@ -673,7 +680,7 @@ export default function BatchScanPanel() {
                           : 'bg-slate-900/80 text-slate-300 border border-slate-500/30'
                       }`}
                     >
-                      {item.source}
+                      {t(`popup.batch.source.${item.source}`, { defaultValue: item.source })}
                     </span>
                   </div>
 
@@ -690,7 +697,7 @@ export default function BatchScanPanel() {
                   <div className="w-full h-32 bg-black/20 flex items-center justify-center overflow-hidden relative">
                     <img
                       src={item.thumbnailUrl}
-                      alt={`Page ${idx + 1}`}
+                      alt={t('popup.batch.pageAlt', { index: idx + 1 })}
                       loading="lazy"
                       decoding="async"
                       className="w-full h-full object-cover"
@@ -704,20 +711,22 @@ export default function BatchScanPanel() {
                       {item.isTranslated ? (
                         <>
                           <Check size={10} className="text-emerald-400" />
-                          <span className="text-emerald-300 font-semibold">Done</span>
+                          <span className="text-emerald-300 font-semibold">{t('popup.batch.done')}</span>
                         </>
                       ) : isBusy ? (
                         <>
                           <Loader size={10} className="animate-spin text-amber-400" />
-                          <span className="text-amber-300 capitalize">{jobStatus}</span>
+                          <span className="text-amber-300 capitalize">
+                            {t(`popup.batch.jobStatus.${jobStatus}`, { defaultValue: jobStatus })}
+                          </span>
                         </>
                       ) : item.status === 'error' ? (
                         <>
                           <AlertCircle size={10} className="text-rose-400" />
-                          <span className="text-rose-300 font-semibold">Retry</span>
+                          <span className="text-rose-300 font-semibold">{t('popup.batch.retry')}</span>
                         </>
                       ) : (
-                        <span className="opacity-75">Ready</span>
+                        <span className="opacity-75">{t('popup.batch.ready')}</span>
                       )}
                     </div>
                   </div>
@@ -732,9 +741,9 @@ export default function BatchScanPanel() {
                         : '...'}
                     </span>
                     {item.isTranslated ? (
-                      <span className="text-[var(--color-success)] font-bold">Translated</span>
+                      <span className="text-[var(--color-success)] font-bold">{t('popup.batch.translated')}</span>
                     ) : item.status === 'error' ? (
-                      <span className="text-[var(--color-danger)] font-bold">Failed</span>
+                      <span className="text-[var(--color-danger)] font-bold">{t('popup.batch.failed')}</span>
                     ) : null}
                   </div>
                 </div>
@@ -759,14 +768,17 @@ export default function BatchScanPanel() {
           )}
           <span>
             {isQueueing
-              ? 'Queueing Pages…'
+              ? t('popup.batch.queueingPages')
               : selectedList.length === 0
-              ? 'Select Pages to Translate'
+              ? t('popup.batch.selectPages')
               : pendingToTranslate.length > 0
               ? skippedCount > 0
-                ? `Translate ${pendingToTranslate.length} Pages (${skippedCount} already done)`
-                : `Translate ${pendingToTranslate.length} Selected Pages`
-              : `All ${selectedList.length} Selected Pages Done`}
+                ? t('popup.batch.translateWithSkipped', {
+                    count: pendingToTranslate.length,
+                    skipped: skippedCount,
+                  })
+                : t('popup.batch.translateSelected', { count: pendingToTranslate.length })
+              : t('popup.batch.allDone', { count: selectedList.length })}
           </span>
         </button>
 
@@ -777,15 +789,15 @@ export default function BatchScanPanel() {
             className="py-1.5 px-2 bg-[var(--color-vellum)] text-[var(--color-ink)] border border-[var(--color-dust)] border-opacity-30 font-semibold rounded hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-sm truncate"
             title={
               selectedList.length > 0
-                ? `Open reader displaying ${selectedList.length} selected pages`
-                : `Open reader displaying all ${currentViewItems.length} pages`
+                ? t('popup.batch.openReaderSelectedTitle', { count: selectedList.length })
+                : t('popup.batch.openReaderAllTitle', { count: currentViewItems.length })
             }
           >
             <BookOpen size={13} className="text-[var(--color-editorial)] shrink-0" />
             <span className="truncate">
               {selectedList.length > 0
-                ? `Reader (${selectedList.length})`
-                : `Open Reader (${currentViewItems.length})`}
+                ? t('popup.batch.readerSelected', { count: selectedList.length })
+                : t('popup.batch.openReaderAll', { count: currentViewItems.length })}
             </span>
           </button>
 
@@ -795,8 +807,8 @@ export default function BatchScanPanel() {
             className="py-1.5 px-2 bg-[var(--color-vellum)] text-[var(--color-ink)] border border-[var(--color-dust)] border-opacity-30 font-semibold rounded hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed truncate"
             title={
               readyToExportCount === 0
-                ? 'No translated pages ready to export yet'
-                : `Download ${readyToExportCount} translated page${readyToExportCount === 1 ? '' : 's'} as ZIP`
+                ? t('popup.batch.noExportTitle')
+                : t('popup.batch.downloadZipTitle', { count: readyToExportCount })
             }
           >
             {isExportingZip ? (
@@ -806,8 +818,8 @@ export default function BatchScanPanel() {
             )}
             <span className="truncate">
               {isExportingZip
-                ? 'Exporting…'
-                : `Export ZIP (${readyToExportCount})`}
+                ? t('popup.batch.exporting')
+                : t('popup.batch.exportZip', { count: readyToExportCount })}
             </span>
           </button>
         </div>

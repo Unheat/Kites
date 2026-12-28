@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { X, MessageSquare, Sparkles } from 'lucide-react';
 import HelpTooltip from './HelpTooltip';
+import { useI18n } from '../../shared/i18n';
 
 export const MAX_GLOBAL_CUSTOM_PROMPT_LENGTH = 250;
 
 const PROMPT_PRESETS = [
-  { label: 'Keep Honorifics', text: 'Keep -san/-kun honorifics.' },
-  { label: 'Casual Slang', text: 'Use natural modern conversational slang.' },
-  { label: 'Literal Accuracy', text: 'Prioritize literal accuracy over localization.' },
+  { labelKey: 'settings.prompt.presets.honorifics.label', textKey: 'settings.prompt.presets.honorifics.text' },
+  { labelKey: 'settings.prompt.presets.slang.label', textKey: 'settings.prompt.presets.slang.text' },
+  { labelKey: 'settings.prompt.presets.literal.label', textKey: 'settings.prompt.presets.literal.text' },
 ] as const;
 
 export interface CustomPromptPanelProps {
@@ -29,6 +31,7 @@ export default function CustomPromptPanel({
   updateState,
   onClose,
 }: CustomPromptPanelProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(customPrompt || '');
 
   const handleChange = (text: string) => {
@@ -56,38 +59,38 @@ export default function CustomPromptPanel({
       <div className="flex justify-between items-center mb-2">
         <div className="flex items-center gap-1.5">
           <MessageSquare size={16} className="text-[var(--color-editorial)]" />
-          <h3 className="text-sm font-bold text-[var(--color-editorial)]">Custom Prompt</h3>
+          <h3 className="text-sm font-bold text-[var(--color-editorial)]">{t('settings.prompt.title')}</h3>
           <HelpTooltip
             id="custom-prompt-help"
             size="sm"
-            content="Guide translation tone and phrasing across all engines. Kept concise so on-device WebLLM won't run out of GPU memory."
+            content={t('settings.prompt.help')}
           />
         </div>
         <button
           onClick={onClose}
           className="p-1 text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-          title="Close Custom Prompt"
-          aria-label="Close Custom Prompt"
+          title={t('settings.prompt.close')}
+          aria-label={t('settings.prompt.close')}
         >
           <X size={16} />
         </button>
       </div>
 
       <p className="text-xs text-[var(--color-muted)] mb-2.5 leading-relaxed">
-        Guide the character voice, phrasing, and translation rules across all models.
+        {t('settings.prompt.description')}
       </p>
 
       {/* Preset Quick Chips */}
       <div className="flex flex-wrap gap-1.5 mb-2">
         {PROMPT_PRESETS.map((preset) => (
           <button
-            key={preset.label}
+            key={preset.labelKey}
             type="button"
-            onClick={() => handleApplyPreset(preset.text)}
+            onClick={() => handleApplyPreset(t(preset.textKey))}
             className="px-2 py-0.5 text-xs bg-[var(--color-vellum)] hover:bg-[var(--color-dust)]/20 text-[var(--color-ink)] border border-[var(--color-dust)]/50 rounded-full transition-colors cursor-pointer flex items-center gap-1"
           >
             <Sparkles size={11} className="text-[var(--color-editorial)]" />
-            <span>+ {preset.label}</span>
+            <span>+ {t(preset.labelKey)}</span>
           </button>
         ))}
       </div>
@@ -99,7 +102,7 @@ export default function CustomPromptPanel({
           onChange={(e) => handleChange(e.target.value)}
           maxLength={MAX_GLOBAL_CUSTOM_PROMPT_LENGTH}
           rows={3}
-          placeholder="e.g. Natural casual dialogue, keep -san/-kun honorifics, pirate slang..."
+          placeholder={t('settings.prompt.placeholder')}
           className="w-full p-2 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:border-[var(--color-editorial)] transition-colors resize-none leading-relaxed"
         />
       </div>
@@ -112,7 +115,7 @@ export default function CustomPromptPanel({
           </span>
           <span className="text-[var(--color-muted)]">·</span>
           <span className={isNearLimit ? 'text-[var(--color-warn)] font-medium' : 'text-[var(--color-success)] font-medium'}>
-            {isNearLimit ? '▲ High WebLLM usage' : '● WebLLM & Cloud compatible'}
+            {isNearLimit ? t('settings.prompt.highUsage') : t('settings.prompt.compatible')}
           </span>
         </div>
 
@@ -122,14 +125,17 @@ export default function CustomPromptPanel({
             onClick={handleClear}
             className="text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer"
           >
-            Clear
+            {t('settings.prompt.clear')}
           </button>
         )}
       </div>
 
       {/* Microcopy Callout */}
       <div className="mt-2.5 pt-2 text-[11px] text-[var(--color-muted)] leading-relaxed">
-        ℹ️ Kept brief so local WebLLM won&apos;t exceed WebGPU memory. Need longer guidelines? Configure per API in <strong className="text-[var(--color-ink)]">Manage Custom APIs</strong>.
+        <Trans
+          i18nKey="settings.prompt.microcopy"
+          components={{ strong: <strong className="text-[var(--color-ink)]" /> }}
+        />
       </div>
     </div>
   );

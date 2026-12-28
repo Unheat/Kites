@@ -404,6 +404,21 @@ describe('normalizePopupState', () => {
     expect(result.state.customApis[1].storyContextTokenBudget).toBe(512);
   });
 
+  it.each(['auto', 'en', 'vi', 'zh-CN'] as const)('preserves valid uiLanguage %s without flagging changed', (uiLanguage) => {
+    const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, uiLanguage });
+
+    expect(result.state.uiLanguage).toBe(uiLanguage);
+    expect(result.changed).toBe(false);
+  });
+
+  it.each([undefined, null, '', 'zh', 'zh-TW', 'vi-VN', 'fr', 42])('defaults invalid or missing uiLanguage %s to auto', (uiLanguage) => {
+    const saved = { ...DEFAULT_POPUP_STATE, uiLanguage } as unknown as PopupState;
+    const result = normalizePopupState(saved);
+
+    expect(result.state.uiLanguage).toBe('auto');
+    expect(result.changed).toBe(true);
+  });
+
   it('keeps story context out of the global popup state', () => {
     const result = normalizePopupState({ ...DEFAULT_POPUP_STATE });
 

@@ -1,5 +1,6 @@
 import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
 import { estimateTokenCount } from '../../shared/translation/tokenEstimation';
+import { useI18n } from '../../shared/i18n';
 
 export interface StoryContextNoteEditorProps {
   /** Current note draft. */
@@ -30,11 +31,12 @@ export default function StoryContextNoteEditor({
   previousLinesCount,
   hasResponse,
 }: StoryContextNoteEditorProps) {
+  const { t } = useI18n();
   return (
     <>
       <textarea
-        aria-label="Chapter story context"
-        placeholder="Story so far, names, relationships, tone…"
+        aria-label={t('popup.storyContext.noteLabel')}
+        placeholder={t('popup.storyContext.notePlaceholder')}
         value={draft}
         disabled={disabled}
         maxLength={MAX_STORY_CONTEXT_CHARS}
@@ -43,15 +45,15 @@ export default function StoryContextNoteEditor({
         className="w-full p-2 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:border-[var(--color-editorial)] transition-colors resize-y leading-relaxed disabled:opacity-50"
       />
       <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
-        <span>~{estimateTokenCount(draft)} tokens</span>
+        <span>{t('popup.storyContext.tokens', { count: estimateTokenCount(draft) })}</span>
         <span className="tabular-nums">
           {draft.length}/{MAX_STORY_CONTEXT_CHARS}
         </span>
       </div>
       <span className="text-[11px] text-[var(--color-muted)]">
         {hasResponse && previousPagesCount > 0
-          ? `Previous pages: ${previousPagesCount} pages / ${previousLinesCount} lines will be included`
-          : 'No previous translated pages yet.'}
+          ? t('popup.storyContext.previousPages', { pages: previousPagesCount, lines: previousLinesCount })
+          : t('popup.storyContext.noPreviousPages')}
       </span>
     </>
   );

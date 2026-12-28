@@ -14,6 +14,7 @@ import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon } from 'lucide-re
 import type { PopupState } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
+import { applyUiLanguageSetting, useI18n } from '../shared/i18n';
 import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
 import {
   NEW_CUSTOM_API_DRAFT_TARGET,
@@ -35,10 +36,10 @@ interface InitialCustomApiNav {
 type PopupTab = 'home' | 'batch' | 'settings';
 
 /** Header tab strip entries in keyboard order. */
-const POPUP_TABS: { id: PopupTab; title: string; icon: typeof Home }[] = [
-  { id: 'home', title: 'Home', icon: Home },
-  { id: 'batch', title: 'Chapter Page Scanner & Batch Translate', icon: Layers },
-  { id: 'settings', title: 'Settings', icon: Settings },
+const POPUP_TABS: { id: PopupTab; titleKey: string; icon: typeof Home }[] = [
+  { id: 'home', titleKey: 'popup.tabs.home', icon: Home },
+  { id: 'batch', titleKey: 'popup.tabs.batch', icon: Layers },
+  { id: 'settings', titleKey: 'popup.tabs.settings', icon: Settings },
 ];
 
 /**
@@ -59,6 +60,7 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
 }
 
 export function PopupApp() {
+  const { t } = useI18n();
   const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
   const [customApiLink] = useState(() =>
     isSidePanelView ? parseCustomApiPanelLink(window.location.search) : null
@@ -207,6 +209,7 @@ export function PopupApp() {
       } else if (popupState && typeof popupState === 'object') {
         nextState = completePopupState(popupState as Partial<PopupState>);
       }
+      applyUiLanguageSetting(nextState.uiLanguage);
       applyState(nextState);
 
       if (explicitNavRef.current) {
@@ -286,7 +289,9 @@ export function PopupApp() {
       // Ignore echoes of this popup's own writes: an older echo arriving after a
       // newer local update would otherwise rewind sliders and previews mid-drag.
       if (selfWrites.consumeSelfWrite(newValue)) return;
-      applyState(completePopupState(newValue as Partial<PopupState>));
+      const nextState = completePopupState(newValue as Partial<PopupState>);
+      applyUiLanguageSetting(nextState.uiLanguage);
+      applyState(nextState);
     };
 
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
@@ -300,6 +305,12 @@ export function PopupApp() {
       }
     };
   }, [customApiLink, explicitTarget, applyState, selfWrites]);
+
+  // Follow the stored UI language setting; `auto` resolves from Chrome's UI language.
+  useEffect(() => {
+    const resolved = applyUiLanguageSetting(state.uiLanguage);
+    document.documentElement.lang = resolved;
+  }, [state.uiLanguage]);
 
   // Apply dark mode to HTML and body tags
   useEffect(() => {
@@ -364,30 +375,30 @@ export function PopupApp() {
         <h1 className="text-xl font-bold font-display tracking-tight text-[var(--color-editorial)] flex items-center gap-2">
           Kites
           {!state.isExtensionEnabled ? (
-            <span className="text-xs font-normal text-[var(--color-muted)] px-2 py-0.5 border border-[var(--color-dust)] rounded-full">OFF</span>
+            <span className="text-xs font-normal text-[var(--color-muted)] px-2 py-0.5 border border-[var(--color-dust)] rounded-full">{t('popup.header.offBadge')}</span>
           ) : isCurrentDomainDisabled ? (
-            <span className="text-xs font-normal text-[var(--color-warn)] px-2 py-0.5 border border-[var(--color-warn)]/40 rounded-full">PAUSED</span>
+            <span className="text-xs font-normal text-[var(--color-warn)] px-2 py-0.5 border border-[var(--color-warn)]/40 rounded-full">{t('popup.header.pausedBadge')}</span>
           ) : null}
         </h1>
         <div className="flex gap-1.5 items-center ml-auto">
           <button 
             onClick={() => updateState({ isExtensionEnabled: !state.isExtensionEnabled })}
             className={`p-1.5 rounded transition-colors hover:bg-[var(--color-vellum)] cursor-pointer`}
-            title={state.isExtensionEnabled ? "Disable Kites" : "Enable Kites"}
+            title={state.isExtensionEnabled ? t('popup.header.disableKites') : t('popup.header.enableKites')}
           >
             <Power size={18} className={state.isExtensionEnabled ? "text-[var(--color-editorial)]" : "text-[var(--color-muted)]"} />
           </button>
           <button 
             onClick={() => updateState({ isDark: !state.isDark })}
             className="p-1.5 rounded transition-colors hover:bg-[var(--color-vellum)] cursor-pointer text-[var(--color-ink)]"
-            title={state.isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            title={state.isDark ? t('popup.header.switchToLight') : t('popup.header.switchToDark')}
           >
             {state.isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
           <div className="w-px h-5 bg-[var(--color-dust)] opacity-30 mx-0.5" />
           <div
             role="tablist"
-            aria-label="Popup sections"
+            aria-label={t('popup.header.sectionsLabel')}
             className="kites-tab-strip"
             onKeyDown={handleTabListKeyDown}
           >
@@ -405,7 +416,7 @@ export function PopupApp() {
                   tabIndex={isActive ? 0 : -1}
                   onClick={() => selectTab(tab.id)}
                   className="kites-tab kites-tab--icon"
-                  title={tab.title}
+                  title={t(tab.titleKey)}
                 >
                   <Icon size={18} />
                 </button>
@@ -431,9 +442,9 @@ export function PopupApp() {
                 ? 'bg-amber-500/10 border-amber-500/30 text-amber-500 hover:bg-amber-500/20'
                 : 'bg-[var(--color-paper)] border-[var(--color-dust)] border-opacity-40 text-[var(--color-muted)] hover:text-red-500 hover:border-red-400'
             }`}
-            title={isCurrentDomainDisabled ? `Re-enable Kites on ${currentDomain}` : `Disable Kites on ${currentDomain}`}
+            title={isCurrentDomainDisabled ? t('popup.domain.reEnable', { domain: currentDomain }) : t('popup.domain.disable', { domain: currentDomain })}
           >
-            {isCurrentDomainDisabled ? 'Disabled · Enable' : 'Disable on site'}
+            {isCurrentDomainDisabled ? t('popup.domain.disabledEnable') : t('popup.domain.disableOnSite')}
           </button>
         </div>
       )}
@@ -473,10 +484,10 @@ export function PopupApp() {
                     }
                   }}
                   className="w-full py-2 bg-[var(--color-vellum)] text-[var(--color-ink)] border border-[var(--color-dust)] border-opacity-30 font-semibold rounded hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm"
-                  title="Drag a rectangle across any on-screen manga panel, canvas, or video to translate it"
+                  title={t('popup.home.cropTitle')}
                 >
                   <Crop size={16} />
-                  Crop & Translate Area
+                  {t('popup.home.cropLabel')}
                 </button>
               </div>
             </div>
@@ -504,9 +515,9 @@ export function PopupApp() {
             chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
           }}
           className="w-full py-2.5 bg-[var(--color-ink)] text-[var(--color-paper)] font-bold rounded hover:bg-[var(--color-accent-fill)] transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          title="Open manga editing studio in a new tab"
+          title={t('popup.home.openStudioTitle')}
         >
-          Open Edit Studio <span className="opacity-70">↗</span>
+          {t('popup.home.openStudio')} <span className="opacity-70">↗</span>
         </button>
       </div>
     </div>

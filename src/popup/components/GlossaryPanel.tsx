@@ -23,6 +23,7 @@ import {
   type GlossaryImportMode,
   type GlossaryImportStatus,
 } from './glossaryPanelHelpers';
+import { useI18n } from '../../shared/i18n';
 
 /**
  * Minimal glossary state slice; the caller owns persistence and complete popup state.
@@ -51,6 +52,7 @@ export default function GlossaryPanel({
   updateState,
   onClose,
 }: GlossaryPanelProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<GlossaryDraft>(EMPTY_GLOSSARY_DRAFT);
   const [showDetails, setShowDetails] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -89,7 +91,7 @@ export default function GlossaryPanel({
     if (!entry) return;
     if (editingIndex !== null) {
       if (entries.some((existing, index) => index !== editingIndex && existing.source === entry.source)) {
-        setStatus({ kind: 'error', message: `An entry with source "${entry.source}" already exists.` });
+        setStatus({ kind: 'error', message: t('settings.glossary.duplicateError', { source: entry.source }) });
         return;
       }
       updateState({
@@ -100,7 +102,7 @@ export default function GlossaryPanel({
       return;
     }
     if (entries.some((existing) => existing.source === entry.source)) {
-      setStatus({ kind: 'error', message: `An entry with source "${entry.source}" already exists.` });
+      setStatus({ kind: 'error', message: t('settings.glossary.duplicateError', { source: entry.source }) });
       return;
     }
     if (atCapacity) return;
@@ -153,20 +155,20 @@ export default function GlossaryPanel({
     if (file.size > MAX_GLOSSARY_IMPORT_BYTES) {
       setStatus({
         kind: 'error',
-        message: `${file.name}: file is too large (maximum ${MAX_GLOSSARY_IMPORT_BYTES} bytes).`,
+        message: t('settings.glossary.fileTooLarge', { file: file.name, max: MAX_GLOSSARY_IMPORT_BYTES }),
       });
       return;
     }
     const format = detectGlossaryFormat(file.name);
     if (!format) {
-      setStatus({ kind: 'error', message: `${file.name}: Unsupported file type. Use .json, .tsv, or .txt.` });
+      setStatus({ kind: 'error', message: t('settings.glossary.unsupportedType', { file: file.name }) });
       return;
     }
     try {
       const text = await file.text();
       const parsed = parseGlossaryFile(text, format);
       if (parsed.entries.length === 0) {
-        setStatus({ kind: 'info', message: `${file.name}: no glossary entries found.` });
+        setStatus({ kind: 'info', message: t('settings.glossary.noEntries', { file: file.name }) });
         return;
       }
       if (mode === 'replace') {
@@ -174,11 +176,12 @@ export default function GlossaryPanel({
         setStatus({
           kind: 'info',
           message: formatGlossaryImportSummary(
-            'Replaced glossary with',
+            'replace',
             parsed.entries.length,
             parsed.duplicateCount,
             parsed.droppedCount,
-            parsed.truncatedValueCount
+            parsed.truncatedValueCount,
+            t
           ),
         });
         return;
@@ -188,17 +191,21 @@ export default function GlossaryPanel({
       setStatus({
         kind: 'info',
         message: formatGlossaryImportSummary(
-          'Imported',
+          'merge',
           merged.addedCount,
           parsed.duplicateCount + merged.duplicateCount,
           parsed.droppedCount + merged.droppedCount,
-          parsed.truncatedValueCount
+          parsed.truncatedValueCount,
+          t
         ),
       });
     } catch (error) {
       setStatus({
         kind: 'error',
-        message: `${file.name}: ${error instanceof Error ? error.message : 'could not import glossary file.'}`,
+        message: t('settings.glossary.importFailed', {
+          file: file.name,
+          message: error instanceof Error ? error.message : t('settings.glossary.importFailedFallback'),
+        }),
       });
     }
   };
@@ -209,15 +216,14 @@ export default function GlossaryPanel({
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <BookOpen size={16} className="text-[var(--color-muted)]" />
-          <span className="font-medium text-sm">Translation Glossary</span>
+          <span className="font-medium text-sm">{t('settings.glossary.title')}</span>
           <HelpTooltip
             size="sm"
             content={
               <>
-                Map source terms to preferred translations for WebLLM, Custom API, and Shared Pool.
-                LLMs may not always follow these preferences. Google Translate does not support glossary in Kites.
+                {t('settings.glossary.help')}
                 <span className="block mt-1 text-[var(--color-muted)]">
-                  When using Custom API or Shared Pool, glossary terms are included in translation prompts sent to the respective cloud provider. Do not add sensitive data.
+                  {t('settings.glossary.helpCloud')}
                 </span>
               </>
             }
@@ -228,16 +234,16 @@ export default function GlossaryPanel({
             type="button"
             role="switch"
             aria-checked={glossaryEnabled}
-            aria-label="Enable translation glossary"
+            aria-label={t('settings.glossary.enable')}
             onClick={() => updateState({ glossaryEnabled: !glossaryEnabled })}
             className="kites-switch kites-switch-sm"
             data-state={glossaryEnabled ? 'checked' : 'unchecked'}
           >
-            <span className="sr-only">Enable translation glossary</span>
+            <span className="sr-only">{t('settings.glossary.enable')}</span>
             <span className="kites-switch-thumb" />
           </button>
           <button
-            aria-label="Close translation glossary"
+            aria-label={t('settings.glossary.close')}
             onClick={onClose}
             className="p-1 hover:bg-[var(--color-dust)] hover:bg-opacity-30 rounded cursor-pointer"
           >
@@ -262,7 +268,7 @@ export default function GlossaryPanel({
       {/* Capacity indicator */}
       {entries.length > 0 && (
         <p className="text-[10px] text-[var(--color-muted)] mt-1.5 text-right">
-          {entries.length}/{MAX_GLOSSARY_ENTRIES} entries
+          {t('settings.glossary.entriesCount', { count: entries.length, max: MAX_GLOSSARY_ENTRIES })}
         </p>
       )}
 

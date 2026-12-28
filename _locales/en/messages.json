@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: Local-First Manga Translator"
+  },
+  "ext_description": {
+    "message": "Translate manga and images with spatial awareness with zero-cost"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "Translate the image under the pointer"
+  },
+  "cmd_start_screen_crop": {
+    "message": "Select a screen area to translate"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "Repeat previous screen crop translation"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "Open distraction-free chapter reader"
+  }
+}

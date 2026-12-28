@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites：本地优先的漫画翻译器"
+  },
+  "ext_description": {
+    "message": "以空间感知方式零成本翻译漫画和图片"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "翻译指针下的图片"
+  },
+  "cmd_start_screen_crop": {
+    "message": "选择要翻译的屏幕区域"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "重复上一次屏幕裁剪翻译"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "打开无干扰章节阅读器"
+  }
+}

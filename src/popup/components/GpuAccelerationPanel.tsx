@@ -3,29 +3,32 @@ import { ChevronDown } from 'lucide-react';
 import { DEFAULT_BUBBLE_MODE } from '../../shared/bubbleTiers';
 import type { PopupState } from '../../shared/types';
 import { ModelRegistry } from '../services/ModelRegistry';
+import { translateEngineName } from '../services/engineLabels';
 import type { Engine } from './EngineSelectionPanel';
 import HelpTooltip from './HelpTooltip';
+import { useI18n } from '../../shared/i18n';
 
 interface GpuAccelerationPanelProps {
   state: PopupState;
   updateState: (updates: Partial<PopupState>) => void;
 }
 
-const INPAINT_VRAM_MAP: Record<string, string> = {
-  none: 'Off • 0 MB',
-  simple: 'Simple Fill • 0 MB',
-  telea: 'Telea Diffusion • 0 MB',
-  aotgan: 'AOT-GAN • ~50 MB',
-  'lama-manga': 'LaMa Manga • ~200 MB',
+const INPAINT_VRAM_KEYS: Record<string, string> = {
+  none: 'settings.gpu.inpaint.none',
+  simple: 'settings.gpu.inpaint.simple',
+  telea: 'settings.gpu.inpaint.telea',
+  aotgan: 'settings.gpu.inpaint.aotgan',
+  'lama-manga': 'settings.gpu.inpaint.lamaManga',
 };
 
-const BUBBLE_VRAM_MAP: Record<string, string> = {
-  off: 'Off • 0 MB',
-  heuristic: 'Heuristic • 0 MB',
-  neural: 'YOLO Bubble • ~15 MB',
+const BUBBLE_VRAM_KEYS: Record<string, string> = {
+  off: 'settings.gpu.bubble.off',
+  heuristic: 'settings.gpu.bubble.heuristic',
+  neural: 'settings.gpu.bubble.neural',
 };
 
 export default function GpuAccelerationPanel({ state, updateState }: GpuAccelerationPanelProps) {
+  const { t } = useI18n();
   const [showWebGpuConfig, setShowWebGpuConfig] = useState(false);
   const [engines, setEngines] = useState<Engine[]>([]);
 
@@ -35,18 +38,21 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
 
   const activeEngine = engines.find(e => e.id === state.activeEngineId);
   const translationVramText = activeEngine 
-    ? `${activeEngine.name} • ${activeEngine.vramEstimate || '0 MB'}` 
-    : 'Google Translate • 0 MB';
-  const inpaintVramText = INPAINT_VRAM_MAP[state.activeInpaintId] || 'Inpaint Engine • ~50 MB';
-  const bubbleVramText = BUBBLE_VRAM_MAP[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] || 'Off • 0 MB';
+    ? `${translateEngineName(activeEngine, t)} • ${activeEngine.vramEstimate || '0 MB'}` 
+    : t('settings.gpu.googleTranslateZero');
+  const inpaintVramText = t(INPAINT_VRAM_KEYS[state.activeInpaintId] ?? 'settings.gpu.inpaintFallback');
+  const bubbleVramText = t(BUBBLE_VRAM_KEYS[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] ?? 'settings.gpu.offZero');
+  const colorVramText = state.activeColorId === 'manga-colorization-v2'
+    ? t('settings.gpu.mangaColorizer')
+    : t('settings.gpu.offZero');
 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5 mb-1">
-        <span className="font-medium text-sm">GPU Acceleration</span>
+        <span className="font-medium text-sm">{t('settings.gpu.title')}</span>
         <HelpTooltip
           size="md"
-          content="Run models locally on your graphics card for maximum speed. Turn off specific pipelines below if memory is limited."
+          content={t('settings.gpu.help')}
         />
       </div>
 
@@ -70,8 +76,8 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
               state.webgpuSupported === false ? 'bg-red-500/10 text-red-500 border border-red-500/30' : 
               'bg-gray-500/10 text-gray-400 border border-gray-500/30'
             }`}>
-              {state.webgpuSupported === true ? 'Supported✓' : 
-               state.webgpuSupported === false ? 'Unsupported✗' :
+              {state.webgpuSupported === true ? t('settings.gpu.supported') : 
+               state.webgpuSupported === false ? t('settings.gpu.unsupported') :
                '...'}
             </span>
             
@@ -102,7 +108,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
                 }}
                 className="px-2 py-0.5 border border-[var(--color-dust)] hover:border-[var(--color-ink)] text-[10px] text-[var(--color-muted)] hover:text-[var(--color-ink)] font-medium rounded transition-colors cursor-pointer"
               >
-                Re-check
+                {t('settings.gpu.recheck')}
               </button>
             )}
           </div>
@@ -126,7 +132,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
                 data-state={state.webgpuMaster && state.webgpuSupported === true ? 'checked' : 'unchecked'}
                 data-disabled={state.webgpuSupported !== true ? 'true' : 'false'}
               >
-                <span className="sr-only">Toggle WebGPU Master</span>
+                <span className="sr-only">{t('settings.gpu.toggleMaster')}</span>
                 <span className="kites-switch-thumb" />
               </button>
             </div>
@@ -139,7 +145,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
             
             <div className="flex items-center justify-between p-2.5 rounded-md hover:bg-[var(--color-paper)] transition-colors">
               <div className="flex flex-col text-left">
-                <span className="font-medium text-sm text-[var(--color-ink)]">Translation</span>
+                <span className="font-medium text-sm text-[var(--color-ink)]">{t('settings.gpu.translation')}</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
                   {translationVramText}
                 </span>
@@ -155,7 +161,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
 
             <div className="flex items-center justify-between p-2.5 rounded-md hover:bg-[var(--color-paper)] transition-colors">
               <div className="flex flex-col text-left">
-                <span className="font-medium text-sm text-[var(--color-ink)]">Image Cleaning</span>
+                <span className="font-medium text-sm text-[var(--color-ink)]">{t('settings.gpu.imageCleaning')}</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
                   {inpaintVramText}
                 </span>
@@ -171,9 +177,9 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
 
             <div className="flex items-center justify-between p-2.5 rounded-md hover:bg-[var(--color-paper)] transition-colors">
               <div className="flex flex-col text-left">
-                <span className="font-medium text-sm text-[var(--color-ink)]">Text Detection</span>
+                <span className="font-medium text-sm text-[var(--color-ink)]">{t('settings.gpu.textDetection')}</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
-                  PaddleOCR • ~30 MB
+                  {t('settings.gpu.paddleOcr')}
                 </span>
               </div>
               <button 
@@ -187,7 +193,7 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
 
             <div className="flex items-center justify-between p-2.5 rounded-md hover:bg-[var(--color-paper)] transition-colors">
               <div className="flex flex-col text-left">
-                <span className="font-medium text-sm text-[var(--color-ink)]">Bubble Detection</span>
+                <span className="font-medium text-sm text-[var(--color-ink)]">{t('settings.gpu.bubbleDetection')}</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
                   {bubbleVramText}
                 </span>
@@ -203,9 +209,9 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
 
             <div className="flex items-center justify-between p-2.5 rounded-md hover:bg-[var(--color-paper)] transition-colors">
               <div className="flex flex-col text-left">
-                <span className="font-medium text-sm text-[var(--color-ink)]">Colorization</span>
+                <span className="font-medium text-sm text-[var(--color-ink)]">{t('settings.gpu.colorization')}</span>
                 <span className="text-[10px] text-[var(--color-muted)] font-medium truncate max-w-[180px]">
-                  {state.activeColorId === 'manga-colorization-v2' ? 'Manga Colorizer • ~150 MB' : 'Off • 0 MB'}
+                  {colorVramText}
                 </span>
               </div>
               <button 

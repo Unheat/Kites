@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import AddApiForm from './AddApiForm';
 import { NEW_CUSTOM_API_DRAFT_TARGET } from '../services/customApiDraft';
+import { useI18n } from '../../shared/i18n';
 
 interface ApiManagerPanelProps {
   state: PopupState;
@@ -13,6 +15,7 @@ interface ApiManagerPanelProps {
 }
 
 export default function ApiManagerPanel({ state, updateState, onClose, initialDraftTarget }: ApiManagerPanelProps) {
+  const { t } = useI18n();
   const initialEditingId = initialDraftTarget &&
     initialDraftTarget !== NEW_CUSTOM_API_DRAFT_TARGET &&
     state.customApis.some(api => api.id === initialDraftTarget)
@@ -35,13 +38,13 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
   return (
     <div className="p-3 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm">
       <div className="flex justify-between items-center mb-3">
-        <h3 className="text-sm font-bold text-[var(--color-editorial)]">Manage Custom APIs</h3>
+        <h3 className="text-sm font-bold text-[var(--color-editorial)]">{t('settings.api.manageTitle')}</h3>
         <div className="flex gap-2">
           {!isAdding && !editingId && (
             <button 
               onClick={() => setIsAdding(true)}
               className="p-1 text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-              title="Add New API"
+              title={t('settings.api.addNew')}
             >
               <Plus size={16} />
             </button>
@@ -49,7 +52,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
           <button 
             onClick={onClose}
             className="p-1 text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-            title="Close Panel"
+            title={t('settings.api.closePanel')}
           >
             <X size={16} />
           </button>
@@ -82,9 +85,9 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                 {api.storyContextEnabled === true && (
                   <span
                     className="mt-0.5 inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-[var(--color-dust)] text-[var(--color-ink)]"
-                    title="Story context is sent to this API"
+                    title={t('settings.api.storyContextBadgeTitle')}
                   >
-                    Story context
+                    {t('settings.api.storyContextBadge')}
                   </span>
                 )}
               </div>
@@ -96,7 +99,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                     setDeletingId(null);
                   }}
                   className="text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer p-1"
-                  title="Edit API"
+                  title={t('settings.api.edit')}
                 >
                   <Pencil size={16} />
                 </button>
@@ -104,7 +107,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                   type="button"
                   onClick={() => setDeletingId(api.id)}
                   className="text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer p-1"
-                  title="Delete API"
+                  title={t('settings.api.delete')}
                   aria-expanded={deletingId === api.id}
                   aria-controls={deletingId === api.id ? `delete-api-${api.id}` : undefined}
                 >
@@ -119,8 +122,11 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                 className="flex flex-col gap-2 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-xs"
               >
                 <span>
-                  Delete <strong>{api.provider}</strong>? It is also removed from the active engine
-                  and fallback chain.
+                  <Trans
+                    i18nKey="settings.api.deleteConfirm"
+                    values={{ provider: api.provider }}
+                    components={{ strong: <strong /> }}
+                  />
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -128,7 +134,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                     onClick={() => handleDeleteApi(api.id)}
                     className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)] font-medium cursor-pointer"
                   >
-                    Delete
+                    {t('common.delete')}
                   </button>
                   <button
                     type="button"
@@ -136,7 +142,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                     autoFocus
                     className="px-2 py-1 rounded border border-[var(--color-dust)] cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </div>
               </div>
@@ -147,7 +153,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
         
         {state.customApis.length === 0 && !isAdding && !editingId && (
           <div className="text-xs text-[var(--color-muted)] italic p-3 text-center border border-dashed border-[var(--color-dust)] rounded">
-            No custom APIs configured.
+            {t('settings.api.empty')}
           </div>
         )}
 

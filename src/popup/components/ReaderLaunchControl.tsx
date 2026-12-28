@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { BookOpen } from 'lucide-react';
 import type { ChapterZipStatus } from '../../content/chapterZip';
+import { useI18n } from '../../shared/i18n';
 
 const POLL_INTERVAL_MS = 2500;
 
@@ -27,6 +28,7 @@ async function sendToTopFrame<T>(type: string): Promise<T | null> {
  * @returns Launch button or null when no translated pages are available on the active tab.
  */
 export default function ReaderLaunchControl() {
+  const { t } = useI18n();
   const [pageCount, setPageCount] = useState(0);
   const mountedRef = useRef(true);
 
@@ -52,10 +54,10 @@ export default function ReaderLaunchControl() {
       <button
         disabled={true}
         className="w-full py-2 bg-[var(--color-vellum)] text-[var(--color-muted)] border border-[var(--color-dust)] border-opacity-20 font-bold rounded flex items-center justify-center gap-2 text-sm opacity-60 cursor-not-allowed"
-        title="No translated pages on this tab yet. Translate images to view in distraction-free reader."
+        title={t('popup.reader.noPagesTitle')}
       >
         <BookOpen size={16} className="opacity-50" />
-        <span>Open Chapter Reader</span>
+        <span>{t('popup.reader.open')}</span>
         <span className="font-mono text-xs opacity-60 font-normal">(0)</span>
       </button>
     );
@@ -74,10 +76,10 @@ export default function ReaderLaunchControl() {
     <button
       onClick={handleOpenReader}
       className="w-full py-2 bg-[var(--color-ink)] text-[var(--color-paper)] font-bold rounded hover:bg-[var(--color-accent-fill)] transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-md"
-      title="Open distraction-free fullscreen reader for this chapter"
+      title={t('popup.reader.openTitle')}
     >
       <BookOpen size={16} className="text-[var(--color-editorial)]" />
-      <span>Open Chapter Reader</span>
+      <span>{t('popup.reader.open')}</span>
       <span className="font-mono text-xs opacity-80 font-normal">({pageCount})</span>
     </button>
   );

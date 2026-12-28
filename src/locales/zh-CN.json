@@ -1,0 +1,681 @@
+{
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "close": "关闭",
+    "clear": "清除",
+    "loading": "加载中...",
+    "off": "关闭",
+    "auto": "自动",
+    "custom": "自定义",
+    "helpInformation": "帮助信息"
+  },
+  "popup": {
+    "tabs": {
+      "home": "首页",
+      "batch": "章节页面扫描与批量翻译",
+      "settings": "设置"
+    },
+    "header": {
+      "disableKites": "停用 Kites",
+      "enableKites": "启用 Kites",
+      "switchToLight": "切换到浅色模式",
+      "switchToDark": "切换到深色模式",
+      "sectionsLabel": "弹出窗口分区",
+      "offBadge": "已关闭",
+      "pausedBadge": "已暂停"
+    },
+    "domain": {
+      "reEnable": "在 {{domain}} 上重新启用 Kites",
+      "disable": "在 {{domain}} 上停用 Kites",
+      "disabledEnable": "已停用 · 启用",
+      "disableOnSite": "在此网站停用"
+    },
+    "home": {
+      "cropTitle": "在屏幕上的任意漫画分镜、画布或视频上拖拽矩形以进行翻译",
+      "cropLabel": "裁剪并翻译区域",
+      "openStudio": "打开 Edit Studio",
+      "openStudioTitle": "在新标签页中打开漫画编辑工作室"
+    },
+    "engineDropdown": {
+      "gpuOffTitle": "当前模型的 GPU 加速已关闭",
+      "gpuOffBody": "所选模型（{{model}}）需要 GPU 加速才能运行。",
+      "enableGpu": "启用 GPU",
+      "useGoogleTranslate": "使用 Google Translate"
+    },
+    "autoTranslate": {
+      "label": "自动翻译",
+      "toggle": "切换自动翻译"
+    },
+    "cloudPass": {
+      "title": "云端共享池",
+      "badge": "Kites Cloud Pass",
+      "quotaScopeHint": "配额仅适用于云端共享池翻译。",
+      "quotaScopeTooltip": "Google Translate、WebGPU 模型和自定义 API 不会使用你的 Cloud Pass 配额。",
+      "quotaLeft": "剩余 {{remaining}} / {{total}} 次翻译",
+      "leftCompact": "剩余 {{remaining}} / {{total}}",
+      "freePerDay": "每天免费 {{total}} 次",
+      "signInCancelled": "已取消登录",
+      "signOutFailed": "退出登录失败",
+      "userAlt": "用户",
+      "googleUser": "Google 用户",
+      "active": "已激活",
+      "signingOut": "正在退出...",
+      "signOut": "退出登录",
+      "connecting": "正在连接...",
+      "signIn": "登录",
+      "signInUnlock": "登录即可解锁 <strong>每天 {{total}} 次免费云端翻译</strong>，覆盖 Gemma、Mistral 和 NVIDIA 模型。",
+      "connectingGoogle": "正在连接 Google...",
+      "signInWithGoogle": "使用 Google 登录"
+    },
+    "export": {
+      "noPagesTitle": "此标签页还没有已翻译的页面。翻译图片后即可将章节导出为 ZIP。",
+      "downloadZipTitle": "将所有已翻译页面下载为 ZIP 压缩包",
+      "exporting": "正在导出…",
+      "exportingPercent": "正在导出 {{percent}}%",
+      "redownload": "重新下载章节 ZIP",
+      "downloadPages": "下载 {{count}} 个已翻译页面",
+      "downloadZero": "下载章节 ZIP（0 页）"
+    },
+    "reader": {
+      "noPagesTitle": "此标签页还没有已翻译的页面。翻译图片后即可在无干扰阅读器中查看。",
+      "open": "打开章节阅读器",
+      "openTitle": "打开本章节的无干扰全屏阅读器"
+    },
+    "storyContext": {
+      "title": "故事背景",
+      "help": "实时章节背景：你的笔记加上之前已翻译的页面，仅发送给已选择启用的自定义 API。发生冲突时以术语表为准。",
+      "unavailable": "此浏览器不支持实时章节背景。",
+      "notChapterPage": "不是章节页面",
+      "noteLabel": "章节故事背景",
+      "notePlaceholder": "目前剧情、人物名称、关系、语气…",
+      "tokens": "约 {{count}} 个 token",
+      "previousPages": "之前的页面：将包含 {{pages}} 页 / {{lines}} 行",
+      "noPreviousPages": "还没有之前已翻译的页面。",
+      "saving": "正在保存…",
+      "clearing": "正在清除…",
+      "engineHint": "故事背景只会发送给启用了“发送故事背景”的自定义 API。请在设置 → 高级 → API 设置中启用。",
+      "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到你的自定义 API 引擎。绝不会发送给 WebLLM、Google Translate 或 Cloud Share Pool。实时笔记会保留在内存中，直到你将其保存到 Studio 项目。",
+      "linkedProject": "关联的 Studio 项目",
+      "none": "无",
+      "linked": "已关联：{{title}}",
+      "projectFallback": "项目 {{id}}",
+      "unlink": "取消关联",
+      "projectNoteLabel": "项目笔记（在 Studio 中编辑）",
+      "projectNotePreview": "项目笔记预览",
+      "creating": "正在创建…",
+      "createProject": "从此章节创建 Studio 项目",
+      "requestFailed": "故事背景请求失败。",
+      "saved": "已保存",
+      "cleared": "已清除",
+      "unlinked": "已取消关联",
+      "linkedStatus": "已关联",
+      "createFailed": "创建 Studio 项目失败。",
+      "alreadyLinked": "已关联到“{{title}}”",
+      "created": "已创建“{{title}}”（已纳入 {{count}} 页）"
+    },
+    "batch": {
+      "currentPage": "当前页面",
+      "history": "历史记录",
+      "pagesCount": "{{selected}} / {{total}} 页",
+      "totalSelected": "（共选中 {{count}} 个）",
+      "rescanTitle": "重新扫描当前页面 DOM",
+      "fastScanTitle": "自动滚动阅读页面以加载所有懒加载漫画分镜",
+      "scanning": "正在扫描…",
+      "fastScan": "快速扫描",
+      "refreshTitle": "刷新已保存的翻译历史",
+      "refresh": "刷新",
+      "extensionUpdated": "扩展已更新",
+      "reloadPrompt": "请重新加载此标签页以连接更新后的扩展。",
+      "reloadNow": "立即重新加载标签页",
+      "detectingPanels": "正在检测页面上的漫画分镜…",
+      "loadingHistory": "正在加载已保存的历史…",
+      "noPanels": "未检测到漫画分镜",
+      "noHistory": "还没有保存的历史记录",
+      "noPanelsHint": "尝试运行快速扫描以滚动浏览虚拟化阅读器，或检查页面元素。",
+      "noHistoryHint": "已翻译的图片会自动保存在这里，方便你之后重新打开或导出。",
+      "pageAlt": "第 {{index}} 页",
+      "done": "完成",
+      "retry": "重试",
+      "ready": "就绪",
+      "translated": "已翻译",
+      "failed": "失败",
+      "queueingPages": "正在排队页面…",
+      "selectPages": "选择要翻译的页面",
+      "translateWithSkipped": "翻译 {{count}} 页（{{skipped}} 页已完成）",
+      "translateSelected": "翻译选中的 {{count}} 页",
+      "allDone": "选中的 {{count}} 页已全部完成",
+      "openReaderSelectedTitle": "打开阅读器显示选中的 {{count}} 页",
+      "openReaderAllTitle": "打开阅读器显示全部 {{count}} 页",
+      "readerSelected": "阅读器（{{count}}）",
+      "openReaderAll": "打开阅读器（{{count}}）",
+      "noExportTitle": "还没有可导出的已翻译页面",
+      "downloadZipTitle_one": "将 {{count}} 个已翻译页面下载为 ZIP",
+      "downloadZipTitle_other": "将 {{count}} 个已翻译页面下载为 ZIP",
+      "exporting": "正在导出…",
+      "exportZip": "导出 ZIP（{{count}}）",
+      "source": {
+        "page": "页面",
+        "history": "历史"
+      },
+      "jobStatus": {
+        "queued": "排队中",
+        "downloading": "下载中",
+        "processing": "处理中",
+        "completed": "已完成",
+        "error": "错误"
+      },
+      "status": {
+        "autoScrolling": "正在自动滚动页面以加载懒加载漫画分镜...",
+        "discovered": "共发现 {{count}} 个分镜。",
+        "fastScanError": "快速扫描遇到错误。",
+        "queueing": "正在将页面加入翻译队列...",
+        "queuedPartial": "已排队 {{accepted}} / {{total}} 页。{{rejected}} 页无法加入队列{{reason}}",
+        "queuedAll": "已排队 {{count}} 页。开始顺序翻译。",
+        "queueFailed": "加入翻译队列失败。",
+        "queueError": "向后台队列发送翻译请求时出错。",
+        "noExport": "没有可导出的已翻译页面。",
+        "preparingZip": "正在准备 {{count}} 页用于 ZIP 导出…",
+        "zipFailed": "ZIP 导出失败。",
+        "zipStarted": "ZIP 下载已开始（{{count}} 页）。",
+        "zipTriggerFailed": "无法在当前标签页触发 ZIP 导出。"
+      }
+    }
+  },
+  "settings": {
+    "title": "设置",
+    "sectionsLabel": "设置分区",
+    "panes": {
+      "engines": "引擎",
+      "reading": "阅读",
+      "advanced": "高级"
+    },
+    "backToAdvanced": "高级",
+    "language": {
+      "section": "语言",
+      "label": "界面语言",
+      "auto": "自动（跟随浏览器）",
+      "detected": "已检测到：{{language}}"
+    },
+    "selection": {
+      "title": "选择",
+      "manualMethod": "手动选择方式",
+      "hover": "悬停",
+      "persistent": "常驻",
+      "hoverHint": "鼠标悬停在图片上时显示翻译按钮",
+      "persistentHint": "翻译按钮固定显示在每个可检测的图片上"
+    },
+    "floatingControls": {
+      "title": "浮动控件",
+      "opacity": "不透明度",
+      "opacityAria": "{{control}}不透明度",
+      "opacityValue": "{{opacity}}%（{{state}}）"
+    },
+    "history": {
+      "title": "历史记录",
+      "autoDelete": "自动删除历史记录",
+      "hintNever": "自动删除已禁用。历史记录会一直保留，直到你手动删除。",
+      "hintWindow": "删除早于所选时间范围的非活动任务记录及其缓存的图片和文本。排队中、下载中和处理中的任务会保留。",
+      "oneDay": "1 天",
+      "oneWeek": "1 周",
+      "oneMonth": "1 个月",
+      "never": "从不"
+    },
+    "sound": {
+      "title": "声音",
+      "sfx": "音效"
+    },
+    "shortcuts": {
+      "title": "快捷键",
+      "heading": "键盘快捷键",
+      "translateLabel": "翻译或切换原文",
+      "translateNote": "翻译鼠标悬停的图片，如果已翻译则在原文/译文之间切换。",
+      "cropLabel": "屏幕裁剪选区",
+      "cropNote": "在屏幕上绘制矩形以截取并翻译。",
+      "repeatLabel": "重复上一次屏幕裁剪",
+      "repeatNote": "立即重新翻译完全相同的屏幕裁剪坐标。",
+      "readerLabel": "打开章节阅读器",
+      "readerNote": "为已翻译页面启动全屏无干扰阅读器。",
+      "peekLabel": "切换原文 / 按住查看",
+      "peekNote": "轻按切换视图，或按住临时查看原始画面。",
+      "footer": "操作快捷键在页面内同时支持 Ctrl 和 Alt/Option。全局浏览器快捷键可在 <mono>chrome://extensions/shortcuts</mono> 自定义。未加修饰键的 F 键是固定的。"
+    },
+    "performance": {
+      "title": "性能"
+    },
+    "integrations": {
+      "title": "集成",
+      "manageApis": "管理自定义 API",
+      "fallbackChain": "配置回退链",
+      "glossary": "名称词典",
+      "customPrompt": "自定义提示词",
+      "siteRules": "网站规则与域名"
+    },
+    "queue": {
+      "title": "队列",
+      "maxCapacity": "最大队列容量",
+      "maxCapacityHint": "翻译队列中允许的最大图片数。按顺序处理以保证 GPU 稳定。",
+      "maxCapacityAria": "最大队列容量",
+      "valueOfMax": "{{value}} / 5"
+    },
+    "engines": {
+      "translationEngine": "翻译引擎",
+      "translationEngineAria": "翻译引擎",
+      "translationHelp": "<cpu>[CPU] 本地</cpu>模型在你的处理器上运行。<webgpu>[WEBGPU] 本地</webgpu>模型使用显卡以获得更快速度。",
+      "searchModels": "搜索模型...",
+      "showingMatches": "显示 {{shown}} / {{total}} 个 — 请缩小搜索范围。",
+      "storyContextBadge": "[故事背景]",
+      "signInRequired": "[需要登录]",
+      "gpuOffSuffix": " · GPU 已关闭",
+      "freeNoQuota": "免费 · 不占配额",
+      "freeNoQuotaSuffix": " · 免费 · 不占配额",
+      "cloudPassQuotaSuffix": " · Kites Cloud Pass",
+      "local": "本地",
+      "noModels": "未找到模型",
+      "addCustomApi": "添加自定义 API 密钥",
+      "downloadModel": "下载模型",
+      "downloadModelAria": "下载 {{name}}",
+      "deleteModel": "删除已下载的模型",
+      "deleteModelAria": "删除 {{name}}",
+      "deleteConfirm": "删除 <strong>{{name}}</strong>？需要重新下载才能使用。",
+      "deleteConfirmShort": "删除 <strong>{{name}}</strong>？重新下载即可使用。",
+      "deleted": "已删除 {{name}}。请重新下载后再使用。",
+      "deletedShared": "已删除 {{name}}。{{alsoRemoved}} 也丢失了相同的文件，必须重新下载。",
+      "deleteFailed": "删除失败：{{message}}",
+      "downloadFailed": "失败：{{message}}",
+      "downloadQueued": "排队中",
+      "downloadStatusDownloading": "正在下载…",
+      "downloadStatusOcr": "正在下载 OCR 权重…",
+      "downloadStatusWeights": "正在下载权重…",
+      "downloadStatusBubble": "正在下载气泡检测权重…",
+      "downloadStatusColor": "正在下载上色权重…",
+      "downloadNotAcknowledged": "下载请求未得到确认",
+      "deleteNotAcknowledged": "删除请求未得到确认",
+      "modelDownloadProgress": "模型下载进度",
+      "signInTooltip": "使用 Google <above>在上方</above>登录即可使用免费共享池（每天 100 次免费翻译）。",
+      "imageCleaningEngine": "图像清理引擎",
+      "imageCleaningAria": "图像清理引擎",
+      "imageCleaningHelp": "选择用于去除文字的修复引擎。LaMa 和 AOT-GAN 等更高级别可提供无缝效果。",
+      "mangaColorization": "漫画上色",
+      "mangaColorizationAria": "漫画上色",
+      "mangaColorizationHelp": "使用神经 SEResNeXt U-Net 和 CIELAB 线条保留为黑白漫画页上色。",
+      "ocrEngine": "OCR 引擎",
+      "ocrEngineAria": "OCR 引擎",
+      "ocrHelp": "选择 PaddleOCR 文本检测与识别模型级别。{{defaultTier}} 是默认的均衡级别。更高级别为特殊文字提供更高精度。",
+      "layoutBubbleFit": "布局与气泡适配",
+      "layoutBubbleFitAria": "布局与气泡适配",
+      "layoutBubbleFitHelp": "对话气泡会扩展水平布局空间并将译文居中放在气泡内，避免出现 6px 的过小字体。",
+      "yoloBubble": "YOLO Bubble",
+      "renderFont": "渲染字体",
+      "renderFontHelp": "将译文渲染回漫画对话气泡和画面时使用的字体排版。",
+      "textRenderingOptions": "文本渲染选项",
+      "textRenderingOptionsAria": "文本渲染选项",
+      "customBadge": "自定义",
+      "bold": "粗体",
+      "boldAria": "切换粗体",
+      "boldOnTitle": "粗体已启用（点击使用常规字体）",
+      "boldOffTitle": "粗体已禁用（点击启用粗体）",
+      "italic": "斜体",
+      "italicAria": "切换斜体",
+      "italicOnTitle": "斜体已启用",
+      "italicOffTitle": "斜体已禁用",
+      "disableStroke": "禁用描边",
+      "strokeAria": "切换文字描边",
+      "strokeOffTitle": "描边已禁用",
+      "strokeOnTitle": "描边已启用",
+      "textAlignment": "文本对齐",
+      "minFontSize": "最小字号",
+      "pxValue": "{{size}}px"
+    },
+    "gpu": {
+      "title": "GPU 加速",
+      "help": "在显卡上本地运行模型以获得最高速度。如果内存有限，可在下方关闭特定管线。",
+      "supported": "支持✓",
+      "unsupported": "不支持✗",
+      "recheck": "重新检查",
+      "toggleMaster": "切换 WebGPU 总开关",
+      "translation": "翻译",
+      "imageCleaning": "图像清理",
+      "textDetection": "文本检测",
+      "bubbleDetection": "气泡检测",
+      "colorization": "上色",
+      "paddleOcr": "PaddleOCR • ~30 MB",
+      "mangaColorizer": "Manga Colorizer • ~150 MB",
+      "offZero": "关闭 • 0 MB",
+      "inpaintFallback": "修复引擎 • ~50 MB",
+      "googleTranslateZero": "Google Translate • 0 MB",
+      "inpaint": {
+        "none": "关闭 • 0 MB",
+        "simple": "Simple Fill • 0 MB",
+        "telea": "Telea Diffusion • 0 MB",
+        "aotgan": "AOT-GAN • ~50 MB",
+        "lamaManga": "LaMa Manga • ~200 MB"
+      },
+      "bubble": {
+        "off": "关闭 • 0 MB",
+        "heuristic": "Heuristic • 0 MB",
+        "neural": "YOLO Bubble • ~15 MB"
+      }
+    },
+    "api": {
+      "manageTitle": "管理自定义 API",
+      "addNew": "添加新 API",
+      "closePanel": "关闭面板",
+      "storyContextBadge": "故事背景",
+      "storyContextBadgeTitle": "故事背景会发送到此 API",
+      "edit": "编辑 API",
+      "delete": "删除 API",
+      "deleteConfirm": "删除 <strong>{{provider}}</strong>？它也会从当前引擎和回退链中移除。",
+      "empty": "尚未配置自定义 API。",
+      "form": {
+        "restored": "已恢复未保存的草稿。",
+        "autosave": "草稿会自动保存。",
+        "openInSidebar": "在侧边栏中打开",
+        "openInSidebarTitle": "在浏览器侧边栏中打开此表单，这样从其他窗口复制值时它不会关闭",
+        "provider": "提供商",
+        "providerOpenai": "OpenAI",
+        "providerOpenaiCompatible": "OpenAI 兼容（例如 OpenRouter）",
+        "providerGemini": "Google Gemini",
+        "providerClaude": "Anthropic Claude",
+        "modelName": "模型名称",
+        "modelPlaceholder": "例如 gpt-4o 或 claude-3-5-sonnet",
+        "baseUrl": "Base URL",
+        "baseUrlPlaceholder": "https://openrouter.ai/api/v1",
+        "outputConstraints": "输出约束",
+        "autoDetected": "自动检测：{{mode}}",
+        "resetToAuto": "手动 · 重置为自动",
+        "outputConstraintsAria": "输出约束",
+        "apiKey": "API 密钥",
+        "apiKeyKeepPlaceholder": "留空以保留当前密钥",
+        "apiKeyPlaceholder": "sk-...",
+        "advancedOptions": "高级选项（自定义提示词、故事背景、上下文窗口）",
+        "customPromptPlaceholder": "此 API 的详细系统提示词（覆盖全局提示词）...",
+        "overridesGlobalPrompt": "覆盖此 API 的全局自定义提示词。",
+        "sendStoryContext": "将故事背景（目前剧情 + 之前的页面）发送到此 API",
+        "sendStoryContextHint": "仅将你的“目前剧情”笔记和之前页面的已翻译对话发送到此 API。默认关闭。",
+        "contextWindow": "上下文窗口（token）",
+        "storyBudget": "故事背景预算（token）",
+        "defaultsHint": "留空使用默认值：8192 token 上下文窗口和 8192 token 故事背景预算（受模型输入余量限制）。",
+        "testing": "正在测试 API...",
+        "saveChanges": "保存更改",
+        "saveApi": "保存 API",
+        "modelRequired": "必须填写模型名称。",
+        "modelAndKeyRequired": "必须填写模型名称和 API 密钥。",
+        "contextWindowRange": "上下文窗口必须是 {{min}} 到 {{max}} 之间的数字。",
+        "storyBudgetRange": "故事背景预算必须是 {{min}} 到 {{max}} 之间的数字。",
+        "noValidatorResponse": "后台验证器没有响应。",
+        "connectFailed": "无法使用提供的凭据连接到 API。",
+        "validateError": "验证自定义 API 时出错。",
+        "structuredOutputHint": "此端点拒绝了结构化输出；请将输出约束切换为 JSON Object 或 Prompt Only 后重试。",
+        "baseUrlInvalid": "Base URL 必须是绝对的 HTTP(S) URL。",
+        "baseUrlInsecure": "Base URL 必须使用 HTTPS（或 HTTP localhost），且不能包含凭据。"
+      }
+    },
+    "fallback": {
+      "title": "瀑布式回退链",
+      "description": "如果主引擎失败（例如速率限制、WebGPU 崩溃），Kites 会按顺序自动尝试下面的引擎。",
+      "primary": "主引擎：{{name}}",
+      "unknown": "未知",
+      "setInHome": "在首页设置",
+      "availableEngines": "可用引擎",
+      "customApis": "自定义 API",
+      "remove": "移除回退",
+      "add": "添加回退引擎"
+    },
+    "glossary": {
+      "title": "翻译术语表",
+      "help": "为 WebLLM、自定义 API 和共享池将源术语映射到首选译法。LLM 可能不会始终遵循这些偏好。Google Translate 在 Kites 中不支持术语表。",
+      "helpCloud": "使用自定义 API 或共享池时，术语表条目会包含在发送给相应云提供商的翻译提示词中。请勿添加敏感数据。",
+      "enable": "启用翻译术语表",
+      "close": "关闭翻译术语表",
+      "entriesCount": "{{count}}/{{max}} 条",
+      "duplicateError": "已存在源术语为“{{source}}”的条目。",
+      "fileTooLarge": "{{file}}：文件过大（最大 {{max}} 字节）。",
+      "unsupportedType": "{{file}}：不支持的文件类型。请使用 .json、.tsv 或 .txt。",
+      "noEntries": "{{file}}：未找到术语表条目。",
+      "importFailed": "{{file}}：{{message}}",
+      "importFailedFallback": "无法导入术语表文件。",
+      "importSummary": {
+        "imported_one": "已导入 {{count}} 条{{suffix}}。",
+        "imported_other": "已导入 {{count}} 条{{suffix}}。",
+        "replaced_one": "已将术语表替换为 {{count}} 条{{suffix}}。",
+        "replaced_other": "已将术语表替换为 {{count}} 条{{suffix}}。",
+        "noNew": "未导入新条目{{suffix}}。",
+        "duplicates_one": "跳过 {{count}} 条重复",
+        "duplicates_other": "跳过 {{count}} 条重复",
+        "dropped": "丢弃 {{count}} 条（上限 {{limit}} 条）",
+        "truncated_one": "缩短 {{count}} 个值",
+        "truncated_other": "缩短 {{count}} 个值"
+      },
+      "editor": {
+        "source": "源术语",
+        "sourcePlaceholder": "例如 先輩",
+        "preferred": "首选译法",
+        "preferredPlaceholder": "例如 Senpai",
+        "saveEntry": "保存条目",
+        "maxReached": "已达到最多 {{max}} 条",
+        "addEntry": "添加术语表条目",
+        "cancelEdit": "取消编辑",
+        "toggleOptional": "切换可选字段",
+        "hideOptional": "隐藏可选字段",
+        "optionalFields": "可选字段",
+        "category": "类别",
+        "categoryPlaceholder": "例如 character",
+        "gender": "性别",
+        "genderPlaceholder": "例如 male",
+        "origin": "来源",
+        "notSet": "未设置",
+        "user": "用户",
+        "ai": "AI",
+        "aliases": "别名",
+        "aliasesPlaceholder": "例如 Senpai, せんぱい",
+        "description": "描述",
+        "descriptionPlaceholder": "可选用法说明"
+      },
+      "list": {
+        "originTitle": "来源：{{origin}}",
+        "editEntry": "编辑条目",
+        "editAria": "编辑 {{source}}",
+        "removeEntry": "移除条目",
+        "removeAria": "移除 {{source}}",
+        "category": "类别：{{category}}",
+        "gender": "性别：{{gender}}",
+        "aliases": "别名：{{aliases}}"
+      },
+      "io": {
+        "importFile": "导入术语表文件",
+        "import": "导入",
+        "importMode": "导入模式",
+        "merge": "合并",
+        "replace": "替换",
+        "exportFormat": "导出格式",
+        "exportGlossary": "导出术语表",
+        "export": "导出"
+      }
+    },
+    "prompt": {
+      "title": "自定义提示词",
+      "help": "引导所有引擎的翻译语气和措辞。保持简洁，避免设备端 WebLLM 耗尽 GPU 内存。",
+      "close": "关闭自定义提示词",
+      "description": "引导所有模型的角色语气、措辞和翻译规则。",
+      "presets": {
+        "honorifics": {
+          "label": "保留敬称",
+          "text": "保留 -san/-kun 敬称。"
+        },
+        "slang": {
+          "label": "口语俚语",
+          "text": "使用自然现代的口语俚语。"
+        },
+        "literal": {
+          "label": "直译准确",
+          "text": "优先直译准确而非本地化。"
+        }
+      },
+      "placeholder": "例如：自然随意的对话，保留 -san/-kun 敬称，海盗俚语...",
+      "highUsage": "▲ WebLLM 占用较高",
+      "compatible": "● 兼容 WebLLM 和云端",
+      "clear": "清除",
+      "microcopy": "ℹ️ 保持简短，避免本地 WebLLM 超出 WebGPU 内存。需要更长的指南？请在 <strong>管理自定义 API</strong> 中按 API 配置。"
+    },
+    "siteRules": {
+      "title": "网站规则与域名",
+      "help": "在特定域名上停用 Kites，或为复杂的漫画阅读网站配置自定义 CSS 图片选择器。",
+      "close": "关闭网站规则面板",
+      "tabDisabled": "已停用网站（{{count}}）",
+      "tabSelectors": "自定义选择器（{{count}}）",
+      "disabledDescription": "Kites 默认在所有网站运行。下面列出的网站将被完全忽略。",
+      "domainPlaceholder": "例如 twitter.com 或 *.bato.to",
+      "addDisabled": "添加到已停用网站",
+      "reEnableDomain": "重新启用域名",
+      "noDisabled": "没有停用的域名。Kites 在所有支持的页面上都处于活动状态。",
+      "selectorsDescription": "指定 CSS 图片选择器，以便在复杂的阅读器布局中准确定位章节分镜。",
+      "ruleDomainPlaceholder": "域名（例如 mangadex.org）",
+      "ruleSelectorPlaceholder": "CSS 选择器（例如 #readerarea img）",
+      "saveRule": "保存网站选择器规则",
+      "save": "保存",
+      "disableRule": "停用规则",
+      "enableRule": "启用规则",
+      "deleteRule": "删除规则",
+      "noRules": "没有自定义规则。使用标准自动检测和内置漫画预设。"
+    }
+  },
+  "catalog": {
+    "sfx": {
+      "preserve": {
+        "label": "保留为画面",
+        "description": "音效保持原样。擦除手写文字无法撤销，因此在能以匹配风格替换之前会保留原画。"
+      },
+      "translate-plainly": {
+        "label": "普通翻译",
+        "description": "擦除音效并用普通显示字体渲染译文。易于理解，但与原文字外观明显不同。"
+      }
+    },
+    "opacityStates": {
+      "hidden": "隐藏",
+      "dim": "暗淡",
+      "faint": "微弱",
+      "visible": "可见"
+    },
+    "floatingControls": {
+      "translateButton": {
+        "label": "翻译按钮",
+        "hint": "关闭会隐藏图片上的浮动翻译按钮。请改为右键点击图片并选择“翻译图片”。"
+      },
+      "readerPill": {
+        "label": "打开阅读器按钮",
+        "hint": "当有已翻译页面时，在右下角显示“打开阅读器”按钮。"
+      }
+    },
+    "engines": {
+      "custom-api": "自定义 API（BYOK）",
+      "webllm": "WebLLM（本地）",
+      "cloudflare-translate": "云端共享池",
+      "gg-translate": "Google Translate"
+    },
+    "outputModes": {
+      "prompt-only": {
+        "label": "仅提示词",
+        "description": "不发送 response_format 字段。对未知主机、代理和本地服务器最安全。"
+      },
+      "json-object": {
+        "label": "JSON Object",
+        "description": "发送 { type: \"json_object\" }。保证 JSON 语法有效；b0..bN 键仍通过提示词约束。"
+      },
+      "json-schema": {
+        "label": "JSON Schema",
+        "description": "发送严格的键控 schema。token 级约束解码保证精确的 b0..bN 键。"
+      }
+    },
+    "bubbleModes": {
+      "off": {
+        "name": "关闭",
+        "tooltip": "紧贴源文本行，不扩展气泡（Cotrans MST）。"
+      },
+      "heuristic": {
+        "name": "启发式",
+        "tooltip": "扩展到气泡白色空白区域并切断尾巴。快速（<1ms），无需下载。"
+      },
+      "neural": {
+        "name": "YOLO (AI)",
+        "tooltip": "神经分割掩码，并在 AI 轮廓上进行形态学断尾（约 11 MB）。"
+      }
+    },
+    "inpaintTiers": {
+      "none": {
+        "name": "关闭"
+      },
+      "simple": {
+        "name": "简单填充"
+      },
+      "stroke-fill": {
+        "name": "精确填充"
+      },
+      "telea": {
+        "name": "Telea Diffusion"
+      },
+      "lama-manga": {
+        "name": "LaMa Manga"
+      },
+      "aotgan": {
+        "name": "AOT-GAN"
+      }
+    },
+    "colorTiers": {
+      "none": {
+        "name": "关闭"
+      },
+      "manga-colorization-v2": {
+        "name": "漫画上色（AI）"
+      }
+    },
+    "ocrTiers": {
+      "v6-small": {
+        "name": "PaddleOCR v6 Small"
+      },
+      "v6-medium": {
+        "name": "PaddleOCR v6 Medium"
+      },
+      "v6-tiny": {
+        "name": "PaddleOCR v6 Tiny"
+      },
+      "v5-mobile": {
+        "name": "PaddleOCR v5 Mobile"
+      },
+      "v5-server": {
+        "name": "PaddleOCR v5 Server"
+      },
+      "v5-en-mobile": {
+        "name": "PaddleOCR v5 English Mobile"
+      },
+      "v4-mobile": {
+        "name": "PaddleOCR v4 Mobile"
+      },
+      "v4-server": {
+        "name": "PaddleOCR v4 Server"
+      },
+      "v3-mobile": {
+        "name": "PaddleOCR v3 Mobile"
+      },
+      "v3-japanese-mobile": {
+        "name": "PaddleOCR v3 Japanese Mobile"
+      }
+    }
+  },
+  "fontPicker": {
+    "failed": "字体选择器加载失败。请重新打开重试。",
+    "search": "搜索字体…",
+    "presets": "预设",
+    "installed": "已安装",
+    "available": "可下载",
+    "noMatch": "没有匹配“{{query}}”的字体。",
+    "importFile": "导入字体文件…",
+    "imported": "已导入 · 仅在此设备渲染",
+    "removeAria": "移除 {{name}}",
+    "downloadAria": "下载 {{name}}",
+    "font": "字体",
+    "importFailed": "无法将该文件作为字体加载：{{message}}",
+    "sizeLicense": "{{size}} KB · {{license}}"
+  }
+}

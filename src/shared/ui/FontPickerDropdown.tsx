@@ -10,6 +10,7 @@ import {
   listLibrary,
   type InstalledFont,
 } from '../fontLibrary';
+import { useI18n } from '../i18n';
 
 /** A font chosen in the picker: a registered preset, or a library family. */
 export type FontSelection =
@@ -68,7 +69,7 @@ const SECTION_LABEL_CLASS: Record<FontPickerDropdownProps['variant'], string> = 
  * harmless message instead of unmounting the host popup or editor panel.
  */
 class FontPickerErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; fallback: string },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -83,7 +84,7 @@ class FontPickerErrorBoundary extends React.Component<
 
   render(): React.ReactNode {
     if (this.state.failed) {
-      return <p className="px-2 py-2 text-xs text-slate-500">Font picker failed to load. Reopen to retry.</p>;
+      return <p className="px-2 py-2 text-xs text-slate-500">{this.props.fallback}</p>;
     }
     return this.props.children;
   }
@@ -101,6 +102,7 @@ function displayFamily(stack: string): string {
  * Library faces register in the current document so previews are live.
  */
 export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selection, onSelect, variant, ariaLabel }) => {
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [installed, setInstalled] = useState<InstalledFont[]>([]);
@@ -195,7 +197,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
       refresh();
       onSelect({ type: 'family', family: installedFont.family });
     } catch (err: any) {
-      setError(`Could not load that file as a font: ${err?.message || String(err)}`);
+      setError(t('fontPicker.importFailed', { message: err?.message || String(err) }));
     }
   };
 
@@ -238,12 +240,12 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
           </span>
           {item.kind === 'catalog' && item.sizeBytes !== undefined && (
             <span className={`text-[11px] truncate ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>
-              {Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {item.catalog?.license}
+              {t('fontPicker.sizeLicense', { size: Math.max(1, Math.round(item.sizeBytes / 1024)), license: item.catalog?.license ?? '' })}
             </span>
           )}
           {item.kind === 'installed' && item.installed?.source === 'import' && (
             <span className={`text-[11px] truncate ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>
-              Imported · renders on this machine
+              {t('fontPicker.imported')}
             </span>
           )}
         </div>
@@ -251,7 +253,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
           {item.kind === 'installed' && item.installed && (
             <span
               role="button"
-              aria-label={`Remove ${item.label}`}
+              aria-label={t('fontPicker.removeAria', { name: item.label })}
               onClick={(e) => {
                 e.stopPropagation();
                 void handleDelete(item.installed!);
@@ -268,10 +270,10 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
   };
 
   return (
-    <FontPickerErrorBoundary>
+    <FontPickerErrorBoundary fallback={t('fontPicker.failed')}>
     <div className="relative flex flex-col">
       <button
-        aria-label={ariaLabel ?? 'Font'}
+        aria-label={ariaLabel ?? t('fontPicker.font')}
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className={TRIGGER_CLASS[variant]}
@@ -290,7 +292,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search fonts…"
+              placeholder={t('fontPicker.search')}
               className={`w-full bg-transparent text-sm ${variant === 'studio' ? 'text-slate-200 placeholder:text-slate-600' : ''}`}
             />
           </div>
@@ -302,19 +304,19 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
 
             {grouped.presets.length > 0 && (
               <>
-                <p className={SECTION_LABEL_CLASS[variant]}>Presets</p>
+                <p className={SECTION_LABEL_CLASS[variant]}>{t('fontPicker.presets')}</p>
                 {grouped.presets.map(renderRow)}
               </>
             )}
             {grouped.installed.length > 0 && (
               <>
-                <p className={SECTION_LABEL_CLASS[variant]}>Installed</p>
+                <p className={SECTION_LABEL_CLASS[variant]}>{t('fontPicker.installed')}</p>
                 {grouped.installed.map(renderRow)}
               </>
             )}
             {grouped.catalog.length > 0 && (
               <>
-                <p className={SECTION_LABEL_CLASS[variant]}>Available to download</p>
+                <p className={SECTION_LABEL_CLASS[variant]}>{t('fontPicker.available')}</p>
                 {grouped.catalog.map((item) => (
                   <div key={item.key} className={`${ROW_CLASS[variant]} ${item.family === (selection.type === 'family' ? selection.family : '') ? ACTIVE_ROW_CLASS[variant] : ''}`}>
                     <div className="flex flex-col overflow-hidden">
@@ -322,11 +324,11 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
                         {item.label}
                       </span>
                       <span className={`text-[11px] truncate ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>
-                        {Math.max(1, Math.round((item.sizeBytes ?? 0) / 1024))} KB · {item.catalog?.license}
+                        {t('fontPicker.sizeLicense', { size: Math.max(1, Math.round((item.sizeBytes ?? 0) / 1024)), license: item.catalog?.license ?? '' })}
                       </span>
                     </div>
                     <button
-                      aria-label={`Download ${item.label}`}
+                      aria-label={t('fontPicker.downloadAria', { name: item.label })}
                       disabled={downloading.has(item.catalog?.id ?? '')}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -341,7 +343,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
               </>
             )}
             {filtered.length === 0 && (
-              <p className={`px-2 py-2 text-xs ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>No fonts match “{searchQuery}”.</p>
+              <p className={`px-2 py-2 text-xs ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>{t('fontPicker.noMatch', { query: searchQuery })}</p>
             )}
           </div>
 
@@ -352,7 +354,7 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
             >
               <div className="flex items-center gap-2">
                 <Upload size={14} className={variant === 'studio' ? 'text-slate-400' : 'text-[var(--color-muted)]'} />
-                <span className={`text-sm ${variant === 'studio' ? 'text-slate-300' : ''}`}>Import font file…</span>
+                <span className={`text-sm ${variant === 'studio' ? 'text-slate-300' : ''}`}>{t('fontPicker.importFile')}</span>
               </div>
               <span className={`text-[11px] ${variant === 'studio' ? 'text-slate-500' : 'text-[var(--color-muted)]'}`}>.ttf .otf .woff</span>
             </button>

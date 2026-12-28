@@ -1,5 +1,7 @@
 import { useId, useState, useMemo } from 'react';
+import { Trans } from 'react-i18next';
 import { Keyboard, ChevronDown, ChevronUp } from 'lucide-react';
+import { useI18n, type TranslateFn } from '../../shared/i18n';
 
 /**
  * Describes one keyboard shortcut for display in the help panel.
@@ -15,9 +17,10 @@ export interface ShortcutEntry {
 
 /**
  * Builds reading shortcuts tailored to the operating system (macOS vs Windows/Linux).
+ * @param t - Active translator function.
  * @returns Array of shortcut entries with platform-aware key labels.
  */
-export function getPlatformShortcuts(): ShortcutEntry[] {
+export function getPlatformShortcuts(t: TranslateFn): ShortcutEntry[] {
   const isMac = typeof navigator !== 'undefined' &&
     Boolean(navigator.userAgent?.includes('Mac') || navigator.platform?.includes('Mac'));
 
@@ -26,28 +29,28 @@ export function getPlatformShortcuts(): ShortcutEntry[] {
   return [
     {
       keys: `${mod} + Z`,
-      label: 'Translate or toggle original',
-      note: 'Translates hovered image, or toggles between original/translation if already translated.',
+      label: t('settings.shortcuts.translateLabel'),
+      note: t('settings.shortcuts.translateNote'),
     },
     {
       keys: `${mod} + X`,
-      label: 'Screen crop selection',
-      note: 'Draw a rectangle on screen to capture and translate.',
+      label: t('settings.shortcuts.cropLabel'),
+      note: t('settings.shortcuts.cropNote'),
     },
     {
       keys: `${mod} + C`,
-      label: 'Repeat previous screen crop',
-      note: 'Instantly re-translates the exact same screen crop coordinates.',
+      label: t('settings.shortcuts.repeatLabel'),
+      note: t('settings.shortcuts.repeatNote'),
     },
     {
       keys: `${mod} + M`,
-      label: 'Open Chapter Reader',
-      note: 'Launch fullscreen distraction-free reader for translated pages.',
+      label: t('settings.shortcuts.readerLabel'),
+      note: t('settings.shortcuts.readerNote'),
     },
     {
       keys: 'F',
-      label: 'Toggle original / hold to peek',
-      note: 'Tap to switch views, or hold to temporarily peek at the original artwork.',
+      label: t('settings.shortcuts.peekLabel'),
+      note: t('settings.shortcuts.peekNote'),
     },
   ];
 }
@@ -58,9 +61,10 @@ export function getPlatformShortcuts(): ShortcutEntry[] {
  * @returns A disclosure panel listing every reading shortcut with key combos.
  */
 export default function ReadingShortcutsHelp() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const shortcuts = useMemo(() => getPlatformShortcuts(), []);
+  const shortcuts = useMemo(() => getPlatformShortcuts(t), [t]);
 
   return (
     <div>
@@ -73,7 +77,7 @@ export default function ReadingShortcutsHelp() {
       >
         <div className="flex items-center gap-2">
           <Keyboard size={16} className="text-[var(--color-muted)]" />
-          <span className="font-medium text-sm">Keyboard Shortcuts</span>
+          <span className="font-medium text-sm">{t('settings.shortcuts.heading')}</span>
         </div>
         {open
           ? <ChevronUp size={14} className="text-[var(--color-muted)]" />
@@ -97,9 +101,10 @@ export default function ReadingShortcutsHelp() {
         ))}
 
         <p className="text-[10px] text-[var(--color-muted)] px-1 leading-relaxed">
-          Action shortcuts work in-page with both Ctrl and Alt/Option. Global browser shortcuts can be customized at{' '}
-          <span className="font-mono text-[var(--color-ink)]">chrome://extensions/shortcuts</span>.
-          {' '}The unmodified F key is fixed.
+          <Trans
+            i18nKey="settings.shortcuts.footer"
+            components={{ mono: <span className="font-mono text-[var(--color-ink)]" /> }}
+          />
         </p>
       </div>
     </div>

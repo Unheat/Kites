@@ -1,0 +1,681 @@
+{
+  "common": {
+    "save": "Lưu",
+    "cancel": "Hủy",
+    "delete": "Xóa",
+    "close": "Đóng",
+    "clear": "Xóa",
+    "loading": "Đang tải...",
+    "off": "Tắt",
+    "auto": "Tự động",
+    "custom": "Tùy chỉnh",
+    "helpInformation": "Thông tin trợ giúp"
+  },
+  "popup": {
+    "tabs": {
+      "home": "Trang chính",
+      "batch": "Quét trang chương & Dịch hàng loạt",
+      "settings": "Cài đặt"
+    },
+    "header": {
+      "disableKites": "Tắt Kites",
+      "enableKites": "Bật Kites",
+      "switchToLight": "Chuyển sang chế độ sáng",
+      "switchToDark": "Chuyển sang chế độ tối",
+      "sectionsLabel": "Các mục của popup",
+      "offBadge": "TẮT",
+      "pausedBadge": "TẠM DỪNG"
+    },
+    "domain": {
+      "reEnable": "Bật lại Kites trên {{domain}}",
+      "disable": "Tắt Kites trên {{domain}}",
+      "disabledEnable": "Đã tắt · Bật",
+      "disableOnSite": "Tắt trên trang này"
+    },
+    "home": {
+      "cropTitle": "Kéo một hình chữ nhật trên bất kỳ khung truyện, canvas hoặc video trên màn hình để dịch",
+      "cropLabel": "Cắt & Dịch vùng",
+      "openStudio": "Mở Edit Studio",
+      "openStudioTitle": "Mở trình biên tập truyện tranh trong tab mới"
+    },
+    "engineDropdown": {
+      "gpuOffTitle": "Tăng tốc GPU đang tắt cho mô hình hiện tại",
+      "gpuOffBody": "Mô hình đã chọn ({{model}}) cần tăng tốc GPU để chạy.",
+      "enableGpu": "Bật GPU",
+      "useGoogleTranslate": "Dùng Google Translate"
+    },
+    "autoTranslate": {
+      "label": "Tự động dịch",
+      "toggle": "Bật/tắt tự động dịch"
+    },
+    "cloudPass": {
+      "title": "Cloud Shared Pool",
+      "badge": "Kites Cloud Pass",
+      "quotaScopeHint": "Hạn mức chỉ áp dụng cho bản dịch qua Cloud Shared Pool.",
+      "quotaScopeTooltip": "Google Translate, mô hình WebGPU và API tùy chỉnh không dùng hạn mức Cloud Pass của bạn.",
+      "quotaLeft": "Còn {{remaining}} / {{total}} lượt dịch",
+      "leftCompact": "còn {{remaining}} / {{total}}",
+      "freePerDay": "{{total}} lượt miễn phí/ngày",
+      "signInCancelled": "Đã hủy đăng nhập",
+      "signOutFailed": "Đăng xuất thất bại",
+      "userAlt": "Người dùng",
+      "googleUser": "Người dùng Google",
+      "active": "Đang hoạt động",
+      "signingOut": "Đang đăng xuất...",
+      "signOut": "Đăng xuất",
+      "connecting": "Đang kết nối...",
+      "signIn": "Đăng nhập",
+      "signInUnlock": "Đăng nhập để mở khóa <strong>{{total}} lượt dịch đám mây miễn phí/ngày</strong> trên các mô hình Gemma, Mistral và NVIDIA.",
+      "connectingGoogle": "Đang kết nối Google...",
+      "signInWithGoogle": "Đăng nhập bằng Google"
+    },
+    "export": {
+      "noPagesTitle": "Chưa có trang nào được dịch trong tab này. Hãy dịch ảnh để xuất chương dưới dạng ZIP.",
+      "downloadZipTitle": "Tải tất cả các trang đã dịch dưới dạng tệp ZIP",
+      "exporting": "Đang xuất…",
+      "exportingPercent": "Đang xuất {{percent}}%",
+      "redownload": "Tải lại ZIP chương",
+      "downloadPages": "Tải {{count}} trang đã dịch",
+      "downloadZero": "Tải ZIP chương (0 trang)"
+    },
+    "reader": {
+      "noPagesTitle": "Chưa có trang nào được dịch trong tab này. Hãy dịch ảnh để xem trong trình đọc không bị phân tâm.",
+      "open": "Mở trình đọc chương",
+      "openTitle": "Mở trình đọc toàn màn hình không bị phân tâm cho chương này"
+    },
+    "storyContext": {
+      "title": "Bối cảnh truyện",
+      "help": "Bối cảnh chương trực tiếp: ghi chú của bạn cùng các trang đã dịch trước đó, chỉ gửi tới các Custom API đã bật. Bảng thuật ngữ được ưu tiên khi có xung đột.",
+      "unavailable": "Bối cảnh chương trực tiếp không khả dụng trong trình duyệt này.",
+      "notChapterPage": "Không phải trang chương",
+      "noteLabel": "Bối cảnh truyện của chương",
+      "notePlaceholder": "Tóm tắt đến giờ, tên nhân vật, quan hệ, giọng điệu…",
+      "tokens": "~{{count}} token",
+      "previousPages": "Trang trước: sẽ gồm {{pages}} trang / {{lines}} dòng",
+      "noPreviousPages": "Chưa có trang đã dịch trước đó.",
+      "saving": "Đang lưu…",
+      "clearing": "Đang xóa…",
+      "engineHint": "Bối cảnh truyện chỉ được gửi tới Custom API có bật \"Gửi bối cảnh truyện\". Hãy bật trong Cài đặt → Nâng cao → Cài đặt API.",
+      "privacyNote": "Chỉ gửi tới engine Custom API của bạn khi API đó bật 'Gửi bối cảnh truyện'. Không bao giờ gửi tới WebLLM, Google Translate hoặc Cloud Share Pool. Ghi chú trực tiếp được lưu trong bộ nhớ cho đến khi bạn lưu vào dự án Studio.",
+      "linkedProject": "Dự án Studio liên kết",
+      "none": "Không có",
+      "linked": "Đã liên kết: {{title}}",
+      "projectFallback": "Dự án {{id}}",
+      "unlink": "Hủy liên kết",
+      "projectNoteLabel": "Ghi chú dự án (sửa trong Studio)",
+      "projectNotePreview": "Xem trước ghi chú dự án",
+      "creating": "Đang tạo…",
+      "createProject": "Tạo dự án Studio từ chương này",
+      "requestFailed": "Yêu cầu bối cảnh truyện thất bại.",
+      "saved": "Đã lưu",
+      "cleared": "Đã xóa",
+      "unlinked": "Đã hủy liên kết",
+      "linkedStatus": "Đã liên kết",
+      "createFailed": "Không thể tạo dự án Studio.",
+      "alreadyLinked": "Đã liên kết với \"{{title}}\"",
+      "created": "Đã tạo \"{{title}}\" (đã nhận {{count}} trang)"
+    },
+    "batch": {
+      "currentPage": "Trang hiện tại",
+      "history": "Lịch sử",
+      "pagesCount": "{{selected}} / {{total}} trang",
+      "totalSelected": "(đã chọn tổng cộng {{count}})",
+      "rescanTitle": "Quét lại DOM trang hiện tại",
+      "fastScanTitle": "Tự động cuộn trang đọc để tải tất cả khung truyện tải lười",
+      "scanning": "Đang quét…",
+      "fastScan": "Quét nhanh",
+      "refreshTitle": "Làm mới lịch sử dịch đã lưu",
+      "refresh": "Làm mới",
+      "extensionUpdated": "Tiện ích đã cập nhật",
+      "reloadPrompt": "Vui lòng tải lại tab này để kết nối với tiện ích đã cập nhật.",
+      "reloadNow": "Tải lại tab ngay",
+      "detectingPanels": "Đang phát hiện khung truyện trên trang…",
+      "loadingHistory": "Đang tải lịch sử đã lưu…",
+      "noPanels": "Không phát hiện khung truyện nào",
+      "noHistory": "Chưa có lịch sử đã lưu",
+      "noPanelsHint": "Hãy thử Quét nhanh để cuộn qua trình đọc ảo hóa, hoặc kiểm tra phần tử trang.",
+      "noHistoryHint": "Ảnh đã dịch sẽ tự động được lưu ở đây để bạn mở lại hoặc xuất sau.",
+      "pageAlt": "Trang {{index}}",
+      "done": "Xong",
+      "retry": "Thử lại",
+      "ready": "Sẵn sàng",
+      "translated": "Đã dịch",
+      "failed": "Thất bại",
+      "queueingPages": "Đang xếp hàng trang…",
+      "selectPages": "Chọn trang để dịch",
+      "translateWithSkipped": "Dịch {{count}} trang ({{skipped}} đã xong)",
+      "translateSelected": "Dịch {{count}} trang đã chọn",
+      "allDone": "Tất cả {{count}} trang đã chọn đều xong",
+      "openReaderSelectedTitle": "Mở trình đọc hiển thị {{count}} trang đã chọn",
+      "openReaderAllTitle": "Mở trình đọc hiển thị tất cả {{count}} trang",
+      "readerSelected": "Trình đọc ({{count}})",
+      "openReaderAll": "Mở trình đọc ({{count}})",
+      "noExportTitle": "Chưa có trang đã dịch nào sẵn sàng để xuất",
+      "downloadZipTitle_one": "Tải {{count}} trang đã dịch dưới dạng ZIP",
+      "downloadZipTitle_other": "Tải {{count}} trang đã dịch dưới dạng ZIP",
+      "exporting": "Đang xuất…",
+      "exportZip": "Xuất ZIP ({{count}})",
+      "source": {
+        "page": "trang",
+        "history": "lịch sử"
+      },
+      "jobStatus": {
+        "queued": "đang xếp hàng",
+        "downloading": "đang tải",
+        "processing": "đang xử lý",
+        "completed": "hoàn tất",
+        "error": "lỗi"
+      },
+      "status": {
+        "autoScrolling": "Đang tự động cuộn trang để tải các khung truyện lười...",
+        "discovered": "Đã phát hiện tổng cộng {{count}} khung.",
+        "fastScanError": "Quét nhanh gặp lỗi.",
+        "queueing": "Đang xếp hàng trang để dịch...",
+        "queuedPartial": "Đã xếp hàng {{accepted}} / {{total}} trang. {{rejected}} trang không thể xếp hàng{{reason}}",
+        "queuedAll": "Đã xếp hàng {{count}} trang. Bắt đầu dịch tuần tự.",
+        "queueFailed": "Không thể xếp hàng dịch.",
+        "queueError": "Lỗi khi gửi yêu cầu dịch tới hàng đợi nền.",
+        "noExport": "Không có trang đã dịch nào sẵn sàng để xuất.",
+        "preparingZip": "Đang chuẩn bị {{count}} trang để xuất ZIP…",
+        "zipFailed": "Xuất ZIP thất bại.",
+        "zipStarted": "Đã bắt đầu tải ZIP ({{count}} trang).",
+        "zipTriggerFailed": "Không thể kích hoạt xuất ZIP trên tab đang hoạt động."
+      }
+    }
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "sectionsLabel": "Các mục cài đặt",
+    "panes": {
+      "engines": "Engine",
+      "reading": "Đọc",
+      "advanced": "Nâng cao"
+    },
+    "backToAdvanced": "Nâng cao",
+    "language": {
+      "section": "Ngôn ngữ",
+      "label": "Ngôn ngữ giao diện",
+      "auto": "Tự động (theo trình duyệt)",
+      "detected": "Đã nhận diện: {{language}}"
+    },
+    "selection": {
+      "title": "Lựa chọn",
+      "manualMethod": "Phương thức chọn thủ công",
+      "hover": "Rê chuột",
+      "persistent": "Cố định",
+      "hoverHint": "nút dịch xuất hiện khi rê chuột qua ảnh",
+      "persistentHint": "nút dịch được ghim trên mọi ảnh có thể phát hiện"
+    },
+    "floatingControls": {
+      "title": "Điều khiển nổi",
+      "opacity": "Độ mờ",
+      "opacityAria": "Độ mờ {{control}}",
+      "opacityValue": "{{opacity}}% ({{state}})"
+    },
+    "history": {
+      "title": "Lịch sử",
+      "autoDelete": "Tự động xóa lịch sử",
+      "hintNever": "Tự động xóa đang tắt. Lịch sử được giữ cho đến khi bạn xóa thủ công.",
+      "hintWindow": "Xóa các bản ghi tác vụ không hoạt động cùng ảnh và văn bản đã lưu đệm cũ hơn khoảng thời gian đã chọn. Tác vụ đang xếp hàng, đang tải và đang xử lý được giữ lại.",
+      "oneDay": "1 ngày",
+      "oneWeek": "1 tuần",
+      "oneMonth": "1 tháng",
+      "never": "Không bao giờ"
+    },
+    "sound": {
+      "title": "Âm thanh",
+      "sfx": "Hiệu ứng âm thanh"
+    },
+    "shortcuts": {
+      "title": "Phím tắt",
+      "heading": "Phím tắt bàn phím",
+      "translateLabel": "Dịch hoặc chuyển về bản gốc",
+      "translateNote": "Dịch ảnh đang rê chuột, hoặc chuyển đổi giữa bản gốc/bản dịch nếu đã dịch.",
+      "cropLabel": "Chọn vùng chụp màn hình",
+      "cropNote": "Vẽ hình chữ nhật trên màn hình để chụp và dịch.",
+      "repeatLabel": "Lặp lại vùng chụp trước",
+      "repeatNote": "Dịch lại ngay lập tức đúng tọa độ vùng chụp màn hình trước đó.",
+      "readerLabel": "Mở trình đọc chương",
+      "readerNote": "Mở trình đọc toàn màn hình không bị phân tâm cho các trang đã dịch.",
+      "peekLabel": "Chuyển bản gốc / giữ để xem nhanh",
+      "peekNote": "Nhấn để chuyển chế độ xem, hoặc giữ để xem nhanh ảnh gốc.",
+      "footer": "Phím tắt thao tác hoạt động trong trang với cả Ctrl và Alt/Option. Phím tắt toàn trình duyệt có thể tùy chỉnh tại <mono>chrome://extensions/shortcuts</mono>. Phím F không kèm phím bổ trợ là cố định."
+    },
+    "performance": {
+      "title": "Hiệu năng"
+    },
+    "integrations": {
+      "title": "Tích hợp",
+      "manageApis": "Quản lý Custom API",
+      "fallbackChain": "Cấu hình chuỗi dự phòng",
+      "glossary": "Từ điển tên",
+      "customPrompt": "Prompt tùy chỉnh",
+      "siteRules": "Quy tắc trang & tên miền"
+    },
+    "queue": {
+      "title": "Hàng đợi",
+      "maxCapacity": "Dung lượng hàng đợi tối đa",
+      "maxCapacityHint": "Số ảnh tối đa được phép trong hàng đợi dịch. Xử lý tuần tự để ổn định GPU.",
+      "maxCapacityAria": "Dung lượng hàng đợi tối đa",
+      "valueOfMax": "{{value}} / 5"
+    },
+    "engines": {
+      "translationEngine": "Engine dịch",
+      "translationEngineAria": "Engine dịch",
+      "translationHelp": "<cpu>[CPU] Cục bộ</cpu> chạy trên bộ xử lý của bạn. <webgpu>[WEBGPU] Cục bộ</webgpu> dùng card đồ họa để nhanh hơn.",
+      "searchModels": "Tìm mô hình...",
+      "showingMatches": "Hiển thị {{shown}} / {{total}} — hãy thu hẹp tìm kiếm.",
+      "storyContextBadge": "[Bối cảnh truyện]",
+      "signInRequired": "[Cần đăng nhập]",
+      "gpuOffSuffix": " · GPU TẮT",
+      "freeNoQuota": "Miễn phí · không tính hạn mức",
+      "freeNoQuotaSuffix": " · Miễn phí · không tính hạn mức",
+      "cloudPassQuotaSuffix": " · Kites Cloud Pass",
+      "local": "Cục bộ",
+      "noModels": "Không tìm thấy mô hình",
+      "addCustomApi": "Thêm khóa Custom API",
+      "downloadModel": "Tải mô hình",
+      "downloadModelAria": "Tải {{name}}",
+      "deleteModel": "Xóa mô hình đã tải",
+      "deleteModelAria": "Xóa {{name}}",
+      "deleteConfirm": "Xóa <strong>{{name}}</strong>? Bạn sẽ phải tải lại mô hình để sử dụng.",
+      "deleteConfirmShort": "Xóa <strong>{{name}}</strong>? Tải lại để sử dụng.",
+      "deleted": "Đã xóa {{name}}. Hãy tải lại để sử dụng.",
+      "deletedShared": "Đã xóa {{name}}. {{alsoRemoved}} cũng mất cùng các tệp và phải tải lại.",
+      "deleteFailed": "Xóa thất bại: {{message}}",
+      "downloadFailed": "Thất bại: {{message}}",
+      "downloadQueued": "Đang xếp hàng",
+      "downloadStatusDownloading": "Đang tải xuống...",
+      "downloadStatusOcr": "Đang tải trọng số OCR...",
+      "downloadStatusWeights": "Đang tải trọng số...",
+      "downloadStatusBubble": "Đang tải trọng số phát hiện bong bóng...",
+      "downloadStatusColor": "Đang tải trọng số tô màu...",
+      "downloadNotAcknowledged": "Yêu cầu tải xuống không được xác nhận",
+      "deleteNotAcknowledged": "Yêu cầu xóa không được xác nhận",
+      "modelDownloadProgress": "Tiến độ tải mô hình",
+      "signInTooltip": "Đăng nhập bằng Google <above>ở trên</above> để dùng kho dùng chung miễn phí (100 lượt dịch miễn phí/ngày).",
+      "imageCleaningEngine": "Engine làm sạch ảnh",
+      "imageCleaningAria": "Engine làm sạch ảnh",
+      "imageCleaningHelp": "Chọn engine inpaint để xóa văn bản. Các bậc cao như LaMa & AOT-GAN cho kết quả liền mạch.",
+      "mangaColorization": "Tô màu truyện tranh",
+      "mangaColorizationAria": "Tô màu truyện tranh",
+      "mangaColorizationHelp": "Tô màu các trang truyện đen trắng bằng mạng SEResNeXt U-Net với bảo toàn nét CIELAB.",
+      "ocrEngine": "Engine OCR",
+      "ocrEngineAria": "Engine OCR",
+      "ocrHelp": "Chọn bậc mô hình nhận dạng và phát hiện văn bản PaddleOCR. {{defaultTier}} là bậc cân bằng mặc định. Các bậc cao hơn cho độ chính xác tốt hơn với chữ chuyên biệt.",
+      "layoutBubbleFit": "Bố cục & vừa bong bóng",
+      "layoutBubbleFitAria": "Bố cục và vừa bong bóng",
+      "layoutBubbleFitHelp": "Bong bóng thoại mở rộng không gian bố cục ngang và căn giữa văn bản dịch trong bong bóng, tránh phông chữ 6px quá nhỏ.",
+      "yoloBubble": "YOLO Bubble",
+      "renderFont": "Phông chữ hiển thị",
+      "renderFontHelp": "Kiểu chữ dùng khi vẽ văn bản dịch trở lại bong bóng thoại và hình truyện.",
+      "textRenderingOptions": "Tùy chọn hiển thị văn bản",
+      "textRenderingOptionsAria": "Tùy chọn hiển thị văn bản",
+      "customBadge": "Tùy chỉnh",
+      "bold": "Đậm",
+      "boldAria": "Bật/tắt chữ đậm",
+      "boldOnTitle": "Chữ đậm đang bật (Nhấn để dùng chữ thường)",
+      "boldOffTitle": "Chữ đậm đang tắt (Nhấn để bật chữ đậm)",
+      "italic": "Nghiêng",
+      "italicAria": "Bật/tắt chữ nghiêng",
+      "italicOnTitle": "Chữ nghiêng đang bật",
+      "italicOffTitle": "Chữ nghiêng đang tắt",
+      "disableStroke": "Tắt viền chữ",
+      "strokeAria": "Bật/tắt viền chữ",
+      "strokeOffTitle": "Viền chữ đang tắt",
+      "strokeOnTitle": "Viền chữ đang bật",
+      "textAlignment": "Căn chỉnh văn bản",
+      "minFontSize": "Cỡ chữ tối thiểu",
+      "pxValue": "{{size}}px"
+    },
+    "gpu": {
+      "title": "Tăng tốc GPU",
+      "help": "Chạy mô hình cục bộ trên card đồ họa để có tốc độ tối đa. Tắt từng quy trình bên dưới nếu bộ nhớ hạn chế.",
+      "supported": "Được hỗ trợ✓",
+      "unsupported": "Không hỗ trợ✗",
+      "recheck": "Kiểm tra lại",
+      "toggleMaster": "Bật/tắt WebGPU Master",
+      "translation": "Dịch",
+      "imageCleaning": "Làm sạch ảnh",
+      "textDetection": "Phát hiện văn bản",
+      "bubbleDetection": "Phát hiện bong bóng",
+      "colorization": "Tô màu",
+      "paddleOcr": "PaddleOCR • ~30 MB",
+      "mangaColorizer": "Manga Colorizer • ~150 MB",
+      "offZero": "Tắt • 0 MB",
+      "inpaintFallback": "Engine Inpaint • ~50 MB",
+      "googleTranslateZero": "Google Translate • 0 MB",
+      "inpaint": {
+        "none": "Tắt • 0 MB",
+        "simple": "Simple Fill • 0 MB",
+        "telea": "Telea Diffusion • 0 MB",
+        "aotgan": "AOT-GAN • ~50 MB",
+        "lamaManga": "LaMa Manga • ~200 MB"
+      },
+      "bubble": {
+        "off": "Tắt • 0 MB",
+        "heuristic": "Heuristic • 0 MB",
+        "neural": "YOLO Bubble • ~15 MB"
+      }
+    },
+    "api": {
+      "manageTitle": "Quản lý Custom API",
+      "addNew": "Thêm API mới",
+      "closePanel": "Đóng bảng điều khiển",
+      "storyContextBadge": "Bối cảnh truyện",
+      "storyContextBadgeTitle": "Bối cảnh truyện được gửi tới API này",
+      "edit": "Sửa API",
+      "delete": "Xóa API",
+      "deleteConfirm": "Xóa <strong>{{provider}}</strong>? API này cũng bị gỡ khỏi engine đang dùng và chuỗi dự phòng.",
+      "empty": "Chưa cấu hình Custom API nào.",
+      "form": {
+        "restored": "Đã khôi phục bản nháp chưa lưu.",
+        "autosave": "Bản nháp được lưu tự động.",
+        "openInSidebar": "Mở trong thanh bên",
+        "openInSidebarTitle": "Mở biểu mẫu này trong thanh bên của trình duyệt để nó luôn mở khi bạn sao chép giá trị từ cửa sổ khác",
+        "provider": "Nhà cung cấp",
+        "providerOpenai": "OpenAI",
+        "providerOpenaiCompatible": "Tương thích OpenAI (vd. OpenRouter)",
+        "providerGemini": "Google Gemini",
+        "providerClaude": "Anthropic Claude",
+        "modelName": "Tên mô hình",
+        "modelPlaceholder": "vd. gpt-4o hoặc claude-3-5-sonnet",
+        "baseUrl": "Base URL",
+        "baseUrlPlaceholder": "https://openrouter.ai/api/v1",
+        "outputConstraints": "Ràng buộc đầu ra",
+        "autoDetected": "Tự phát hiện: {{mode}}",
+        "resetToAuto": "Thủ công · đặt lại tự động",
+        "outputConstraintsAria": "Ràng buộc đầu ra",
+        "apiKey": "Khóa API",
+        "apiKeyKeepPlaceholder": "Để trống để giữ khóa hiện tại",
+        "apiKeyPlaceholder": "sk-...",
+        "advancedOptions": "Tùy chọn nâng cao (Prompt tùy chỉnh, Bối cảnh truyện, Cửa sổ ngữ cảnh)",
+        "customPromptPlaceholder": "System prompt chi tiết cho API này (ghi đè prompt toàn cục)...",
+        "overridesGlobalPrompt": "Ghi đè Prompt tùy chỉnh toàn cục cho API này.",
+        "sendStoryContext": "Gửi bối cảnh truyện (Tóm tắt đến giờ + các trang trước) tới API này",
+        "sendStoryContextHint": "Chỉ gửi ghi chú Tóm tắt đến giờ và lời thoại đã dịch của các trang trước tới API này. Mặc định tắt.",
+        "contextWindow": "Cửa sổ ngữ cảnh (token)",
+        "storyBudget": "Ngân sách bối cảnh truyện (token)",
+        "defaultsHint": "Để trống để dùng mặc định: cửa sổ ngữ cảnh 8192 token và ngân sách bối cảnh truyện 8192 token (giới hạn bởi khoảng trống đầu vào của mô hình).",
+        "testing": "Đang kiểm tra API...",
+        "saveChanges": "Lưu thay đổi",
+        "saveApi": "Lưu API",
+        "modelRequired": "Cần nhập tên mô hình.",
+        "modelAndKeyRequired": "Cần nhập tên mô hình và khóa API.",
+        "contextWindowRange": "Cửa sổ ngữ cảnh phải là số từ {{min}} đến {{max}}.",
+        "storyBudgetRange": "Ngân sách bối cảnh truyện phải là số từ {{min}} đến {{max}}.",
+        "noValidatorResponse": "Không có phản hồi từ trình xác thực nền.",
+        "connectFailed": "Không thể kết nối API với thông tin đăng nhập đã cung cấp.",
+        "validateError": "Lỗi khi xác thực Custom API.",
+        "structuredOutputHint": "Endpoint này từ chối đầu ra có cấu trúc; hãy chuyển Ràng buộc đầu ra sang JSON Object hoặc Prompt Only rồi thử lại.",
+        "baseUrlInvalid": "Base URL phải là URL HTTP(S) tuyệt đối.",
+        "baseUrlInsecure": "Base URL phải dùng HTTPS (hoặc HTTP localhost) và không được chứa thông tin đăng nhập."
+      }
+    },
+    "fallback": {
+      "title": "Chuỗi dự phòng thác nước",
+      "description": "Nếu engine chính thất bại (vd. giới hạn tốc độ, WebGPU gặp sự cố), Kites sẽ tự động thử các engine bên dưới theo thứ tự.",
+      "primary": "Chính: {{name}}",
+      "unknown": "Không rõ",
+      "setInHome": "Đặt ở Trang chính",
+      "availableEngines": "Engine khả dụng",
+      "customApis": "Custom API",
+      "remove": "Gỡ dự phòng",
+      "add": "Thêm engine dự phòng"
+    },
+    "glossary": {
+      "title": "Bảng thuật ngữ dịch",
+      "help": "Ánh xạ thuật ngữ nguồn sang bản dịch ưu tiên cho WebLLM, Custom API và Shared Pool. LLM có thể không luôn tuân theo các ưu tiên này. Google Translate không hỗ trợ bảng thuật ngữ trong Kites.",
+      "helpCloud": "Khi dùng Custom API hoặc Shared Pool, thuật ngữ trong bảng thuật ngữ sẽ được đưa vào prompt dịch gửi tới nhà cung cấp đám mây tương ứng. Không thêm dữ liệu nhạy cảm.",
+      "enable": "Bật bảng thuật ngữ dịch",
+      "close": "Đóng bảng thuật ngữ dịch",
+      "entriesCount": "{{count}}/{{max}} mục",
+      "duplicateError": "Đã có mục với nguồn \"{{source}}\".",
+      "fileTooLarge": "{{file}}: tệp quá lớn (tối đa {{max}} byte).",
+      "unsupportedType": "{{file}}: Loại tệp không được hỗ trợ. Dùng .json, .tsv hoặc .txt.",
+      "noEntries": "{{file}}: không tìm thấy mục thuật ngữ nào.",
+      "importFailed": "{{file}}: {{message}}",
+      "importFailedFallback": "không thể nhập tệp thuật ngữ.",
+      "importSummary": {
+        "imported_one": "Đã nhập {{count}} mục{{suffix}}.",
+        "imported_other": "Đã nhập {{count}} mục{{suffix}}.",
+        "replaced_one": "Đã thay bảng thuật ngữ bằng {{count}} mục{{suffix}}.",
+        "replaced_other": "Đã thay bảng thuật ngữ bằng {{count}} mục{{suffix}}.",
+        "noNew": "Không có mục mới nào được nhập{{suffix}}.",
+        "duplicates_one": "bỏ qua {{count}} mục trùng",
+        "duplicates_other": "bỏ qua {{count}} mục trùng",
+        "dropped": "bỏ {{count}} mục (giới hạn {{limit}} mục)",
+        "truncated_one": "rút gọn {{count}} giá trị",
+        "truncated_other": "rút gọn {{count}} giá trị"
+      },
+      "editor": {
+        "source": "Nguồn",
+        "sourcePlaceholder": "vd. 先輩",
+        "preferred": "Ưu tiên",
+        "preferredPlaceholder": "vd. Senpai",
+        "saveEntry": "Lưu mục",
+        "maxReached": "Đã đạt tối đa {{max}} mục",
+        "addEntry": "Thêm mục thuật ngữ",
+        "cancelEdit": "Hủy chỉnh sửa",
+        "toggleOptional": "Bật/tắt trường tùy chọn",
+        "hideOptional": "Ẩn trường tùy chọn",
+        "optionalFields": "Trường tùy chọn",
+        "category": "Danh mục",
+        "categoryPlaceholder": "vd. nhân vật",
+        "gender": "Giới tính",
+        "genderPlaceholder": "vd. nam",
+        "origin": "Nguồn gốc",
+        "notSet": "Chưa đặt",
+        "user": "Người dùng",
+        "ai": "AI",
+        "aliases": "Bí danh",
+        "aliasesPlaceholder": "vd. Senpai, せんぱい",
+        "description": "Mô tả",
+        "descriptionPlaceholder": "Ghi chú cách dùng (tùy chọn)"
+      },
+      "list": {
+        "originTitle": "Nguồn gốc: {{origin}}",
+        "editEntry": "Sửa mục",
+        "editAria": "Sửa {{source}}",
+        "removeEntry": "Xóa mục",
+        "removeAria": "Xóa {{source}}",
+        "category": "Danh mục: {{category}}",
+        "gender": "Giới tính: {{gender}}",
+        "aliases": "Bí danh: {{aliases}}"
+      },
+      "io": {
+        "importFile": "Nhập tệp thuật ngữ",
+        "import": "Nhập",
+        "importMode": "Chế độ nhập",
+        "merge": "Gộp",
+        "replace": "Thay thế",
+        "exportFormat": "Định dạng xuất",
+        "exportGlossary": "Xuất bảng thuật ngữ",
+        "export": "Xuất"
+      }
+    },
+    "prompt": {
+      "title": "Prompt tùy chỉnh",
+      "help": "Định hướng giọng điệu và cách diễn đạt khi dịch trên mọi engine. Giữ ngắn gọn để WebLLM trên thiết bị không hết bộ nhớ GPU.",
+      "close": "Đóng Prompt tùy chỉnh",
+      "description": "Định hướng giọng nhân vật, cách diễn đạt và quy tắc dịch trên mọi mô hình.",
+      "presets": {
+        "honorifics": {
+          "label": "Giữ kính ngữ",
+          "text": "Giữ kính ngữ -san/-kun."
+        },
+        "slang": {
+          "label": "Tiếng lóng thân mật",
+          "text": "Dùng tiếng lóng hội thoại hiện đại tự nhiên."
+        },
+        "literal": {
+          "label": "Chính xác sát nghĩa",
+          "text": "Ưu tiên độ chính xác sát nghĩa hơn bản địa hóa."
+        }
+      },
+      "placeholder": "vd. Hội thoại tự nhiên, giữ kính ngữ -san/-kun, tiếng lóng cướp biển...",
+      "highUsage": "▲ Sử dụng WebLLM nhiều",
+      "compatible": "● Tương thích WebLLM & Cloud",
+      "clear": "Xóa",
+      "microcopy": "ℹ️ Giữ ngắn gọn để WebLLM cục bộ không vượt bộ nhớ WebGPU. Cần hướng dẫn dài hơn? Cấu hình theo từng API trong <strong>Quản lý Custom API</strong>."
+    },
+    "siteRules": {
+      "title": "Quy tắc trang & tên miền",
+      "help": "Tắt Kites trên các tên miền cụ thể hoặc cấu hình bộ chọn ảnh CSS tùy chỉnh cho các trang đọc truyện phức tạp.",
+      "close": "Đóng bảng quy tắc trang",
+      "tabDisabled": "Trang đã tắt ({{count}})",
+      "tabSelectors": "Bộ chọn tùy chỉnh ({{count}})",
+      "disabledDescription": "Kites chạy ở mọi nơi theo mặc định. Các trang bên dưới sẽ bị bỏ qua hoàn toàn.",
+      "domainPlaceholder": "vd. twitter.com hoặc *.bato.to",
+      "addDisabled": "Thêm vào trang đã tắt",
+      "reEnableDomain": "Bật lại tên miền",
+      "noDisabled": "Không có tên miền nào bị tắt. Kites hoạt động trên mọi trang được hỗ trợ.",
+      "selectorsDescription": "Chỉ định bộ chọn ảnh CSS để nhắm chính xác vào khung chương trên các bố cục trình đọc khó.",
+      "ruleDomainPlaceholder": "Tên miền (vd. mangadex.org)",
+      "ruleSelectorPlaceholder": "Bộ chọn CSS (vd. #readerarea img)",
+      "saveRule": "Lưu quy tắc bộ chọn trang",
+      "save": "Lưu",
+      "disableRule": "Tắt quy tắc",
+      "enableRule": "Bật quy tắc",
+      "deleteRule": "Xóa quy tắc",
+      "noRules": "Không có quy tắc tùy chỉnh. Dùng tự động phát hiện chuẩn và các preset truyện tranh tích hợp."
+    }
+  },
+  "catalog": {
+    "sfx": {
+      "preserve": {
+        "label": "Giữ nguyên hình vẽ",
+        "description": "Hiệu ứng âm thanh được giữ nguyên như vẽ. Không thể hoàn tác việc xóa chữ viết tay, nên hình vẽ được giữ lại cho đến khi có thể thay bằng kiểu tương ứng."
+      },
+      "translate-plainly": {
+        "label": "Dịch thông thường",
+        "description": "Xóa hiệu ứng âm thanh và vẽ bản dịch bằng phông chữ hiển thị thông thường. Dễ hiểu nhưng trông khác rõ rệt so với chữ gốc."
+      }
+    },
+    "opacityStates": {
+      "hidden": "Ẩn",
+      "dim": "Mờ",
+      "faint": "Nhạt",
+      "visible": "Hiển thị"
+    },
+    "floatingControls": {
+      "translateButton": {
+        "label": "Nút dịch",
+        "hint": "Tắt sẽ ẩn nút dịch nổi trên ảnh. Thay vào đó, nhấp chuột phải vào ảnh và chọn Dịch ảnh."
+      },
+      "readerPill": {
+        "label": "Nút mở trình đọc",
+        "hint": "Hiển thị nút mở trình đọc ở góc dưới bên phải khi có các trang đã dịch."
+      }
+    },
+    "engines": {
+      "custom-api": "Custom API (BYOK)",
+      "webllm": "WebLLM (cục bộ)",
+      "cloudflare-translate": "Cloud Shared Pool",
+      "gg-translate": "Google Translate"
+    },
+    "outputModes": {
+      "prompt-only": {
+        "label": "Chỉ prompt",
+        "description": "Không gửi trường response_format. Lựa chọn an toàn nhất cho máy chủ lạ, proxy và máy chủ cục bộ."
+      },
+      "json-object": {
+        "label": "JSON Object",
+        "description": "Gửi { type: \"json_object\" }. Đảm bảo cú pháp JSON hợp lệ; các khóa b0..bN vẫn được thực thi bằng prompt."
+      },
+      "json-schema": {
+        "label": "JSON Schema",
+        "description": "Gửi schema có khóa chặt chẽ. Giải mã ràng buộc cấp token đảm bảo đúng các khóa b0..bN."
+      }
+    },
+    "bubbleModes": {
+      "off": {
+        "name": "Tắt",
+        "tooltip": "Bám sát các dòng chữ nguồn mà không mở rộng bong bóng (Cotrans MST)."
+      },
+      "heuristic": {
+        "name": "Heuristic",
+        "tooltip": "Mở rộng vào khoảng trắng của bong bóng và cắt đuôi. Nhanh (<1ms), không cần tải xuống."
+      },
+      "neural": {
+        "name": "YOLO (AI)",
+        "tooltip": "Mặt nạ phân đoạn neural với cắt đuôi hình thái trên đường viền AI (~11 MB)."
+      }
+    },
+    "inpaintTiers": {
+      "none": {
+        "name": "Tắt"
+      },
+      "simple": {
+        "name": "Tô đơn giản"
+      },
+      "stroke-fill": {
+        "name": "Tô chính xác"
+      },
+      "telea": {
+        "name": "Telea Diffusion"
+      },
+      "lama-manga": {
+        "name": "LaMa Manga"
+      },
+      "aotgan": {
+        "name": "AOT-GAN"
+      }
+    },
+    "colorTiers": {
+      "none": {
+        "name": "Tắt"
+      },
+      "manga-colorization-v2": {
+        "name": "Tô màu Manga (AI)"
+      }
+    },
+    "ocrTiers": {
+      "v6-small": {
+        "name": "PaddleOCR v6 Small"
+      },
+      "v6-medium": {
+        "name": "PaddleOCR v6 Medium"
+      },
+      "v6-tiny": {
+        "name": "PaddleOCR v6 Tiny"
+      },
+      "v5-mobile": {
+        "name": "PaddleOCR v5 Mobile"
+      },
+      "v5-server": {
+        "name": "PaddleOCR v5 Server"
+      },
+      "v5-en-mobile": {
+        "name": "PaddleOCR v5 English Mobile"
+      },
+      "v4-mobile": {
+        "name": "PaddleOCR v4 Mobile"
+      },
+      "v4-server": {
+        "name": "PaddleOCR v4 Server"
+      },
+      "v3-mobile": {
+        "name": "PaddleOCR v3 Mobile"
+      },
+      "v3-japanese-mobile": {
+        "name": "PaddleOCR v3 Japanese Mobile"
+      }
+    }
+  },
+  "fontPicker": {
+    "failed": "Trình chọn phông chữ tải thất bại. Mở lại để thử.",
+    "search": "Tìm phông chữ…",
+    "presets": "Preset",
+    "installed": "Đã cài đặt",
+    "available": "Có thể tải xuống",
+    "noMatch": "Không có phông chữ nào khớp “{{query}}”.",
+    "importFile": "Nhập tệp phông chữ…",
+    "imported": "Đã nhập · hiển thị trên máy này",
+    "removeAria": "Xóa {{name}}",
+    "downloadAria": "Tải {{name}}",
+    "font": "Phông chữ",
+    "importFailed": "Không thể tải tệp đó dưới dạng phông chữ: {{message}}",
+    "sizeLicense": "{{size}} KB · {{license}}"
+  }
+}

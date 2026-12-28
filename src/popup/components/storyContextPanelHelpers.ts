@@ -3,10 +3,7 @@
  *
  * Messaging and label helpers for the popup Home tab story-context panel.
  */
-
-/** Privacy disclosure shown under the popup story-context editor. */
-export const STORY_CONTEXT_PRIVACY_NOTE =
-  "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project.";
+import { t as defaultTranslate, type TranslateFn } from '../../shared/i18n';
 
 /** Addressed popup story-context message. */
 export interface StoryContextPanelMessage {
@@ -56,14 +53,17 @@ export function sendStoryContextPanelMessage<T>(message: StoryContextPanelMessag
  * @param scopeKey - Live chapter session key, when known.
  * @param chapterLike - Whether the page was reported as chapter-like.
  * @param fallbackUrl - Active tab URL used when no key is available.
- * @returns `hostname + path`, or "Not a chapter page".
+ * @param t - Translator function; defaults to the shared i18n helper.
+ * @returns `hostname + path`, or the translated "Not a chapter page" label.
  */
 export function formatStoryContextScopeLabel(
   scopeKey: string | undefined,
   chapterLike: boolean | undefined,
   fallbackUrl?: string,
+  t: TranslateFn = defaultTranslate,
 ): string {
-  if (chapterLike === false) return 'Not a chapter page';
+  const notChapterPage = () => t('popup.storyContext.notChapterPage');
+  if (chapterLike === false) return notChapterPage();
   let scopeId: string | undefined;
   if (scopeKey && scopeKey.startsWith('chapter:')) {
     const encoded = scopeKey.slice('chapter:'.length).split('::')[0];
@@ -74,12 +74,12 @@ export function formatStoryContextScopeLabel(
     }
   }
   const target = scopeId ?? fallbackUrl;
-  if (!target) return 'Not a chapter page';
+  if (!target) return notChapterPage();
   try {
     const url = new URL(target);
     const path = url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '');
-    return `${url.hostname}${path}` || 'Not a chapter page';
+    return `${url.hostname}${path}` || notChapterPage();
   } catch {
-    return 'Not a chapter page';
+    return notChapterPage();
   }
 }

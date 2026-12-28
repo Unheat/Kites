@@ -8,6 +8,7 @@ import {
 } from '../../shared/glossary';
 import { triggerBrowserDownload } from '../../shared/utils/download';
 import type { GlossaryImportMode, GlossaryImportStatus } from './glossaryPanelHelpers';
+import { useI18n } from '../../shared/i18n';
 
 /** Props for the glossary import/export toolbar. */
 export interface GlossaryImportExportProps {
@@ -32,6 +33,7 @@ export default function GlossaryImportExport({
   status,
   onImport,
 }: GlossaryImportExportProps) {
+  const { t } = useI18n();
   const [importMode, setImportMode] = useState<GlossaryImportMode>('merge');
   const [exportFormat, setExportFormat] = useState<GlossaryFileFormat>('json');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -67,7 +69,7 @@ export default function GlossaryImportExport({
           ref={fileInputRef}
           type="file"
           accept=".json,.tsv,.txt,application/json,text/tab-separated-values,text/plain"
-          aria-label="Import glossary file"
+          aria-label={t('settings.glossary.io.importFile')}
           className="hidden"
           onChange={handleFileChange}
         />
@@ -75,27 +77,27 @@ export default function GlossaryImportExport({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           className="flex items-center gap-1 px-1.5 py-1 text-[10px] bg-[var(--color-paper)] border border-[var(--color-dust)] rounded hover:bg-[var(--color-dust)] hover:bg-opacity-30 cursor-pointer"
-          title="Import glossary file"
+          title={t('settings.glossary.io.importFile')}
         >
-          <Upload size={11} /> Import
+          <Upload size={11} /> {t('settings.glossary.io.import')}
         </button>
         <select
-          aria-label="Import mode"
+          aria-label={t('settings.glossary.io.importMode')}
           value={importMode}
           onChange={(e) => setImportMode(e.target.value as GlossaryImportMode)}
           className="px-1 py-1 text-[10px] bg-[var(--color-paper)] border border-[var(--color-dust)] rounded text-[var(--color-ink)]"
-          title="Import mode"
+          title={t('settings.glossary.io.importMode')}
         >
-          <option value="merge">Merge</option>
-          <option value="replace">Replace</option>
+          <option value="merge">{t('settings.glossary.io.merge')}</option>
+          <option value="replace">{t('settings.glossary.io.replace')}</option>
         </select>
         <span className="flex-1" />
         <select
-          aria-label="Export format"
+          aria-label={t('settings.glossary.io.exportFormat')}
           value={exportFormat}
           onChange={(e) => setExportFormat(e.target.value as GlossaryFileFormat)}
           className="px-1 py-1 text-[10px] bg-[var(--color-paper)] border border-[var(--color-dust)] rounded text-[var(--color-ink)]"
-          title="Export format"
+          title={t('settings.glossary.io.exportFormat')}
         >
           <option value="json">JSON</option>
           <option value="tsv">TSV</option>
@@ -106,9 +108,9 @@ export default function GlossaryImportExport({
           onClick={handleExport}
           disabled={entries.length === 0}
           className="flex items-center gap-1 px-1.5 py-1 text-[10px] bg-[var(--color-paper)] border border-[var(--color-dust)] rounded hover:bg-[var(--color-dust)] hover:bg-opacity-30 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          title="Export glossary"
+          title={t('settings.glossary.io.exportGlossary')}
         >
-          <Download size={11} /> Export
+          <Download size={11} /> {t('settings.glossary.io.export')}
         </button>
       </div>
 

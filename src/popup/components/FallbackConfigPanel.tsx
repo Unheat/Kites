@@ -3,7 +3,9 @@ import { X, ChevronDown, Plus } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import type { Engine } from './EngineDropdown';
 import { ModelRegistry } from '../services/ModelRegistry';
+import { translateEngineName } from '../services/engineLabels';
 import { isLlmGpuAvailable } from '../../shared/utils/hardwareUtils';
+import { useI18n } from '../../shared/i18n';
 
 interface FallbackConfigPanelProps {
   state: PopupState;
@@ -12,6 +14,7 @@ interface FallbackConfigPanelProps {
 }
 
 export default function FallbackConfigPanel({ state, updateState, onClose }: FallbackConfigPanelProps) {
+  const { t } = useI18n();
   const [baseEngines, setBaseEngines] = useState<Engine[]>([]);
   
   useEffect(() => {
@@ -64,21 +67,23 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
     if (nextEngine) updateState({ fallbackChain: [...state.fallbackChain, nextEngine.id] });
   };
 
+  const primaryEngine = allEngines.find(e => e.id === state.activeEngineId);
+
   return (
     <div className="p-3 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm">
       <div className="flex justify-between items-center mb-3">
-        <h3 className="text-sm font-bold text-[var(--color-editorial)]">Waterfall Fallback Chain</h3>
+        <h3 className="text-sm font-bold text-[var(--color-editorial)]">{t('settings.fallback.title')}</h3>
         <button 
           onClick={onClose}
           className="p-1 text-[var(--color-muted)] hover:text-[var(--color-ink)] transition-colors cursor-pointer"
-          title="Close Panel"
+          title={t('settings.api.closePanel')}
         >
           <X size={16} />
         </button>
       </div>
 
       <p className="text-xs text-[var(--color-muted)] mb-4">
-        If the primary engine fails (e.g. rate limit, WebGPU crash), Kites will automatically try the engines below in order.
+        {t('settings.fallback.description')}
       </p>
 
       <div className="flex flex-col relative">
@@ -86,9 +91,11 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
         <div className="relative flex flex-col items-center">
           <div className="w-full flex items-center gap-2 p-3 bg-[var(--color-vellum)] border border-dashed border-[var(--color-dust)] rounded-md opacity-60">
             <span className="text-xs font-bold text-[var(--color-editorial)] flex-1 truncate">
-              Primary: {allEngines.find(e => e.id === state.activeEngineId)?.name || 'Unknown'}
+              {t('settings.fallback.primary', {
+                name: primaryEngine ? translateEngineName(primaryEngine, t) : t('settings.fallback.unknown'),
+              })}
             </span>
-            <span className="text-[10px] text-[var(--color-muted)] uppercase tracking-wider">Set in Home</span>
+            <span className="text-[10px] text-[var(--color-muted)] uppercase tracking-wider">{t('settings.fallback.setInHome')}</span>
           </div>
         </div>
 
@@ -109,15 +116,15 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
                     onChange={(e) => handleUpdateChain(index, e.target.value)}
                     className="w-full appearance-none p-3 pr-8 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md hover:border-[var(--color-ink)] transition-colors cursor-pointer text-sm font-medium text-[var(--color-ink)]"
                   >
-                    <optgroup label="Available Engines">
+                    <optgroup label={t('settings.fallback.availableEngines')}>
                       {rowEngines.filter(e => e.type !== 'custom').map(e => (
-                        <option key={e.id} value={e.id}>{e.name}</option>
+                        <option key={e.id} value={e.id}>{translateEngineName(e, t)}</option>
                       ))}
                     </optgroup>
                     {rowEngines.some(e => e.type === 'custom') && (
-                      <optgroup label="Custom APIs">
+                      <optgroup label={t('settings.fallback.customApis')}>
                         {rowEngines.filter(e => e.type === 'custom').map(e => (
-                          <option key={e.id} value={e.id}>{e.name}</option>
+                          <option key={e.id} value={e.id}>{translateEngineName(e, t)}</option>
                         ))}
                       </optgroup>
                     )}
@@ -128,7 +135,7 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
                 <button 
                   onClick={() => handleRemoveFallback(index)}
                   className="p-3 text-[var(--color-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-vellum)] rounded-md border border-transparent transition-colors cursor-pointer"
-                  title="Remove Fallback"
+                  title={t('settings.fallback.remove')}
                 >
                   <X size={16} />
                 </button>
@@ -142,7 +149,7 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
           onClick={handleAddFallback}
           className="mt-2 w-full py-2 border border-dashed border-[var(--color-dust)] text-[var(--color-muted)] text-xs font-bold rounded-md hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] transition-colors cursor-pointer flex justify-center items-center gap-1"
         >
-          <Plus size={14} /> Add Fallback Engine
+          <Plus size={14} /> {t('settings.fallback.add')}
         </button>
 
       </div>

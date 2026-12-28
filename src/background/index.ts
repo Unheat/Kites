@@ -16,6 +16,7 @@ import { normalizeGlossaryEntries } from '../shared/glossary';
 import { DEFAULT_SFX_POLICY, isSfxPolicyId, type SfxPolicyId } from '../shared/sfx/sfxPolicy';
 import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '../shared/siteRules';
 import { clampOnPageOpacity } from '../shared/onPageVisibility';
+import { DEFAULT_UI_LANGUAGE_SETTING, isUiLanguageSetting, type UiLanguageSetting } from '../shared/i18n/uiLanguages';
 import { oAuthManager } from './auth/OAuthManager';
 import { registerReadingCommands } from './readingCommands';
 import { notifyTranslationStarted } from './translationEvents';
@@ -255,6 +256,9 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
   const readerPillOpacity = clampOnPageOpacity(completedState.readerPillOpacity);
   const showTranslateButton = completedState.showTranslateButton !== false && translateButtonOpacity > 0;
   const showReaderPill = completedState.showReaderPill !== false && readerPillOpacity > 0;
+  const uiLanguage: UiLanguageSetting = isUiLanguageSetting(completedState.uiLanguage)
+    ? completedState.uiLanguage
+    : DEFAULT_UI_LANGUAGE_SETTING;
   const state: PopupState = {
     ...completedState,
     webgpuSupported: completedState.webgpuSupported === true ? true : null,
@@ -284,6 +288,7 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     translateButtonOpacity,
     showReaderPill,
     readerPillOpacity,
+    uiLanguage,
     customPrompt: typeof completedState.customPrompt === 'string'
       ? completedState.customPrompt.slice(0, 250)
       : '',

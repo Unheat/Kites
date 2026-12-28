@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Archive, Loader } from 'lucide-react';
 import type { ChapterZipStatus, ChapterZipPhase } from '../../content/chapterZip';
+import { useI18n } from '../../shared/i18n';
 
 /** Milliseconds between status polls while the popup is open and export is not busy. */
 const POLL_INTERVAL_MS = 2000;
@@ -33,6 +34,7 @@ async function sendToTopFrame<T>(type: string): Promise<T | null> {
  * @returns Self-contained popup section or null when inactive.
  */
 export default function PageExportControl() {
+  const { t } = useI18n();
   const [status, setStatus] = useState<ChapterZipStatus | null>(null);
   const [exporting, setExporting] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -100,18 +102,20 @@ export default function PageExportControl() {
         }`}
         title={
           total === 0
-            ? 'No translated pages on this tab yet. Translate images to export chapter as ZIP.'
-            : 'Download all translated pages as a ZIP archive'
+            ? t('popup.export.noPagesTitle')
+            : t('popup.export.downloadZipTitle')
         }
       >
         {busy ? <Loader size={16} className="animate-spin" /> : <Archive size={16} />}
         {busy
-          ? `Exporting${status && status.percent > 0 ? ` ${status.percent}%` : '…'}`
+          ? status && status.percent > 0
+            ? t('popup.export.exportingPercent', { percent: status.percent })
+            : t('popup.export.exporting')
           : done
-          ? 'Re-download Chapter ZIP'
+          ? t('popup.export.redownload')
           : total > 0
-          ? `Download ${total} Translated Pages`
-          : 'Download Chapter ZIP (0 pages)'}
+          ? t('popup.export.downloadPages', { count: total })
+          : t('popup.export.downloadZero')}
       </button>
       {status?.message && (phase !== 'idle') && (
         <p className={`text-xs px-1 leading-relaxed ${

@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: Trình dịch truyện tranh ưu tiên cục bộ"
+  },
+  "ext_description": {
+    "message": "Dịch truyện tranh và hình ảnh có nhận biết không gian với chi phí bằng không"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "Dịch hình ảnh dưới con trỏ"
+  },
+  "cmd_start_screen_crop": {
+    "message": "Chọn vùng màn hình để dịch"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "Lặp lại vùng chụp màn hình trước"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "Mở trình đọc chương không bị phân tâm"
+  }
+}

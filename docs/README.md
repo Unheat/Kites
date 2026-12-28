@@ -49,6 +49,7 @@ Read in this order:
 | [Studio and typesetting](architecture/studio-and-typesetting.md) | Clean-plate storage, gestures, editing, export |
 | [Content script and media](architecture/content-script-and-media.md) | Media discovery, overlay placement, SPA reversion, screen crop, chapter reader |
 | [Frontend subsystems](architecture/frontend.md) | Popup, content, background, Studio responsibilities and data flow |
+| [UI internationalization](architecture/i18n.md) | i18next runtime, locale resolution, catalogs, manifest locales, hardcoded-string gate |
 | [Models and runtimes](architecture/models-and-runtimes.md) | Registries, WebGPU/WASM execution, model caching, tensor lifecycle |
 | [Backend worker](architecture/backend-worker.md) | Cloudflare gateway, OAuth verification, quota, provider waterfall |
 

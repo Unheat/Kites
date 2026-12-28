@@ -5,6 +5,7 @@ import {
   type GlossaryEntry,
   type GlossaryOrigin,
 } from '../../shared/glossary';
+import type { TranslateFn } from '../../shared/i18n';
 
 /** Draft values for the add/edit glossary form. */
 export interface GlossaryDraft {
@@ -84,25 +85,30 @@ export function hasOptionalFields(entry: GlossaryEntry): boolean {
 
 /**
  * Builds a concise import result message for the panel status line.
- * @param prefix - Leading verb phrase for non-empty imports.
+ * @param mode - Whether the import merged into or replaced saved entries.
  * @param added - Number of entries added or replaced.
  * @param duplicates - Number of duplicate entries skipped.
  * @param dropped - Number of entries dropped by the entry cap.
  * @param truncated - Number of values shortened by field caps.
+ * @param t - Active translator function.
  * @returns User-readable summary sentence.
  */
 export function formatGlossaryImportSummary(
-  prefix: string,
+  mode: GlossaryImportMode,
   added: number,
   duplicates: number,
   dropped: number,
-  truncated: number
+  truncated: number,
+  t: TranslateFn
 ): string {
   const details: string[] = [];
-  if (duplicates > 0) details.push(`${duplicates} duplicate${duplicates === 1 ? '' : 's'} skipped`);
-  if (dropped > 0) details.push(`${dropped} dropped (${MAX_GLOSSARY_ENTRIES}-entry limit)`);
-  if (truncated > 0) details.push(`${truncated} value${truncated === 1 ? '' : 's'} shortened`);
+  if (duplicates > 0) details.push(t('settings.glossary.importSummary.duplicates', { count: duplicates }));
+  if (dropped > 0) {
+    details.push(t('settings.glossary.importSummary.dropped', { count: dropped, limit: MAX_GLOSSARY_ENTRIES }));
+  }
+  if (truncated > 0) details.push(t('settings.glossary.importSummary.truncated', { count: truncated }));
   const suffix = details.length > 0 ? ` (${details.join('; ')})` : '';
-  if (added === 0) return `No new entries imported${suffix}.`;
-  return `${prefix} ${added} ${added === 1 ? 'entry' : 'entries'}${suffix}.`;
+  if (added === 0) return t('settings.glossary.importSummary.noNew', { suffix });
+  const summaryKey = mode === 'merge' ? 'imported' : 'replaced';
+  return t(`settings.glossary.importSummary.${summaryKey}`, { count: added, suffix });
 }
