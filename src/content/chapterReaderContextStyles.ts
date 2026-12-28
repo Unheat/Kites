@@ -1,9 +1,5 @@
 import type { CSSProperties } from 'react';
 
-/** Privacy disclosure shown in the reader story-context panel. */
-export const READER_CONTEXT_PRIVACY_NOTE =
-  "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project.";
-
 /** Floating panel style anchored under the reader header. */
 export const READER_CONTEXT_PANEL_STYLE: CSSProperties = {
   position: 'absolute',

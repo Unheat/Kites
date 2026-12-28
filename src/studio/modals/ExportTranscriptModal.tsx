@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { FileText, Copy, Download, Check, X } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { useStudioStore } from '../state/studioStore';
 
 export interface ExportTranscriptModalProps {
@@ -9,6 +10,7 @@ export interface ExportTranscriptModalProps {
 export type ExportFormat = 'combined' | 'translated_only' | 'original_only' | 'separate';
 
 export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   const textObjects = useStudioStore((s) => s.textObjects);
   const [format, setFormat] = useState<ExportFormat>('combined');
   const [includeIndices, setIncludeIndices] = useState(true);
@@ -16,16 +18,16 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
   const [copied, setCopied] = useState(false);
 
   const transcript = useMemo(() => {
-    if (textObjects.length === 0) return 'No text bubbles detected in this image.';
+    if (textObjects.length === 0) return t('studio.modals.exportTranscript.empty');
 
     const separator = extraSpacing ? '\n\n' : '\n';
 
     if (format === 'combined') {
       return textObjects
         .map((obj, i) => {
-          const header = includeIndices ? `[Bubble ${i + 1}]\n` : '';
-          const orig = obj.originalText ? `Original: ${obj.originalText}\n` : '';
-          const trans = `Translated: ${obj.text}`;
+          const header = includeIndices ? `${t('studio.modals.exportTranscript.bubbleHeader', { index: i + 1 })}\n` : '';
+          const orig = obj.originalText ? `${t('studio.modals.exportTranscript.originalLine', { text: obj.originalText })}\n` : '';
+          const trans = t('studio.modals.exportTranscript.translatedLine', { text: obj.text });
           return `${header}${orig}${trans}`;
         })
         .join(separator);
@@ -33,34 +35,38 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
 
     if (format === 'translated_only') {
       return textObjects
-        .map((obj, i) => {
-          const header = includeIndices ? `[#${i + 1}] ` : '';
-          return `${header}${obj.text}`;
-        })
+        .map((obj, i) => (includeIndices
+          ? t('studio.modals.exportTranscript.indexedLine', { index: i + 1, text: obj.text })
+          : obj.text))
         .join(separator);
     }
 
     if (format === 'original_only') {
       return textObjects
         .map((obj, i) => {
-          const header = includeIndices ? `[#${i + 1}] ` : '';
-          return `${header}${obj.originalText || obj.text}`;
+          const text = obj.originalText || obj.text;
+          return includeIndices
+            ? t('studio.modals.exportTranscript.indexedLine', { index: i + 1, text })
+            : text;
         })
         .join(separator);
     }
 
     if (format === 'separate') {
       const origList = textObjects
-        .map((obj, i) => `[#${i + 1}] ${obj.originalText || '(none)'}`)
+        .map((obj, i) => t('studio.modals.exportTranscript.indexedLine', {
+          index: i + 1,
+          text: obj.originalText || t('studio.modals.exportTranscript.none'),
+        }))
         .join('\n');
       const transList = textObjects
-        .map((obj, i) => `[#${i + 1}] ${obj.text}`)
+        .map((obj, i) => t('studio.modals.exportTranscript.indexedLine', { index: i + 1, text: obj.text }))
         .join('\n');
-      return `=== ORIGINAL DIALOGUE ===\n${origList}\n\n=== TRANSLATED DIALOGUE ===\n${transList}`;
+      return `${t('studio.modals.exportTranscript.originalSection')}\n${origList}\n\n${t('studio.modals.exportTranscript.translatedSection')}\n${transList}`;
     }
 
     return '';
-  }, [textObjects, format, includeIndices, extraSpacing]);
+  }, [textObjects, format, includeIndices, extraSpacing, t]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(transcript);
@@ -84,7 +90,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
         <div className="flex items-center justify-between pb-3 border-b border-[#282d3f]">
           <div className="flex items-center gap-2 font-medium text-sm text-slate-200">
             <FileText className="w-4 h-4 text-[#e85c82]" />
-            Export Dialogue Transcript
+            {t('studio.modals.exportTranscript.title')}
           </div>
           <button
             onClick={onClose}
@@ -103,7 +109,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
                 : 'border-[#282d3f] bg-[#090a0f] text-slate-400 hover:border-slate-700'
             }`}
           >
-            Combined (Both)
+            {t('studio.modals.exportTranscript.combined')}
           </button>
           <button
             onClick={() => setFormat('translated_only')}
@@ -113,7 +119,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
                 : 'border-[#282d3f] bg-[#090a0f] text-slate-400 hover:border-slate-700'
             }`}
           >
-            Translated Only
+            {t('studio.modals.exportTranscript.translatedOnly')}
           </button>
           <button
             onClick={() => setFormat('original_only')}
@@ -123,7 +129,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
                 : 'border-[#282d3f] bg-[#090a0f] text-slate-400 hover:border-slate-700'
             }`}
           >
-            Original Only
+            {t('studio.modals.exportTranscript.originalOnly')}
           </button>
           <button
             onClick={() => setFormat('separate')}
@@ -133,7 +139,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
                 : 'border-[#282d3f] bg-[#090a0f] text-slate-400 hover:border-slate-700'
             }`}
           >
-            Separate Sections
+            {t('studio.modals.exportTranscript.separate')}
           </button>
         </div>
 
@@ -145,7 +151,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
               onChange={(e) => setIncludeIndices(e.target.checked)}
               className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0"
             />
-            Include bubble numbers
+            {t('studio.modals.exportTranscript.includeNumbers')}
           </label>
           <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
             <input
@@ -154,7 +160,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
               onChange={(e) => setExtraSpacing(e.target.checked)}
               className="rounded border-[#282d3f] bg-[#090a0f] text-[#e85c82] focus:ring-0"
             />
-            Extra paragraph spacing
+            {t('studio.modals.exportTranscript.extraSpacing')}
           </label>
         </div>
 
@@ -168,7 +174,7 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
 
         <div className="mt-4 flex items-center justify-between pt-3 border-t border-[#282d3f]">
           <span className="text-xs text-[var(--color-studio-muted)]">
-            {textObjects.length} {textObjects.length === 1 ? 'bubble' : 'bubbles'} total
+            {t('studio.modals.exportTranscript.total', { count: textObjects.length })}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -176,14 +182,14 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#282d3f] bg-[#1c1f2e] text-slate-200 hover:bg-[#282d3f] transition"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied!' : 'Copy'}
+              {t(copied ? 'studio.common.copiedBang' : 'studio.common.copy')}
             </button>
             <button
               onClick={handleDownload}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#d23360] text-white hover:bg-[#bb2952] transition shadow-sm"
             >
               <Download className="w-3.5 h-3.5" />
-              Download .txt
+              {t('studio.modals.exportTranscript.downloadTxt')}
             </button>
           </div>
         </div>

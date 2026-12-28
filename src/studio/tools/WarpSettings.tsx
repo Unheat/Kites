@@ -1,34 +1,37 @@
 import React from 'react';
 import { Maximize2, RotateCcw } from 'lucide-react';
+import { Trans } from 'react-i18next';
+import { useI18n } from '../../shared/i18n';
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import { WarpMesh, type WarpPreset } from '../canvas/WarpMesh';
 import type { TextObject } from '../types';
 
-const WARP_PRESETS: { id: WarpPreset; label: string }[] = [
-  { id: 'none', label: 'None (Flat)' },
-  { id: 'arch', label: 'Arch (Curved)' },
-  { id: 'bulge', label: 'Bulge (Expand)' },
-  { id: 'wave', label: 'Wave (Sine)' },
-  { id: 'twist', label: 'Twist (Diagonal)' },
-  { id: 'squeeze', label: 'Squeeze (Hourglass)' },
+const WARP_PRESETS: { id: WarpPreset; labelKey: string }[] = [
+  { id: 'none', labelKey: 'studio.tools.warp.presets.none' },
+  { id: 'arch', labelKey: 'studio.tools.warp.presets.arch' },
+  { id: 'bulge', labelKey: 'studio.tools.warp.presets.bulge' },
+  { id: 'wave', labelKey: 'studio.tools.warp.presets.wave' },
+  { id: 'twist', labelKey: 'studio.tools.warp.presets.twist' },
+  { id: 'squeeze', labelKey: 'studio.tools.warp.presets.squeeze' },
 ];
 
 export const WarpSettings: React.FC = () => {
+  const { t } = useI18n();
   const textObjects = useStudioStore((s) => s.textObjects);
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
 
-  const selectedObj = textObjects.find((t) => t.id === selectedTextId);
+  const selectedObj = textObjects.find((obj) => obj.id === selectedTextId);
 
   const update = (partial: Partial<TextObject>) => {
     if (!selectedObj) return;
     const prev = [...textObjects];
-    const next = textObjects.map((t) => (t.id === selectedObj.id ? { ...t, ...partial } : t));
+    const next = textObjects.map((obj) => (obj.id === selectedObj.id ? { ...obj, ...partial } : obj));
     studioStore.setState({ textObjects: next });
     studioUndoStack.push({
       id: `warp-update-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Update Warp Preset',
+      description: t('studio.undo.updateWarpPreset'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -36,9 +39,9 @@ export const WarpSettings: React.FC = () => {
   if (!selectedObj) {
     return (
       <div className="p-5 text-center text-xs text-slate-400">
-        <p>No text bubble selected.</p>
+        <p>{t('studio.tools.warp.noSelection')}</p>
         <p className="mt-1 text-[11px] text-[var(--color-studio-muted)]">
-          Select a text bubble to apply 4-point perspective warp or parametric distortion.
+          {t('studio.tools.warp.noSelectionHint')}
         </p>
       </div>
     );
@@ -83,15 +86,15 @@ export const WarpSettings: React.FC = () => {
       <div className="pb-2">
         <div className="flex items-center gap-2">
           <Maximize2 className="w-4 h-4 text-[#e85c82]" />
-          <h3 className="font-semibold text-sm text-slate-100">Warp & Quad Perspective</h3>
+          <h3 className="font-semibold text-sm text-slate-100">{t('studio.tools.warp.title')}</h3>
         </div>
         <p className="text-[11px] text-slate-400 mt-1">
-          Distort text boxes along angled speech balloons, tilted signs, or dynamic SFX sound waves.
+          {t('studio.tools.warp.description')}
         </p>
       </div>
 
       <div>
-        <label className="block text-slate-400 font-medium mb-1.5">Warp Presets</label>
+        <label className="block text-slate-400 font-medium mb-1.5">{t('studio.tools.warp.presetsLabel')}</label>
         <div className="grid grid-cols-2 gap-1.5">
           {WARP_PRESETS.map((p) => (
             <button
@@ -103,7 +106,7 @@ export const WarpSettings: React.FC = () => {
                   : 'border-[#282d3f] bg-[#090a0f] text-slate-400 hover:text-slate-200'
               }`}
             >
-              {p.label}
+              {t(p.labelKey)}
             </button>
           ))}
         </div>
@@ -112,7 +115,7 @@ export const WarpSettings: React.FC = () => {
       {currentPreset !== 'none' && (
         <div>
           <div className="flex justify-between text-slate-400 mb-1">
-            <span>Bend Intensity</span>
+            <span>{t('studio.tools.warp.bendIntensity')}</span>
             <span className="font-mono text-slate-200">{Math.round(currentBend * 100)}%</span>
           </div>
           <input
@@ -133,12 +136,12 @@ export const WarpSettings: React.FC = () => {
           className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-[#282d3f] bg-[#1c1f2e] text-slate-300 hover:bg-[#282d3f] transition"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset Quad to Rectangle
+          {t('studio.tools.warp.resetQuad')}
         </button>
       </div>
 
       <div className="p-3 rounded-lg bg-[#d23360]/10 border border-[#e85c82]/30 text-[11px] text-[#e85c82] leading-relaxed">
-        💡 <strong>Interactive Handles:</strong> Drag any of the 4 corner handles on the canvas to freely distort text in 3D perspective space.
+        <Trans i18nKey="studio.tools.warp.handles" components={{ strong: <strong /> }} />
       </div>
     </div>
   );

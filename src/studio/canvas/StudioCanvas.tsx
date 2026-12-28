@@ -48,6 +48,7 @@ import {
 import { ContourSelectionOverlay } from './ContourSelectionOverlay';
 import { extractTypographyStyle } from '../state/studioStore';
 import { ensureFontsRegistered, preloadFontFamilies } from '../../shared/fontLibrary';
+import { useI18n } from '../../shared/i18n';
 import type {
   BoundingBox,
   Point,
@@ -92,6 +93,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   cleanedImage,
   jobId,
 }) => {
+  const { t } = useI18n();
   const jobIdRef = useRef<number | undefined>(jobId);
   useEffect(() => {
     jobIdRef.current = jobId;
@@ -244,10 +246,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
       const selectedObj = textObjects.find((t) => t.id === selectedTextId);
       if (selectedObj && selectedObj.isVisible !== false) {
-        CanvasFurniture.drawSelectionFurniture(ctx, selectedObj, appearance.selectedBoxBorderColor);
+        CanvasFurniture.drawSelectionFurniture(ctx, selectedObj, appearance.selectedBoxBorderColor, t);
       }
     }
-  }, [imageWidth, imageHeight, textObjects, imageLayers, layerTree, selectedTextId, selectedImageLayerId, appearance, hideBoxes, viewMode]);
+  }, [imageWidth, imageHeight, textObjects, imageLayers, layerTree, selectedTextId, selectedImageLayerId, appearance, hideBoxes, viewMode, t]);
 
   useEffect(() => {
     redrawOverlay();
@@ -293,10 +295,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `duplicate-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Duplicate Text Box',
+      description: t('studio.undo.duplicateTextBox'),
       textObjects: { before: prev, after: next },
     });
-  }, [selectedTextId]);
+  }, [selectedTextId, t]);
 
   const handleDeleteSelectedText = useCallback(() => {
     if (!selectedTextId) return;
@@ -307,10 +309,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `delete-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Delete Text Box',
+      description: t('studio.undo.deleteTextBox'),
       textObjects: { before: prev, after: next },
     });
-  }, [selectedTextId]);
+  }, [selectedTextId, t]);
 
   const handleRasterizeText = useCallback(() => {
     const liveTexts = studioStore.getState().textObjects;
@@ -337,11 +339,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `rasterize-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Rasterize Text to Background',
+      description: t('studio.undo.rasterizeText'),
       rasterPatch: { before: prePatch, after: postPatch },
       textObjects: { before: prevTexts, after: nextTexts },
     });
-  }, [selectedTextId]);
+  }, [selectedTextId, t]);
 
   const handleCopyStyle = useCallback(() => {
     const liveTexts = studioStore.getState().textObjects;
@@ -375,10 +377,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `paste-style-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Paste Typography Style',
+      description: t('studio.undo.pasteStyle'),
       textObjects: { before: prev, after: next },
     });
-  }, [selectedTextId]);
+  }, [selectedTextId, t]);
 
   const handleToggleBold = useCallback(() => {
     const liveTexts = studioStore.getState().textObjects;
@@ -399,7 +401,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       studioUndoStack.push({
         id: `format-bold-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Format Word Bold',
+        description: t('studio.undo.formatWordBold'),
         textObjects: { before: prev, after: next },
       });
     } else {
@@ -410,11 +412,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       studioUndoStack.push({
         id: `format-bold-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Toggle Box Bold',
+        description: t('studio.undo.toggleBoxBold'),
         textObjects: { before: prev, after: next },
       });
     }
-  }, [selectedTextId, inlineSelection]);
+  }, [selectedTextId, inlineSelection, t]);
 
   const handleToggleItalic = useCallback(() => {
     const liveTexts = studioStore.getState().textObjects;
@@ -435,7 +437,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       studioUndoStack.push({
         id: `format-italic-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Format Word Italic',
+        description: t('studio.undo.formatWordItalic'),
         textObjects: { before: prev, after: next },
       });
     } else {
@@ -446,11 +448,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       studioUndoStack.push({
         id: `format-italic-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Toggle Box Italic',
+        description: t('studio.undo.toggleBoxItalic'),
         textObjects: { before: prev, after: next },
       });
     }
-  }, [selectedTextId, inlineSelection]);
+  }, [selectedTextId, inlineSelection, t]);
 
   // Spacebar pan gesture & keyboard shortcut listeners
   useEffect(() => {
@@ -588,7 +590,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const ok = await copyCanvasToClipboard(compositeCanvas);
     setContextMenu(null);
     if (ok) {
-      setOcrFeedback('Full image copied to clipboard!');
+      setOcrFeedback(t('studio.canvas.copiedImage'));
       setTimeout(() => setOcrFeedback(null), 2500);
     }
   };
@@ -602,7 +604,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       y: Math.round(contextMenu.imageY - 25),
       width: 140,
       height: 50,
-      text: 'New Dialogue',
+      text: t('studio.common.newDialogue'),
       fontSize: 18,
       fontFamily: 'WildWords, CCWildWords, sans-serif',
       color: '#000000',
@@ -617,7 +619,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `add-box-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Add Text Box',
+      description: t('studio.undo.addTextBox'),
       textObjects: { before: prev, after: next },
     });
     setContextMenu(null);
@@ -1114,7 +1116,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         studioUndoStack.push({
           id: `stroke-${Date.now()}`,
           timestamp: Date.now(),
-          description: activeTool === 'erase' ? 'Erase/Restore Stroke' : 'Paint Stroke',
+          description: t(activeTool === 'erase' ? 'studio.undo.eraseRestoreStroke' : 'studio.undo.paintStroke'),
           rasterPatch: {
             before: beforePatch,
             after: postStrokePatch,
@@ -1204,7 +1206,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         studioUndoStack.push({
           id: `inpaint-${Date.now()}`,
           timestamp: Date.now(),
-          description: 'Live AI Inpaint',
+          description: t('studio.undo.liveAiInpaint'),
           rasterPatch: {
             before: preInpaintPatch,
             after: postInpaintPatch,
@@ -1254,7 +1256,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           return;
         }
         if (result.textObjects.length === 0) {
-          setOcrFeedback('No text found in the selected area. Try selecting the whole text line.');
+          setOcrFeedback(t('studio.canvas.noTextFound'));
           return;
         }
         if (ocrSettings.inpaint) {
@@ -1269,17 +1271,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           textObjects: nextTexts,
           selectedTextId: result.textObjects[0].id,
         });
-        setOcrFeedback(`Recognized ${result.textObjects.length} text box${result.textObjects.length === 1 ? '' : 'es'}.`);
+        setOcrFeedback(t('studio.canvas.recognizedBoxes', { count: result.textObjects.length }));
         studioUndoStack.push({
           id: `ocr-${Date.now()}`,
           timestamp: Date.now(),
-          description: 'Live AI Re-OCR',
+          description: t('studio.undo.liveAiReOcr'),
           ...(preOcrPatch && postOcrPatch ? { rasterPatch: { before: preOcrPatch, after: postOcrPatch } } : {}),
           textObjects: { before: prevTexts, after: nextTexts },
         });
       } catch (err) {
         console.error('[Studio] OCR request failed:', err);
-        setOcrFeedback(err instanceof Error ? err.message : 'OCR failed. Try again.');
+        setOcrFeedback(err instanceof Error ? err.message : t('studio.canvas.ocrFailed'));
       } finally {
         aiProcessingRef.current = false;
         setIsAiProcessing(false);
@@ -1304,16 +1306,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
         if (JSON.stringify(finalUpdated) !== JSON.stringify(gesture.initialTransform)) {
           const prev = nextList.map((t) => (t.id === gesture.initialTransform.id ? gesture.initialTransform : t));
-          const actionDesc =
+          const actionDesc = t(
             gesture.handle === 'move'
-              ? 'Move Text Box'
+              ? 'studio.undo.moveTextBox'
               : gesture.handle === 'rot'
-              ? 'Rotate Text Box'
+              ? 'studio.undo.rotateTextBox'
               : gesture.handle === 'font-size'
-              ? 'Scale Font Size'
+              ? 'studio.undo.scaleFontSize'
               : gesture.handle === 'wrap'
-              ? 'Wrap Text Lines'
-              : 'Resize & Reflow Text Box';
+              ? 'studio.undo.wrapTextLines'
+              : 'studio.undo.resizeReflowTextBox'
+          );
 
           studioUndoStack.push({
             id: `transform-${Date.now()}`,
@@ -1432,7 +1435,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         studioUndoStack.push({
           id: `inline-text-edit-${Date.now()}`,
           timestamp: Date.now(),
-          description: 'Edit Dialogue Text',
+          description: t('studio.undo.editDialogueText'),
           textObjects: { before: prev, after: current },
         });
       }
@@ -1449,7 +1452,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       y: selected ? Math.round(selected.y + 30) : Math.round(imageHeight / 2 - 25),
       width: 140,
       height: 50,
-      text: 'New Dialogue',
+      text: t('studio.common.newDialogue'),
       originalText: undefined,
       fontSize: 18,
       fontFamily: 'WildWords, CCWildWords, sans-serif',
@@ -1465,7 +1468,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioUndoStack.push({
       id: `add-empty-box-${Date.now()}`,
       timestamp: Date.now(),
-      description: 'Add Empty Text Box',
+      description: t('studio.undo.addEmptyTextBox'),
       textObjects: { before: prev, after: next },
     });
   };
@@ -1786,7 +1789,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               >
                 <span className="text-[10px] uppercase font-bold text-[#e85c82] tracking-wider shrink-0 flex items-center gap-1">
                   <Languages className="w-3 h-3" />
-                  OCR:
+                  {t('studio.canvas.ocrLabel')}
                 </span>
                 <span
                   className="text-xs text-slate-300 truncate max-w-[200px] font-sans"
@@ -1802,7 +1805,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     setCopiedOrigPill(true);
                     setTimeout(() => setCopiedOrigPill(false), 1500);
                   }}
-                  title="Copy original OCR text"
+                  title={t('studio.canvas.copyOriginalOcrTitle')}
                   className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition shrink-0 cursor-pointer"
                 >
                   {copiedOrigPill ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
@@ -1829,7 +1832,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     studioStore.setState({ editingTextId: selectedObj.id });
                   }
                 }}
-                title="Edit Dialogue (Double-click bubble or Enter)"
+                title={t('studio.canvas.editDialogueTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -1838,7 +1841,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleToggleBold}
-                title={isSelActive ? "Bold Selected Text (Ctrl+B)" : "Toggle Box Bold (Ctrl+B)"}
+                title={t(isSelActive ? 'studio.canvas.boldSelectedTitle' : 'studio.canvas.boldBoxTitle')}
                 className={`p-1.5 rounded-lg transition cursor-pointer ${
                   isBoldActive ? 'bg-[#d23360]/20 text-[#e85c82]' : 'text-slate-300 hover:text-white hover:bg-[#1c1f2e]'
                 }`}
@@ -1849,7 +1852,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleToggleItalic}
-                title={isSelActive ? "Italic Selected Text (Ctrl+I)" : "Toggle Box Italic (Ctrl+I)"}
+                title={t(isSelActive ? 'studio.canvas.italicSelectedTitle' : 'studio.canvas.italicBoxTitle')}
                 className={`p-1.5 rounded-lg transition cursor-pointer ${
                   isItalicActive ? 'bg-[#d23360]/20 text-[#e85c82]' : 'text-slate-300 hover:text-white hover:bg-[#1c1f2e]'
                 }`}
@@ -1860,7 +1863,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleAddNewEmptyTextBox}
-                title="Add New Text Box"
+                title={t('studio.canvas.addNewTextBoxTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-300 hover:text-white transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1869,7 +1872,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleCopyStyle}
-                title="Copy Typography Style"
+                title={t('studio.canvas.copyStyleTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-300 hover:text-white transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -1879,7 +1882,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handlePasteStyle}
-                  title="Paste Typography Style"
+                  title={t('studio.canvas.pasteStyleTitle')}
                   className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer"
                 >
                   <ClipboardPaste className="w-3.5 h-3.5" />
@@ -1889,7 +1892,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleDuplicateSelectedText}
-                title="Duplicate Bubble (Ctrl+D)"
+                title={t('studio.canvas.duplicateBubbleTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-300 hover:text-white transition cursor-pointer"
               >
                 <CopyPlus className="w-3.5 h-3.5" />
@@ -1898,7 +1901,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleRasterizeText}
-                title="Rasterize to Background Canvas"
+                title={t('studio.canvas.rasterizeTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-300 hover:text-white transition cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -1907,7 +1910,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleDeleteSelectedText}
-                title="Delete Bubble (Delete)"
+                title={t('studio.canvas.deleteBubbleTitle')}
                 className="p-1.5 rounded-lg hover:bg-[#d23360]/15 text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1921,7 +1924,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         <div role="status" className="fixed bottom-6 right-6 z-50 max-w-sm rounded-xl border border-[#282d3f] bg-[#12141c] px-4 py-3 text-xs text-slate-200 shadow-xl">
           <div className="flex items-start gap-3">
             <span>{ocrFeedback}</span>
-            <button type="button" aria-label="Dismiss OCR message" onClick={() => setOcrFeedback(null)} className="text-slate-400 hover:text-white">×</button>
+            <button type="button" aria-label={t('studio.canvas.dismissOcrMessage')} onClick={() => setOcrFeedback(null)} className="text-slate-400 hover:text-white">×</button>
           </div>
         </div>
       )}
@@ -1930,7 +1933,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       {isAiProcessing && (
         <div className="fixed top-16 right-6 z-50 flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#e85c82]/40 bg-[#12141c]/90 backdrop-blur-md text-xs text-[#e85c82] shadow-xl">
           <Sparkles className="w-4 h-4 animate-spin text-[#e85c82]" />
-          <span>Local WebGPU Inference...</span>
+          <span>{t('studio.canvas.localInference')}</span>
         </div>
       )}
 
@@ -1946,7 +1949,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="px-2 py-1 text-[10px] uppercase font-bold text-[var(--color-studio-muted)] tracking-wider">
-            Image Export
+            {t('studio.canvas.imageExport')}
           </div>
           <button
             type="button"
@@ -1954,7 +1957,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
           >
             <Download className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Save Image As (PNG)</span>
+            <span>{t('studio.canvas.saveImageAsPng')}</span>
           </button>
           <button
             type="button"
@@ -1962,7 +1965,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
           >
             <Copy className="w-3.5 h-3.5 text-[#e85c82]" />
-            <span>Copy Full Image</span>
+            <span>{t('studio.canvas.copyFullImage')}</span>
           </button>
 
           <div className="my-1 border-t border-[#262a3b]" />
@@ -1970,34 +1973,34 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           {contextMenu.targetObj ? (
             <>
               <div className="px-2 py-1 text-[10px] uppercase font-bold text-[var(--color-studio-muted)] tracking-wider">
-                Dialogue Bubble
+                {t('studio.canvas.dialogueBubble')}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(contextMenu.targetObj!.text);
-                  setOcrFeedback('Copied dialogue text');
+                  setOcrFeedback(t('studio.canvas.copiedDialogue'));
                   setTimeout(() => setOcrFeedback(null), 2000);
                   setContextMenu(null);
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
               >
                 <Copy className="w-3.5 h-3.5 text-slate-400" />
-                <span>Copy Dialogue Text</span>
+                <span>{t('studio.canvas.copyDialogueText')}</span>
               </button>
               {contextMenu.targetObj.originalText && (
                 <button
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(contextMenu.targetObj!.originalText!);
-                    setOcrFeedback('Copied original OCR text');
+                    setOcrFeedback(t('studio.canvas.copiedOriginalOcr'));
                     setTimeout(() => setOcrFeedback(null), 2000);
                     setContextMenu(null);
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
                 >
                   <Languages className="w-3.5 h-3.5 text-[#e85c82]" />
-                  <span>Copy Original OCR</span>
+                  <span>{t('studio.canvas.copyOriginalOcr')}</span>
                 </button>
               )}
               <button
@@ -2009,7 +2012,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
               >
                 <CopyPlus className="w-3.5 h-3.5 text-slate-400" />
-                <span>Duplicate Bubble</span>
+                <span>{t('studio.canvas.duplicateBubble')}</span>
               </button>
               <button
                 type="button"
@@ -2020,7 +2023,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#d23360]/15 text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer text-left"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Bubble</span>
+                <span>{t('studio.canvas.deleteBubble')}</span>
               </button>
             </>
           ) : (
@@ -2030,7 +2033,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] hover:text-white transition cursor-pointer text-left"
             >
               <Plus className="w-3.5 h-3.5 text-[#e85c82]" />
-              <span>Add Text Box Here</span>
+              <span>{t('studio.canvas.addTextBoxHere')}</span>
             </button>
           )}
         </div>

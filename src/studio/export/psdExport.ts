@@ -1,5 +1,6 @@
 import { writePsd, type Psd, type Layer } from 'ag-psd';
 import type { TextBlock } from '../../db';
+import { t } from '../../shared/i18n';
 import { LAYER_BLEND_MODE_BY_ID } from '../layers/catalog';
 import { textBlockObjectId } from '../layers/migrate';
 import { resolveLayerRenderPlan } from '../layers/renderLayers';
@@ -56,7 +57,7 @@ export function hexToRgb(hex: string | undefined): { r: number; g: number; b: nu
  */
 export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   if (typeof Image === 'undefined' || typeof document === 'undefined') {
-    throw new Error('blobToCanvas requires browser DOM environment');
+    throw new Error(t('studio.export.psd.domRequired'));
   }
 
   const img = new Image();
@@ -64,7 +65,7 @@ export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   try {
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
-      img.onerror = () => reject(new Error('Failed to decode image raster blob'));
+      img.onerror = () => reject(new Error(t('studio.export.psd.decodeFailed')));
       img.src = url;
     });
 
@@ -72,7 +73,7 @@ export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
     canvas.width = img.naturalWidth || img.width || DEFAULT_CANVAS_DIMENSION;
     canvas.height = img.naturalHeight || img.height || DEFAULT_CANVAS_DIMENSION;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not acquire 2D rendering context');
+    if (!ctx) throw new Error(t('studio.export.psd.contextFailed'));
     ctx.drawImage(img, 0, 0);
     return canvas;
   } finally {

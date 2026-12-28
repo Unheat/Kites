@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { Trans } from 'react-i18next';
+import { useI18n } from '../../shared/i18n';
 import { db, type ProjectFolder } from '../../db';
 import { createProject, deleteProject, renameProject } from '../state/projectStore';
 import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
@@ -19,6 +21,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   onOpenAddFromLibrary,
   onBackToEditor,
 }) => {
+  const { t } = useI18n();
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [renameTarget, setRenameTarget] = useState<ProjectFolder | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -45,11 +48,11 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       setLoadError(null);
     } catch (err) {
       console.error('[ProjectsDashboard] Failed loading projects:', err);
-      setLoadError(err instanceof Error ? err.message : 'The project library could not be read.');
+      setLoadError(err instanceof Error ? err.message : t('studio.projects.dashboard.loadErrorFallback'));
     } finally {
       setHasLoaded(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refreshProjects();
@@ -58,7 +61,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
 
   const handleCreateProject = async () => {
-    const newId = await createProject();
+    const newId = await createProject(undefined, undefined, t('studio.projects.untitledManga'));
     // Select only once the list contains the new project, or the details pane renders a frame
     // with no selection before its row exists.
     await refreshProjects();
@@ -96,7 +99,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const handleBatchExport = async (format: BatchExportFormat) => {
     if (!selectedProjectId) return;
     setIsExporting(true);
-    setExportProgressText('Preparing export bundle...');
+    setExportProgressText(t('studio.projects.dashboard.preparingExport'));
     setExportError(null);
     try {
       const { exportProjectBundle } = await import('../export/batchExport');
@@ -105,7 +108,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       });
     } catch (err) {
       console.error('[Dashboard] Export failed:', err);
-      setExportError(err instanceof Error ? err.message : 'Export failed');
+      setExportError(err instanceof Error ? err.message : t('studio.projects.dashboard.exportFailed'));
     } finally {
       setIsExporting(false);
       setExportProgressText('');
@@ -126,9 +129,9 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             type="button"
             onClick={() => setExportError(null)}
             className="text-xs font-semibold text-red-300 hover:text-white cursor-pointer"
-            aria-label="Dismiss export error"
+            aria-label={t('studio.projects.dashboard.dismissExportError')}
           >
-            Dismiss
+            {t('studio.projects.dashboard.dismiss')}
           </button>
         </div>
       )}
@@ -160,19 +163,19 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
               />
             ))}
           </div>
-          <span className="sr-only" role="status">Loading projects…</span>
+          <span className="sr-only" role="status">{t('studio.projects.dashboard.loadingProjects')}</span>
         </main>
       ) : loadError && projects.length === 0 ? (
         <main className="flex-1 flex flex-col items-center justify-center gap-3 bg-[#090a0f] p-8 text-center">
           <AlertCircle className="w-6 h-6 text-[#fca5a5]" />
-          <p className="text-sm font-semibold text-slate-100">The project library could not be read.</p>
+          <p className="text-sm font-semibold text-slate-100">{t('studio.projects.dashboard.libraryReadError')}</p>
           <p className="text-xs text-[var(--color-studio-muted)] max-w-sm">{loadError}</p>
           <button
             type="button"
             onClick={() => { setHasLoaded(false); void refreshProjects(); }}
             className="px-3 py-1.5 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-xs font-semibold text-white"
           >
-            Try again
+            {t('studio.projects.dashboard.tryAgain')}
           </button>
         </main>
       ) : (
@@ -206,7 +209,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             onSubmit={handleConfirmRename}
             className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4"
           >
-            <h3 className="text-sm font-semibold text-slate-100">Rename Project</h3>
+            <h3 className="text-sm font-semibold text-slate-100">{t('studio.projects.dashboard.renameTitle')}</h3>
             <input
               type="text"
               autoFocus
@@ -220,13 +223,13 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 onClick={() => setRenameTarget(null)}
                 className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="px-4 py-1.5 text-xs font-semibold bg-[#d23360] hover:bg-[#bb2952] text-white rounded-lg shadow-md shadow-[rgba(210, 51, 96,0.25)] transition cursor-pointer"
               >
-                Save
+                {t('common.save')}
               </button>
             </div>
           </form>
@@ -237,9 +240,13 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4">
-            <h3 className="text-sm font-semibold text-red-400">Delete Project</h3>
+            <h3 className="text-sm font-semibold text-red-400">{t('studio.projects.dashboard.deleteTitle')}</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Are you sure you want to delete <strong className="text-slate-200">“{deleteTarget.title}”</strong>?
+              <Trans
+                i18nKey="studio.projects.dashboard.deleteConfirm"
+                values={{ title: deleteTarget.title }}
+                components={{ strong: <strong className="text-slate-200" /> }}
+              />
             </p>
             <div className="flex flex-col gap-2 pt-2">
               <button
@@ -247,21 +254,21 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                 onClick={() => handleConfirmDelete(false)}
                 className="w-full py-2 px-3 text-xs font-semibold rounded-lg bg-[#262a3b] hover:bg-[#343b52] text-slate-200 transition cursor-pointer"
               >
-                Unlink Pages (Keep in Library)
+                {t('studio.projects.dashboard.unlinkPages')}
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmDelete(true)}
                 className="w-full py-2 px-3 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-500 text-white transition cursor-pointer"
               >
-                Delete Project and All Its Images
+                {t('studio.projects.dashboard.deleteAllImages')}
               </button>
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
                 className="w-full py-1.5 px-3 text-xs text-slate-400 hover:text-white transition cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -273,8 +280,8 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <div className="w-full max-w-xs rounded-xl bg-[#161924] border border-[#262a3b] p-6 shadow-2xl flex flex-col items-center gap-3 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-[#e85c82] border-t-transparent animate-spin" />
-            <h4 className="text-sm font-semibold text-slate-100">Exporting Manga Archive</h4>
-            <p className="text-xs text-slate-400">{exportProgressText || 'Packaging files...'}</p>
+            <h4 className="text-sm font-semibold text-slate-100">{t('studio.projects.dashboard.exportingArchive')}</h4>
+            <p className="text-xs text-slate-400">{exportProgressText || t('studio.projects.dashboard.packagingFiles')}</p>
           </div>
         </div>
       )}

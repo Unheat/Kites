@@ -29,6 +29,7 @@ import {
   Check,
 } from 'lucide-react';
 import { db } from '../db';
+import { useI18n } from '../shared/i18n';
 import { ensureFontsRegistered } from '../shared/fontLibrary';
 import { invalidateJobThumbnail } from './canvas/thumbnailRenderer';
 import { studioStore, useStudioStore } from './state/studioStore';
@@ -91,15 +92,15 @@ export interface StudioProps {
 // Stable fallback prevents resetting editor state on unrelated renders without initial objects.
 const EMPTY_TEXT_OBJECTS: TextObject[] = [];
 
-const TOOLS: { id: StudioTool; label: string; icon: React.ComponentType<{ className?: string }>; shortcut: string }[] = [
-  { id: 'text', label: 'Text & Typography', icon: Type, shortcut: 'T' },
-  { id: 'erase', label: 'Restore / Erase Brush', icon: Eraser, shortcut: 'Ctrl+1' },
-  { id: 'paint', label: 'Freehand Paint Brush', icon: Brush, shortcut: 'Ctrl+2' },
-  { id: 'inpaint', label: 'Local AI Inpaint', icon: Sparkles, shortcut: 'Ctrl+3' },
-  { id: 'ocr', label: 'Manual Translate OCR', icon: ScanText, shortcut: 'Ctrl+4' },
-  { id: 'color', label: 'Manga Colorizer', icon: Palette, shortcut: 'Ctrl+7' },
-  { id: 'warp', label: 'Warp & Perspective', icon: Maximize2, shortcut: 'Ctrl+5' },
-  { id: 'image', label: 'Stickers & Layers', icon: ImageIcon, shortcut: 'Ctrl+6' },
+const TOOLS: { id: StudioTool; labelKey: string; icon: React.ComponentType<{ className?: string }>; shortcut: string }[] = [
+  { id: 'text', labelKey: 'studio.shell.tools.text', icon: Type, shortcut: 'T' },
+  { id: 'erase', labelKey: 'studio.shell.tools.erase', icon: Eraser, shortcut: 'Ctrl+1' },
+  { id: 'paint', labelKey: 'studio.shell.tools.paint', icon: Brush, shortcut: 'Ctrl+2' },
+  { id: 'inpaint', labelKey: 'studio.shell.tools.inpaint', icon: Sparkles, shortcut: 'Ctrl+3' },
+  { id: 'ocr', labelKey: 'studio.shell.tools.ocr', icon: ScanText, shortcut: 'Ctrl+4' },
+  { id: 'color', labelKey: 'studio.shell.tools.color', icon: Palette, shortcut: 'Ctrl+7' },
+  { id: 'warp', labelKey: 'studio.shell.tools.warp', icon: Maximize2, shortcut: 'Ctrl+5' },
+  { id: 'image', labelKey: 'studio.shell.tools.image', icon: ImageIcon, shortcut: 'Ctrl+6' },
 ];
 
 export const Studio: React.FC<StudioProps> = ({
@@ -108,7 +109,7 @@ export const Studio: React.FC<StudioProps> = ({
   cleanedImage,
   initialTextObjects = EMPTY_TEXT_OBJECTS,
   initialLayerTree,
-  jobTitle = 'Manga Page',
+  jobTitle,
   onSave,
   onBack,
   onUploadPage,
@@ -121,6 +122,8 @@ export const Studio: React.FC<StudioProps> = ({
   onSelectPage,
   onOpenAddFromLibrary,
 }) => {
+  const { t } = useI18n();
+  const resolvedJobTitle = jobTitle ?? t('studio.shell.defaultJobTitle');
   const activeTool = useStudioStore((s) => s.activeTool);
   const isInfoPanelOpen = useStudioStore((s) => s.isInfoPanelOpen);
   const zoom = useStudioStore((s) => s.zoom);
@@ -507,14 +510,14 @@ export const Studio: React.FC<StudioProps> = ({
     );
     const filename = `kites-${getCleanBaseFilename()}-translated.${format === 'jpeg' ? 'jpg' : 'png'}`;
     await downloadCanvasAsFile(compositeCanvas, filename, format);
-    setToastMessage(`Exported ${format.toUpperCase()} image successfully!`);
+    setToastMessage(t('studio.shell.toast.exportedImage', { format: format.toUpperCase() }));
     setTimeout(() => setToastMessage(null), 3000);
   };
 
   const handleExportPsd = async () => {
     setExportDropdownOpen(false);
     try {
-      setToastMessage('Generating Layered PSD...');
+      setToastMessage(t('studio.shell.toast.generatingPsd'));
       const [{ exportCanvasToPsdBlob }, { triggerBrowserDownload }] = await Promise.all([
         import('./export/psdExport'),
         import('../shared/utils/download'),
@@ -533,11 +536,11 @@ export const Studio: React.FC<StudioProps> = ({
 
       const filename = `kites-${getCleanBaseFilename()}-layers.psd`;
       triggerBrowserDownload(psdBlob, filename);
-      setToastMessage('Exported Layered PSD successfully!');
+      setToastMessage(t('studio.shell.toast.exportedPsd'));
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
       console.error('[Studio] PSD export failed:', err);
-      setToastMessage(err instanceof Error ? err.message : 'Failed to export PSD');
+      setToastMessage(err instanceof Error ? err.message : t('studio.shell.toast.exportPsdFailed'));
     }
   };
 
@@ -555,11 +558,11 @@ export const Studio: React.FC<StudioProps> = ({
     );
     const success = await copyCanvasToClipboard(compositeCanvas);
     if (success) {
-      setToastMessage('Full image copied to clipboard!');
+      setToastMessage(t('studio.shell.toast.copiedImage'));
       setCopiedImageToast(true);
       setTimeout(() => setCopiedImageToast(false), 2000);
     } else {
-      setToastMessage('Could not copy image to clipboard');
+      setToastMessage(t('studio.shell.toast.copyImageFailed'));
       return;
     }
     setTimeout(() => setToastMessage(null), 3000);
@@ -612,7 +615,7 @@ export const Studio: React.FC<StudioProps> = ({
           refreshPagePreview(jobId);
         }
         setIsSaving(false);
-        setToastMessage('Saved changes to library!');
+        setToastMessage(t('studio.shell.toast.savedChanges'));
         setTimeout(() => setToastMessage(null), 3000);
       }, 'image/png');
     } catch (err) {
@@ -625,7 +628,7 @@ export const Studio: React.FC<StudioProps> = ({
     if (isColorizing) return;
     const bgCanvas = getWorkingCanvas();
     if (!bgCanvas) {
-      setToastMessage('Working canvas not found');
+      setToastMessage(t('studio.shell.toast.workingCanvasNotFound'));
       return;
     }
 
@@ -633,7 +636,7 @@ export const Studio: React.FC<StudioProps> = ({
     if (!ctx) return;
 
     setIsColorizing(true);
-    setToastMessage('Colorizing manga page with AI…');
+    setToastMessage(t('studio.shell.toast.colorizing'));
 
     try {
       const prevImageData = ctx.getImageData(0, 0, imageWidth, imageHeight);
@@ -662,7 +665,7 @@ export const Studio: React.FC<StudioProps> = ({
       studioUndoStack.push({
         id: `colorize-${Date.now()}`,
         timestamp: Date.now(),
-        description: 'Colorize manga page',
+        description: t('studio.undo.colorizeMangaPage'),
         rasterPatch: {
           before: {
             x: 0,
@@ -698,13 +701,16 @@ export const Studio: React.FC<StudioProps> = ({
         }
       }
 
-      setToastMessage('Page colorized · Press Ctrl+Z to undo');
+      const colorizedToast = t('studio.shell.toast.colorized');
+      setToastMessage(colorizedToast);
       setTimeout(() => {
-        setToastMessage((curr) => (curr?.includes('colorized') ? null : curr));
+        setToastMessage((curr) => (curr === colorizedToast ? null : curr));
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Colorization failed:', err);
-      setToastMessage(`Colorization failed: ${err?.message || 'Inference error'}`);
+      setToastMessage(t('studio.shell.toast.colorizeFailed', {
+        message: err?.message || t('studio.shell.toast.inferenceError'),
+      }));
     } finally {
       setIsColorizing(false);
     }
@@ -714,7 +720,7 @@ export const Studio: React.FC<StudioProps> = ({
     if (!originalImage || isRetranslating) return;
     const retranslateStart = performance.now();
     setIsRetranslating(true);
-    setToastMessage('Retranslating page with full AI pipeline…');
+    setToastMessage(t('studio.shell.toast.retranslating'));
 
     try {
       const bgCanvas = getWorkingCanvas();
@@ -755,7 +761,7 @@ export const Studio: React.FC<StudioProps> = ({
         studioUndoStack.push({
           id: `retranslate-${Date.now()}`,
           timestamp: Date.now(),
-          description: 'Retranslate full page',
+          description: t('studio.undo.retranslateFullPage'),
           rasterPatch: {
             before: {
               x: 0,
@@ -825,13 +831,16 @@ export const Studio: React.FC<StudioProps> = ({
       // Re-typeset blocks are persisted above, so the cached preview is stale.
       refreshPagePreview(jobId);
 
-      setToastMessage('Page retranslated · Press Ctrl+Z to undo');
+      const retranslatedToast = t('studio.shell.toast.retranslated');
+      setToastMessage(retranslatedToast);
       setTimeout(() => {
-        setToastMessage((curr) => (curr?.includes('retranslated') ? null : curr));
+        setToastMessage((curr) => (curr === retranslatedToast ? null : curr));
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Retranslate failed:', err);
-      setToastMessage(`Retranslate failed: ${err?.message || 'Pipeline error'}`);
+      setToastMessage(t('studio.shell.toast.retranslateFailed', {
+        message: err?.message || t('studio.shell.toast.pipelineError'),
+      }));
       setTimeout(() => setToastMessage(null), 4500);
     } finally {
       setIsRetranslating(false);
@@ -859,11 +868,11 @@ export const Studio: React.FC<StudioProps> = ({
         <div className="relative flex-1 min-h-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3.5 flex flex-col overflow-hidden">
           {/* Top Bar of Card 1: Title & Utilities */}
           <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#262a3b]">
-            <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">Tools</span>
+            <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">{t('studio.shell.toolsHeading')}</span>
             <div className="flex items-center gap-1">
               <button
                 onClick={() => studioStore.setState({ isInfoPanelOpen: !isInfoPanelOpen })}
-                title={isInfoPanelOpen ? 'Close Page & Translation Info' : 'Page & Translation Info (I)'}
+                title={isInfoPanelOpen ? t('studio.shell.infoOpenTitle') : t('studio.shell.infoClosedTitle')}
                 className={`p-1 rounded-md transition cursor-pointer ${
                   isInfoPanelOpen
                     ? 'bg-[#d23360] text-white shadow-md shadow-[rgba(210, 51, 96,0.35)]'
@@ -874,21 +883,21 @@ export const Studio: React.FC<StudioProps> = ({
               </button>
               <button
                 onClick={() => studioStore.setState({ activeModal: 'fontManager' })}
-                title="Manage Custom Fonts"
+                title={t('studio.shell.manageFonts')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition"
               >
                 <Type className="w-4 h-4" />
               </button>
               <button
                 onClick={() => studioStore.setState({ activeModal: 'appearance' })}
-                title="Editor Appearance"
+                title={t('studio.shell.editorAppearance')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition"
               >
                 <Palette className="w-4 h-4" />
               </button>
               <button
                 onClick={() => studioStore.setState({ activeModal: 'shortcuts' })}
-                title="Keyboard Shortcuts"
+                title={t('studio.shell.keyboardShortcuts')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition"
               >
                 <Keyboard className="w-4 h-4" />
@@ -898,18 +907,18 @@ export const Studio: React.FC<StudioProps> = ({
 
           {/* Tools Grid (8 tool buttons in 1 row) */}
           <div className="grid grid-cols-8 gap-1 p-1 bg-[#090a0f] border border-[#262a3b] rounded-lg shrink-0">
-            {TOOLS.map((t) => (
+            {TOOLS.map((tool) => (
               <button
-                key={t.id}
-                onClick={() => studioStore.setState({ activeTool: t.id, isInfoPanelOpen: false })}
-                title={`${t.label} (${t.shortcut})`}
+                key={tool.id}
+                onClick={() => studioStore.setState({ activeTool: tool.id, isInfoPanelOpen: false })}
+                title={`${t(tool.labelKey)} (${tool.shortcut})`}
                 className={`flex items-center justify-center aspect-square rounded-md transition ${
-                  activeTool === t.id && !isInfoPanelOpen
+                  activeTool === tool.id && !isInfoPanelOpen
                     ? 'bg-[#d23360] text-white shadow-md shadow-[rgba(210, 51, 96,0.35)]'
                     : 'text-slate-400 hover:text-white hover:bg-[#1c1f2e]'
                 }`}
               >
-                <t.icon className="w-[18px] h-[18px]" />
+                <tool.icon className="w-[18px] h-[18px]" />
               </button>
             ))}
           </div>
@@ -956,48 +965,48 @@ export const Studio: React.FC<StudioProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Global Editing {globalEditMode ? '(On)' : '(Off)'}
+              {t(globalEditMode ? 'studio.shell.globalEditingOn' : 'studio.shell.globalEditingOff')}
             </button>
           </div>
         </div>
 
         {/* CARD 2: Actions Grid */}
         <div className="bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3 shrink-0 flex flex-col gap-2">
-          <div className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">Actions</div>
+          <div className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">{t('studio.shell.actions')}</div>
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={handleUndo}
               disabled={!canUndo}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] disabled:opacity-30 disabled:pointer-events-none transition"
             >
-              <Undo2 className="w-3.5 h-3.5" /> Undo
+              <Undo2 className="w-3.5 h-3.5" /> {t('studio.shell.undo')}
             </button>
             <button
               onClick={handleRedo}
               disabled={!canRedo}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] disabled:opacity-30 disabled:pointer-events-none transition"
             >
-              <Redo2 className="w-3.5 h-3.5" /> Redo
+              <Redo2 className="w-3.5 h-3.5" /> {t('studio.shell.redo')}
             </button>
             <button
               onClick={() => studioStore.setState({ activeModal: 'exportTranscript' })}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] transition"
             >
-              <FileText className="w-3.5 h-3.5" /> Export Texts
+              <FileText className="w-3.5 h-3.5" /> {t('studio.shell.exportTexts')}
             </button>
             <button
               onClick={() => studioStore.setState({ activeModal: 'findReplace' })}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] transition"
             >
-              <Search className="w-3.5 h-3.5" /> Find & Replace
+              <Search className="w-3.5 h-3.5" /> {t('studio.shell.findReplace')}
             </button>
             <button
               onClick={handleSaveImage}
               disabled={isSaving}
-              title="Save changes to Kites library"
+              title={t('studio.shell.saveToLibraryTitle')}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-[#d23360] hover:bg-[#bb2952] text-white text-xs font-semibold shadow-md shadow-[rgba(210, 51, 96,0.35)] transition disabled:opacity-50 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save to DB'}
+              <Save className="w-3.5 h-3.5" /> {isSaving ? t('studio.common.savingDots') : t('studio.shell.saveToDb')}
             </button>
             <button
               onClick={() => {
@@ -1008,16 +1017,16 @@ export const Studio: React.FC<StudioProps> = ({
                 void handleRetranslatePage();
               }}
               disabled={isRetranslating || !originalImage}
-              title="Re-run full OCR detection, inpainting, and translation on the original page"
+              title={t('studio.shell.retranslateTitle')}
               className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] hover:text-[#e85c82] hover:border-[#e85c82]/40 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer"
             >
               {isRetranslating ? (
                 <>
-                  <Loader className="w-3.5 h-3.5 animate-spin text-[#e85c82]" /> Retranslating…
+                  <Loader className="w-3.5 h-3.5 animate-spin text-[#e85c82]" /> {t('studio.common.retranslating')}
                 </>
               ) : (
                 <>
-                  <RotateCcw className="w-3.5 h-3.5" /> Retranslate
+                  <RotateCcw className="w-3.5 h-3.5" /> {t('studio.common.retranslate')}
                 </>
               )}
             </button>
@@ -1026,7 +1035,7 @@ export const Studio: React.FC<StudioProps> = ({
                 onClick={onBack}
                 className="col-span-2 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border border-[#262a3b] bg-[#090a0f] text-xs font-medium text-slate-300 hover:bg-[#1c1f2e] transition"
               >
-                Library
+                {t('studio.shell.library')}
               </button>
             )}
           </div>
@@ -1046,10 +1055,10 @@ export const Studio: React.FC<StudioProps> = ({
                 type="button"
                 onClick={onBackToProjects}
                 className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#090a0f] border border-[#262a3b] text-slate-300 hover:text-white hover:bg-[#1c1f2e] text-xs font-semibold transition cursor-pointer"
-                title="Back to Projects Dashboard"
+                title={t('studio.shell.backToProjectsTitle')}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Projects</span>
+                <span>{t('studio.shell.projects')}</span>
               </button>
             )}
             {projectName && (
@@ -1063,44 +1072,44 @@ export const Studio: React.FC<StudioProps> = ({
               <button
                 type="button"
                 onClick={() => studioStore.setViewMode('original')}
-                title="Show pristine untouched raw artwork"
+                title={t('studio.shell.viewOriginalTitle')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                   viewMode === 'original'
                     ? 'bg-[#d23360] text-white shadow-xs'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c1f2e]/50'
                 }`}
               >
-                <span>Original</span>
+                <span>{t('studio.common.original')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => studioStore.setViewMode('inpainted')}
-                title="Show cleaned background artwork without text"
+                title={t('studio.shell.viewInpaintedTitle')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                   viewMode === 'inpainted'
                     ? 'bg-[#d23360] text-white shadow-xs'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c1f2e]/50'
                 }`}
               >
-                <span>Inpainted BG</span>
+                <span>{t('studio.common.inpaintedBg')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => studioStore.setViewMode('translated')}
-                title="Show translated artwork with typography overlay"
+                title={t('studio.shell.viewTranslatedTitle')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                   viewMode === 'translated'
                     ? 'bg-[#d23360] text-white shadow-xs'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c1f2e]/50'
                 }`}
               >
-                <span>Translated</span>
+                <span>{t('studio.common.translated')}</span>
               </button>
             </div>
 
             <button
               onClick={() => studioStore.setState({ hideBoxes: !hideBoxes })}
-              title="Hide Boxes (Preview clean page without dashed outlines)"
+              title={t('studio.shell.hideBoxesTitle')}
               disabled={viewMode !== 'translated'}
               className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition whitespace-nowrap ${
                 viewMode !== 'translated'
@@ -1111,15 +1120,15 @@ export const Studio: React.FC<StudioProps> = ({
               }`}
             >
               {hideBoxes ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span className="hidden 2xl:inline">{hideBoxes ? 'Show Boxes' : 'Hide Boxes'}</span>
+              <span className="hidden 2xl:inline">{t(hideBoxes ? 'studio.shell.showBoxes' : 'studio.shell.hideBoxes')}</span>
             </button>
           </div>
 
-          <span className="flex-1 min-w-0 px-2 font-medium text-slate-400 truncate text-center">{jobTitle}</span>
+          <span className="flex-1 min-w-0 px-2 font-medium text-slate-400 truncate text-center">{resolvedJobTitle}</span>
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="font-mono text-[var(--color-studio-muted)] text-[11px] hidden 2xl:inline">
-              Canvas: {imageWidth} × {imageHeight}
+              {t('studio.shell.canvasSize', { width: imageWidth, height: imageHeight })}
             </span>
 
             <div className="flex items-center gap-1">
@@ -1129,8 +1138,8 @@ export const Studio: React.FC<StudioProps> = ({
               <button
                 type="button"
                 onClick={() => handleZoomPreset('fitWindow')}
-                title="Fit Window (best fit). Fit Width / Fit Height are in the zoom menu."
-                aria-label="Fit window"
+                title={t('studio.shell.fitWindowTitle')}
+                aria-label={t('studio.shell.fitWindowAria')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
@@ -1138,7 +1147,7 @@ export const Studio: React.FC<StudioProps> = ({
 
               <button
                 onClick={() => studioStore.setClampedZoom(zoom * 0.85)}
-                title="Zoom Out"
+                title={t('studio.shell.zoomOut')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -1159,25 +1168,25 @@ export const Studio: React.FC<StudioProps> = ({
                       onClick={() => handleZoomPreset('100%')}
                       className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-[#1c1f2e] text-slate-200"
                     >
-                      100% Actual
+                      {t('studio.shell.zoomActual')}
                     </button>
                     <button
                       onClick={() => handleZoomPreset('fitWidth')}
                       className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-[#1c1f2e] text-slate-200"
                     >
-                      Fit Width
+                      {t('studio.shell.fitWidth')}
                     </button>
                     <button
                       onClick={() => handleZoomPreset('fitHeight')}
                       className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-[#1c1f2e] text-slate-200"
                     >
-                      Fit Height
+                      {t('studio.shell.fitHeight')}
                     </button>
                     <button
                       onClick={() => handleZoomPreset('fitWindow')}
                       className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-[#1c1f2e] text-slate-200"
                     >
-                      Fit Window
+                      {t('studio.shell.fitWindow')}
                     </button>
                   </div>
                 )}
@@ -1185,7 +1194,7 @@ export const Studio: React.FC<StudioProps> = ({
 
               <button
                 onClick={() => studioStore.setClampedZoom(zoom * 1.15)}
-                title="Zoom In"
+                title={t('studio.shell.zoomIn')}
                 className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1c1f2e] transition cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -1198,10 +1207,10 @@ export const Studio: React.FC<StudioProps> = ({
                 type="button"
                 onClick={() => setExportDropdownOpen((prev) => !prev)}
                 className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#d23360] hover:bg-[#bb2952] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-                title="Export or download image"
+                title={t('studio.shell.exportTitle')}
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Export</span>
+                <span>{t('studio.common.export')}</span>
                 <ChevronDown className="w-3 h-3 text-white/80" />
               </button>
 
@@ -1216,7 +1225,7 @@ export const Studio: React.FC<StudioProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-200 text-left transition cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-[#e85c82]" />
-                    <span>Download PNG</span>
+                    <span>{t('studio.shell.downloadPng')}</span>
                   </button>
                   <button
                     type="button"
@@ -1224,7 +1233,7 @@ export const Studio: React.FC<StudioProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-200 text-left transition cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Download JPEG</span>
+                    <span>{t('studio.shell.downloadJpeg')}</span>
                   </button>
                   <button
                     type="button"
@@ -1232,7 +1241,7 @@ export const Studio: React.FC<StudioProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-200 text-left transition cursor-pointer"
                   >
                     <FileCode className="w-3.5 h-3.5 text-[#e85c82]" />
-                    <span>Download PSD (Layers)</span>
+                    <span>{t('studio.shell.downloadPsd')}</span>
                   </button>
                   <button
                     type="button"
@@ -1244,7 +1253,7 @@ export const Studio: React.FC<StudioProps> = ({
                     ) : (
                       <Copy className="w-3.5 h-3.5 text-[#e85c82]" />
                     )}
-                    <span>Copy Full Image</span>
+                    <span>{t('studio.shell.copyFullImage')}</span>
                   </button>
                 </div>
               )}
@@ -1262,7 +1271,7 @@ export const Studio: React.FC<StudioProps> = ({
       {/* 2b. RIGHT LAYERS PANEL                                   */}
       {/* ======================================================== */}
       <aside
-        aria-label="Layers"
+        aria-label={t('studio.shell.layers')}
         className="w-64 shrink-0 bg-[#12141c] border border-[#262a3b] rounded-xl shadow-2xl p-3 flex flex-col min-h-0 z-30 select-none"
       >
         <LayersPanel />
@@ -1302,11 +1311,10 @@ export const Studio: React.FC<StudioProps> = ({
             className="w-full max-w-sm rounded-xl bg-[#161924] border border-[#262a3b] p-5 shadow-2xl flex flex-col gap-4"
           >
             <h3 id="retranslate-confirm-title" className="text-sm font-semibold text-slate-100">
-              Retranslate this page?
+              {t('studio.shell.retranslateConfirmTitle')}
             </h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              This re-runs OCR, inpainting and translation, and replaces the current text blocks.
-              Ctrl+Z undoes it.
+              {t('studio.shell.retranslateConfirmBody')}
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -1315,7 +1323,7 @@ export const Studio: React.FC<StudioProps> = ({
                 onClick={() => setConfirmRetranslate(false)}
                 className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1325,7 +1333,7 @@ export const Studio: React.FC<StudioProps> = ({
                 }}
                 className="px-4 py-1.5 text-xs font-semibold bg-[#d23360] hover:bg-[#bb2952] text-white rounded-lg transition cursor-pointer"
               >
-                Retranslate
+                {t('studio.common.retranslate')}
               </button>
             </div>
           </div>
@@ -1343,7 +1351,7 @@ export const Studio: React.FC<StudioProps> = ({
           <span>{toastMessage}</span>
           <button
             type="button"
-            aria-label="Dismiss message"
+            aria-label={t('studio.shell.dismissMessage')}
             onClick={() => setToastMessage(null)}
             className="ml-1 p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
           >

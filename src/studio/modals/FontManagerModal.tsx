@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Type, Upload, X, Check, AlertCircle, Download } from 'lucide-react';
+import { useI18n } from '../../shared/i18n';
 import { FONT_CATALOG } from '../../shared/fontCatalog';
 
 export interface FontManagerModalProps {
@@ -54,6 +55,7 @@ function readDocumentFamilies(): string[] {
  * not persisted, and the UI says so instead of implying library storage.
  */
 export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   const [sessionFonts, setSessionFonts] = useState<string[]>([]);
   const [documentFamilies, setDocumentFamilies] = useState<string[]>([]);
   const [uploadStatus, setUploadStatus] = useState<UploadStatus | null>(null);
@@ -88,10 +90,10 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
       document.fonts.add(fontFace);
 
       setSessionFonts((prev) => (prev.includes(fontName) ? prev : [...prev, fontName]));
-      setUploadStatus({ kind: 'success', message: `Added “${fontName}” for this session.` });
+      setUploadStatus({ kind: 'success', message: t('studio.modals.fontManager.addedSession', { name: fontName }) });
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      setUploadStatus({ kind: 'error', message: `Could not load that font: ${detail}` });
+      setUploadStatus({ kind: 'error', message: t('studio.modals.fontManager.loadFailed', { detail }) });
     }
   };
 
@@ -101,11 +103,11 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
         <div className="flex items-center justify-between pb-3 border-b border-[#282d3f]">
           <div className="flex items-center gap-2 font-medium text-sm text-slate-200">
             <Type className="w-4 h-4 text-[#e85c82]" />
-            Font Manager
+            {t('studio.modals.fontManager.title')}
           </div>
           <button
             onClick={onClose}
-            aria-label="Close font manager"
+            aria-label={t('studio.modals.fontManager.closeAria')}
             className="p-1 rounded-md text-slate-400 hover:text-slate-100 hover:bg-[#1c1f2e] transition"
           >
             <X className="w-4 h-4" />
@@ -115,9 +117,9 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
         <div className="mt-4">
           <label className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-[#282d3f] bg-[#090a0f] hover:border-[#e85c82]/60 hover:bg-[#12141c] cursor-pointer transition">
             <Upload className="w-6 h-6 text-[#e85c82] mb-1" />
-            <span className="text-xs font-medium text-slate-200">Upload a font (.ttf, .otf, .woff2)</span>
+            <span className="text-xs font-medium text-slate-200">{t('studio.modals.fontManager.uploadLabel')}</span>
             <span className="text-[11px] text-[var(--color-studio-muted)] mt-0.5">
-              Registered for this session only; it is not saved to the library.
+              {t('studio.modals.fontManager.uploadHint')}
             </span>
             <input
               type="file"
@@ -148,7 +150,7 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
 
         <div className="mt-4">
           <h4 className="text-xs font-semibold text-slate-400 mb-2">
-            Installed for rendering ({installedFonts.length})
+            {t('studio.modals.fontManager.installedHeading', { count: installedFonts.length })}
           </h4>
           <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
             {installedFonts.map((font) => (
@@ -160,13 +162,13 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
                   {font.family}
                 </span>
                 <span className="px-2 py-0.5 rounded text-[10px] bg-[#1c1f2e] text-[var(--color-studio-muted)] shrink-0 ml-2">
-                  {font.source === 'bundled' ? 'Bundled' : font.source === 'session' ? 'This session' : 'Downloaded'}
+                  {t(font.source === 'bundled' ? 'studio.modals.fontManager.bundled' : font.source === 'session' ? 'studio.modals.fontManager.thisSession' : 'studio.modals.fontManager.downloaded')}
                 </span>
               </div>
             ))}
             {installedFonts.length === 0 && (
               <p className="text-[11px] text-[var(--color-studio-muted)] p-2">
-                No fonts are registered yet.
+                {t('studio.modals.fontManager.empty')}
               </p>
             )}
           </div>
@@ -175,7 +177,7 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
         {downloadableFonts.length > 0 && (
           <div className="mt-4">
             <h4 className="text-xs font-semibold text-slate-400 mb-2">
-              Available on demand ({downloadableFonts.length})
+              {t('studio.modals.fontManager.availableHeading', { count: downloadableFonts.length })}
             </h4>
             <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
               {downloadableFonts.map((font) => (
@@ -199,7 +201,7 @@ export const FontManagerModal: React.FC<FontManagerModalProps> = ({ onClose }) =
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#1c1f2e] border border-[#282d3f] text-slate-200 hover:bg-[#282d3f] transition"
           >
-            Done
+            {t('studio.modals.fontManager.done')}
           </button>
         </div>
       </div>

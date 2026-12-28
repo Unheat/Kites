@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { BookOpen, X } from 'lucide-react';
+import { useI18n } from '../shared/i18n';
 import {
   clampOnPageOpacity,
   isOnPageOpacityInteractive,
@@ -31,6 +32,7 @@ export default function ChapterReaderFloatingPill({
   onOpen,
   onDismiss,
 }: ChapterReaderFloatingPillProps) {
+  const { t } = useI18n();
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -102,10 +104,10 @@ export default function ChapterReaderFloatingPill({
           fontSize: '12px',
           lineHeight: 1,
         }}
-        title="Open Distraction-Free Chapter Reader"
+        title={t('content.pill.openTitle')}
       >
         <BookOpen size={14} color="#f4446d" />
-        <span>Open Reader</span>
+        <span>{t('content.pill.open')}</span>
         <span
           className="kites-reader-pill-count"
           style={{
@@ -139,7 +141,7 @@ export default function ChapterReaderFloatingPill({
           color: 'rgba(255, 255, 255, 0.45)',
           cursor: 'pointer',
         }}
-        title="Dismiss for this page"
+        title={t('content.pill.dismissTitle')}
       >
         <X size={12} />
       </button>

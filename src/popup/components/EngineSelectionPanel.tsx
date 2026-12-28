@@ -14,7 +14,7 @@ import {
   translateEngineName,
   translateInpaintTierName,
   translateOcrTierName,
-} from '../services/engineLabels';
+} from '../../shared/i18n/engineLabels';
 import { isLlmGpuAvailable } from '../../shared/utils/hardwareUtils';
 import { normalizeRenderFontPresetId, CUSTOM_FONT_PREFIX } from '../../shared/renderFontPresets';
 import { FontPickerDropdown, type FontSelection } from '../../shared/ui/FontPickerDropdown';

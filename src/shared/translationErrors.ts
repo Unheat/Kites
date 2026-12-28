@@ -5,6 +5,7 @@
  * recognize the same background rejection reason, so the pattern lives in one place
  * instead of being re-derived at each call site.
  */
+import { t } from './i18n';
 
 /** Matches the background queue-capacity rejection reason. */
 const QUEUE_FULL_PATTERN = /queue is full|maximum capacity/i;
@@ -18,9 +19,6 @@ const QUEUE_FULL_PATTERN = /queue is full|maximum capacity/i;
 export function isQueueFullError(message?: string | null): boolean {
   return Boolean(message && QUEUE_FULL_PATTERN.test(message));
 }
-
-/** Retry instruction shared by every crop failure state. */
-export const CROP_RETRY_HINT = 'Click Translate area to retry.';
 
 /** Failures that mean the content script lost its background connection. */
 const EXTENSION_UNREACHABLE_PATTERN =
@@ -37,10 +35,10 @@ const EXTENSION_UNREACHABLE_PATTERN =
  */
 export function formatCropTranslationError(raw?: string | null): string {
   if (isQueueFullError(raw)) {
-    return 'Translation queue is full. Wait for current pages to finish, then retry.';
+    return t('content.crop.queueFull');
   }
   if (raw && EXTENSION_UNREACHABLE_PATTERN.test(raw)) {
-    return 'The extension is not reachable. Reload this page, then translate the area again.';
+    return t('content.crop.unreachable');
   }
-  return `Translation failed. ${CROP_RETRY_HINT}`;
+  return t('content.crop.failed');
 }
