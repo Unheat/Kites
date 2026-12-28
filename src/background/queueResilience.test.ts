@@ -91,6 +91,7 @@ const offscreenState = vi.hoisted(() => {
         // offscreen pipeline; counting it would corrupt the crash-recovery retry bookkeeping.
         const isStatusBroadcast = message?.type === 'JOB_STATUS_CHANGED';
         if (!isPing && !isStatusBroadcast) state.jobMessageCount += 1;
+        if (isStatusBroadcast) return;
         const behavior = isPing ? state.pingBehavior : state.sendMessageBehavior;
         const respond = (response: any): void => {
           if (!callback) return;

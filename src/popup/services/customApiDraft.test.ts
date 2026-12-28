@@ -290,6 +290,9 @@ describe('customApiDraft storage', () => {
       customPrompt: '',
       showAdvanced: false,
       outputModeOverride: null,
+      storyContextEnabled: false,
+      contextWindow: '',
+      storyContextTokenBudget: '',
       updatedAt: 10,
     });
   });

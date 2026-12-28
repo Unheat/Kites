@@ -672,8 +672,12 @@ describe('real content reading shortcut wiring', () => {
     await mount('hover');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: fresh.srcUrl }, expect.any(Function));
+    const translateCalls = sendMessage.mock.calls.filter(([message]) => message?.type === 'TRANSLATE_IMAGE');
+    expect(translateCalls).toHaveLength(1);
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: fresh.srcUrl }),
+      expect.any(Function)
+    );
   });
 
   it('marks a crop completed when CAPTURE_TRANSLATED arrives', async () => {
@@ -770,7 +774,10 @@ describe('real content reading shortcut wiring', () => {
     await pushState({ isAuto: true });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }, expect.any(Function));
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }),
+      expect.any(Function)
+    );
   });
 
   it('switches from persistent to hover mode when storage changes manualMode', async () => {
@@ -801,7 +808,10 @@ describe('real content reading shortcut wiring', () => {
     await mount('hover');
     await hover(target);
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-kites-translate-button]')!.click(); });
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }, expect.any(Function));
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }),
+      expect.any(Function)
+    );
 
     const callback = sendMessage.mock.calls[sendMessage.mock.calls.length - 1][1] as (res: unknown) => void;
     const runtime = (globalThis as any).chrome.runtime;

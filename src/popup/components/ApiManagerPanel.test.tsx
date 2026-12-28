@@ -354,7 +354,6 @@ describe('ApiManagerPanel editing', () => {
     expect(badges).toHaveLength(1);
     expect(badges[0].getAttribute('title')).toBe('Story context is sent to this API');
   });
-});
 
   it('resets the active engine and removes the deleted API from the fallback chain', async () => {
     const updateState = vi.fn();
