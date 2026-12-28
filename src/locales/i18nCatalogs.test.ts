@@ -5,6 +5,11 @@ import { describe, expect, it } from 'vitest';
 import en from './en.json';
 import vi from './vi.json';
 import zhCN from './zh-CN.json';
+import ja from './ja.json';
+import ko from './ko.json';
+import es from './es.json';
+import ptBR from './pt-BR.json';
+import id from './id.json';
 import { UI_LANGUAGES } from '../shared/i18n/uiLanguages';
 import { BUBBLE_MODE_CATALOG } from '../shared/bubbleTiers';
 import { INPAINT_TIER_CATALOG } from '../shared/inpaintTiers';
@@ -56,6 +61,11 @@ const catalogs = {
   en: flattenCatalog(en as CatalogNode),
   vi: flattenCatalog(vi as CatalogNode),
   'zh-CN': flattenCatalog(zhCN as CatalogNode),
+  ja: flattenCatalog(ja as CatalogNode),
+  ko: flattenCatalog(ko as CatalogNode),
+  es: flattenCatalog(es as CatalogNode),
+  'pt-BR': flattenCatalog(ptBR as CatalogNode),
+  id: flattenCatalog(id as CatalogNode),
 };
 
 const root = process.cwd();
@@ -85,6 +95,23 @@ describe('UI translation catalogs', () => {
         expect(transTags(translatedValue), `${language} ${key} tags`).toEqual(
           transTags(englishValue as string)
         );
+      }
+    }
+  });
+
+  it('translates core UI strings in every non-English catalog', () => {
+    const coreKeys = [
+      'common.save',
+      'common.cancel',
+      'settings.language.label',
+      'settings.language.auto',
+      'popup.tabs.home',
+      'popup.tabs.settings',
+    ];
+    for (const [language, catalog] of Object.entries(catalogs)) {
+      if (language === 'en') continue;
+      for (const key of coreKeys) {
+        expect(catalog[key], `${language} ${key} translated`).not.toBe(catalogs.en[key]);
       }
     }
   });
