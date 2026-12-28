@@ -76,6 +76,5 @@ When replacing comic panels in modern SPAs (Twitter/X, Reddit, MangaDex):
 
 Never refactor, simplify, or delete patterns marked with `# WORKAROUND` or `// WORKAROUND`:
 
-- **Vite 8 + CRXJS 2.7.1 (`vite.config.ts`):** Keep `build.rollupOptions` (do not rename to `build.rolldownOptions`). CRXJS 2.7.1 reads the raw `build.rollupOptions` key to discover extra HTML entry points (`src/offscreen/offscreen.html`).
-- **Explicit `optimizeDeps.entries`:** Keep all Kites entry points listed in `optimizeDeps.entries` to prevent cold-start dependency re-optimization during service worker registration.
-- **Native Package Exclusions:** Keep Node/native packages (`ppu-paddle-ocr`, `@napi-rs/canvas`, `canvas`, `onnxruntime-node`) in both `optimizeDeps.exclude` and `rollupOptions.external` so Rolldown does not attempt to bundle native binary modules into the extension.
+- **Vite 8 + CRXJS (`vite.config.ts`):** Use `build.rolldownOptions`. `@crxjs/vite-plugin` 3.0.0 reads `rolldownOptions.input` and merges it with manifest entries into `optimizeDeps.entries`, so no explicit `optimizeDeps.entries` list is needed. (The former CRXJS 2.7.1 `rollupOptions` workaround is retired; see `docs/development/workarounds.md`.)
+- **Native Package Exclusions:** Keep Node/native packages (`ppu-paddle-ocr`, `@napi-rs/canvas`, `canvas`, `onnxruntime-node`) in both `optimizeDeps.exclude` and `rolldownOptions.external` so Rolldown does not attempt to bundle native binary modules into the extension.

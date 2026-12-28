@@ -20,7 +20,7 @@ updates:
       - dependency-name: "react-dom"
         update-types:
           - "version-update:semver-major"
-      # Vite 8 needs the CRXJS 2.7.1 rollupOptions workaround (docs/development/workarounds.md).
+      # Vite major bumps need a CRXJS compatibility pass (docs/development/workarounds.md).
       - dependency-name: "vite"
         update-types:
           - "version-update:semver-major"
