@@ -125,7 +125,7 @@ export default function SettingsView({
       <div
         role="tablist"
         aria-label="Settings sections"
-        className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md"
+        className="kites-tab-strip"
         onKeyDown={(event) => {
           if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
@@ -157,11 +157,7 @@ export default function SettingsView({
               onClick={() => {
                 setPane(item.id);
               }}
-              className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
-                isActive
-                  ? 'bg-[var(--color-paper)] text-[var(--color-ink)] shadow-sm'
-                  : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
-              }`}
+              className="kites-tab flex-1"
             >
               {item.label}
             </button>

@@ -194,6 +194,10 @@ describe('SettingsView', () => {
     expect(tab('Engines')).toBeDefined();
     expect(tab('Reading')).toBeDefined();
     expect(tab('Advanced')).toBeDefined();
+    expect(
+      container.querySelector('[role="tablist"][aria-label="Settings sections"]')?.className
+    ).toContain('kites-tab-strip');
+    expect(tab('Engines')?.className).toContain('kites-tab');
 
     const panel = (id: string) =>
       container.querySelector(`#settings-panel-${id}`) as HTMLElement;

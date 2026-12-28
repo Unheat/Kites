@@ -666,3 +666,65 @@ describe('PopupApp Floating Controls opacity drag', () => {
     expect(slider.disabled).toBe(true);
   });
 });
+
+describe('PopupApp header tabs', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    container.id = 'root';
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    document.documentElement.style.cssText = '';
+    document.body.style.cssText = '';
+  });
+
+  it('exposes the header views as a tablist and moves between them with arrow keys', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    const tablist = container.querySelector('[role="tablist"][aria-label="Popup sections"]');
+    expect(tablist?.className).toContain('kites-tab-strip');
+    const tabs = Array.from(tablist?.querySelectorAll('[role="tab"]') ?? []) as HTMLButtonElement[];
+    expect(tabs.map((tab) => tab.id)).toEqual(['popup-tab-home', 'popup-tab-batch', 'popup-tab-settings']);
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(tabs.every((tab) => tab.getAttribute('aria-controls') === 'popup-panel')).toBe(true);
+    expect(container.querySelector('#popup-panel')?.getAttribute('role')).toBe('tabpanel');
+    expect(container.querySelector('#popup-panel')?.getAttribute('aria-labelledby')).toBe('popup-tab-home');
+
+    const home = tabs[0];
+    home.focus();
+    await act(async () => {
+      home.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(container.querySelector('#popup-tab-batch')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('#popup-panel')?.getAttribute('aria-labelledby')).toBe('popup-tab-batch');
+    expect(document.activeElement?.id).toBe('popup-tab-batch');
+
+    await act(async () => {
+      home.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    expect(container.querySelector('#popup-tab-settings')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('#settings-panel-engines')).not.toBeNull();
+
+    await act(async () => {
+      home.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.textContent).toContain('Crop & Translate Area');
+  });
+});
