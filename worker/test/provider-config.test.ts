@@ -108,6 +108,56 @@ describe('structured output catalog', () => {
   });
 });
 
+describe('provider route catalog', () => {
+  it('keeps priorities contiguous with the emergency route last', () => {
+    const ordered = [...PROVIDER_ROUTES].sort((a, b) => a.priority - b.priority);
+    expect(ordered.map((route) => route.priority)).toEqual(
+      Array.from({ length: PROVIDER_ROUTES.length }, (_, index) => index + 1)
+    );
+    expect(ordered.at(-1)?.qualityTier).toBe('emergency');
+  });
+
+  it('places 100milionseek DeepSeek V4.1 Flash right after the three Groq routes', () => {
+    const ordered = [...PROVIDER_ROUTES].sort((a, b) => a.priority - b.priority);
+    expect(ordered.slice(0, 5).map((route) => route.id)).toEqual([
+      'groq-gpt-oss-120b',
+      'groq-qwen-3.8',
+      'groq-gpt-oss-20b',
+      'hms-deepseek-v4.1-flash',
+      'typhoon-30b-a3b',
+    ]);
+    expect(Object.fromEntries(ordered.map((route) => [route.id, route.priority]))).toMatchObject({
+      'typhoon-30b-a3b': 5,
+      'gemma-4-26b': 6,
+      'gemma-4-31b': 7,
+      'openrouter-free': 8,
+      'cf-granite-4-micro': 9,
+    });
+
+    const hms = ordered.find((route) => route.id === 'hms-deepseek-v4.1-flash');
+    expect(hms).toMatchObject({
+      name: '100milionseek DeepSeek V4.1 Flash',
+      enabled: true,
+      priority: 4,
+      qualityTier: 'high',
+      type: 'openai-compatible',
+      baseUrl: 'https://100milionseek.top/v1',
+      modelName: 'deepseek-v4.1-flash-free',
+      apiKeyEnvVar: 'HMS_API_KEY',
+      rpmLimit: 15,
+      tpdLimit: 300_000_000,
+      maxInflight: 10,
+      defaultTimeoutMs: 12000,
+      outputCapability: 'json-schema',
+      verificationEvidence: 'probed',
+    });
+    // Only the published sponsorship limits are declared; unpublished guards stay unset.
+    expect(hms?.rpsLimit).toBeUndefined();
+    expect(hms?.rpdLimit).toBeUndefined();
+    expect(hms?.tpmLimit).toBeUndefined();
+  });
+});
+
 describe('openai-compatible request options', () => {
   it('merges catalog request options for a route with no provider-id prefix', async () => {
     const capture = captureFetch(completion);
