@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 vi.hoisted(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +18,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import SettingsView from './SettingsView';
 import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
+import { applyUiLanguageSetting } from '../../shared/i18n';
+
+afterEach(() => {
+  applyUiLanguageSetting('en');
+});
 
 
 /**
@@ -619,6 +624,78 @@ describe('SettingsView', () => {
       root.unmount();
     });
     delete (globalThis as any).chrome.storage;
+    container.remove();
+  });
+
+  it('offers auto plus every supported UI language and shows the detected language while auto', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const updateState = vi.fn();
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={updateState} />);
+    });
+
+    const select = container.querySelector('#ui-language') as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect(select.value).toBe('auto');
+    expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
+      ['auto', 'Auto (follow browser)'],
+      ['en', 'English'],
+      ['vi', 'Tiếng Việt'],
+      ['zh-CN', '简体中文'],
+    ]);
+    expect(container.querySelector('#ui-language-detected')?.textContent).toBe('Detected: English');
+    expect(select.getAttribute('aria-describedby')).toBe('ui-language-detected');
+
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'vi');
+    await act(async () => {
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ uiLanguage: 'vi' });
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('hides the detected line for an explicit language and re-renders when the active language changes', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <SettingsView state={{ ...DEFAULT_POPUP_STATE, uiLanguage: 'vi' }} updateState={vi.fn()} />
+      );
+    });
+
+    const select = container.querySelector('#ui-language') as HTMLSelectElement;
+    expect(select.value).toBe('vi');
+    expect(container.querySelector('#ui-language-detected')).toBeNull();
+    expect(select.getAttribute('aria-describedby')).toBeNull();
+
+    await act(async () => {
+      applyUiLanguageSetting('vi');
+    });
+    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('Ngôn ngữ giao diện');
+    expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
+      'Tự động (theo trình duyệt)'
+    );
+
+    await act(async () => {
+      applyUiLanguageSetting('zh-CN');
+    });
+    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('界面语言');
+    expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
+      '自动（跟随浏览器）'
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
   });
 });

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { PopupApp } from './index';
 import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
+import { applyUiLanguageSetting } from '../shared/i18n';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -726,5 +727,76 @@ describe('PopupApp header tabs', () => {
     });
     expect(container.querySelector('#popup-tab-home')?.getAttribute('aria-selected')).toBe('true');
     expect(container.textContent).toContain('Crop & Translate Area');
+  });
+});
+
+describe('PopupApp UI language', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    container.id = 'root';
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    applyUiLanguageSetting('en');
+    document.documentElement.lang = '';
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    document.documentElement.style.cssText = '';
+    document.body.style.cssText = '';
+  });
+
+  it('applies the stored UI language on load and updates the document language', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, uiLanguage: 'vi', customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('Trang chính');
+    expect(container.querySelector('#popup-tab-settings')?.getAttribute('title')).toBe('Cài đặt');
+    expect(document.documentElement.lang).toBe('vi');
+  });
+
+  it('follows Chrome UI language while the setting is auto', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, uiLanguage: 'auto', customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    (globalThis as any).chrome.i18n = { getUILanguage: () => 'zh-CN' };
+    root = await renderPopup(container);
+
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('首页');
+    expect(container.querySelector('#popup-tab-settings')?.getAttribute('title')).toBe('设置');
+    expect(document.documentElement.lang).toBe('zh-CN');
+  });
+
+  it('switches language when another surface updates the stored setting', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, uiLanguage: 'en', customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('Home');
+
+    await act(async () => {
+      fake.emitStorageChange({
+        [STORAGE_KEYS.POPUP_STATE]: {
+          newValue: { ...DEFAULT_POPUP_STATE, uiLanguage: 'zh-CN', customApis: [] },
+        },
+      });
+    });
+
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('首页');
+    expect(document.documentElement.lang).toBe('zh-CN');
   });
 });
