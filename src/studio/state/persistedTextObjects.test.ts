@@ -115,4 +115,87 @@ describe('persisted renderer layout restoration', () => {
     expect(authored.textFromGeneratedLines).toBe(false);
     expect(authored.text).toBe('Line one\nLine two');
   });
+
+  it('keeps persisted lines for vertical CJK blocks', () => {
+    const lines = ['原', '文'];
+    const restored = restoreTextObject({ ...block, translatedText: '原文', lines, direction: 'v' });
+    expect(restored.isVertical).toBe(true);
+    expect(restored.lines).toBe(lines);
+  });
+
+  it('restores non-zero rotation from the persisted angle', () => {
+    expect(restoreTextObject({ ...block, lines: ['Tilted'], angle: 15 }).rotation).toBe(15);
+  });
+
+  it('preserves positioned line baselines', () => {
+    const positionedLines = [{ text: 'A', x: 0, y: 0, width: 10, height: 10, baseline: 8 }] as any;
+    const restored = restoreTextObject({ ...block, lines: ['A'], positionedLines });
+    expect(restored.positionedLines?.[0].baseline).toBe(8);
+  });
+
+  it('restores skipped and artwork flags with false defaults', () => {
+    const flagged = restoreTextObject({ ...block, lines: ['A'], isSkipped: true, isArtwork: true });
+    expect(flagged.isSkipped).toBe(true);
+    expect(flagged.isArtwork).toBe(true);
+    const plain = restoreTextObject({ ...block, lines: ['A'] });
+    expect(plain.isSkipped).toBe(false);
+    expect(plain.isArtwork).toBe(false);
+  });
+
+  it('restores typography overrides with defaults', () => {
+    const styled = restoreTextObject({
+      ...block, lines: ['A'], bold: true, italic: true, align: 'left', strokeColor: '#123456',
+    });
+    expect(styled).toMatchObject({ bold: true, italic: true, align: 'left', strokeColor: '#123456' });
+    const plain = restoreTextObject({ ...block, lines: ['A'] });
+    expect(plain).toMatchObject({ bold: false, italic: false, align: 'center', strokeColor: '#ffffff' });
+  });
+
+  it('derives contour typesetting from contour points and maps legacy ellipse mode', () => {
+    const contourPoints = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }];
+    const derived = restoreTextObject({ ...block, lines: ['A'], contourPoints });
+    expect(derived.typesetMode).toBe('contour');
+    expect(derived.contourPoints).toEqual(contourPoints);
+    expect(derived.originalContourPoints).toEqual(contourPoints);
+    expect(derived.detectedWidth).toBe(block.width);
+    expect(derived.detectedHeight).toBe(block.height);
+    const legacy = restoreTextObject({ ...block, lines: ['A'], typesetMode: 'ellipse' as any });
+    expect(legacy.typesetMode).toBe('contour');
+  });
+
+  it('restores borderRadius and isRounded', () => {
+    const restored = restoreTextObject({ ...block, lines: ['A'], borderRadius: 12, isRounded: true });
+    expect(restored.borderRadius).toBe(12);
+    expect(restored.isRounded).toBe(true);
+  });
+
+  it('treats an empty lines array as missing layout', () => {
+    const restored = restoreTextObject({ ...block, translatedText: 'Hello there', lines: [] });
+    expect(restored.text).toBe('Hello there');
+    expect(restored.textFromGeneratedLines).toBe(false);
+    expect(restored.lines?.length).toBeGreaterThan(0);
+  });
+
+  it('restores empty translated text with no lines', () => {
+    const restored = restoreTextObject({ ...block, translatedText: '' });
+    expect(restored.text).toBe('');
+    expect(restored.lines).toEqual([]);
+  });
+
+  it.each([
+    { name: 'zero', fontSize: 0 },
+    { name: 'missing', fontSize: undefined },
+  ])('defaults a $name fontSize to 16', ({ fontSize }) => {
+    const restored = restoreTextObject({ ...block, lines: ['A'], fontSize: fontSize as any });
+    expect(restored.fontSize).toBe(16);
+  });
+
+  it('defaults a missing fontFamily to the bundled stack', () => {
+    const restored = restoreTextObject({ ...block, lines: ['A'], fontFamily: '' });
+    expect(restored.fontFamily).toBe('WildWords, CCWildWords, sans-serif');
+  });
+
+  it('passes an empty targetLang through unchanged', () => {
+    expect(restoreTextObject({ ...block, lines: ['Hello'] }, '').targetLang).toBe('');
+  });
 });

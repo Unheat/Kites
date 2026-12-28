@@ -13,4 +13,28 @@ describe('Studio operation overrides', () => {
       translationEngineId: 'cloudflare-translate',
     });
   });
+
+  it('passes empty and undefined engine ids through unchanged', () => {
+    expect(resolveStudioOperationOverrides({
+      selectedOcrEngineId: '',
+      selectedInpaintEngineId: undefined as any,
+      selectedTranslationEngineId: '',
+    })).toEqual({
+      ocrEngineId: '',
+      inpaintEngineId: undefined,
+      translationEngineId: '',
+    });
+  });
+
+  it('returns a fresh object that does not alias the state', () => {
+    const state = {
+      selectedOcrEngineId: 'v6-medium',
+      selectedInpaintEngineId: 'telea',
+      selectedTranslationEngineId: 'cloudflare-translate',
+    };
+    const overrides = resolveStudioOperationOverrides(state);
+    expect(overrides).not.toBe(state);
+    overrides.ocrEngineId = 'changed';
+    expect(state.selectedOcrEngineId).toBe('v6-medium');
+  });
 });

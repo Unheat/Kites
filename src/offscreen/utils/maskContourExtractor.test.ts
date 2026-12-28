@@ -121,3 +121,118 @@ describe('maskContourExtractor', () => {
     expect(bottomPoints.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+/** Fills an inclusive rectangle of foreground pixels in a mask. */
+function fillRect(mask: Uint8Array, width: number, x0: number, y0: number, x1: number, y1: number, value = 1): void {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      mask[y * width + x] = value;
+    }
+  }
+}
+
+/** Bounding box of a contour. */
+function bounds(points: Array<{ x: number; y: number }>) {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+describe('traceMaskBoundary edge cases', () => {
+  it.each([
+    { name: 'zero width', mask: new Uint8Array(0), width: 0, height: 5 },
+    { name: 'zero height', mask: new Uint8Array(0), width: 5, height: 0 },
+    { name: 'negative width', mask: new Uint8Array(10), width: -1, height: 5 },
+    { name: 'short mask array', mask: new Uint8Array(10), width: 5, height: 5 },
+  ])('returns null for $name', ({ mask, width, height }) => {
+    expect(traceMaskBoundary(mask, width, height)).toBeNull();
+  });
+
+  it('returns null for an empty mask', () => {
+    expect(traceMaskBoundary(new Uint8Array(25), 5, 5)).toBeNull();
+  });
+
+  it('returns null for a single foreground pixel', () => {
+    const mask = new Uint8Array(25);
+    mask[2 * 5 + 2] = 1;
+    expect(traceMaskBoundary(mask, 5, 5)).toBeNull();
+  });
+
+  it('traces a mask that touches the image edges', () => {
+    const mask = new Uint8Array(25);
+    fillRect(mask, 5, 0, 0, 4, 4);
+    const boundary = traceMaskBoundary(mask, 5, 5)!;
+    expect(bounds(boundary)).toEqual({ minX: 0, maxX: 4, minY: 0, maxY: 4 });
+    const corner = new Uint8Array(25);
+    fillRect(corner, 5, 2, 2, 4, 4);
+    expect(bounds(traceMaskBoundary(corner, 5, 5)!)).toEqual({ minX: 2, maxX: 4, minY: 2, maxY: 4 });
+  });
+
+  it('traces the first blob by default and the seeded blob when a seed is given', () => {
+    const mask = new Uint8Array(100);
+    fillRect(mask, 10, 1, 1, 3, 3);
+    fillRect(mask, 10, 6, 6, 8, 8);
+    expect(bounds(traceMaskBoundary(mask, 10, 10)!)).toEqual({ minX: 1, maxX: 3, minY: 1, maxY: 3 });
+    expect(bounds(traceMaskBoundary(mask, 10, 10, 7, 7)!)).toEqual({ minX: 6, maxX: 8, minY: 6, maxY: 8 });
+  });
+
+  it('clamps out-of-range seeds before the spiral search', () => {
+    const mask = new Uint8Array(100);
+    fillRect(mask, 10, 6, 6, 8, 8);
+    expect(bounds(traceMaskBoundary(mask, 10, 10, 100, 100)!)).toEqual({ minX: 6, maxX: 8, minY: 6, maxY: 8 });
+    expect(bounds(traceMaskBoundary(mask, 10, 10, -50, -50)!)).toEqual({ minX: 6, maxX: 8, minY: 6, maxY: 8 });
+  });
+});
+
+describe('extractMaskContour edge cases', () => {
+  it('returns null for an empty mask', () => {
+    expect(extractMaskContour(new Uint8Array(0), 0, 0, 0, 0, 1, 1)).toBeNull();
+    expect(extractMaskContour(new Uint8Array(100), 10, 10, 0, 0, 1, 1)).toBeNull();
+  });
+
+  it('inverse-scales coordinates by scaleX and scaleY', () => {
+    const mask = new Uint8Array(400);
+    fillRect(mask, 20, 5, 5, 14, 14);
+    const contour = extractMaskContour(mask, 20, 20, 0, 0, 2, 4)!;
+    expect(bounds(contour)).toEqual({ minX: 3, maxX: 7, minY: 1, maxY: 4 });
+  });
+
+  it('treats non-positive scales as identity', () => {
+    const mask = new Uint8Array(400);
+    fillRect(mask, 20, 5, 5, 14, 14);
+    const contour = extractMaskContour(mask, 20, 20, 0, 0, 0, -1)!;
+    expect(bounds(contour)).toEqual({ minX: 5, maxX: 14, minY: 5, maxY: 14 });
+  });
+
+  it('applies negative minX and minY offsets', () => {
+    const mask = new Uint8Array(400);
+    fillRect(mask, 20, 5, 5, 14, 14);
+    const contour = extractMaskContour(mask, 20, 20, -10, -20, 1, 1)!;
+    expect(bounds(contour)).toEqual({ minX: -5, maxX: 4, minY: -15, maxY: -6 });
+  });
+
+  it('ignores an interior hole and traces only the outer boundary', () => {
+    const mask = new Uint8Array(400);
+    fillRect(mask, 20, 4, 4, 15, 15);
+    fillRect(mask, 20, 8, 8, 11, 11, 0);
+    const contour = extractMaskContour(mask, 20, 20, 0, 0, 1, 1)!;
+    expect(bounds(contour)).toEqual({ minX: 4, maxX: 15, minY: 4, maxY: 15 });
+    expect(contour.length).toBeLessThanOrEqual(12);
+    expect(contour.some((p) => p.x >= 8 && p.x <= 11 && p.y >= 8 && p.y <= 11)).toBe(false);
+  });
+
+  it('clamps simplification tolerance between 0.6 and 1.5 pixels', () => {
+    const buildWedge = (size: number) => {
+      const mask = new Uint8Array(size * size);
+      for (let x = 0; x <= 18; x++) {
+        for (let y = 0; y <= Math.floor(x / 3); y++) {
+          mask[y * size + x] = 1;
+        }
+      }
+      return mask;
+    };
+    const small = extractMaskContour(buildWedge(20), 20, 20, 0, 0, 1, 1)!;
+    const large = extractMaskContour(buildWedge(1000), 1000, 1000, 0, 0, 1, 1)!;
+    expect(small.length).toBeGreaterThan(large.length);
+  });
+});

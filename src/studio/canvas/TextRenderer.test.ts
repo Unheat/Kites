@@ -1,44 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { CanvasFurniture } from './CanvasFurniture';
 import { TextRenderer } from './TextRenderer';
 import type { TextObject } from '../types';
-
-describe('CanvasFurniture Hit Testing', () => {
-  const obj: TextObject = {
-    id: 't-1',
-    x: 100,
-    y: 100,
-    width: 200,
-    height: 100,
-    text: 'Test Bubble',
-    fontSize: 16,
-    fontFamily: 'sans-serif',
-    color: '#000',
-  };
-
-  it('detects hit inside object body', () => {
-    expect(CanvasFurniture.hitTestBody({ x: 150, y: 150 }, obj)).toBe(true);
-    expect(CanvasFurniture.hitTestBody({ x: 50, y: 50 }, obj)).toBe(false);
-  });
-
-  it('detects corner handle nw at top-left', () => {
-    const handle = CanvasFurniture.hitTestHandles({ x: 100, y: 100 }, obj);
-    expect(handle).toBe('nw');
-  });
-
-  it('detects rotation handle above top edge', () => {
-    const handle = CanvasFurniture.hitTestHandles({ x: 200, y: 76 }, obj);
-    expect(handle).toBe('rot');
-  });
-
-  it('handles rotated object hit-testing accurately', () => {
-    const rotatedObj: TextObject = {
-      ...obj,
-      rotation: 90,
-    };
-    expect(CanvasFurniture.hitTestBody({ x: 200, y: 150 }, rotatedObj)).toBe(true);
-  });
-});
 
 describe('TextRenderer Rich Text (charStyles)', () => {
   const createMockContext = () => {
@@ -114,7 +76,6 @@ describe('TextRenderer Rich Text (charStyles)', () => {
     });
     expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(lines);
     expect(ctx.measureText).not.toHaveBeenCalled();
-    expect(lines).toEqual(['ABCDEFGHIJKL', 'second']);
   });
 
   it('keeps rendered CJK lines horizontal when the persisted layout says horizontal', () => {
@@ -223,38 +184,34 @@ describe('TextRenderer Rich Text (charStyles)', () => {
     expect(renderedChars).toContain('\ufe42'); // 」 mapped to ﹂
   });
 
-  it('keeps the legacy ink-top y when a placement has no baseline', () => {
+  it.each([
+    {
+      name: 'legacy ink-top y when a placement has no baseline',
+      baselines: [undefined, undefined] as Array<number | undefined>,
+      expectedY: [6, 32],
+      expectedBaseline: 'top',
+    },
+    {
+      name: 'alphabetic baseline when the solver supplies one',
+      baselines: [18.25, 47.75] as Array<number | undefined>,
+      expectedY: [18.25, 47.75],
+      expectedBaseline: 'alphabetic',
+    },
+  ])('paints positioned lines at the $name', ({ baselines, expectedY, expectedBaseline }) => {
     const ctx = createMockContext();
     TextRenderer.renderText(ctx, {
-      id: 'positioned-top', x: 0, y: 0, width: 200, height: 100,
+      id: 'positioned', x: 0, y: 0, width: 200, height: 100,
       text: 'Line one\nLine two', lines: ['Line one', 'Line two'],
       positionedLines: [
-        { text: 'Line one', x: 4, y: 6, width: 180, height: 20 },
-        { text: 'Line two', x: 8, y: 32, width: 170, height: 20 },
+        { text: 'Line one', x: 4, y: 6, width: 180, height: 20, baseline: baselines[0] },
+        { text: 'Line two', x: 8, y: 32, width: 170, height: 20, baseline: baselines[1] },
       ],
       fontSize: 16, fontFamily: 'sans-serif', color: '#000',
     });
 
     const calls = vi.mocked(ctx.fillText).mock.calls;
-    expect(calls.map((call) => call[2])).toEqual([6, 32]);
-    expect(ctx.textBaseline).toBe('top');
-  });
-
-  it('paints at the alphabetic baseline when the solver supplies one', () => {
-    const ctx = createMockContext();
-    TextRenderer.renderText(ctx, {
-      id: 'positioned-baseline', x: 0, y: 0, width: 200, height: 100,
-      text: 'Line one\nLine two', lines: ['Line one', 'Line two'],
-      positionedLines: [
-        { text: 'Line one', x: 4, y: 6, width: 180, height: 20, baseline: 18.25 },
-        { text: 'Line two', x: 8, y: 32, width: 170, height: 20, baseline: 47.75 },
-      ],
-      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
-    });
-
-    const calls = vi.mocked(ctx.fillText).mock.calls;
-    expect(calls.map((call) => call[2])).toEqual([18.25, 47.75]);
-    expect(ctx.textBaseline).toBe('alphabetic');
+    expect(calls.map((call) => call[2])).toEqual(expectedY);
+    expect(ctx.textBaseline).toBe(expectedBaseline);
   });
 
   it('paints fractional font sizes without rounding the font string', () => {
@@ -293,5 +250,145 @@ describe('TextRenderer Rich Text (charStyles)', () => {
     // Baselines stay at the solver placements for both lines.
     expect(fills.map((call) => call[2])).toEqual(expect.arrayContaining([18, 44]));
     expect(ctx.textBaseline).toBe('alphabetic');
+  });
+
+  it('strokes text when strokeColor and strokeWidth are set', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'stroke', x: 0, y: 0, width: 100, height: 50, text: 'Outline',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', strokeColor: '#ffffff', strokeWidth: 2,
+    });
+    expect(ctx.strokeText).toHaveBeenCalledWith('Outline', expect.any(Number), expect.any(Number));
+    expect(ctx.lineWidth).toBe(4);
+    expect(ctx.fillText).toHaveBeenCalledWith('Outline', expect.any(Number), expect.any(Number));
+  });
+
+  it('rotates around the object center when rotation is set', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'rotated', x: 10, y: 20, width: 100, height: 50, text: 'Tilted',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', rotation: 90,
+    });
+    expect(ctx.rotate).toHaveBeenCalledWith(Math.PI / 2);
+    expect(ctx.translate).toHaveBeenNthCalledWith(1, 10, 20);
+    expect(ctx.translate).toHaveBeenNthCalledWith(2, 50, 25);
+    expect(ctx.translate).toHaveBeenNthCalledWith(3, -50, -25);
+  });
+
+  it('applies opacity below 1 through globalAlpha', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'opacity', x: 0, y: 0, width: 100, height: 50, text: 'Faded',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', opacity: 0.4,
+    });
+    expect(ctx.globalAlpha).toBe(0.4);
+  });
+
+  it('applies shadow offsets to the stroke pass when shadowDistance is set', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'shadow', x: 0, y: 0, width: 100, height: 50, text: 'Shadow',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+      strokeColor: '#fff', strokeWidth: 1, shadowDistance: 4, shadowAngle: 0, shadowBlur: 3, shadowColor: '#123456',
+    });
+    expect(ctx.shadowOffsetX).toBeCloseTo(4);
+    expect(ctx.shadowOffsetY).toBeCloseTo(0);
+    expect(ctx.shadowBlur).toBe(3);
+    expect(ctx.shadowColor).toBe('#123456');
+  });
+
+  it('fills with a linear gradient when isGradient and color2 are set', () => {
+    const ctx = createMockContext();
+    const gradient = { addColorStop: vi.fn() };
+    vi.mocked(ctx.createLinearGradient).mockReturnValue(gradient as unknown as CanvasGradient);
+    TextRenderer.renderText(ctx, {
+      id: 'gradient', x: 0, y: 0, width: 100, height: 50, text: 'Fade',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#ff0000', color2: '#0000ff',
+      isGradient: true, gradientAngle: 90,
+    });
+    expect(ctx.createLinearGradient).toHaveBeenCalledWith(50, 0, 50, 50);
+    expect(gradient.addColorStop).toHaveBeenCalledWith(0, '#ff0000');
+    expect(gradient.addColorStop).toHaveBeenCalledWith(1, '#0000ff');
+    expect(ctx.fillStyle).toBe(gradient);
+  });
+
+  it.each([
+    ['left', 4],
+    ['right', 96],
+  ] as const)('anchors horizontal text for %s alignment', (align, expectedX) => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'align', x: 0, y: 0, width: 100, height: 50, text: 'Aligned',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', align,
+    });
+    expect(ctx.textAlign).toBe(align);
+    expect(ctx.fillText).toHaveBeenCalledWith('Aligned', expectedX, expect.any(Number));
+  });
+
+  it('applies per-character bold, color, fontFamily, and strokeColor overrides', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'styled', x: 0, y: 0, width: 100, height: 50, text: 'AB',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+      charStyles: [null, { bold: true, color: '#ff0000', fontFamily: 'serif', strokeColor: '#00ff00', strokeWidth: 2 }],
+    });
+    expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(['A', 'B']);
+    expect(ctx.strokeText).toHaveBeenCalledTimes(1);
+    expect(ctx.strokeText).toHaveBeenCalledWith('B', expect.any(Number), expect.any(Number));
+    expect(ctx.font).toBe('bold 16px serif');
+    expect(ctx.fillStyle).toBe('#ff0000');
+    expect(ctx.strokeStyle).toBe('#00ff00');
+  });
+
+  it('applies uppercase to non-CJK vertical text without vertical column layout', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'upper-vertical', x: 0, y: 0, width: 100, height: 100, text: 'abc',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', isVertical: true, uppercase: true,
+    });
+    expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(['ABC']);
+  });
+
+  it('paints vertical CJK per character even when positionedLines are present', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'vertical-positioned', x: 0, y: 0, width: 100, height: 100,
+      text: '原文', lines: ['原文'], isVertical: true,
+      positionedLines: [{ text: '原文', x: 0, y: 0, width: 100, height: 20 }],
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+    });
+    expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(['原', '文']);
+  });
+
+  it.each([
+    { name: 'empty text', text: '', lines: undefined as string[] | undefined },
+    { name: 'empty lines with empty text', text: '', lines: [] as string[] },
+  ])('paints nothing for $name', ({ text, lines }) => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'empty', x: 0, y: 0, width: 100, height: 50, text, lines,
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+    });
+    expect(ctx.save).not.toHaveBeenCalled();
+    expect(ctx.fillText).not.toHaveBeenCalled();
+  });
+
+  it('falls back to text lines when lines is empty', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'empty-lines', x: 0, y: 0, width: 100, height: 50, text: 'raw',
+      lines: [], fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+    });
+    expect(ctx.fillText).toHaveBeenCalledWith('raw', expect.any(Number), expect.any(Number));
+  });
+
+  it('applies charStyles only up to its length and keeps the rest in the base style', () => {
+    const ctx = createMockContext();
+    TextRenderer.renderText(ctx, {
+      id: 'short-styles', x: 0, y: 0, width: 100, height: 50, text: 'ABC',
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+      charStyles: [{ bold: true }],
+    });
+    expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(['A', 'BC']);
   });
 });

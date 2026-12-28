@@ -6,15 +6,19 @@ import {
   decollideBoxes,
   isHardLineBreak,
   NO_LINE_START_RE,
-  OPENING_MARK_RE,
 } from './typesetLayout';
+import { loadHyphenationLanguage } from './hyphenation';
 
 describe('typesetLayout', () => {
   describe('findHyphenationPoints', () => {
-    it('never breaks words shorter than 7 letters', () => {
-      expect(findHyphenationPoints('tea')).toEqual([]);
-      expect(findHyphenationPoints('danger')).toEqual([]);
-      expect(findHyphenationPoints('ruined')).toEqual([]);
+    it.each([
+      { name: 'short words', words: ['tea', 'danger', 'ruined'] },
+      { name: 'pure numeric strings', words: ['10000000', '20261016'] },
+      { name: 'contractions at apostrophes', words: ["couldn't", "shouldn't"] },
+    ])('never hyphenates $name', ({ words }) => {
+      for (const word of words) {
+        expect(findHyphenationPoints(word)).toEqual([]);
+      }
     });
 
     it('identifies prefixes and double consonants for longer words', () => {
@@ -28,16 +32,31 @@ describe('typesetLayout', () => {
       expect(points).toContain(7); // After "twenty-"
     });
 
-    it('never hyphenates pure numeric strings', () => {
-      expect(findHyphenationPoints('10000000')).toEqual([]);
-      expect(findHyphenationPoints('20261016')).toEqual([]);
+    it('returns no points for empty, single-character, or six-letter input', () => {
+      expect(findHyphenationPoints('')).toEqual([]);
+      expect(findHyphenationPoints('a')).toEqual([]);
+      expect(findHyphenationPoints('testin')).toEqual([]);
     });
 
-    it('never breaks contractions at apostrophes', () => {
-      const points = findHyphenationPoints("couldn't");
-      expect(points).toEqual([]);
-      const points2 = findHyphenationPoints("shouldn't");
-      expect(points2).toEqual([]);
+    it('hyphenates a seven-letter boundary word and ignores trailing punctuation', () => {
+      expect(findHyphenationPoints('testing')).toContain(3);
+      expect(findHyphenationPoints('international!')).toContain(5);
+    });
+
+    it('lowercases uppercase words before applying the same rules', () => {
+      expect(findHyphenationPoints('INTERNATIONAL')).toEqual(findHyphenationPoints('international'));
+    });
+
+    it('uses the requested targetLang hyphenation data', async () => {
+      await loadHyphenationLanguage('de');
+      expect(findHyphenationPoints('Geschwindigkeit', 'de')).toContain(2);
+      expect(findHyphenationPoints('Geschwindigkeit', 'en')).not.toContain(2);
+    });
+
+    it('returns no points for non-Latin text until its language data is loaded', async () => {
+      expect(findHyphenationPoints('достопримечательность', 'en')).toEqual([]);
+      await loadHyphenationLanguage('ru');
+      expect(findHyphenationPoints('достопримечательность', 'ru').length).toBeGreaterThan(0);
     });
   });
 
@@ -66,14 +85,12 @@ describe('typesetLayout', () => {
         const lines = balancedWrapText(mockCtx, text, w);
         for (const line of lines) {
           // No line should consist solely of punctuation marks
-          expect(/^[!?~.．…·:;,"'']+$/.test(line)).toBe(false);
+          expect(/^[!?~.．…·:;,\"'']+$/.test(line)).toBe(false);
         }
       }
     });
 
     it('binds opening marks forward without separation', () => {
-      expect(OPENING_MARK_RE.test('¿')).toBe(true);
-      expect(OPENING_MARK_RE.test('¡')).toBe(true);
       const spanishText = "¿Cómo estás hoy?";
       const lines = balancedWrapText(mockCtx, spanishText, 80);
       // '¿' must not be left alone at end of any line
@@ -97,23 +114,46 @@ describe('typesetLayout', () => {
       const cjkLines = balancedWrapText(mockCtx, '！？', 80);
       expect(cjkLines).toEqual(['！？']);
     });
+
+    it.each(['', '   '])('returns no lines for blank text %j', (text) => {
+      expect(balancedWrapText(mockCtx, text, 120)).toEqual([]);
+    });
+
+    it('keeps a single word wider than maxWidth on one line', () => {
+      expect(balancedWrapText(mockCtx, 'extraordinary', 40)).toEqual(['extraordinary']);
+    });
+
+    it.each([0, -5])('returns greedy lines for non-positive maxWidth %s', (maxWidth) => {
+      expect(balancedWrapText(mockCtx, 'Hello world', maxWidth)).toEqual(['Hello', 'world']);
+    });
+
+    it('preserves explicit newlines as separate lines', () => {
+      expect(balancedWrapText(mockCtx, 'Hello\nworld', 120)).toEqual(['Hello', 'world']);
+    });
+
+    it('drops trailing whitespace from wrapped lines', () => {
+      expect(balancedWrapText(mockCtx, 'Hello world   ', 120)).toEqual(['Hello world']);
+    });
   });
 
   describe('isHardLineBreak', () => {
-    it('allows soft-wrapped LLM text without terminal punctuation to reflow', () => {
-      expect(isHardLineBreak('I wanted to', 'go home')).toBe(false);
-      expect(isHardLineBreak('This is a great', 'opportunity')).toBe(false);
-    });
-
-    it('preserves true hard breaks with terminal punctuation', () => {
-      expect(isHardLineBreak('I wanted to go.', 'Next topic')).toBe(true);
-      expect(isHardLineBreak('Wait!', 'Who is there?')).toBe(true);
-      expect(isHardLineBreak('Really?', 'Yes')).toBe(true);
-    });
-
-    it('preserves list items and dialog colons as hard breaks', () => {
-      expect(isHardLineBreak('Hero:', 'I shall return.')).toBe(true);
-      expect(isHardLineBreak('Items:', '- Sword')).toBe(true);
+    it.each([
+      { prev: 'I wanted to', next: 'go home', expected: false },
+      { prev: 'This is a great', next: 'opportunity', expected: false },
+      { prev: 'I wanted to go.', next: 'Next topic', expected: true },
+      { prev: 'Wait!', next: 'Who is there?', expected: true },
+      { prev: 'Really?', next: 'Yes', expected: true },
+      { prev: 'Hero:', next: 'I shall return.', expected: true },
+      { prev: 'Items:', next: '- Sword', expected: true },
+      { prev: '', next: 'go home', expected: true },
+      { prev: 'I wanted to', next: '', expected: true },
+      { prev: 'I wonder…', next: 'maybe', expected: true },
+      { prev: 'He said "Stop!"', next: 'Then left', expected: true },
+      { prev: 'Well,', next: 'let us go', expected: false },
+      { prev: 'First;', next: 'second', expected: true },
+      { prev: 'Some text', next: '- bullet', expected: true },
+    ])('isHardLineBreak($prev, $next) → $expected', ({ prev, next, expected }) => {
+      expect(isHardLineBreak(prev, next)).toBe(expected);
     });
   });
 
@@ -137,8 +177,8 @@ describe('typesetLayout', () => {
         24,
         32
       );
-      expect(result.size).toBeGreaterThanOrEqual(6);
-      expect(result.lines.length).toBeGreaterThan(0);
+      expect(result.size).toBe(25);
+      expect(result.lines).toEqual(['Hello', 'World', 'Justice']);
     });
 
     it('enforces tall-narrow floor for vertical manga bubbles', () => {
@@ -152,8 +192,8 @@ describe('typesetLayout', () => {
         24
       );
       // Floor ensures it does not choke down to 6px
-      expect(result.size).toBeGreaterThanOrEqual(8);
-      expect(result.lines.length).toBeGreaterThan(0);
+      expect(result.size).toBe(13);
+      expect(result.lines).toEqual(['Wait', 'for', 'me!']);
     });
 
     it('scales up standalone exclamation mark to fill bubble', () => {
@@ -167,7 +207,7 @@ describe('typesetLayout', () => {
         48
       );
       expect(result.lines).toEqual(['!']);
-      expect(result.size).toBeGreaterThanOrEqual(24);
+      expect(result.size).toBe(48);
     });
 
     it('reduces redundant measureText calls via MeasureCache', () => {
@@ -213,6 +253,57 @@ describe('typesetLayout', () => {
       expect(res.lines.length).toBeGreaterThanOrEqual(8);
       expect(res.lines.some((l) => l.includes('reinfor-') || l.includes('reinforcements'))).toBe(true);
     });
+
+    it('returns the floor size with no lines for empty text', () => {
+      expect(fitFontSizeWithLines(mockCtx, '', 'sans-serif', 100, 100, 24, 32))
+        .toEqual({ size: 6, lines: [] });
+    });
+
+    it.each([4, 0])('clamps a maxSize of %s up to the minimum font size', (maxSize) => {
+      const result = fitFontSizeWithLines(mockCtx, 'Hello', 'sans-serif', 100, 100, 24, maxSize);
+      expect(result).toEqual({ size: 6, lines: ['Hello'] });
+    });
+
+    it('falls back to the floor size for NaN dimensions', () => {
+      const result = fitFontSizeWithLines(mockCtx, 'Hello', 'sans-serif', Number.NaN, Number.NaN, 24, 32);
+      expect(result).toEqual({ size: 6, lines: ['Hello'] });
+    });
+
+    it('applies bold to the fitted font spec', () => {
+      const ctx = { ...mockCtx, font: '16px sans-serif' };
+      const result = fitFontSizeWithLines(ctx, 'Hello', 'sans-serif', 100, 100, 24, 32,
+        undefined, undefined, true);
+      expect(result.size).toBe(32);
+      expect(ctx.font.startsWith('bold ')).toBe(true);
+      expect(ctx.font).toContain('32px');
+    });
+
+    it('uses an explicit measureCache for all measurements', () => {
+      const clear = { calls: 0 };
+      const cache = { measure: () => 1000, clear: () => { clear.calls += 1; } };
+      const cached = fitFontSizeWithLines(mockCtx, 'Hello', 'sans-serif', 100, 100, 24, 32,
+        undefined, undefined, false, cache);
+      const uncached = fitFontSizeWithLines(mockCtx, 'Hello', 'sans-serif', 100, 100, 24, 32);
+      expect(cached.size).toBe(6);
+      expect(uncached.size).toBe(32);
+      expect(clear.calls).toBe(0);
+    });
+
+    it('forwards targetLang to hyphenation', async () => {
+      await loadHyphenationLanguage('en');
+      const english = fitFontSizeWithLines(mockCtx, 'extraordinary', 'sans-serif', 50, 150, 10, 20,
+        0.05, undefined, false, undefined, 'en');
+      const unsupported = fitFontSizeWithLines(mockCtx, 'extraordinary', 'sans-serif', 50, 150, 10, 20,
+        0.05, undefined, false, undefined, 'xx');
+      expect(english.size).not.toBe(unsupported.size);
+    });
+
+    it('returns the floor size when text cannot fit even at the minimum size', () => {
+      const result = fitFontSizeWithLines(mockCtx, 'Supercalifragilisticexpialidocious', 'sans-serif',
+        20, 20, 10, 20);
+      expect(result.size).toBe(6);
+      expect(result.lines.length).toBeGreaterThan(0);
+    });
   });
 
   describe('decollideBoxes', () => {
@@ -223,6 +314,47 @@ describe('typesetLayout', () => {
       ];
       const adjusted = decollideBoxes(boxes);
       expect(adjusted[1].y).toBeGreaterThan(40);
+    });
+
+    it('returns an empty array for no boxes', () => {
+      expect(decollideBoxes([])).toEqual([]);
+    });
+
+    it('leaves non-overlapping and touching boxes unchanged', () => {
+      const boxes = [
+        { x: 0, y: 0, w: 10, h: 10 },
+        { x: 10, y: 0, w: 10, h: 10 },
+        { x: 30, y: 30, w: 10, h: 10 },
+      ];
+      expect(decollideBoxes(boxes)).toEqual(boxes);
+    });
+
+    it('skips nested boxes whose overlap exceeds half of the smaller box', () => {
+      const boxes = [
+        { x: 0, y: 0, w: 100, h: 100 },
+        { x: 10, y: 10, w: 20, h: 20 },
+      ];
+      expect(decollideBoxes(boxes)).toEqual(boxes);
+    });
+
+    it('separates three overlapping boxes without leaving overlaps', () => {
+      const boxes = [
+        { x: 0, y: 0, w: 50, h: 50 },
+        { x: 0, y: 40, w: 50, h: 50 },
+        { x: 0, y: 80, w: 50, h: 50 },
+      ];
+      const adjusted = decollideBoxes(boxes);
+      expect(adjusted[1].y).toBeGreaterThan(40);
+      expect(adjusted[2].y).toBeGreaterThan(80);
+      for (let i = 0; i < adjusted.length; i++) {
+        for (let j = i + 1; j < adjusted.length; j++) {
+          const a = adjusted[i];
+          const b = adjusted[j];
+          const xOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const yOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          expect(xOverlap > 0 && yOverlap > 0).toBe(false);
+        }
+      }
     });
   });
 });

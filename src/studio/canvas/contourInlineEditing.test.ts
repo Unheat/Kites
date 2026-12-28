@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TextObject } from '../types';
 import {
-  canUseContourEditorGeometry, charIndexFromPoint, computeContourEditorGeometry, wordRangeAt,
+  canUseContourEditorGeometry, charIndexFromPoint, computeContourEditorGeometry, resolveCharFont, wordRangeAt,
 } from './contourInlineEditing';
 
 /** Monospace measurer: 10 units per character regardless of font. */
@@ -21,18 +21,58 @@ function contourObject(partial: Partial<TextObject> = {}): TextObject {
 }
 
 describe('contour inline editing geometry', () => {
-  it('requires one finite placement per line', () => {
-    expect(canUseContourEditorGeometry(contourObject())).toBe(true);
-    expect(canUseContourEditorGeometry(contourObject({ positionedLines: undefined }))).toBe(false);
-    expect(canUseContourEditorGeometry(contourObject({
-      positionedLines: [{ text: 'STAND', x: 0, y: 0, width: 10, height: 10 }],
-    }))).toBe(false);
-    expect(canUseContourEditorGeometry(contourObject({
-      positionedLines: [
-        { text: 'STAND', x: Number.NaN, y: 0, width: 10, height: 10 },
-        { text: 'UP', x: 0, y: 0, width: 10, height: 10 },
-      ],
-    }))).toBe(false);
+  it.each([
+    { name: 'valid placements', partial: {}, expected: true },
+    { name: 'missing placements', partial: { positionedLines: undefined }, expected: false },
+    {
+      name: 'fewer placements than lines',
+      partial: { positionedLines: [{ text: 'STAND', x: 0, y: 0, width: 10, height: 10 }] },
+      expected: false,
+    },
+    {
+      name: 'more placements than lines',
+      partial: {
+        positionedLines: [
+          { text: 'STAND', x: 0, y: 0, width: 10, height: 10 },
+          { text: 'UP', x: 0, y: 0, width: 10, height: 10 },
+          { text: 'EXTRA', x: 0, y: 0, width: 10, height: 10 },
+        ],
+      },
+      expected: false,
+    },
+    {
+      name: 'non-finite placement coordinate',
+      partial: {
+        positionedLines: [
+          { text: 'STAND', x: Number.NaN, y: 0, width: 10, height: 10 },
+          { text: 'UP', x: 0, y: 0, width: 10, height: 10 },
+        ],
+      },
+      expected: false,
+    },
+    {
+      name: 'zero placement height',
+      partial: {
+        positionedLines: [
+          { text: 'STAND', x: 0, y: 0, width: 10, height: 0 },
+          { text: 'UP', x: 0, y: 0, width: 10, height: 10 },
+        ],
+      },
+      expected: false,
+    },
+    {
+      name: 'negative placement height',
+      partial: {
+        positionedLines: [
+          { text: 'STAND', x: 0, y: 0, width: 10, height: -5 },
+          { text: 'UP', x: 0, y: 0, width: 10, height: 10 },
+        ],
+      },
+      expected: false,
+    },
+    { name: 'empty lines with empty placements', partial: { lines: [], positionedLines: [] }, expected: true },
+  ])('canUseContourEditorGeometry returns $expected for $name', ({ partial, expected }) => {
+    expect(canUseContourEditorGeometry(contourObject(partial))).toBe(expected);
   });
 
   it('centers per-char cells inside the scanline chord like the painter', () => {
@@ -62,30 +102,76 @@ describe('contour inline editing geometry', () => {
     expect(geometry.rects[3].width).toBe(15);
   });
 
-  it('maps pointer positions to the char under the cursor', () => {
+  it.each([
+    { name: 'inside first glyph cell', x: 95, y: 40, expected: 0 },
+    { name: 'second glyph cell', x: 120, y: 40, expected: 1 },
+    { name: 'right of line end', x: 400, y: 40, expected: 5 },
+    { name: 'left of line start', x: 0, y: 40, expected: 0 },
+    { name: 'second line by vertical proximity', x: 130, y: 80, expected: 6 },
+    { name: 'above the first line', x: 95, y: -100, expected: 0 },
+    { name: 'below the last line', x: 130, y: 500, expected: 6 },
+    { name: 'exactly on a cell boundary', x: 110, y: 40, expected: 1 },
+    { name: 'beyond the last line end', x: 400, y: 80, expected: 8 },
+  ])('maps pointer $name to offset $expected', ({ x, y, expected }) => {
     const geometry = computeContourEditorGeometry(contourObject(), 2, measure)!;
-    // First line cells zoom to x 90..190 (20 wide each), y 20..68.
-    expect(charIndexFromPoint(geometry, 95, 40)).toBe(0);
-    expect(charIndexFromPoint(geometry, 120, 40)).toBe(1);
-    // Right of the last glyph resolves to the line-end (newline) offset.
-    expect(charIndexFromPoint(geometry, 400, 40)).toBe(5);
-    // Left edge of a line clamps to its first char.
-    expect(charIndexFromPoint(geometry, 0, 40)).toBe(0);
-    // Second line by vertical proximity.
-    expect(charIndexFromPoint(geometry, 130, 80)).toBe(6);
+    expect(charIndexFromPoint(geometry, x, y)).toBe(expected);
   });
 
-  it('selects words on double click and whitespace runs between them', () => {
-    expect(wordRangeAt('STAND UP!', 2)).toEqual({ start: 0, end: 5 });
-    expect(wordRangeAt('STAND UP!', 7)).toEqual({ start: 6, end: 8 });
-    expect(wordRangeAt('STAND  UP', 6)).toEqual({ start: 5, end: 7 });
-    // A click past the end clamps to the trailing punctuation run.
-    expect(wordRangeAt('STAND UP!', 99)).toEqual({ start: 8, end: 9 });
+  it('returns 0 when geometry has no rects', () => {
+    expect(charIndexFromPoint({ value: '', lines: [], rects: [] }, 50, 50)).toBe(0);
+  });
+
+  it.each([
+    { name: 'word', value: 'STAND UP!', index: 2, expected: { start: 0, end: 5 } },
+    { name: 'second word', value: 'STAND UP!', index: 7, expected: { start: 6, end: 8 } },
+    { name: 'whitespace run', value: 'STAND  UP', index: 6, expected: { start: 5, end: 7 } },
+    { name: 'past end clamps to trailing punctuation', value: 'STAND UP!', index: 99, expected: { start: 8, end: 9 } },
+    { name: 'empty string', value: '', index: 0, expected: { start: 0, end: 0 } },
+    { name: 'negative index clamps to first word', value: 'STAND UP!', index: -5, expected: { start: 0, end: 5 } },
+    { name: 'index at value length', value: 'STAND UP!', index: 9, expected: { start: 8, end: 9 } },
+    { name: 'CJK word', value: '日本語 テスト', index: 1, expected: { start: 0, end: 3 } },
+    { name: 'apostrophe word', value: "don't stop", index: 2, expected: { start: 0, end: 5 } },
+    { name: 'punctuation-only run', value: '...!', index: 1, expected: { start: 0, end: 4 } },
+    { name: 'newline run', value: 'AB\nCD', index: 2, expected: { start: 2, end: 3 } },
+  ])('wordRangeAt selects $name', ({ value, index, expected }) => {
+    expect(wordRangeAt(value, index)).toEqual(expected);
   });
 
   it('returns null geometry for healed text that no longer matches placements', () => {
     // Lines count differs from placements after an unwrap rejoin: caller must fall back.
     const obj = contourObject({ lines: ['STAND UP'], text: 'STAND UP' });
     expect(computeContourEditorGeometry(obj, 2, measure)).toBeNull();
+  });
+
+  it.each([0, -1, Number.NaN])('returns null geometry for zoom %s', (zoom) => {
+    expect(computeContourEditorGeometry(contourObject(), zoom, measure)).toBeNull();
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])('returns null geometry when measure returns %s', (advance) => {
+    expect(computeContourEditorGeometry(contourObject(), 1, () => advance)).toBeNull();
+  });
+
+  it('resolves per-character font overrides for family, weight, and style', () => {
+    const obj = contourObject({
+      charStyles: [null, { bold: true, italic: true, fontFamily: 'Serif' } as any],
+    });
+    expect(resolveCharFont(obj, 0)).toBe('20px WildWords');
+    expect(resolveCharFont(obj, 1)).toBe('italic bold 20px Serif');
+  });
+
+  it('measures display-cased glyphs while keeping raw editor offsets', () => {
+    const chars: string[] = [];
+    const geometry = computeContourEditorGeometry(
+      contourObject({ lines: ['stand', 'up'], uppercase: true }),
+      1,
+      (_font, char) => { chars.push(char); return 10; },
+    )!;
+    expect(geometry.value).toBe('stand\nup');
+    expect(chars).toEqual(['S', 'T', 'A', 'N', 'D', 'U', 'P']);
+  });
+
+  it('returns empty geometry for empty lines', () => {
+    const geometry = computeContourEditorGeometry(contourObject({ lines: [], positionedLines: [] }), 2, measure);
+    expect(geometry).toEqual({ value: '', lines: [], rects: [] });
   });
 });
