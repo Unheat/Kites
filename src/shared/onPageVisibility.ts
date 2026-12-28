@@ -166,8 +166,5 @@ export const ON_PAGE_FLOATING_CONTROLS: readonly OnPageFloatingControlDefinition
   },
 ];
 
-/** Identifier of one floating on-page control. */
-export type OnPageFloatingControlId = (typeof ON_PAGE_FLOATING_CONTROLS)[number]['id'];
-
 /** Catalog entry for one floating on-page control. */
 export type OnPageFloatingControl = (typeof ON_PAGE_FLOATING_CONTROLS)[number];

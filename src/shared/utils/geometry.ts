@@ -414,18 +414,6 @@ export function getQuadrilateralStructure(pts: Point2D[]): Point2D[] {
   return [p1, p2, p3, p4];
 }
 
-/**
- * Returns the Cotrans "font_size" (min of the two structure vector norms).
- */
-export function getQuadrilateralFontSize(pts: Point2D[]): number {
-  const struct = getQuadrilateralStructure(pts);
-  if (struct.length !== 4) return 0;
-  const [l1a, l1b, l2a, l2b] = struct;
-  const dist1 = Math.hypot(l1b.x - l1a.x, l1b.y - l1a.y);
-  const dist2 = Math.hypot(l2b.x - l2a.x, l2b.y - l2a.y);
-  return Math.min(dist1, dist2);
-}
-
 const dist = (x1: number, y1: number, x2: number, y2: number) => Math.hypot(x1 - x2, y1 - y2);
 
 /**
@@ -860,28 +848,4 @@ export function computeMinAreaRect(polygons: Point2D[][], angleDegrees: number =
       y: Math.round(centerY + (dx * backSin + dy * backCos))
     };
   });
-}
-
-/**
- * 1:1 port of Cotrans `rect_distance` (generic2.py).
- * Distance between two axis-aligned rectangles given as (x1, y1, x1b, y1b) corners;
- * returns 0 when the rectangles intersect.
- */
-export function rectDistance(
-  x1: number, y1: number, x1b: number, y1b: number,
-  x2: number, y2: number, x2b: number, y2b: number
-): number {
-  const left = x2b < x1;
-  const right = x1b < x2;
-  const bottom = y2b < y1;
-  const top = y1b < y2;
-  if (top && left) return dist(x1, y1b, x2b, y2);
-  if (left && bottom) return dist(x1, y1, x2b, y2b);
-  if (bottom && right) return dist(x1b, y1, x2, y2b);
-  if (right && top) return dist(x1b, y1b, x2, y2);
-  if (left) return x1 - x2b;
-  if (right) return x2 - x1b;
-  if (bottom) return y1 - y2b;
-  if (top) return y2 - y1b;
-  return 0; // rectangles intersect
 }

@@ -25,8 +25,6 @@ export const STORAGE_KEYS = {
   DEBUG_PIPELINE_AUDIT: 'kites_debug_pipeline_audit',
 } as const;
 
-export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
-
 /**
  * Single Source of Truth for `chrome.storage.session` keys.
  *
@@ -38,8 +36,6 @@ export const SESSION_STORAGE_KEYS = {
   STORY_CONTEXT_SESSION: 'kites_story_context_session',
 } as const;
 
-export type SessionStorageKey = (typeof SESSION_STORAGE_KEYS)[keyof typeof SESSION_STORAGE_KEYS];
-
 /**
  * CacheStorage cache names WebLLM writes model artifacts into.
  *
@@ -47,9 +43,6 @@ export type SessionStorageKey = (typeof SESSION_STORAGE_KEYS)[keyof typeof SESSI
  * Single source of truth for deletion; the names are part of the library's on-disk contract.
  */
 export const WEBLLM_CACHE_SCOPES = ['webllm/model', 'webllm/config', 'webllm/wasm'] as const;
-
-/** One of the CacheStorage cache names WebLLM owns. */
-export type WebLlmCacheScope = (typeof WEBLLM_CACHE_SCOPES)[number];
 
 /**
  * Canonical Typesetting Modes supported across pipeline and Studio.
@@ -78,18 +71,6 @@ export function availableTypesetModes(hasBubbleContour: boolean): TypesetMode[] 
     (mode) => !(CONTOUR_REQUIRED_TYPESET_MODES as readonly TypesetMode[]).includes(mode)
   );
 }
-
-/**
- * Canonical image formats supported for Studio uploads and processing pipeline.
- * Formats like SVG and multi-frame GIF are explicitly excluded to prevent pipeline stalls.
- */
-export const SUPPORTED_STUDIO_IMAGE_FORMATS = [
-  { id: 'png', mime: 'image/png', ext: '.png', label: 'PNG' },
-  { id: 'jpeg', mime: 'image/jpeg', ext: '.jpg', label: 'JPEG' },
-  { id: 'jpeg-alt', mime: 'image/jpeg', ext: '.jpeg', label: 'JPEG' },
-  { id: 'webp', mime: 'image/webp', ext: '.webp', label: 'WebP' },
-  { id: 'avif', mime: 'image/avif', ext: '.avif', label: 'AVIF' },
-] as const;
 
 export const SUPPORTED_STUDIO_MIME_TYPES = [
   'image/png',

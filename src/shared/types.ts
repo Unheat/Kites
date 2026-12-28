@@ -6,48 +6,6 @@ import { DEFAULT_BUBBLE_MODE } from './bubbleTiers';
 import { DEFAULT_SFX_POLICY, type SfxPolicyId } from './sfx/sfxPolicy';
 import { DEFAULT_ON_PAGE_OPACITY, DEFAULT_READER_PILL_OPACITY } from './onPageVisibility';
 import { DEFAULT_UI_LANGUAGE_SETTING, type UiLanguageSetting } from './i18n/uiLanguages';
-export type MessageType = 
-  | 'TRANSLATE_IMAGE'    // Content -> Background
-  | 'PROCESS_JOB'        // Background -> Offscreen (job queue dispatch)
-  | 'JOB_COMPLETED'      // Offscreen -> Background/App (job queue completion)
-  | 'JOB_ERROR'          // Offscreen -> Background/App (job queue failure)
-  | 'IMAGE_TRANSLATED'   // Background -> Content (finished page bitmap)
-  | 'TRANSLATION_STARTED' // Background -> Content (non-batch job admitted to the queue)
-  | 'PROCESS_PROJECT'    // Background -> Offscreen
-  | 'PROCESS_COMPLETE'   // Offscreen -> Background
-  | 'PROCESS_ERROR'      // Offscreen -> Background
-  | 'START_MODEL_DOWNLOAD' // Popup -> Background -> Offscreen
-  | 'DELETE_MODEL'         // Popup -> Background -> Offscreen
-  | 'MODEL_DELETED'        // Offscreen -> (Popup & Background)
-  | 'MODEL_DOWNLOAD_PROGRESS' // Offscreen -> (Popup & Background)
-  | 'MODEL_DOWNLOAD_ERROR' // Offscreen -> (Popup & Background)
-  | 'GET_ACTIVE_DOWNLOADS' // Popup -> Background -> Offscreen
-  | 'CHECK_MODEL_STATUS'   // Popup -> Background -> Offscreen
-  | 'GET_MODEL_STATUSES'   // Popup -> Background -> Offscreen
-  | 'CHECK_WEBGPU_SUPPORT' // Popup -> Background -> Offscreen
-  | 'PRELOAD_ACTIVE_ENGINE' // Background -> Offscreen
-  | 'START_AREA_SELECTION' // Popup/Background -> Content
-  | 'CAPTURE_VISIBLE_TAB' // Content -> Background
-  | 'TRANSLATE_CAPTURED_IMAGE' // Content -> Background
-  | 'CAPTURE_TRANSLATED' // Background -> Content
-  | 'CAPTURE_TRANSLATION_ERROR' // Background -> Content
-  | 'STUDIO_INPAINT' // Studio -> Background -> Offscreen
-  | 'STUDIO_OCR' // Studio -> Background -> Offscreen
-  | 'STUDIO_COLORIZE' // Studio -> Background -> Offscreen
-  | 'ENQUEUE_STUDIO_JOB' // Studio -> Background serialized queue
-  | 'GET_STORY_CONTEXT' // Popup/Content -> Background (PR 2)
-  | 'SET_STORY_CONTEXT' // Popup/Content -> Background (PR 2)
-  | 'GET_STORY_CONTEXT_PROJECTS' // Popup/Content -> Background (PR 2)
-  | 'SET_CHAPTER_PROJECT' // Popup/Content -> Background (PR 2)
-  | 'CREATE_PROJECT_FROM_CHAPTER' // Popup/Content -> Background (PR 2)
-  | 'CLEAR_STORY_CONTEXT_SESSION' // Popup/Content -> Background (PR 2)
-  | 'STORY_CONTEXT_CHAPTER_ACTIVE' // Content -> Background (PR 2)
-  | 'STORY_CONTEXT_UPDATED'; // Background -> Content (PR 2)
-
-export interface TranslateImageMessage {
-  type: 'TRANSLATE_IMAGE';
-  url: string;
-}
 
 /** Background -> Content notice that a non-batch translation job was admitted to the queue. */
 export interface TranslationStartedMessage {
@@ -89,14 +47,6 @@ export interface ModelInitializationMessage {
   };
 }
 
-export interface ImageTranslatedMessage {
-  type: 'IMAGE_TRANSLATED';
-  payload: {
-    jobId?: number;
-    originalUrl: string;
-    bakedBase64: string;
-  };
-}
 export type RuntimeMessageTarget = 'background' | 'offscreen';
 export type RuntimeMessageSource = 'popup' | 'background' | 'offscreen' | 'dashboard' | 'content' | 'studio';
 
@@ -173,68 +123,6 @@ export interface RuntimeMessageRoute {
   target?: RuntimeMessageTarget;
   source?: RuntimeMessageSource;
   request?: true;
-}
-
-export interface StartModelDownloadMessage extends RuntimeMessageRoute {
-  type: 'START_MODEL_DOWNLOAD';
-  payload: {
-    modelId: string;
-    category: ModelCategory;
-  };
-}
-
-export interface ModelDownloadProgressMessage {
-  type: 'MODEL_DOWNLOAD_PROGRESS';
-  payload: {
-    modelId: string;
-    progress: number; // 0 to 1
-    status?: string; // Optional text like "Downloading weights..."
-  };
-}
-
-export interface ModelDownloadErrorMessage {
-  type: 'MODEL_DOWNLOAD_ERROR';
-  payload: {
-    modelId: string;
-    error: string;
-  };
-}
-
-export interface CheckModelStatusMessage {
-  type: 'CHECK_MODEL_STATUS';
-  payload: {
-    modelId: string;
-  };
-}
-
-/** Popup/Studio request to delete one downloaded local model. */
-export interface DeleteModelMessage {
-  /** Message discriminator. */
-  type: 'DELETE_MODEL';
-  /** Deletion target. */
-  payload: {
-    /** Registry id of the model to delete. */
-    modelId: string;
-    /** Model family selecting its cache and lifecycle manager. */
-    category?: ModelCategory;
-  };
-}
-
-/** Offscreen broadcast reporting a completed deletion and its shared-file casualties. */
-export interface ModelDeletedMessage {
-  /** Message discriminator. */
-  type: 'MODEL_DELETED';
-  /** Deletion outcome. */
-  payload: {
-    /** Registry id of the model that was deleted. */
-    modelId: string;
-    /** Registry ids that shared the deleted model's files and are therefore gone too. */
-    alsoRemoved: string[];
-  };
-}
-
-export interface GetActiveDownloadsMessage {
-  type: 'GET_ACTIVE_DOWNLOADS';
 }
 
 export interface PreloadActiveEngineMessage {

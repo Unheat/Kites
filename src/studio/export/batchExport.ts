@@ -2,8 +2,6 @@ import { db } from '../../db';
 import { triggerBrowserDownload } from '../../shared/utils/download';
 import { loadOrMigratePageLayerTree, withHydratedImageLayers } from '../layers/persistence';
 
-export { triggerBrowserDownload };
-
 /** Supported batch archive export variants. */
 export type BatchExportFormat = 'images' | 'cbz' | 'psd';
 
