@@ -180,6 +180,13 @@ describe('GoogleOAuthStrategy', () => {
       await expect(strategy.signIn()).rejects.toThrow('Not signed in to Chrome');
     });
 
+    it('throws when both identity flows are unavailable', async () => {
+      delete (chrome.identity as any).launchWebAuthFlow;
+      delete (chrome.identity as any).getAuthToken;
+
+      await expect(strategy.signIn()).rejects.toThrow('Could not acquire Google OAuth token');
+    });
+
     it('falls back to getAuthToken when the redirect carries no token', async () => {
       (chrome.identity.launchWebAuthFlow as any).mockImplementation((_opts: any, cb: any) => {
         (chrome.runtime as any).lastError = null;
