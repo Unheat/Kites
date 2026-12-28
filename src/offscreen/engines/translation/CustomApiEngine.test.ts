@@ -7,6 +7,7 @@ import {
 } from './CustomApiEngine';
 import type { CustomApiConfig } from '../../../shared/types';
 import { estimateTokenCount } from '../../../shared/translation/tokenEstimation';
+import type { StoryContextPayload } from '../../../shared/storyContext';
 
 const openAiConfig: CustomApiConfig = { id: 'api-openai', provider: 'openai', modelName: 'gpt-test', apiKey: 'secret' };
 
@@ -422,6 +423,23 @@ describe('CustomApiEngine story context and context window', () => {
     });
     const disabledBody = JSON.parse(fetchMock.mock.calls[2][1]?.body as string);
     expect(JSON.stringify(disabledBody)).not.toContain('STORY_CONTEXT_JSON');
+  });
+
+  it('never sends a removed directive field even when the API opted in', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(validOpenAiReply));
+    const optedIn = await createEngine({ ...openAiConfig, storyContextEnabled: true });
+
+    await optedIn.translate(['hello'], 'en', 'fr', {
+      storyContextEnabled: true,
+      storyContext: {
+        manualNote: 'Hero is a knight.',
+        directive: 'Keep a formal tone.',
+      } as StoryContextPayload,
+    });
+    const body = JSON.stringify(JSON.parse(fetchMock.mock.calls[0][1]?.body as string));
+    expect(body).toContain('Hero is a knight.');
+    expect(body).not.toContain('directive');
+    expect(body).not.toContain('Keep a formal tone.');
   });
 
   it('keeps the default 8192/4000/4096 window when contextWindow is unset', async () => {
