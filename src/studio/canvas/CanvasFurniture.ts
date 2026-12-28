@@ -7,9 +7,6 @@ export const HANDLE_RADIUS = 6;
 /** Distance in image pixels between top handle and rotation handle nub. */
 export const ROTATION_HANDLE_OFFSET = 24;
 
-/** Offset in image pixels for secondary auxiliary handles (font size & wrap). */
-export const AUX_HANDLE_OFFSET = 16;
-
 /** Dashed organic-contour outline color (Koharu-style balloon silhouette). */
 export const CONTOUR_OUTLINE_COLOR = '#38bdf8';
 

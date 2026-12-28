@@ -27,8 +27,7 @@ function resolveTypesetSource(text: string, style: Pick<TextObject, 'textFromGen
 
 /** Small boxes cannot reliably run the fitting engine. */
 export const MIN_LAYOUT_DIMENSION = 15;
-/** Existing simple-wrap horizontal padding and minimum usable width. */
-const SIMPLE_HORIZONTAL_PADDING = 8;
+/** Minimum usable width for simple wrapping. */
 const MIN_SIMPLE_WIDTH = 20;
 
 /** Inset padding used for vertical column layout within bounding box. */
@@ -45,9 +44,6 @@ const CAPTION_MIN_FONT_SIZE = 6;
 const DEFAULT_HORIZONTAL_LINE_SPACING = 1.2;
 /** Standard CJK character range regex matching Japanese Kana, Kanji, and Chinese Hanzi. */
 export const CJK_CHARACTER_REGEX = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-
-/** Canonical minimum font size for contour layout (9px); Auto Balloon stays unchanged. */
-export { MINIMUM_READABLE_FONT_SIZE };
 
 /**
  * One-entry memo of the last contour fit. A repeated identical request (same text, font, frame
@@ -316,9 +312,6 @@ export function getTypesetMeasureContext(): CanvasRenderingContext2D | null {
   return sharedMeasureCtx;
 }
 
-/** Inset ratio applied to bounding box for bubble interior padding (5%). */
-export const BOX_INSET_RATIO = 0.05;
-
 /**
  * Single source for the largest font size Studio allows: the size slider's maximum, the
  * Auto Balloon/vertical fitting ceiling, and the canvas font-size drag clamp all read this,
@@ -328,50 +321,6 @@ export const FONT_SIZE_SLIDER_MAX = 120;
 
 /** @deprecated Legacy name; identical to {@link FONT_SIZE_SLIDER_MAX}. */
 export const MAX_FONT_SIZE_CEILING = FONT_SIZE_SLIDER_MAX;
-
-/**
- * Fast, greedy word-wrapping without diamond balancing (ported fast-wrap mode).
- */
-export function wrapSimpleGreedy(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  width: number,
-  fontSize: number,
-  fontFamily: string,
-  style: TypesetStyle = {}
-): string[] {
-  ctx.font = `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${fontSize}px ${fontFamily || 'sans-serif'}`;
-  const safeWidth = Math.max(MIN_SIMPLE_WIDTH, width - SIMPLE_HORIZONTAL_PADDING);
-  const cleanText = text.replace(/(\b[a-zA-Z]+)-\s*\r?\n\s*([a-z]+)/g, '$1$2');
-  const paragraphs = cleanText.split('\n');
-  const resultLines: string[] = [];
-
-  for (const para of paragraphs) {
-    if (!para.trim()) {
-      resultLines.push('');
-      continue;
-    }
-
-    const words = para.split(/\s+/);
-    let currentLine = '';
-
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      if (ctx.measureText(testLine).width <= safeWidth || !currentLine) {
-        currentLine = testLine;
-      } else {
-        resultLines.push(currentLine);
-        currentLine = word;
-      }
-    }
-
-    if (currentLine) {
-      resultLines.push(currentLine);
-    }
-  }
-
-  return resultLines.length > 0 ? resultLines : [text];
-}
 
 /**
  * Wraps raw text into vertical column lines based on container height.
