@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: Penerjemah Manga Local-First"
+  },
+  "ext_description": {
+    "message": "Terjemahkan manga dan gambar dengan kesadaran spasial tanpa biaya"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "Terjemahkan gambar di bawah penunjuk"
+  },
+  "cmd_start_screen_crop": {
+    "message": "Pilih area layar untuk diterjemahkan"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "Ulangi terjemahan potongan layar sebelumnya"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "Buka pembaca bab tanpa gangguan"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: ローカルファーストの漫画翻訳ツール"
+  },
+  "ext_description": {
+    "message": "空間認識で漫画や画像をゼロコストで翻訳"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "ポインター下の画像を翻訳"
+  },
+  "cmd_start_screen_crop": {
+    "message": "翻訳する画面領域を選択"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "前回の画面キャプチャ翻訳を繰り返す"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "集中できるチャプターリーダーを開く"
+  }
+}

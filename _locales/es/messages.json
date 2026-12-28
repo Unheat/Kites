@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: Traductor de manga local-first"
+  },
+  "ext_description": {
+    "message": "Traduce manga e imágenes con conciencia espacial sin coste"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "Traducir la imagen bajo el puntero"
+  },
+  "cmd_start_screen_crop": {
+    "message": "Seleccionar un área de la pantalla para traducir"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "Repetir la traducción del recorte de pantalla anterior"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "Abrir el lector de capítulos sin distracciones"
+  }
+}
