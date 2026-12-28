@@ -274,7 +274,7 @@ describe('CJK catalog family paint consistency', () => {
     const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16, undefined, 'Klee One');
     expect(result).not.toBeNull();
     expect(fills.length).toBeGreaterThan(0);
-    expect(fills.every((fill) => /^(?:bold )?Klee One(?:,|$)/.test(fill.font))).toBe(true);
+    expect(fills.every((fill) => /^(?:bold )?\d+(?:\.\d+)?px Klee One(?:,|$)/.test(fill.font))).toBe(true);
   });
 });
 

@@ -328,7 +328,7 @@ describe('typesetLayout', () => {
         set font(value: string) { this._font = value; fonts.push(value); },
         measureText(text: string) {
           const size = Number(this._font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 16);
-          const selected = /^(?:bold )?(?:"Klee One"|Klee One)(?:,|$)/.test(this._font);
+          const selected = /^(?:bold )?\d+(?:\.\d+)?px (?:"Klee One"|Klee One)(?:,|$)/.test(this._font);
           const em = selected ? selectedEm : fallbackEm;
           return {
             width: text.length * size * em,
@@ -359,8 +359,8 @@ describe('typesetLayout', () => {
       const fitted = fitFontSizeWithLines(selected.ctx, CJK_TEXT, 'Klee One', 180, 140, 14, 48);
       const systemFit = fitFontSizeWithLines(system.ctx, CJK_TEXT, 'Not A Catalog CJK', 180, 140, 14, 48);
       expect(selected.fonts.length).toBeGreaterThan(0);
-      expect(selected.fonts.every((font) => /^(?:bold )?Klee One(?:,|$)/.test(font))).toBe(true);
-      expect(selected.ctx.font.startsWith('Klee One')).toBe(true);
+      expect(selected.fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px Klee One(?:,|$)/.test(font))).toBe(true);
+      expect(selected.ctx.font).toMatch(/^\d+(?:\.\d+)?px Klee One(?:,|$)/);
       expect(fitted.size).toBeGreaterThan(systemFit.size);
     });
 
@@ -375,7 +375,7 @@ describe('typesetLayout', () => {
       });
       expect(result).not.toBeNull();
       expect(fonts.length).toBeGreaterThan(0);
-      expect(fonts.every((font) => /^(?:bold )?"Klee One"(?:,|$)/.test(font))).toBe(true);
+      expect(fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px "Klee One"(?:,|$)/.test(font))).toBe(true);
       expect(fonts.every((font) => font.includes(CJK_FONT_STACK))).toBe(true);
     });
   });

@@ -72,6 +72,30 @@ describe('FontPickerDropdown', () => {
     // …and the installed face plus catalog entries are listed.
     expect(container.textContent).toContain('Bangers');
     expect(container.textContent).toContain('Comic Neue');
+    expect(container.textContent).toContain('Comic Relief');
+    expect(container.textContent).toContain('Klee One');
+  });
+
+  it('shows the real download size and license for new catalog entries', async () => {
+    await openPicker();
+    expect(container.textContent).toContain('12 KB · OFL');
+    expect(container.textContent).toContain('17 KB · Apache-2.0');
+    expect(container.textContent).toContain('8520 KB · OFL');
+  });
+
+  it('downloads a catalog entry and selects its family', async () => {
+    const onSelect = vi.fn();
+    vi.mocked(downloadCatalogFont).mockResolvedValueOnce({
+      id: 'comic-relief', family: 'Comic Relief', label: 'Comic Relief', source: 'catalog',
+    });
+    await openPicker(onSelect);
+    const download = container.querySelector('button[aria-label="Download Comic Relief"]') as HTMLButtonElement;
+
+    await act(async () => { download.click(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(downloadCatalogFont).toHaveBeenCalledWith(expect.objectContaining({ id: 'comic-relief', family: 'Comic Relief' }));
+    expect(onSelect).toHaveBeenCalledWith({ type: 'family', family: 'Comic Relief' });
   });
 
   it('filters items by search query and shows a no-match message', async () => {

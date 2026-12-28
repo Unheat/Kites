@@ -1,4 +1,5 @@
 import { HyphenationService, WRAP_HYPHEN_MARKER } from './hyphenation';
+import { isCjkCatalogFamily } from '../../shared/fontCatalog';
 
 /**
  * typesetLayout.ts
@@ -28,6 +29,8 @@ export const CJK_FONT_STACK = '"Microsoft YaHei Bold", "Microsoft YaHei", "WenQu
 /**
  * Builds a CSS font specification string compatible with CanvasRenderingContext2D.
  * Automatically switches priority between Latin comic fonts and CJK font stacks based on text script.
+ * A selected CJK catalog family leads for CJK text so fit and paint use the same face; non-CJK
+ * families keep the system CJK stack first.
  *
  * @param size - Font size in pixels.
  * @param fontFamily - Primary Latin font family stack.
@@ -45,7 +48,8 @@ export function fontSpec(
 ): string {
   const isCjk = sampleText ? CJK_REGEX.test(sampleText) : false;
   const cjkStack = customCjk || CJK_FONT_STACK;
-  const family = isCjk ? `${cjkStack}, ${fontFamily}` : `${fontFamily}, ${cjkStack}`;
+  const selectedCjkFamily = isCjk && !customCjk && isCjkCatalogFamily(fontFamily);
+  const family = isCjk && !selectedCjkFamily ? `${cjkStack}, ${fontFamily}` : `${fontFamily}, ${cjkStack}`;
   const weight = isBold ? 'bold ' : '';
   return `${weight}${size}px ${family}`;
 }

@@ -9,7 +9,7 @@ import {
   registerFontFace,
   sha256Hex,
 } from './fontLibrary';
-import { FONT_CATALOG, type FontCatalogEntry } from './fontCatalog';
+import { FONT_CATALOG, findCatalogEntryByFamily, type FontCatalogEntry } from './fontCatalog';
 
 // db is stubbed: the service must persist through db.fonts.put and register in-document.
 const putMock = vi.fn(async (record: unknown) => record);
@@ -109,6 +109,15 @@ describe('fontLibrary', () => {
     expect(putMock).not.toHaveBeenCalled();
   });
 
+  it.each(['Chewy', 'Klee One'])('downloads and registers the %s catalog entry', async (family) => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => fixtureBytes.buffer })));
+    const entry = findCatalogEntryByFamily(family)!;
+    const installed = await downloadCatalogFont({ ...entry, sha256: FIXTURE_SHA256 });
+    expect(installed).toEqual({ id: entry.id, family, label: family, source: 'catalog' });
+    expect(putMock).toHaveBeenCalledTimes(1);
+    expect(fontAddMock.mock.calls[0][0].family).toBe(family);
+  });
+
   describe('registerFontFace', () => {
     it('registers a family once and skips the second call', async () => {
       await registerFontFace('Idem Font', fixtureBytes.buffer as ArrayBuffer);
@@ -195,6 +204,18 @@ describe('fontLibrary', () => {
       expect(installed.map((f) => f.source)).toEqual(['catalog', 'catalog', 'import']);
       expect(pending.map((entry) => entry.family)).not.toContain('Bangers');
       expect(pending).toHaveLength(FONT_CATALOG.length - 1);
+    });
+
+    it('lists the new KITE-88 entries as pending until installed', async () => {
+      toArrayMock.mockResolvedValue([
+        { id: 'chewy', family: 'Chewy', label: 'Chewy', source: 'catalog', data: fixtureBytes.buffer },
+      ]);
+      const { pending } = await listLibrary();
+      const families = pending.map((entry) => entry.family);
+      expect(families).toContain('Comic Relief');
+      expect(families).toContain('Klee One');
+      expect(families).not.toContain('Chewy');
+      expect(pending.find((entry) => entry.family === 'Klee One')?.sizeBytes).toBe(8724204);
     });
   });
 
