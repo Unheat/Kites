@@ -7,6 +7,7 @@ import {
   loadReaderProgress,
   saveReaderProgress,
 } from '../shared/readerProgress';
+import ChapterReaderContextPanel, { type ChapterReaderStoryContext } from './ChapterReaderContextPanel';
 import {
   X,
   ChevronLeft,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Check,
   Loader,
+  MessageSquare,
 } from 'lucide-react';
 
 export type ReaderViewMode = 'webtoon' | 'single' | 'double';
@@ -48,6 +50,12 @@ export interface ChapterReaderModalProps {
   onExportZip?: () => void;
   onTranslateAll?: (urls: string[]) => void;
   isTranslatingChapter?: boolean;
+  /** Live chapter story-context state; absent while loading or when unavailable. */
+  storyContext?: ChapterReaderStoryContext;
+  /** Persists the chapter note through the background session. */
+  onSaveStoryContext?: (note: string) => Promise<void>;
+  /** Promotes the live chapter session into a Studio project. */
+  onCreateProjectFromChapter?: () => Promise<void>;
 }
 
 const WIDTH_CLASSES: Record<WebtoonWidthPreset, string> = {
@@ -76,6 +84,9 @@ export default function ChapterReaderModal({
   onExportZip,
   onTranslateAll,
   isTranslatingChapter = false,
+  storyContext,
+  onSaveStoryContext,
+  onCreateProjectFromChapter,
 }: ChapterReaderModalProps) {
   const [viewMode, setViewMode] = useState<ReaderViewMode>('webtoon');
   const [webtoonWidth, setWebtoonWidth] = useState<WebtoonWidthPreset>('md');
@@ -84,6 +95,7 @@ export default function ChapterReaderModal({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [activeScrollPage, setActiveScrollPage] = useState(1);
   const [isExporting, setIsExporting] = useState(false);
+  const [showContextPanel, setShowContextPanel] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastKind, setToastKind] = useState<'info' | 'error'>('info');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -112,6 +124,10 @@ export default function ChapterReaderModal({
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) setShowContextPanel(false);
+  }, [isOpen]);
 
 
   const totalPages = pages.length;
@@ -468,6 +484,35 @@ export default function ChapterReaderModal({
 
         {/* Right: Translate All / Width / Flip / Direction / ZIP */}
         <div className="kites-reader-header-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {(storyContext || onSaveStoryContext) && (
+            <button
+              type="button"
+              onClick={() => setShowContextPanel((prev) => !prev)}
+              aria-label="Story context"
+              aria-expanded={showContextPanel}
+              className="kites-reader-btn"
+              style={{
+                padding: '4px 8px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: 500,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+                border: showContextPanel ? '1px solid rgba(244, 68, 109, 0.6)' : '1px solid rgba(255, 255, 255, 0.15)',
+                backgroundColor: showContextPanel ? 'rgba(244, 68, 109, 0.18)' : 'rgba(255, 255, 255, 0.08)',
+                color: '#ffffff',
+              }}
+              title="Edit story context for this chapter"
+            >
+              <MessageSquare size={13} />
+              <span>
+                Context{storyContext && storyContext.previousPagesCount > 0 ? ` (${storyContext.previousPagesCount})` : ''}
+              </span>
+            </button>
+          )}
+
           {/* Top-to-Bottom Translate All Action Button */}
           {isAllTranslated ? (
             <div
@@ -649,6 +694,15 @@ export default function ChapterReaderModal({
           )}
         </div>
       </header>
+
+      {showContextPanel && (
+        <ChapterReaderContextPanel
+          storyContext={storyContext}
+          onSave={onSaveStoryContext}
+          onCreateProject={onCreateProjectFromChapter}
+          onClose={() => setShowContextPanel(false)}
+        />
+      )}
 
       {/* Floating Status / Error Feedback Toast */}
       {toastMessage && (

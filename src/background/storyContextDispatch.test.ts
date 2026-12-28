@@ -6,10 +6,15 @@ const dispatchState = vi.hoisted(() => {
   const state = {
     popupState: undefined as any,
     offscreenMessages: [] as any[],
+    sessionStore: new Map<string, unknown>(),
+    tabUrl: 'https://example.com',
+    contextMenuClickHandler: null as null | ((info: any, tab?: any) => Promise<void> | void),
     onMessageHandler: null as null | ((message: any, sender: any, sendResponse: (response: any) => void) => any),
     reset(): void {
       state.popupState = undefined;
       state.offscreenMessages = [];
+      state.sessionStore.clear();
+      state.tabUrl = 'https://example.com';
     },
   };
   const stubListener = { addListener: vi.fn() };
@@ -18,7 +23,11 @@ const dispatchState = vi.hoisted(() => {
     contextMenus: {
       removeAll: vi.fn((cb?: () => void) => cb?.()),
       create: vi.fn(),
-      onClicked: stubListener,
+      onClicked: {
+        addListener: vi.fn((handler: (info: any, tab?: any) => Promise<void> | void) => {
+          state.contextMenuClickHandler = handler;
+        }),
+      },
     },
     storage: {
       local: {
@@ -28,10 +37,16 @@ const dispatchState = vi.hoisted(() => {
         }),
         set: vi.fn(async () => undefined),
       },
+      session: {
+        get: vi.fn(async (key: string) => ({ [key]: state.sessionStore.get(key) })),
+        set: vi.fn(async (items: Record<string, unknown>) => {
+          for (const [key, value] of Object.entries(items)) state.sessionStore.set(key, value);
+        }),
+      },
     },
     tabs: {
       sendMessage: vi.fn(() => Promise.resolve()),
-      get: vi.fn(async () => ({ url: 'https://example.com' })),
+      get: vi.fn(async () => ({ url: state.tabUrl })),
     },
     offscreen: {
       Reason: { WORKERS: 'WORKERS' },
@@ -65,6 +80,7 @@ const dispatchState = vi.hoisted(() => {
 import { enqueueStudioJob } from './index';
 import { db } from '../db';
 import { DEFAULT_POPUP_STATE, type PopupState } from '../shared/types';
+import { buildStoryContextKey } from '../shared/storyContext';
 
 const NOW = 1729800000000;
 
@@ -167,11 +183,11 @@ async function seedProjectWithQueuedPage(): Promise<{ folderId: number; jobId: n
  * @param message - Message to send.
  * @returns The response sent by the background.
  */
-function dispatchMessage(message: any): Promise<any> {
+function dispatchMessage(message: any, sender: any = {}): Promise<any> {
   return new Promise((resolve) => {
     const handler = dispatchState.onMessageHandler;
     if (!handler) throw new Error('Background message listener was not registered.');
-    handler(message, {}, resolve);
+    handler(message, sender, resolve);
   });
 }
 
@@ -269,5 +285,126 @@ describe('background story-context dispatch', () => {
     const forwarded = dispatchState.offscreenMessages.find((message) => message.type === 'STUDIO_OCR');
     expect(forwarded).toBeDefined();
     expect(forwarded.payload).not.toHaveProperty('storyContext');
+  });
+});
+
+describe('background live chapter story-context wiring', () => {
+  const scopeKey = buildStoryContextKey('https://example.com/chapter-1', 'auto', 'en')!;
+
+  it('captures chapterScopeKey and chapterPageIndex on TRANSLATE_IMAGE and BATCH_QUEUE_TRANSLATIONS', async () => {
+    dispatchState.popupState = popupState('api-1', [], [
+      { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true },
+    ]);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+
+    await dispatchMessage({
+      type: 'TRANSLATE_IMAGE',
+      url: 'https://cdn.example.com/single.png',
+      pageIndex: 2,
+    }, { tab: { id: 3, url: 'https://example.com/chapter-1' } });
+    const single = await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/single.png').first();
+    expect(single?.chapterScopeKey).toBe(scopeKey);
+    expect(single?.chapterPageIndex).toBe(2);
+
+    dispatchState.tabUrl = 'https://example.com/chapter-1';
+    await dispatchMessage({
+      type: 'BATCH_QUEUE_TRANSLATIONS',
+      tabId: 3,
+      payload: {
+        urls: ['https://cdn.example.com/batch-1.png', 'https://cdn.example.com/batch-2.png'],
+        pages: [
+          { url: 'https://cdn.example.com/batch-1.png', pageIndex: 3 },
+          { url: 'https://cdn.example.com/batch-2.png', pageIndex: 4 },
+        ],
+      },
+    });
+    const batchOne = await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/batch-1.png').first();
+    const batchTwo = await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/batch-2.png').first();
+    expect(batchOne?.chapterScopeKey).toBe(scopeKey);
+    expect(batchOne?.chapterPageIndex).toBe(3);
+    expect(batchTwo?.chapterScopeKey).toBe(scopeKey);
+    expect(batchTwo?.chapterPageIndex).toBe(4);
+    fetchSpy.mockRestore();
+  });
+
+  it('includes live chapter story context in PROCESS_JOB', async () => {
+    dispatchState.popupState = popupState('api-1', [], [
+      { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true },
+    ]);
+    dispatchState.sessionStore.set('kites_story_context_session', {
+      [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' },
+    });
+    const completedJobId = (await db.translationJobs.add({
+      timestamp: NOW,
+      completedAt: NOW,
+      status: 'completed',
+      chapterScopeKey: scopeKey,
+      chapterPageIndex: 1,
+    }))!;
+    const completedImageId = (await db.images.add({
+      jobId: completedJobId,
+      rawImageBlob: new NodeBlob(['raw']) as unknown as Blob,
+    }))!;
+    await db.textBlocks.add({
+      imageId: completedImageId,
+      originalText: 'source',
+      translatedText: 'Earlier dialogue.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW + 1,
+      status: 'queued',
+      srcUrl: 'live-page.png',
+      chapterScopeKey: scopeKey,
+      chapterPageIndex: 2,
+    }))!;
+    await db.images.add({
+      jobId,
+      rawImageBlob: new NodeBlob(['image']) as unknown as Blob,
+    });
+
+    await enqueueStudioJob(jobId);
+    expect(await waitForJobTerminalStatus(jobId)).toBe('completed');
+
+    const processJob = dispatchState.offscreenMessages.find((message) => message.type === 'PROCESS_JOB');
+    expect(processJob).toBeDefined();
+    expect(processJob.payload.storyContext).toEqual({
+      manualNote: 'Hero is a knight.',
+      previousPages: [{ page: 1, lines: ['Earlier dialogue.'] }],
+    });
+  });
+
+  it('appends context-menu selections to the live chapter note', async () => {
+    dispatchState.popupState = popupState('api-1', [], [
+      { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true },
+    ]);
+    dispatchState.sessionStore.set('kites_story_context_session', {
+      [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' },
+    });
+
+    await dispatchState.contextMenuClickHandler?.(
+      { menuItemId: 'add-to-story-context', selectionText: 'Captain Aoi is her teacher.' },
+      { id: 3, url: 'https://example.com/chapter-1' },
+    );
+
+    const stored = dispatchState.sessionStore.get('kites_story_context_session') as Record<string, any>;
+    expect(stored[scopeKey].note).toBe('Hero is a knight.\nCaptain Aoi is her teacher.');
+    expect((globalThis as any).chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      3,
+      {
+        type: 'STORY_CONTEXT_UPDATED',
+        target: 'content',
+        source: 'background',
+        request: true,
+        payload: { scopeKey },
+      },
+      { frameId: 0 },
+    );
   });
 });

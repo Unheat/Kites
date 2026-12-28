@@ -30,6 +30,8 @@ import { buildRefererRule } from './dnrRefererRule';
 import { resolveStoryContextForJob, resolveStoryContextForStudioOcr } from './storyContextResolver';
 import type { StoryContextPayload } from '../shared/storyContext';
 import { resolveTranslationEngineKind } from '../shared/translationEngines';
+import { handleAddSelectionToStoryContext, handleStoryContextMessage } from './storyContextHandlers';
+import { buildBatchPageIndexMap, normalizeChapterPageIndex, resolveChapterScopeKey } from './storyContextScope';
 
 registerReadingCommands();
 
@@ -325,6 +327,18 @@ function setupContextMenu(): void {
         }
       }
     );
+    chrome.contextMenus.create(
+      {
+        id: 'add-to-story-context',
+        title: 'Add to Kites Story Context',
+        contexts: ['selection'],
+      },
+      () => {
+        if (chrome.runtime.lastError) {
+          console.warn('[Background] Context menu setup warning:', chrome.runtime.lastError.message);
+        }
+      }
+    );
   });
 }
 
@@ -338,9 +352,16 @@ chrome.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnCli
     }
     console.log('[Background] Context menu clicked. Target URL:', info.srcUrl);
     try {
-      await queueTranslation(info.srcUrl, _tab?.id);
+      const chapterScopeKey = resolveChapterScopeKey(_tab?.url, popupState);
+      await queueTranslation(info.srcUrl, _tab?.id, false, { chapterScopeKey });
     } catch (error) {
       console.error('[Background] Context menu translation failed:', error);
+    }
+  } else if (info.menuItemId === 'add-to-story-context') {
+    try {
+      await handleAddSelectionToStoryContext(info, _tab);
+    } catch (error) {
+      console.error('[Background] Failed to add selection to story context:', error);
     }
   } else if (info.menuItemId === 'translate-area' && _tab?.id) {
     const data = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
@@ -372,6 +393,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       announceJobStatus(finishedJobId, message.type === 'JOB_COMPLETED' ? 'completed' : 'error');
     }
     return false;
+  }
+
+  if (handleStoryContextMessage(message, _sender, sendResponse)) {
+    return true;
   }
 
   // Model download and initialization events are the only liveness signal a first-run job has:
@@ -481,7 +506,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           return;
         }
         console.log('[Background] Received TRANSLATE_IMAGE from content script. URL:', srcUrl);
-        queueTranslation(srcUrl, _sender.tab?.id)
+        const chapterScopeKey = resolveChapterScopeKey(tabUrl, popupState);
+        const chapterPageIndex = normalizeChapterPageIndex(message.pageIndex ?? message.payload?.pageIndex);
+        queueTranslation(srcUrl, _sender.tab?.id, false, { chapterScopeKey, chapterPageIndex })
           .then((admission) => sendResponse(toTranslationAck(admission)))
           .catch((err) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
       }).catch((err) => {
@@ -510,9 +537,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
 
         console.log(`[Background] Received BATCH_QUEUE_TRANSLATIONS for ${urls.length} images.`);
+        const chapterScopeKey = resolveChapterScopeKey(tabUrl, popupState);
+        const pageIndexByUrl = buildBatchPageIndexMap(message.payload?.pages, urls);
         const outcome = await runBatchQueue(
           urls,
-          (url) => queueTranslation(url, targetTabId, true)
+          (url) => queueTranslation(url, targetTabId, true, {
+            chapterScopeKey,
+            chapterPageIndex: pageIndexByUrl.get(url),
+          })
         );
         sendResponse({
           status: 'success',
@@ -1087,7 +1119,12 @@ export async function sendMessageToOffscreen(
  * @param {boolean} [isBatch=false] - Whether this is a batch queue from the chapter scanner.
  * @returns {Promise<QueueAdmission>} Whether the request was queued, already in flight, or rejected.
  */
-export async function queueTranslation(srcUrl: string, tabId?: number, isBatch = false): Promise<QueueAdmission> {
+export async function queueTranslation(
+  srcUrl: string,
+  tabId?: number,
+  isBatch = false,
+  chapterContext?: { chapterScopeKey?: string; chapterPageIndex?: number },
+): Promise<QueueAdmission> {
   // Guard against duplicate queueing if a job for this URL is currently in flight.
   // Only actively-running jobs may be treated as stale, and only after the same
   // no-progress window reclaimStaleJobs uses: a 'queued' job can legitimately wait
@@ -1139,7 +1176,9 @@ export async function queueTranslation(srcUrl: string, tabId?: number, isBatch =
     timestamp: Date.now(),
     status: 'queued',
     srcUrl: srcUrl,
-    tabId: tabId
+    tabId: tabId,
+    ...(chapterContext?.chapterScopeKey ? { chapterScopeKey: chapterContext.chapterScopeKey } : {}),
+    ...(chapterContext?.chapterPageIndex !== undefined ? { chapterPageIndex: chapterContext.chapterPageIndex } : {}),
   });
   if (typeof tabId === 'number' && !isBatch) {
     notifyTranslationStarted(tabId, srcUrl);
@@ -1574,12 +1613,13 @@ async function processImageTranslation(jobId: number, srcUrl: string, tabId?: nu
     const auditSetting = await chrome.storage.local
       .get(STORAGE_KEYS.DEBUG_PIPELINE_AUDIT)
       .catch(() => ({}) as Record<string, unknown>);
-    // Studio project jobs carry the project's story context; live chapter sessions are PR 2.
-    // Resolution is best-effort: a Dexie failure must never fail the job itself.
+    // Studio project jobs carry the project's story context; live chapter jobs carry their
+    // chapter session (and linked project) context. Resolution is best-effort: a Dexie failure
+    // must never fail the job itself.
     let storyContext: StoryContextPayload | undefined;
     try {
       const jobRow = await db.translationJobs.get(jobId);
-      if (jobRow?.folderId !== undefined) {
+      if (jobRow && (jobRow.folderId !== undefined || jobRow.chapterScopeKey)) {
         const stateData = await chrome.storage.local
           .get(STORAGE_KEYS.POPUP_STATE)
           .catch(() => ({} as Record<string, unknown>));

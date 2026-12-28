@@ -190,7 +190,7 @@ describe('real content reading shortcut wiring', () => {
     media.underPointer = second;
     await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
     expect(media.resolve).toHaveBeenCalledWith(80, 90);
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: second.srcUrl }, expect.any(Function));
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: second.srcUrl }), expect.any(Function));
   });
 
   it('blocks area selection while a manual image translation is pending', async () => {
@@ -286,7 +286,7 @@ describe('real content reading shortcut wiring', () => {
     await mount('hover');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }, expect.any(Function));
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }), expect.any(Function));
     const control = document.querySelector<HTMLElement>('[data-kites-translate-control]');
     expect(control).not.toBeNull();
     expect(control?.dataset.kitesSrcUrl).toBe(target.srcUrl);
@@ -304,7 +304,7 @@ describe('real content reading shortcut wiring', () => {
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-kites-translate-button]')!.click();
     });
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'TRANSLATE_IMAGE', url: first.srcUrl }, expect.any(Function));
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: first.srcUrl }), expect.any(Function));
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
 
     media.underPointer = second;
@@ -331,7 +331,7 @@ describe('real content reading shortcut wiring', () => {
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-kites-translate-button]')];
     await act(async () => { for (const button of buttons) button.click(); });
 
-    expect(sendMessage).toHaveBeenCalledTimes(5);
+    expect(sendMessage.mock.calls.filter(([message]) => message?.type === 'TRANSLATE_IMAGE')).toHaveLength(5);
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(5);
     for (const control of document.querySelectorAll<HTMLElement>('[data-kites-translate-control]')) {
       expect(control.querySelector('button')?.disabled).toBe(true);
@@ -577,7 +577,7 @@ describe('real content reading shortcut wiring', () => {
     });
     await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
     expect(sendMessage).toHaveBeenCalledWith(
-      { type: 'TRANSLATE_IMAGE', url: target.srcUrl },
+      expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }),
       expect.any(Function)
     );
   });
@@ -592,7 +592,7 @@ describe('real content reading shortcut wiring', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
     expect(sendMessage).toHaveBeenCalledWith(
-      { type: 'TRANSLATE_IMAGE', url: target.srcUrl },
+      expect.objectContaining({ type: 'TRANSLATE_IMAGE', url: target.srcUrl }),
       expect.any(Function)
     );
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
@@ -603,5 +603,21 @@ describe('real content reading shortcut wiring', () => {
     });
     expect(target.imgElement!.src).toBe('blob:translated');
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  });
+
+  it('reports chapter-like status to background when a chapter is detected', async () => {
+    const first = image('https://example.com/chapter-page-1.png');
+    const second = image('https://example.com/chapter-page-2.png');
+    media.targets = [first, second];
+    await mount('persistent');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'STORY_CONTEXT_CHAPTER_ACTIVE',
+      target: 'background',
+      source: 'content',
+      request: true,
+      payload: { chapterLike: true },
+    });
   });
 });

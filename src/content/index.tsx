@@ -2,9 +2,18 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState, useCallback, useId, useMemo } from 'react';
 import './content.css';
 import { Languages, Eye, EyeOff, ExternalLink, X, Crop, RotateCcw, Download } from 'lucide-react';
-import type { PopupState, CropOverlayItem, ViewportSelection, SiteSelectorRule } from '../shared/types';
+import type { PopupState, CropOverlayItem, ViewportSelection, SiteSelectorRule, StoryContextResponse } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { isDomainDisabled, findMatchingSiteRule, hasMangaReaderContainer } from '../shared/siteRules';
+import { isChapterLikePage } from './chapterDetection';
+import {
+  createProjectFromChapter,
+  fetchStoryContext,
+  reportChapterLike,
+  saveStoryContext,
+  subscribeStoryContextUpdated,
+} from './storyContextClient';
+import type { ChapterReaderStoryContext } from './ChapterReaderContextPanel';
 import {
   createChapterTranslationRegistry,
   createChapterExporter,
@@ -1229,12 +1238,16 @@ function GlobalOverlay() {
   const [isPillDismissed, setIsPillDismissed] = useState<boolean>(false);
   const [chapterPages, setChapterPages] = useState<ChapterReaderPage[]>([]);
   const [isTranslatingChapter, setIsTranslatingChapter] = useState<boolean>(false);
+  const [storyContext, setStoryContext] = useState<ChapterReaderStoryContext | null>(null);
   const isCustomReaderRef = useRef<boolean>(false);
   // Latest chapter page count for interval callbacks, so the recurring chapter scan does
   // not need chapterPages.length in its dependency array (which would recreate the
   // interval and scroll listener every time a new page is detected).
   const chapterPagesCountRef = useRef(chapterPages.length);
   chapterPagesCountRef.current = chapterPages.length;
+  const chapterPagesRef = useRef<ChapterReaderPage[]>([]);
+  chapterPagesRef.current = chapterPages;
+  const chapterLikeRef = useRef<boolean | null>(null);
 
   const activeImgRef = useRef(activeImg);
   const translatingUrlsRef = useRef(translatingUrls);
@@ -1251,6 +1264,29 @@ function GlobalOverlay() {
   const getActiveCustomSelector = (): string | undefined => {
     return findMatchingSiteRule(window.location.hostname, siteRulesRef.current)?.selector;
   };
+
+  /** Resolves the 1-based chapter page index for an image URL when it is in the chapter list. */
+  const chapterPageIndexForUrl = (url: string): number | undefined => {
+    const index = chapterPagesRef.current.findIndex((page) => page.url === url);
+    return index >= 0 ? index + 1 : undefined;
+  };
+
+  /** Reports chapter-like status to background only when the top-frame value changes. */
+  const reportChapterLikeIfChanged = useCallback((pageCount: number) => {
+    if (window.top !== window) return;
+    const chapterLike = isChapterLikePage({
+      isTopFrame: true,
+      customSelector: getActiveCustomSelector(),
+      hasReaderContainer: hasMangaReaderContainer(document),
+      chapterPageCount: pageCount,
+      hostname: window.location.hostname,
+    });
+    if (chapterLikeRef.current === chapterLike) return;
+    const previous = chapterLikeRef.current;
+    chapterLikeRef.current = chapterLike;
+    if (previous === null && !chapterLike) return;
+    reportChapterLike(chapterLike);
+  }, []);
 
   /** Scans the document for all comic chapter pages and keeps translation states updated. */
   const refreshChapterPages = useCallback(() => {
@@ -1269,7 +1305,10 @@ function GlobalOverlay() {
   useEffect(() => {
     if (!isEnabled) return;
     if (!isReaderOpen && !isCustomReaderRef.current) {
-      refreshChapterPages();
+      const scanned = refreshChapterPages();
+      reportChapterLikeIfChanged(scanned.length);
+    } else {
+      reportChapterLikeIfChanged(chapterPagesCountRef.current);
     }
 
     let scrollTimeoutId: number | null = null;
@@ -1295,7 +1334,8 @@ function GlobalOverlay() {
         || hasMangaReaderContainer(document)
         || chapterPagesCountRef.current >= 2;
       if (isReaderSite) {
-        refreshChapterPages();
+        const scanned = refreshChapterPages();
+        reportChapterLikeIfChanged(scanned.length);
       }
     }, CHAPTER_SCAN_INTERVAL_MS);
 
@@ -1304,7 +1344,7 @@ function GlobalOverlay() {
       window.removeEventListener('scroll', handleScroll);
       if (scrollTimeoutId !== null) window.clearTimeout(scrollTimeoutId);
     };
-  }, [isEnabled, isReaderOpen, refreshChapterPages]);
+  }, [isEnabled, isReaderOpen, refreshChapterPages, reportChapterLikeIfChanged]);
 
   const handleTranslateChapter = useCallback(async (urls: string[]) => {
     if (urls.length === 0) return;
@@ -1323,9 +1363,11 @@ function GlobalOverlay() {
     );
 
     try {
+      const pageIndexByUrl = new Map(chapterPagesRef.current.map((page, index) => [page.url, index + 1]));
+      const pages = urls.map((url, index) => ({ url, pageIndex: pageIndexByUrl.get(url) ?? index + 1 }));
       const response = await chrome.runtime.sendMessage({
         type: 'BATCH_QUEUE_TRANSLATIONS',
-        payload: { urls },
+        payload: { urls, pages },
       });
       // The background resolves (does not reject) with { status: 'error' } when the
       // extension or domain is disabled; no jobs exist then, so no TRANSLATION_RESULT
@@ -1346,6 +1388,51 @@ function GlobalOverlay() {
       setIsTranslatingChapter(false);
     }
   }, []);
+
+  const applyStoryContextResponse = useCallback((response: StoryContextResponse | null) => {
+    if (!response || response.status !== 'success') return;
+    setStoryContext({
+      note: response.note ?? '',
+      projectTitle: response.projectTitle,
+      projectNote: response.projectNote,
+      previousPagesCount: response.previousPagesCount ?? 0,
+      previousLinesCount: response.previousLinesCount ?? 0,
+      supported: response.supported !== false,
+      activeEngineSupportsStoryContext: response.activeEngineSupportsStoryContext !== false,
+    });
+  }, []);
+
+  const refreshStoryContext = useCallback(async () => {
+    applyStoryContextResponse(await fetchStoryContext());
+  }, [applyStoryContextResponse]);
+
+  useEffect(() => {
+    if (!isReaderOpen) return;
+    void refreshStoryContext();
+  }, [isReaderOpen, chapterPages.length, refreshStoryContext]);
+
+  useEffect(() => {
+    if (!isReaderOpen) return;
+    return subscribeStoryContextUpdated(() => {
+      void refreshStoryContext();
+    });
+  }, [isReaderOpen, refreshStoryContext]);
+
+  const handleSaveStoryContext = useCallback(async (note: string) => {
+    const response = await saveStoryContext(note);
+    if (!response || response.status !== 'success') {
+      throw new Error(response?.error || 'Failed to save story context.');
+    }
+    applyStoryContextResponse(response);
+  }, [applyStoryContextResponse]);
+
+  const handleCreateProjectFromChapter = useCallback(async () => {
+    const response = await createProjectFromChapter(document.title);
+    if (!response || response.status !== 'success') {
+      throw new Error(response?.error || 'Failed to create Studio project.');
+    }
+    await refreshStoryContext();
+  }, [refreshStoryContext]);
 
   useEffect(() => {
     const handleOpenReader = async (event: Event) => {
@@ -1484,13 +1571,17 @@ function GlobalOverlay() {
         console.warn('[Content Script] Extension context invalidated. Please refresh the page.');
         return;
       }
-      chrome.runtime.sendMessage({ type: 'TRANSLATE_IMAGE', url: srcUrl }, (response) => {
-        if (chrome.runtime.lastError || response?.status === 'error') {
-          translatedRegistry.forget(srcUrl);
-          clearTranslatingUrl(srcUrl);
-          console.error('[Content Script] Message failed:', chrome.runtime.lastError?.message || response?.error);
+      const pageIndex = chapterPageIndexForUrl(srcUrl);
+      chrome.runtime.sendMessage(
+        { type: 'TRANSLATE_IMAGE', url: srcUrl, ...(pageIndex !== undefined ? { pageIndex } : {}) },
+        (response) => {
+          if (chrome.runtime.lastError || response?.status === 'error') {
+            translatedRegistry.forget(srcUrl);
+            clearTranslatingUrl(srcUrl);
+            console.error('[Content Script] Message failed:', chrome.runtime.lastError?.message || response?.error);
+          }
         }
-      });
+      );
     } catch (error) {
       translatedRegistry.forget(srcUrl);
       clearTranslatingUrl(srcUrl);
@@ -1945,34 +2036,38 @@ function GlobalOverlay() {
         rememberPendingImage(srcUrl, target);
       }
       setTranslatingUrls((current) => new Set(current).add(srcUrl));
-      chrome.runtime.sendMessage({ type: 'TRANSLATE_IMAGE', url: srcUrl }, (response) => {
-        const failure = chrome.runtime.lastError?.message
-          || (response?.status === 'error' ? response.error : undefined);
-        if (!failure) {
-          retryScheduler.settle(srcUrl);
-          return;
+      const pageIndex = chapterPageIndexForUrl(srcUrl);
+      chrome.runtime.sendMessage(
+        { type: 'TRANSLATE_IMAGE', url: srcUrl, ...(pageIndex !== undefined ? { pageIndex } : {}) },
+        (response) => {
+          const failure = chrome.runtime.lastError?.message
+            || (response?.status === 'error' ? response.error : undefined);
+          if (!failure) {
+            retryScheduler.settle(srcUrl);
+            return;
+          }
+
+          translatedRegistry.forget(srcUrl);
+          setTranslatingUrls((current) => {
+            if (!current.has(srcUrl)) return current;
+            const next = new Set(current);
+            next.delete(srcUrl);
+            return next;
+          });
+
+          if (isQueueFullError(failure)
+            && retryScheduler.schedule(srcUrl, () => dispatchAutoTranslate(target, srcUrl))) {
+            // Keep the URL locked through the backoff: another observer event must not start
+            // a second request while one retry is already pending.
+            console.log('[Content Script] Auto-Translate retry scheduled after queue rejection:', srcUrl);
+            return;
+          }
+
+          queuedUrls.delete(srcUrl);
+          forgetPendingImage(srcUrl);
+          console.error('[Content Script] Auto-Translate message failed:', failure);
         }
-
-        translatedRegistry.forget(srcUrl);
-        setTranslatingUrls((current) => {
-          if (!current.has(srcUrl)) return current;
-          const next = new Set(current);
-          next.delete(srcUrl);
-          return next;
-        });
-
-        if (isQueueFullError(failure)
-          && retryScheduler.schedule(srcUrl, () => dispatchAutoTranslate(target, srcUrl))) {
-          // Keep the URL locked through the backoff: another observer event must not start
-          // a second request while one retry is already pending.
-          console.log('[Content Script] Auto-Translate retry scheduled after queue rejection:', srcUrl);
-          return;
-        }
-
-        queuedUrls.delete(srcUrl);
-        forgetPendingImage(srcUrl);
-        console.error('[Content Script] Auto-Translate message failed:', failure);
-      });
+      );
     };
 
     const queueVisibleImage = (target: MediaTarget) => {
@@ -2421,6 +2516,9 @@ function GlobalOverlay() {
         }}
         onTranslateAll={handleTranslateChapter}
         isTranslatingChapter={isTranslatingChapter}
+        storyContext={storyContext ?? undefined}
+        onSaveStoryContext={handleSaveStoryContext}
+        onCreateProjectFromChapter={handleCreateProjectFromChapter}
       />
 
       {/* Floating Reader Launch Pill */}
