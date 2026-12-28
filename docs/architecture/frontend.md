@@ -46,6 +46,22 @@ extension, not by per-symbol docs.
   and draft intact, and a manual close leaves the autosaved draft for the next open. Storage helpers
   live in `src/popup/services/customApiDraft.ts`; the `useCustomApiDraft` hook owns restore,
   debounce, flush, and clear.
+- **Glossary**: `GlossaryPanel` manages the global `PopupState.glossaryEntries` list (max 100
+  entries; 200-char source/target/alias, 8 aliases, 40-char category/gender, 160-char description).
+  Legacy `{source,target}` rows keep their exact shape; optional `category`, `gender`, `aliases`,
+  `description`, and `origin` (`user`/`ai`) are trimmed, capped, and omitted when empty. The panel
+  shows badges and metadata, edits an entry in place, and exposes an optional-fields editor.
+  `buildGlossaryPrompt` serializes only non-empty optional fields and bounds the escaped
+  `GLOSSARY_JSON` block to `MAX_GLOSSARY_PROMPT_CHARS` (512), keeping it inside Cloudflare's
+  2048-char cumulative prompt cap and WebLLM's 550-token input budget; `filterRelevantGlossary`
+  activates an entry when its source or any alias matches.
+- **Glossary import/export**: the panel imports JSON (canonical `{source,target,...}` or
+  BallonsTranslator `{src,dst,info}`), TSV (`source<TAB>target[<TAB>note]`), and TXT
+  (`source->target [# note]` or tab-separated lines). Import strips a UTF-8 BOM, skips `#`, `//`,
+  and `\\` comments, rejects malformed rows with entry/line locations, keeps the first row per
+  exact source, enforces the 100-entry and field caps, and reports duplicate/dropped/truncated
+  counts; merge keeps existing entries first, replace swaps the list. Export writes JSON
+  (lossless), TSV, or TXT through `triggerBrowserDownload`.
 
 ## Content script (`src/content/`)
 

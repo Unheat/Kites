@@ -153,9 +153,12 @@ budget constants.
    pruning only.
 3. **Target-language oracle.** Lines already written in the target language are skipped before
    batching — see §7.
-4. **Glossary and custom prompt.** `filterRelevantGlossary` keeps only terms that match page text;
-   zero matches cost zero prompt tokens. WebLLM bypasses a custom prompt above
-   `MAX_WEBLLM_CUSTOM_PROMPT_TOKENS` (80) rather than risk KV exhaustion.
+4. **Glossary and custom prompt.** `filterRelevantGlossary` keeps only entries whose source or alias
+   matches page text; zero matches cost zero prompt tokens. `buildGlossaryPrompt` omits empty optional
+   fields and bounds the escaped `GLOSSARY_JSON` block to `MAX_GLOSSARY_PROMPT_CHARS` (512), keeping
+   the glossary inside Cloudflare's 2048-char cumulative prompt cap and WebLLM's 550-token input
+   budget. WebLLM bypasses a custom prompt above `MAX_WEBLLM_CUSTOM_PROMPT_TOKENS` (80) rather than
+   risk KV exhaustion.
 5. **Chunking.** `partitionIntoChunks` bounds each request by segment count and an estimated token
    budget. WebLLM: 8 segments (`DEFAULT_WEBLLM_BATCH_SIZE`) and 550 input tokens
    (`DEFAULT_WEBLLM_MAX_INPUT_TOKENS`) against a 1024-token planner window. Remote engines keep the
