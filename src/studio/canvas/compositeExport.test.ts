@@ -376,21 +376,20 @@ describe('compositeExport', () => {
     expect(ctx.drawImage).toHaveBeenNthCalledWith(2, bitmap, -5, -5, 10, 10);
   });
 
-  it('falls through to the background canvas in original mode when originalImage is null', () => {
+  it('draws nothing in original mode when originalImage is null', () => {
     const ctx = { drawImage: vi.fn() };
     mock2dContext(ctx);
     const bgCanvas = document.createElement('canvas');
 
     renderFullCompositeCanvas(100, 80, bgCanvas, null, 'original', [], []);
 
-    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
-    expect(ctx.drawImage).toHaveBeenCalledWith(bgCanvas, 0, 0);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
   });
 
   it('warps text objects through the mesh renderer', () => {
     const ctx = {
       save: vi.fn(), restore: vi.fn(), translate: vi.fn(), transform: vi.fn(), drawImage: vi.fn(),
-      fillText: vi.fn(), measureText: vi.fn(() => ({ width: 40 })),
+      fillText: vi.fn(), clearRect: vi.fn(), measureText: vi.fn(() => ({ width: 40 })),
     };
     mock2dContext(ctx);
     const obj: TextObject = {

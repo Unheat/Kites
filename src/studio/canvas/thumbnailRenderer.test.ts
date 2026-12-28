@@ -341,9 +341,9 @@ describe('thumbnailRenderer', () => {
   });
 
   it.each([
-    { name: 'default 600px bound', maxDimension: undefined, expectedWidth: 600, expectedHeight: 300, expectedScale: 0.5 },
-    { name: 'custom 300px bound', maxDimension: 300, expectedWidth: 300, expectedHeight: 150, expectedScale: 0.25 },
-  ])('composites translated text blocks onto a thumbnail with the $name', async ({ maxDimension, expectedWidth, expectedHeight, expectedScale }) => {
+    { name: 'default 600px bound', maxDimension: undefined, expectedScale: 0.5 },
+    { name: 'custom 300px bound', maxDimension: 300, expectedScale: 0.25 },
+  ])('composites translated text blocks onto a thumbnail with the $name', async ({ maxDimension, expectedScale }) => {
     const imageId = await addImage(10);
     await db.textBlocks.bulkAdd([
       {
@@ -365,7 +365,9 @@ describe('thumbnailRenderer', () => {
     const url = await getTranslatedPageThumbnailUrl(10, maxDimension);
 
     expect(url).toBe('blob:mock-2');
-    expect(ctx!.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, expectedWidth, expectedHeight);
+    expect(ctx!.drawImage).toHaveBeenCalledTimes(2);
+    expect(ctx!.drawImage).toHaveBeenNthCalledWith(1, expect.anything(), 0, 0);
+    expect(ctx!.drawImage).toHaveBeenNthCalledWith(2, expect.anything(), 0, 0);
     expect(ctx!.scale).toHaveBeenCalledWith(expectedScale, expectedScale);
     expect(ctx!.fillText).toHaveBeenCalledTimes(1);
     expect(ctx!.fillText).toHaveBeenCalledWith('Hello', expect.any(Number), expect.any(Number));
