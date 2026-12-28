@@ -56,7 +56,6 @@ export default function BatchScanPanel() {
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isQueueing, setIsQueueing] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
-  const [needsTabReload, setNeedsTabReload] = useState(false);
   const [activeJobs, setActiveJobs] = useState<Map<string, string>>(new Map());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const createdUrlsRef = useRef<string[]>([]);
@@ -209,13 +208,6 @@ export default function BatchScanPanel() {
       }
     } catch (err: any) {
       console.warn('[BatchScan] Snapshot scan failed:', err);
-      const msg = err?.message || String(err);
-      if (
-        msg.includes('Could not establish connection') ||
-        msg.includes('Receiving end does not exist')
-      ) {
-        setNeedsTabReload(true);
-      }
     } finally {
       if (mountedRef.current) setIsScanning(false);
     }
@@ -596,31 +588,6 @@ export default function BatchScanPanel() {
           )}
         </div>
       </div>
-
-      {/* Tab Reload Needed Prompt */}
-      {needsTabReload && activeSource === 'page' && (
-        <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-[var(--color-warn)] flex flex-col gap-2">
-          <div className="flex items-start gap-2">
-            <AlertCircle size={15} className="shrink-0 mt-0.5 text-[var(--color-warn)]" />
-            <div className="text-[11px] leading-snug">
-              <p className="font-semibold text-[var(--color-ink)]">{t('popup.batch.extensionUpdated')}</p>
-              <p className="opacity-80 mt-0.5">{t('popup.batch.reloadPrompt')}</p>
-            </div>
-          </div>
-          <button
-            onClick={async () => {
-              const tab = await getActiveTab();
-              if (tab?.id) {
-                chrome.tabs.reload(tab.id);
-                window.close();
-              }
-            }}
-            className="w-full py-1 bg-amber-500 text-black font-bold rounded text-[11px] cursor-pointer hover:bg-amber-400 transition-colors shadow-sm"
-          >
-            {t('popup.batch.reloadNow')}
-          </button>
-        </div>
-      )}
 
       {/* Status Feedback Banner */}
       {statusMessage && (
