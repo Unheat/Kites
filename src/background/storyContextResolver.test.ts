@@ -769,6 +769,38 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
     });
   });
 
+  it('forwards a linked project directive and span to live resolution', async () => {
+    const projectId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Project note.',
+      storyContextDirective: 'Keep a formal tone.',
+      storyContextMaxPages: 1,
+      storyContextLinesPerPage: 1,
+    });
+    await addProjectJob(projectId, 0, [
+      { translatedText: 'Page 1 line 1.' },
+      { translatedText: 'Page 1 line 2.' },
+    ]);
+    await addProjectJob(projectId, 1, [{ translatedText: 'Page 2 line 1.' }]);
+    installSessionStorage({
+      [scopeKey]: { note: 'Chapter note.', updatedAt: NOW, source: 'manual', projectId },
+    });
+    const currentJobId = await addChapterJob(scopeKey, 3, [{ translatedText: 'Current dialogue.' }], 'processing');
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, chapterScopeKey: scopeKey, chapterPageIndex: 3 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Project note.\n\nChapter note.',
+      directive: 'Keep a formal tone.',
+      previousPages: [{ page: 2, lines: ['Page 2 line 1.'] }],
+    });
+  });
+
   it('falls back to the chapter window when the linked project has no completed pages', async () => {
     const projectId = await addFolder({
       title: 'Chapter 1',
