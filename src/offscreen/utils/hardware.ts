@@ -129,12 +129,3 @@ async function removeWebGPUCache(): Promise<void> {
     await chrome.storage.local.remove(WEBGPU_CACHE_KEY);
   }
 }
-
-/**
- * Re-runs WebGPU hardware validation without using cached state.
- *
- * @returns True when a fresh high-performance adapter passes device validation.
- */
-export async function forceRecheckWebGPU(): Promise<boolean> {
-  return checkWebGPUAvailability(true);
-}

@@ -179,16 +179,6 @@ export function isCompoundDashTail(cluster: string): boolean {
 }
 
 /**
- * Checks whether a character is a dash a word may split at.
- *
- * @param ch - Single character to inspect.
- * @returns True when the character is a breakable dash.
- */
-export function isBreakableDash(ch: string): boolean {
-  return isCodePointInRanges(ch, BREAKABLE_DASH_RANGES);
-}
-
-/**
  * Checks whether any character in a token is a forward-binding opening mark.
  * Mirrors the tokenizer's token-level test: a token like 「こんにちは contains
  * an opening bracket and must absorb the following segment.

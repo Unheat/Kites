@@ -13,36 +13,23 @@ import { fontSpec, type MeasureCache } from './typesetLayout';
 import { MINIMUM_READABLE_FONT_SIZE, type PositionedLine } from './contourTypeset';
 import { TypesetStrategyFactory, measureDefaultLayout } from '../engines/typeset';
 import { compactSpecialSymbols } from '../../shared/utils/textCleaning';
-import { DEFAULT_RENDER_FONT_FAMILY, calcHorizontal, makeMeasurer } from './renderer/cotransLineBreaker';
+import { DEFAULT_RENDER_FONT_FAMILY, calcHorizontal } from './renderer/cotransLineBreaker';
 /** Stroke width as a multiple of font size for the comic lettering outline. */
 export const STROKE_WIDTH_RATIO = 0.07;
 /** Extra line advance as a multiple of font size added by the rasterizer. */
 export const LINE_SPACING_RATIO = 0.01;
 import {
   dist,
-  rotatePoint,
-  polygonCenter,
   defaultLayoutFits,
   resizeRegionToFontSize,
-  DEFAULT_FIT_INSET,
-  DEFAULT_FIT_LINE_HEIGHT,
-  FONT_SIZE_MINIMUM_DIVISOR
 } from './renderer/regionGeometry';
 
 export {
   compactSpecialSymbols,
   measureDefaultLayout,
-  DEFAULT_RENDER_FONT_FAMILY,
   calcHorizontal,
-  makeMeasurer,
-  dist,
-  rotatePoint,
-  polygonCenter,
   defaultLayoutFits,
   resizeRegionToFontSize,
-  DEFAULT_FIT_INSET,
-  DEFAULT_FIT_LINE_HEIGHT,
-  FONT_SIZE_MINIMUM_DIVISOR
 };
 
 /** Region metadata needed by the default renderer (subset of Cotrans TextBlock). */

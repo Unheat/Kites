@@ -60,10 +60,3 @@ export function measureInkBandWithSource(templates: SegmentTemplate[],
   }
   return { band: { before: f32(before), after: f32(after) }, source };
 }
-
-/** Compatibility wrapper returning only the ink band.
- * @param templates Source stream. @param measure Metric callback. @returns Ink band. */
-export function measureInkBand(templates: SegmentTemplate[],
-  measure: (text: string) => ResolvedMetrics): InkBand {
-  return measureInkBandWithSource(templates, measure).band;
-}

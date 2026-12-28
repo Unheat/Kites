@@ -21,18 +21,8 @@ export interface BoxRect {
 }
 
 export {
-  BUBBLE_INSET_FRAC,
-  BUBBLE_INSET_MIN,
-  BUBBLE_INSET_MAX,
-  MIN_UNUSED_RATIO,
-  MIN_SCALE,
-  EXPANSION_SLACK_DAMPING,
-  MAX_EXPANSION_SCALE,
-  MAX_EXPANSION_SCALE_VERTICAL,
   SHARED_CHAMBER_MAX_V_GROWTH,
   bubbleCore,
-  subChamberCore,
-  clampBoxToCore,
   deriveCarrierBoxGeometric,
   validTailCutCarrier,
   dampedSlackExpansion,
@@ -50,28 +40,5 @@ export {
 } from './geometry/siblingClearance';
 
 export {
-  turn,
-  distSq,
-  pointSegmentDistance,
-  polygonArea,
-  pointInPolygon,
-  ccw,
-  segmentsIntersect,
-  convexHull,
-  distanceToPolygonBoundary,
-  splitPolygon,
-  validDiagonal,
-  simplifyChainIndices,
-  simplifyClosedIndices,
-  polygonAreaFromIndices,
-  decomposeLobes,
-  topologicalFlowCells
-} from './geometry/polygonMath';
-
-export {
-  clipHalfPlane,
-  anchorFlowCells,
-  flowCells,
-  partitionBalloonFlowCells,
-  type BalloonFlowPartitionResult
+  partitionBalloonFlowCells
 } from './geometry/voronoiPartition';
