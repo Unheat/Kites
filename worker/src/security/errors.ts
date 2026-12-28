@@ -89,13 +89,6 @@ export class ServerConfigurationError extends HttpError {
   }
 }
 
-export class InternalPoolError extends HttpError {
-  constructor(message = 'Internal pool error') {
-    super(message, 500, 'internal_error', 'api_error');
-    this.name = 'InternalPoolError';
-  }
-}
-
 /**
  * Sanitize an error for client responses.
  *

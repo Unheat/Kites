@@ -96,15 +96,6 @@ export interface ProviderCircuitState {
   tokenDayCount: number;
 }
 
-export interface RouteLatencyStats {
-  emaLatencyMs: number;
-  latencyVariance: number;
-  emaMsPerToken: number;
-  sampleCount: number;
-  lastSampleAt: number;
-  consecutiveTimeouts: number;
-}
-
 export interface TranslationQuotaInfo {
   remaining: number;
   limit: number;
