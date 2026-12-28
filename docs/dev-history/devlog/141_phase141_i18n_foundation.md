@@ -1,7 +1,7 @@
-# Devlog 140: UI i18n foundation — i18next runtime, en/vi/zh-CN catalogs, Settings language dropdown and manifest locales
+# Devlog 141: UI i18n foundation — i18next runtime, en/vi/zh-CN catalogs, Settings language dropdown and manifest locales
 
 - **Date:** 2026-12-28
-- **Feature/Task:** KITE-90 i18n foundation on base `39070cc8` (draft PR against `main`).
+- **Feature/Task:** KITE-90 i18n foundation on base `39070cc8`, rebased onto `70feb41c` (draft PR against `main`).
 - **Status:** Completed on `workflow/20261228-i18n-foundation/i18n-foundation`.
 
 ## Objective
@@ -72,13 +72,13 @@ and add CI gates that fail on catalog drift or new hardcoded popup strings.
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 183 files, 2332 tests passed (85 new tests over the 2247 baseline) |
+| `npm test` | 183 files, 2343 tests passed (85 new tests over the 2258 baseline after rebase onto `70feb41c`) |
 | `npm run lint` | 0 errors, 87 warnings (no new warnings in touched files) |
 | `npm run build` | exit 0; `dist/_locales/{en,vi,zh_CN}/messages.json` emitted; built manifest keeps `default_locale: "en"` and all `__MSG_*__` placeholders |
 | `npm run e2e` / `e2e:check` | 3/3 passed (smoke-load 1.8s, gg-translate 13.9s, settings-matrix 32.5s); 10 registered tests OK |
 | `npm run docs:check` / `docs:api` | exit 0; undocumented symbols 862 (baseline 880, delta -18); shape violations 0; legacy `param-tag-missing` 122 on 121 symbols (baseline 122, new 0, removed 1); API HTML generated |
 | `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` | exit 0 |
-| `npm run gate:translation` | passed; fresh receipt recorded for fingerprint `e258ae868bfc` (37 pipeline files) from a 2-repeat WebLLM matrix; `auto-vi-zh` 17/36 vs 2-11 band (within the 25% rate floor), all other combos equal or improved |
+| `npm run gate:translation` | passed; fresh receipt recorded for fingerprint `6e38fdbc87bf` (37 pipeline files) after rebase onto `70feb41c`, from a 2-repeat WebLLM matrix; `auto-vi-zh` 9/36 vs 2-11 band and `ja-en-ja` 7/52 vs 4-5 band (within the 25% rate floor), all other combos equal or improved |
 
 The unit tests prove catalog parity, locale resolution, synchronous switching, English fallback,
 interpolation/plurals, the Settings dropdown, popup language application and the hardcoded-string
