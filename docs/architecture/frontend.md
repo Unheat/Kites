@@ -125,6 +125,14 @@ extension, not by per-symbol docs.
 - **Data flow**: IndexedDB (`images`, `textBlocks`) → canvas render of the clean plate plus text
   objects → edits persist back to `textBlocks`; re-OCR of a crop goes through `StudioOcr`.
 - **Entry point**: `Studio.tsx` → `canvas/StudioCanvas.tsx`; text painting in `canvas/TextRenderer.ts`.
+- **Side panels**: the left tools panel and right Layers panel are resizable and collapsible
+  (`src/studio/layout/`). Each panel has a vertical `role="separator"` handle on its canvas-facing
+  edge (left: 240–560px, default 352px; right: 200–480px, default 256px): drag resizes, dragging
+  below the minimum collapses, double-click or Home/End resets, and ArrowLeft/ArrowRight step 16px.
+  Header close buttons collapse a panel to a slim reopen strip that restores its previous width.
+  Widths and collapsed state live in `studioStore.panelLayout` and persist to localStorage
+  (`STUDIO_PANEL_LAYOUT_STORAGE_KEY`); the canvas (`<main class="flex-1 min-w-0">`) fills the
+  remaining space while the other panel keeps its width.
 - **Page upload**: Studio accepts single/multi-file selection (`ImageLayerSettings` and the App
   library drawer/empty state) and whole-folder selection through `<input type="file"
   webkitdirectory>`. Folder selection filters to supported raster images (PNG, JPEG, WebP, AVIF;
