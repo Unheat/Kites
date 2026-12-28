@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trans } from 'react-i18next';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
+import { isStoryContextFeatureEnabled } from '../../shared/storyContext';
 import AddApiForm from './AddApiForm';
 import { NEW_CUSTOM_API_DRAFT_TARGET } from '../services/customApiDraft';
 import { useI18n } from '../../shared/i18n';
@@ -21,6 +22,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
     state.customApis.some(api => api.id === initialDraftTarget)
     ? initialDraftTarget
     : null;
+  const storyContextFeatureEnabled = isStoryContextFeatureEnabled(state);
   const [isAdding, setIsAdding] = useState(initialDraftTarget === NEW_CUSTOM_API_DRAFT_TARGET);
   const [editingId, setEditingId] = useState<string | null>(initialEditingId);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
             <AddApiForm
               key={api.id}
               initialApi={api}
+              storyContextFeatureEnabled={storyContextFeatureEnabled}
               onSave={(updatedApi) => {
                 const write = updateState({
                   customApis: state.customApis.map(candidate => candidate.id === api.id ? updatedApi : candidate)
@@ -82,7 +85,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
                 <span className="font-mono text-[var(--color-ink)] truncate max-w-[200px]" title={api.modelName}>
                   {api.modelName}
                 </span>
-                {api.storyContextEnabled === true && (
+                {storyContextFeatureEnabled && api.storyContextEnabled === true && (
                   <span
                     className="mt-0.5 inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-[var(--color-dust)] text-[var(--color-ink)]"
                     title={t('settings.api.storyContextBadgeTitle')}
@@ -158,7 +161,8 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
         )}
 
         {isAdding && (
-          <AddApiForm 
+          <AddApiForm
+            storyContextFeatureEnabled={storyContextFeatureEnabled}
             onSave={(api) => {
               const write = updateState({ customApis: [...state.customApis, api] });
               setIsAdding(false);

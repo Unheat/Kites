@@ -183,6 +183,7 @@ async function addChapterJob(
 beforeEach(async () => {
   state.popupState = {
     ...DEFAULT_POPUP_STATE,
+    storyContextFeatureEnabled: true,
     sourceLang: 'ja',
     targetLang: 'en',
     activeEngineId: 'api-1',
@@ -516,5 +517,50 @@ describe('session storage unavailable', () => {
     );
     expect(write.status).toBe('error');
     expect(write.supported).toBe(false);
+  });
+});
+
+describe('feature toggle off', () => {
+  it('rejects story-context messages, promotion, and selection appends when the feature is disabled', async () => {
+    state.popupState = {
+      ...DEFAULT_POPUP_STATE,
+      sourceLang: 'ja',
+      targetLang: 'en',
+      activeEngineId: 'api-1',
+      customApis: [optedInApi],
+      storyContextFeatureEnabled: false,
+    };
+    const scopeKey = buildStoryContextKey('https://example.com/chapter-1', 'ja', 'en')!;
+    seedSession({ [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' } });
+
+    const read = await dispatch(
+      contentMessage('GET_STORY_CONTEXT'),
+      { tab: { id: 5, url: 'https://example.com/chapter-1' }, frameId: 0 },
+    );
+    expect(read.status).toBe('error');
+    expect(read.error).toContain('disabled');
+
+    const write = await dispatch(
+      contentMessage('SET_STORY_CONTEXT', { note: 'Changed.' }),
+      { tab: { id: 5, url: 'https://example.com/chapter-1' }, frameId: 0 },
+    );
+    expect(write.status).toBe('error');
+    expect(storedSession()[scopeKey].note).toBe('Hero is a knight.');
+
+    const active = await dispatch(
+      contentMessage('STORY_CONTEXT_CHAPTER_ACTIVE', { chapterLike: true }),
+      { tab: { id: 5, url: 'https://example.com/chapter-1' }, frameId: 0 },
+    );
+    expect(active.status).toBe('error');
+
+    const promote = await dispatch(popupMessage('CREATE_PROJECT_FROM_CHAPTER', { tabId: 9, title: 'Blocked' }));
+    expect(promote.status).toBe('error');
+    expect(await db.projectFolders.count()).toBe(0);
+
+    expect(await handleAddSelectionToStoryContext(
+      { selectionText: 'Ignored.' },
+      { id: 5, url: 'https://example.com/chapter-1' },
+    )).toBe(false);
+    expect(storedSession()[scopeKey].note).toBe('Hero is a knight.');
   });
 });

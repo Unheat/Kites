@@ -138,7 +138,7 @@ function popupState(
   fallbackChain: string[] = [],
   customApis: CustomApiConfig[] = [],
 ): PopupState {
-  return { ...DEFAULT_POPUP_STATE, activeEngineId, fallbackChain, customApis };
+  return { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, activeEngineId, fallbackChain, customApis };
 }
 
 /**
@@ -425,13 +425,12 @@ describe('resolveStoryContextForJob', () => {
     )).toBeUndefined();
   });
 
-  it('applies the project directive and context span', async () => {
+  it('applies the project context span', async () => {
     const folderId = await addFolder({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
       storyContext: 'Hero is a knight.',
-      storyContextDirective: '  Keep a formal tone.  ',
       storyContextMaxPages: 2,
       storyContextLinesPerPage: 1,
     });
@@ -450,7 +449,6 @@ describe('resolveStoryContextForJob', () => {
 
     expect(payload).toEqual({
       manualNote: 'Hero is a knight.',
-      directive: 'Keep a formal tone.',
       previousPages: [
         { page: 3, lines: ['Page 3 line one.'] },
         { page: 4, lines: ['Page 4 line one.'] },
@@ -458,12 +456,12 @@ describe('resolveStoryContextForJob', () => {
     });
   });
 
-  it('resolves a directive-only project and clamps out-of-range stored span values', async () => {
+  it('clamps out-of-range stored span values', async () => {
     const folderId = await addFolder({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
-      storyContextDirective: 'Keep a formal tone.',
+      storyContext: 'Hero is a knight.',
       storyContextMaxPages: 999,
       storyContextLinesPerPage: 0,
     });
@@ -479,18 +477,18 @@ describe('resolveStoryContextForJob', () => {
     );
 
     expect(payload).toEqual({
-      directive: 'Keep a formal tone.',
+      manualNote: 'Hero is a knight.',
       previousPages: [{ page: 1, lines: ['Page 1 line one.'] }],
     });
   });
 
-  it('returns a directive-only payload when the project has no note or previous pages', async () => {
+  it('returns undefined when the project has only a legacy directive', async () => {
     const folderId = await addFolder({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
       storyContextDirective: 'Keep a formal tone.',
-    });
+    } as any);
     const currentJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Current dialogue.' }]);
 
     const payload = await resolveStoryContextForJob(
@@ -498,7 +496,7 @@ describe('resolveStoryContextForJob', () => {
       popupState('api-1', [], [optedInApi]),
     );
 
-    expect(payload).toEqual({ directive: 'Keep a formal tone.' });
+    expect(payload).toBeUndefined();
   });
 
   it('bounds the resolved payload by the configured story-context budget', async () => {
@@ -581,13 +579,12 @@ describe('resolveStoryContextForStudioOcr', () => {
     )).toBeUndefined();
   });
 
-  it('forwards the project directive and span through Studio OCR resolution', async () => {
+  it('forwards the project span through Studio OCR resolution', async () => {
     const folderId = await addFolder({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
       storyContext: 'Hero is a knight.',
-      storyContextDirective: 'Keep a formal tone.',
       storyContextMaxPages: 1,
       storyContextLinesPerPage: 1,
     });
@@ -608,7 +605,6 @@ describe('resolveStoryContextForStudioOcr', () => {
 
     expect(payload).toEqual({
       manualNote: 'Hero is a knight.',
-      directive: 'Keep a formal tone.',
       previousPages: [{ page: 2, lines: ['Page 2 line one.'] }],
     });
   });
@@ -769,13 +765,12 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
     });
   });
 
-  it('forwards a linked project directive and span to live resolution', async () => {
+  it('forwards a linked project span to live resolution', async () => {
     const projectId = await addFolder({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
       storyContext: 'Project note.',
-      storyContextDirective: 'Keep a formal tone.',
       storyContextMaxPages: 1,
       storyContextLinesPerPage: 1,
     });
@@ -796,7 +791,6 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
 
     expect(payload).toEqual({
       manualNote: 'Project note.\n\nChapter note.',
-      directive: 'Keep a formal tone.',
       previousPages: [{ page: 2, lines: ['Page 2 line 1.'] }],
     });
   });
@@ -859,5 +853,36 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
     expect(payload).toBeDefined();
     expect(estimateTokenCount(payload!.manualNote!)).toBeLessThanOrEqual(Math.floor(512 / 4));
     expect(estimateTokenCount(buildStoryContextPrompt(payload))).toBeLessThanOrEqual(512);
+  });
+});
+
+describe('story context feature toggle', () => {
+  it('omits the removed directive from resolved project payloads', async () => {
+    const folderId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextDirective: 'Keep a formal tone.',
+    } as any))!;
+    const payload = await resolveStoryContextForJob(
+      { id: 1, folderId },
+      { ...popupState('api-1', [], [optedInApi]), storyContextFeatureEnabled: true },
+    );
+    expect(payload).toEqual({ manualNote: 'Hero is a knight.' });
+  });
+
+  it('disables engine gating and resolution when the global feature toggle is off', async () => {
+    const disabled = { ...popupState('api-1', [], [optedInApi]), storyContextFeatureEnabled: false };
+    expect(anyEngineSupportsStoryContext(disabled)).toBe(false);
+
+    const folderId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const jobId = await addProjectJob(folderId, 0, [{ translatedText: 'Earlier dialogue.' }]);
+    expect(await resolveStoryContextForJob({ id: jobId, folderId }, disabled)).toBeUndefined();
   });
 });

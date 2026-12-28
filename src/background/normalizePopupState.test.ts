@@ -368,6 +368,17 @@ describe('normalizePopupState', () => {
     expect(result.state).not.toHaveProperty('storyContextEnabled');
   });
 
+  it('normalizes the global story-context feature toggle to explicit true only', () => {
+    expect(normalizePopupState({ ...DEFAULT_POPUP_STATE }).state.storyContextFeatureEnabled).toBe(false);
+    expect(
+      normalizePopupState({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true }).state.storyContextFeatureEnabled,
+    ).toBe(true);
+    for (const value of [undefined, null, 'true', 1, false]) {
+      const saved = { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: value } as unknown as PopupState;
+      expect(normalizePopupState(saved).state.storyContextFeatureEnabled).toBe(false);
+    }
+  });
+
   it('returns defaults with changed true for undefined input', () => {
     const result = normalizePopupState(undefined);
 

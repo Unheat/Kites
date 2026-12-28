@@ -282,6 +282,8 @@ export interface PopupState {
   sfxPolicy: SfxPolicyId;
   historyRetention: HistoryRetentionPeriod;
   customPrompt?: string; // Optional global prompt for translation tone (max 250 chars)
+  /** Whether the opt-in Story context feature is enabled globally; off by default. */
+  storyContextFeatureEnabled: boolean;
   glossaryEnabled: boolean;
   glossaryEntries: GlossaryEntry[];
   disabledDomains: string[];
@@ -335,6 +337,7 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   sfxPolicy: DEFAULT_SFX_POLICY,
   historyRetention: '1week',
   customPrompt: '',
+  storyContextFeatureEnabled: false,
   glossaryEnabled: false,
   glossaryEntries: [],
   disabledDomains: [],

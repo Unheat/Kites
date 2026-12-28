@@ -54,8 +54,6 @@ export interface ProjectFolder {
   description?: string;
   /** User-authored "Story so far" note for this project; sent only to opted-in Custom APIs. */
   storyContext?: string;
-  /** User-authored tone/style directive for this project; sent inside STORY_CONTEXT_JSON. */
-  storyContextDirective?: string;
   /** Maximum previous pages included in this project's story-context window (1..30). */
   storyContextMaxPages?: number;
   /** Maximum dialogue lines taken from each previous page (1..8). */

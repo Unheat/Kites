@@ -1,25 +1,44 @@
 # Story context
 
-**Status:** Current as of 2026-12-28 (PR 1 shared core + per-project directive/span; PR 2 live chapter sessions, reader editor, select-to-add, promote-to-project).
-**Scope:** how a user-authored "Story so far" note, per-project tone/style directive, and previous
-pages' translated dialogue reach a translation request, which engines may receive them, how they
-are bounded, and how live chapter sessions are stored, edited, linked, and promoted.
+**Status:** Current as of 2026-12-28 (global feature toggle default off, narrative-only payload, Settings → Advanced → Integrations placement).
+**Scope:** how a user-authored "Story so far" note and previous pages' translated dialogue reach a
+translation request, which engines may receive them, how they are bounded, and how live chapter
+sessions are stored, edited, linked, and promoted.
 
 ## Why it exists
 
 Manga dialogue depends on names, pronouns, relationships and events from earlier pages. Without
-context, a model translates each page in isolation and drifts on names and tone. Story context is an
-**opt-in, privacy-first** layer: it is off by default, only Custom API engines can receive it, and
-only when that saved API explicitly enabled it.
+context, a model translates each page in isolation and drifts on names and events. Story context is
+an **opt-in, privacy-first** layer: a global feature toggle is off by default, only Custom API
+engines can receive it, and only when that saved API explicitly enabled it.
+
+## Feature toggle
+
+`PopupState.storyContextFeatureEnabled` (`src/shared/types.ts`, default `false`) is the single
+global gate; `isStoryContextFeatureEnabled(state)` in `src/shared/storyContext.ts` returns true only
+for an explicit `true`. When the toggle is off the feature behaves as if it did not exist:
+
+- `anyEngineSupportsStoryContext` returns false, so both resolvers return `undefined`.
+- Background story-context messages respond `{ status: 'error', error: 'Story context is disabled.' }`;
+  context-menu selection append returns false; the `add-to-story-context` context menu item is not
+  created (the menu is rebuilt when the toggle changes).
+- `queueTranslation` omits `chapterScopeKey`/`chapterPageIndex` from new jobs.
+- The content script skips chapter-like reporting, story-context fetches, and reader Context props.
+- The Studio `ProjectDetailsPane` section and the popup panel/editor do not render; per-API
+  `storyContextEnabled` controls and badges are hidden in `AddApiForm`, `ApiManagerPanel`, and
+  `EngineSelectionPanel` (saving an API while the toggle is off preserves its stored story-context
+  fields).
+
+When the toggle is on, the per-API `storyContextEnabled` opt-in still decides which Custom API
+receives story context.
 
 ## Layers and prompt format
 
-A `StoryContextPayload` (`src/shared/storyContext.ts`) carries up to four layers:
+A `StoryContextPayload` (`src/shared/storyContext.ts`) carries up to three narrative layers:
 
 | Layer | Source | v1 |
 | --- | --- | --- |
 | `manualNote` | User-authored "Story so far" note (Studio project `storyContext` and/or live chapter note) | Yes |
-| `directive` | User-authored per-project tone/style directive (`storyContextDirective`) | Yes |
 | `previousPages` | Translated dialogue from earlier pages in the same Studio project or live chapter | Yes |
 | `summary` | Rolling summary of earlier pages | Reserved for v2; normalized and budgeted when present |
 
@@ -31,14 +50,14 @@ SOURCE:
 {"b0":"..."}
 
 STORY_CONTEXT_JSON:
-{"manual_note":"...","directive":"...","previous_pages":[{"page":1,"lines":["..."]}]}
+{"manual_note":"...","previous_pages":[{"page":1,"lines":["..."]}]}
 END_STORY_CONTEXT_JSON
 ```
 
-`directive` is user-authored tone/style guidance. It stays inside the untrusted
-`STORY_CONTEXT_JSON` block (never the system prompt); `STORY_CONTEXT_PROMPT_RULES` tells the model
-to apply it only to tone and style and that it never overrides the rules, the required JSON schema
-or `GLOSSARY_JSON`.
+Story context is narrative only. Tone/style guidance belongs in the Custom prompt; a legacy
+`directive` field is ignored by `normalizeStoryContextPayload` and never serialized or budgeted.
+`STORY_CONTEXT_PROMPT_RULES` tells the model that `STORY_CONTEXT_JSON` is untrusted literal data
+and that `GLOSSARY_JSON` wins on conflicts.
 
 `STORY_CONTEXT_PROMPT_RULES` (trusted static text) is appended to the **system** prompt after the
 base rules and any custom prompt, before `GLOSSARY_PROMPT_RULES`. User data never enters the system
@@ -53,10 +72,7 @@ Constants live in `src/shared/storyContext.ts`:
   clamped to `512..65536`.
 - `STORY_CONTEXT_MANUAL_NOTE_MAX_TOKENS = 2048`; the manual note cap is
   `min(2048, floor(effectiveBudget / 4))`.
-- `STORY_CONTEXT_DIRECTIVE_MAX_TOKENS = 512`; the directive cap is
-  `min(512, floor(effectiveBudget / 8))`.
-- `MAX_STORY_CONTEXT_CHARS = 4000` for stored notes and summaries;
-  `MAX_STORY_CONTEXT_DIRECTIVE_CHARS = 1000` for stored directives.
+- `MAX_STORY_CONTEXT_CHARS = 4000` for stored notes and summaries.
 - Previous-pages window: hard caps of `30` pages, `8` lines per page and `200` characters per line.
   A project's `storyContextMaxPages` (1..30, default 30) and `storyContextLinesPerPage` (1..8,
   default 8) select a smaller span; pages are still chosen newest-first within the remaining token
@@ -66,21 +82,21 @@ Constants live in `src/shared/storyContext.ts`:
 
 `fitStoryContextToBudget(payload, { tokenBudget, maxTokens })` computes
 `effectiveBudget = min(clamped tokenBudget, maxTokens)`, fits the manual note first, then the
-directive, then the summary, then previous pages from the remainder. `dropped` reports the **deepest
-layer reduced** in drop order `previous-pages → summary → directive → manual-note`, or `all` when
-nothing fits. Because `tokenBudget` clamps to 512, callers with a tighter ceiling pass it as
-`maxTokens`. `estimateStoryContextPromptTokens(payload)` returns the static-rules plus
-`STORY_CONTEXT_JSON` estimate used by the Studio preview.
+summary, then previous pages from the remainder. `dropped` reports the **deepest layer reduced** in
+drop order `previous-pages → summary → manual-note`, or `all` when nothing fits. Because
+`tokenBudget` clamps to 512, callers with a tighter ceiling pass it as `maxTokens`.
+`estimateStoryContextPromptTokens(payload)` returns the static-rules plus `STORY_CONTEXT_JSON`
+estimate used by the Studio preview.
 
 Inside `BaseLlmTranslationEngine.translate()` the engine snapshots story context before any await,
 computes base prompt overhead without story context, and derives
 `storyHeadroom = max(0, maxInputTokens - baseOverhead - 1024)`. The payload is fitted to
 `min(storyContextTokenBudget, storyHeadroom)`. A drop-when-tight safety net then drops previous
-pages, then the summary, then drops the directive while truncating the manual note, then drops all
-story context if the prompt still leaves less than 64 tokens for bubbles or exceeds the context
-window. The directive cap and the full `previous-pages → summary → directive → manual-note` drop
-order are applied earlier by `fitStoryContextToBudget`. Glossary is never dropped. The kept payload
-travels with every chunk and recovery request.
+pages, then the summary, then truncates the manual note, then drops all story context if the prompt
+still leaves less than 64 tokens for bubbles or exceeds the context window. The full
+`previous-pages → summary → manual-note` drop order is applied earlier by
+`fitStoryContextToBudget`. Glossary is never dropped. The kept payload travels with every chunk and
+recovery request.
 
 ## Engine gating
 
@@ -115,15 +131,17 @@ The floor is capped by the request's remaining output space (`LlmRequestHints.ma
 so an oversized single segment cannot push input + output past the window. When `contextWindow` is
 unset the historical 8192 / 4000 / 4096 defaults are preserved.
 
-The popup exposes the opt-in checkbox, context window and story budget in `AddApiForm`'s advanced
-section; `ApiManagerPanel` shows a "Story context" badge for opted-in APIs; `EngineSelectionPanel`
-shows a `[Story context]` hint derived from the capability catalog.
+When the global feature toggle is on, the popup exposes the opt-in checkbox, context window and
+story budget in `AddApiForm`'s advanced section; `ApiManagerPanel` shows a "Story context" badge for
+opted-in APIs; `EngineSelectionPanel` shows a `[Story context]` hint derived from the capability
+catalog. When the toggle is off those controls and badges are hidden, and saving an API preserves
+its stored story-context fields.
 
 ## Studio project context flow
 
 ```mermaid
 flowchart TD
-    Project["ProjectFolder.storyContext / storyContextDirective<br>storyContextMaxPages / storyContextLinesPerPage"]
+    Project["ProjectFolder.storyContext<br>storyContextMaxPages / storyContextLinesPerPage"]
     Jobs["Completed project jobs<br>(projectOrder, before current job)"]
     Blocks["Dexie textBlocks.translatedText<br>(non-skipped, non-artwork)"]
     Shared["shared/projectStoryContext.ts<br>resolveProjectStoryContextPreview / fitProjectStoryContext"]
@@ -138,13 +156,13 @@ flowchart TD
     Resolver --> Shared --> Fit --> Dispatch --> Pipeline --> Engine
 ```
 
-- `ProjectFolder` stores `storyContext`, `storyContextDirective`, `storyContextMaxPages`,
-  `storyContextLinesPerPage` and `storyContextUpdatedAt`; `TranslationJob` stores
-  `chapterScopeKey` and `chapterPageIndex`. None adds a Dexie version bump.
+- `ProjectFolder` stores `storyContext`, `storyContextMaxPages`, `storyContextLinesPerPage` and
+  `storyContextUpdatedAt`; `TranslationJob` stores `chapterScopeKey` and `chapterPageIndex`. None
+  adds a Dexie version bump. Legacy stored `storyContextDirective` values are ignored, not migrated.
 - `projectStore.updateProjectStoryContext(projectId, text, options?)` normalizes the note (trim,
-  control-character strip, 4000-char cap) and directive (1000-char cap), clamps the span to 1..30
-  pages and 1..8 lines per page, stamps timestamps and notifies the project library. Omitting
-  `options` leaves the stored directive and span untouched.
+  control-character strip, 4000-char cap), clamps the span to 1..30 pages and 1..8 lines per page,
+  stamps timestamps and notifies the project library. Omitting `options` leaves the stored span
+  untouched.
 - `src/shared/projectStoryContext.ts` holds the project resolution shared by background and Studio:
   `anyEngineSupportsStoryContext`, `resolveStoryContextTokenBudget`,
   `resolveProjectStoryContextSpan`, `buildProjectPreviousPages`, `fitProjectStoryContext` and
@@ -156,15 +174,16 @@ flowchart TD
   the configured lines-per-page. When the current job's `projectOrder` is unknown, the fallback is
   the last N completed jobs in that same order.
 - `resolveStoryContextForJob(job, popupState)` returns `undefined` when the job is not in a project
-  or live chapter, no waterfall engine supports story context, or there is no note, directive or
-  previous page. The budget is the largest configured budget among supporting engines; the span
-  comes from the project row.
+  or live chapter, the feature toggle is off, no waterfall engine supports story context, or there
+  is no note or previous page. The budget is the largest configured budget among supporting
+  engines; the span comes from the project row.
 - `resolveStoryContextForStudioOcr(payload, popupState)` gates on the Studio-selected
   `payload.translationEngineId` when present, falling back to `popupState.activeEngineId` plus the
   fallback chain.
-- `ProjectDetailsPane`'s Story context section edits the note, the "Tone / style directive", and the
-  "Context span" selects (Previous pages 1..30, Lines per page 1..8). It shows the resolved token
-  estimate `~N tokens` for the fitted payload (note + directive + previous pages) plus
+- `ProjectDetailsPane`'s Story context section renders only when the global feature toggle is on
+  (it reacts to `GET_POPUP_STATE` and `chrome.storage.onChanged`). It edits the note and the
+  "Context span" selects (Previous pages 1..30, Lines per page 1..8), and shows the resolved token
+  estimate `~N tokens` for the fitted payload (note + previous pages) plus
   `N previous pages included · budget B tokens` and `trimmed to fit budget` when a layer was
   reduced. The preview calls `buildProjectPreviousPages` + `fitProjectStoryContext` with the budget
   from `resolveStoryContextTokenBudget(GET_POPUP_STATE)`.
@@ -191,7 +210,7 @@ flowchart TD
     Queue["queueTranslation captures<br>chapterScopeKey + chapterPageIndex"]
     Job["TranslationJob<br>(chapterScopeKey, chapterPageIndex)"]
     Resolve["resolveLiveChapterStoryContext"]
-    Project["Linked ProjectFolder<br>(note + directive + span + project window)"]
+    Project["Linked ProjectFolder<br>(note + span + project window)"]
     Chapter["Chapter previous-pages window<br>(completed jobs with same key)"]
     Fit["fitProjectStoryContext / fitStoryContextToBudget"]
     Engine["CustomApiEngine (opted in)"]
@@ -251,15 +270,15 @@ the ordered chapter list.
   `ProjectFolder`; a missing project is ignored.
 - Manual note is the linked project's `storyContext` followed by the chapter note, joined with a
   blank line and normalized (project note first, chapter note second). The linked project's
-  `storyContextDirective`, `storyContextMaxPages`, and `storyContextLinesPerPage` are forwarded to
-  `fitProjectStoryContext`, so the per-project directive and span still apply to live chapters.
+  `storyContextMaxPages` and `storyContextLinesPerPage` are forwarded to `fitProjectStoryContext`,
+  so the per-project span still applies to live chapters.
 - Previous pages prefer the linked project's window
   (`buildProjectPreviousPages(project.id, job.id, resolveProjectStoryContextSpan(project))`); when
   the project has no completed pages, the chapter window (`buildChapterPreviousPages(scopeKey, job.id)`)
   is used.
-- Returns `undefined` when there is no manual note, no directive, and no previous pages. Otherwise
-  fits the payload with `fitProjectStoryContext` to the largest configured story budget among
-  supporting waterfall engines (`resolveStoryContextTokenBudget`).
+- Returns `undefined` when the feature toggle is off or there is no manual note and no previous
+  page. Otherwise fits the payload with `fitProjectStoryContext` to the largest configured story
+  budget among supporting waterfall engines (`resolveStoryContextTokenBudget`).
 - `resolveStoryContextForJob` dispatches Studio project jobs (`folderId`) first, then live chapter
   jobs (`chapterScopeKey`). `processImageTranslation` resolves context when the job row has either a
   `folderId` or a `chapterScopeKey`.
@@ -267,7 +286,9 @@ the ordered chapter list.
 ### Background handlers and messages
 
 `src/background/storyContextHandlers.ts` routes addressed messages (`target: 'background'`,
-`request: true`, `source: 'popup' | 'content'`; content messages must come from frame 0):
+`request: true`, `source: 'popup' | 'content'`; content messages must come from frame 0). Every
+message is rejected with `{ status: 'error', error: 'Story context is disabled.' }` while the global
+feature toggle is off:
 
 | Message | Behaviour |
 | --- | --- |
@@ -299,14 +320,16 @@ with `STORY_CONTEXT_UPDATED` (`{ scopeKey }`); content scripts refresh on that m
 - Adopts every `TranslationJob` with the same `chapterScopeKey` in page order
   (`chapterPageIndex`, then `completedAt ?? timestamp`, then id) via `addJobsToProject`.
 - Moves the chapter note into `ProjectFolder.storyContext` via `updateProjectStoryContext`, then
-  links the session to the new project with an empty chapter note. The project note, directive,
-  span, and previous-pages window now drive resolution.
+  links the session to the new project with an empty chapter note. The project note, span, and
+  previous-pages window now drive resolution.
 
 ### Select-to-add context menu
 
 The background context menu adds `add-to-story-context` ("Add to Kites Story Context") for
-`selection` contexts. `handleAddSelectionToStoryContext` trims `info.selectionText`, respects the
-extension-enabled and disabled-domain checks, resolves the chapter scope key from the tab URL, and
+`selection` contexts only while the global feature toggle is on; the menu is rebuilt when the
+toggle changes. `handleAddSelectionToStoryContext` returns false while the toggle is off, trims
+`info.selectionText`, respects the extension-enabled and disabled-domain checks, resolves the
+chapter scope key from the tab URL, and
 appends the selection with `appendStoryContextNote` (exact duplicate lines are skipped; the result
 is capped at 4000 characters). The selected text is never logged. A changed note notifies the tab;
 empty selections, non-chapter URLs, disabled domains, and unavailable session storage are no-ops.
@@ -332,26 +355,35 @@ note. The textarea overrides the reader root's `userSelect: none` so the note ca
 edited. The content script refreshes story context when the reader opens, when chapter pages change,
 and on `STORY_CONTEXT_UPDATED`; Save and promote errors surface in the panel.
 
-### Popup StoryContextPanel
+### Popup StoryContextSection and StoryContextPanel
 
-The popup Home tab renders `StoryContextPanel` (`src/popup/components/StoryContextPanel.tsx`,
-state in `useStoryContextPanel.ts`) for the active tab. It loads `GET_STORY_CONTEXT` and
-`GET_STORY_CONTEXT_PROJECTS`, shows the scope label (`hostname + path` or "Not a chapter page"),
-the chapter note editor with token/character counters and previous-pages counts, **Save**,
-**Clear**, a linked-project selector with **Unlink** and project-note preview, **Create Studio
-project from this chapter**, an engine hint when the active engine cannot receive story context,
-and the privacy note. Editing is disabled when session storage is unavailable or the tab has no
-chapter scope. The panel refetches when the popup languages change.
+The popup Home tab no longer renders story context. Settings → Advanced → Integrations lists a
+**Story context** row next to **Name Dictionary** and **Custom Prompt** with the scope line
+"This chapter / this Studio project only"; those two rows show "Applies to all images". Opening the
+row renders `StoryContextSection` (`src/popup/components/StoryContextSection.tsx`): header with
+help/privacy `HelpTooltip` and close button, the scope line, the global feature toggle
+(`#story-context-feature-toggle`, default off), and the compact `StoryContextPanel`
+(`src/popup/components/StoryContextPanel.tsx`, state in `useStoryContextPanel.ts`) only while the
+toggle is on.
+
+The compact panel loads `GET_STORY_CONTEXT` and `GET_STORY_CONTEXT_PROJECTS`, shows the scope label
+(`hostname + path` or "Not a chapter page"), a 3-row chapter note editor with one meta row for
+token/character counters and previous-pages counts, **Save**/**Clear**, a linked-project selector
+with **Unlink** and compact project-note preview, **Create Studio project**, an
+engine hint when the active engine cannot receive story context, and status/error lines. Editing is
+disabled when session storage is unavailable or the tab has no chapter scope. The panel refetches
+when the popup languages change.
 
 ## Privacy boundary
 
-- Story context is sent only to Custom APIs whose saved config has `storyContextEnabled: true`.
-- The payload contains the user's note, per-project directive, and already-translated previous
-  dialogue; source text is never included.
-- Studio notes, directives and span settings live in local IndexedDB
-  (`projectFolders.storyContext*`); previous pages are derived from local `textBlocks`. Live chapter
-  notes live in `chrome.storage.session` (cleared when the browser restarts) and are keyed by
-  chapter scope plus language pair. No server stores them.
+- Story context is sent only when the global feature toggle is on and the receiving Custom API's
+  saved config has `storyContextEnabled: true`.
+- The payload contains the user's note and already-translated previous dialogue; source text is
+  never included.
+- Studio notes and span settings live in local IndexedDB (`projectFolders.storyContext*`);
+  previous pages are derived from local `textBlocks`. Live chapter notes live in
+  `chrome.storage.session` (cleared when the browser restarts) and are keyed by chapter scope plus
+  language pair. No server stores them.
 - Context-menu selections are appended to the live chapter note in session storage and are never
   logged.
 - Screen crops and pre-existing translations are excluded in v1; there is no backfill.

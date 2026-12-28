@@ -6,7 +6,7 @@
  */
 
 import { isDomainDisabled } from '../shared/siteRules';
-import { appendStoryContextNote } from '../shared/storyContext';
+import { appendStoryContextNote, isStoryContextFeatureEnabled } from '../shared/storyContext';
 import type { CreateProjectFromChapterResponse } from '../shared/types';
 import { createProjectFromChapter } from './storyContextPromote';
 import {
@@ -48,6 +48,9 @@ async function handleCreateProjectFromChapter(
   sender: any,
 ): Promise<CreateProjectFromChapterResponse> {
   const popupState = await loadPopupState();
+  if (!isStoryContextFeatureEnabled(popupState)) {
+    return { status: 'error', error: 'Story context is disabled.' };
+  }
   const { tabId, tabUrl } = await resolveTabForMessage(payload, sender);
   const scopeKey = resolveChapterScopeKey(tabUrl, popupState);
   if (!scopeKey) return { status: 'error', error: 'No chapter scope for this page.' };
@@ -78,6 +81,7 @@ export async function handleAddSelectionToStoryContext(
   const selection = typeof info?.selectionText === 'string' ? info.selectionText.trim() : '';
   if (!selection) return false;
   const popupState = await loadPopupState();
+  if (!isStoryContextFeatureEnabled(popupState)) return false;
   if (popupState && (popupState.isExtensionEnabled === false || isDomainDisabled(tab?.url || '', popupState.disabledDomains))) {
     console.log('[Background] Context menu ignored: Kites extension is disabled on this domain.');
     return false;
@@ -132,6 +136,11 @@ export function handleStoryContextMessage(
   const payload = (message.payload ?? {}) as StoryContextMessagePayload;
   void (async () => {
     try {
+      const popupState = await loadPopupState();
+      if (!isStoryContextFeatureEnabled(popupState)) {
+        sendResponse({ status: 'error', error: 'Story context is disabled.' });
+        return;
+      }
       let response: unknown;
       switch (message.type) {
         case 'GET_STORY_CONTEXT':

@@ -1,9 +1,9 @@
 /**
  * storyContextResolver.ts
  *
- * Resolves story context (the "Story so far" note, per-project tone/style directive, and previous
- * pages' translated dialogue from Dexie) for background job dispatch, for both Studio projects and
- * live chapter sessions.
+ * Resolves narrative story context (the "Story so far" note and previous pages' translated
+ * dialogue from Dexie) for background job dispatch, for both Studio projects and live chapter
+ * sessions.
  */
 
 import { db, type TranslationJob } from '../db';
@@ -31,8 +31,8 @@ export type StoryContextJobRef = Pick<
 /**
  * Resolves story context for a translation job.
  *
- * Studio project jobs use the project note, directive, span, and project previous-pages window.
- * Live chapter jobs use the live chapter session (and its linked Studio project, when present).
+ * Studio project jobs use the project note, span, and project previous-pages window. Live chapter
+ * jobs use the live chapter session (and its linked Studio project, when present).
  * Returns undefined when no engine in the waterfall supports story context or when nothing is
  * available to send.
  *

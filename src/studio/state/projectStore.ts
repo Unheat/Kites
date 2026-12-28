@@ -4,7 +4,6 @@ import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 import {
   clampStoryContextLinesPerPage,
   clampStoryContextMaxPages,
-  normalizeStoryContextDirective,
   normalizeStoryContextNote,
 } from '../../shared/storyContext';
 
@@ -82,10 +81,8 @@ export async function renameProject(projectId: number, title: string): Promise<v
   notifyProjectLibraryChanged();
 }
 
-/** Optional story-context settings saved alongside the project note. */
+/** Optional story-context span settings saved alongside the project note. */
 export interface ProjectStoryContextUpdate {
-  /** Tone/style directive text. */
-  directive?: string;
   /** Maximum previous pages (clamped 1..30). */
   maxPages?: number;
   /** Maximum lines per previous page (clamped 1..8). */
@@ -93,14 +90,14 @@ export interface ProjectStoryContextUpdate {
 }
 
 /**
- * Persists the project's "Story so far" note, normalized and capped, plus optional directive and
- * context span settings.
+ * Persists the project's "Story so far" note, normalized and capped, plus optional context span
+ * settings.
  *
  * When `options` omits a field, the stored value is left untouched.
  *
  * @param projectId - Target project ID.
  * @param text - Raw note text from the editor.
- * @param options - Optional directive and span settings to save with the note.
+ * @param options - Optional span settings to save with the note.
  * @returns Resolves once the note, settings, and timestamps are committed.
  */
 export async function updateProjectStoryContext(
@@ -115,9 +112,6 @@ export async function updateProjectStoryContext(
     storyContextUpdatedAt: now,
     updatedAt: now,
   };
-  if (options.directive !== undefined) {
-    update.storyContextDirective = normalizeStoryContextDirective(options.directive);
-  }
   if (options.maxPages !== undefined) {
     update.storyContextMaxPages = clampStoryContextMaxPages(options.maxPages);
   }

@@ -13,6 +13,7 @@ import {
   type LlmChatMessage,
 } from './BaseLlmTranslationEngine';
 import { MAX_POOL_ANSWER_TOKENS } from '../../../shared/translation/poolContract';
+import type { StoryContextPayload } from '../../../shared/storyContext';
 
 class MockLlmEngine extends BaseLlmTranslationEngine {
   public mockResponse: string = '';
@@ -630,13 +631,49 @@ describe('story context prompt and budget integration', () => {
     expect(withStory.messageHistory[0]![1].content).toContain('STORY_CONTEXT_JSON');
   });
 
+  it('never serializes or drops a removed directive field', async () => {
+    const engine = new StoryContextMockEngine();
+    engine.mockResponse = '{"b0":"Hello"}';
+    await engine.translate(['こんにちは'], 'ja', 'en', {
+      storyContextEnabled: true,
+      storyContext: {
+        manualNote: 'Hero is a knight.',
+        directive: 'Keep a formal tone.',
+      } as StoryContextPayload,
+    });
+    const system = engine.messageHistory[0]![0].content;
+    const user = engine.messageHistory[0]![1].content;
+    expect(system).not.toContain('directive');
+    expect(user).not.toContain('directive');
+    expect(user).not.toContain('Keep a formal tone.');
+    expect(user).toContain('"manual_note":"Hero is a knight."');
+
+    const tight = new StoryContextMockEngine();
+    (tight as any).maxInputTokens = 4000;
+    (tight as any).maxContextWindow = 560;
+    (tight as any).storyContextBubbleReserveTokens = 0;
+    tight.mockResponse = '{"b0":"Hello"}';
+    await tight.translate(['こんにちは'], 'ja', 'en', {
+      storyContextEnabled: true,
+      storyContext: {
+        manualNote: 'Hero is a knight.',
+        directive: 'Keep a formal tone.',
+        previousPages: [{ page: 1, lines: ['Previous page line.'] }],
+      } as StoryContextPayload,
+    });
+    const tightUser = tight.messageHistory[0]![1].content;
+    expect(tightUser).toContain('"manual_note":"Hero is a knight."');
+    expect(tightUser).not.toContain('directive');
+    expect(tightUser).not.toContain('Keep a formal tone.');
+  });
+
   it('drops previous pages first, then summary, then truncates the manual note when the prompt budget is tight', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const previousPages = [{ page: 1, lines: ['Previous page line one.', 'Previous page line two.'] }];
 
     const pagesDropped = new StoryContextMockEngine();
     (pagesDropped as any).maxInputTokens = 4000;
-    (pagesDropped as any).maxContextWindow = 600;
+    (pagesDropped as any).maxContextWindow = 560;
     (pagesDropped as any).storyContextBubbleReserveTokens = 0;
     pagesDropped.mockResponse = '{"b0":"Hello"}';
     await pagesDropped.translate(['こんにちは'], 'ja', 'en', {
@@ -651,7 +688,7 @@ describe('story context prompt and budget integration', () => {
     logSpy.mockClear();
     const summaryDropped = new StoryContextMockEngine();
     (summaryDropped as any).maxInputTokens = 4000;
-    (summaryDropped as any).maxContextWindow = 600;
+    (summaryDropped as any).maxContextWindow = 560;
     (summaryDropped as any).storyContextBubbleReserveTokens = 0;
     summaryDropped.mockResponse = '{"b0":"Hello"}';
     await summaryDropped.translate(['こんにちは'], 'ja', 'en', {
@@ -670,7 +707,7 @@ describe('story context prompt and budget integration', () => {
     logSpy.mockClear();
     const manualTruncated = new StoryContextMockEngine();
     (manualTruncated as any).maxInputTokens = 4000;
-    (manualTruncated as any).maxContextWindow = 600;
+    (manualTruncated as any).maxContextWindow = 560;
     (manualTruncated as any).storyContextBubbleReserveTokens = 0;
     manualTruncated.mockResponse = '{"b0":"Hello"}';
     const longNote = 'word '.repeat(400).trim();

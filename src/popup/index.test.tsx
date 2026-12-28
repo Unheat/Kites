@@ -1159,3 +1159,109 @@ describe('PopupApp UI language', () => {
     expect(document.documentElement.lang).toBe('zh-CN');
   });
 });
+
+describe('PopupApp Story context placement and feature gate', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    container.id = 'root';
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    document.documentElement.style.cssText = '';
+    document.body.style.cssText = '';
+  });
+
+  it('keeps Story context off the Home tab and opens it from Settings -> Advanced -> Integrations when enabled', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    expect(container.textContent).not.toContain('Story context');
+    expect(container.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
+
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (container.querySelector('#settings-tab-reading') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('#settings-panel-reading')?.textContent).not.toContain('Story context');
+
+    await act(async () => {
+      (container.querySelector('#settings-tab-advanced') as HTMLButtonElement).click();
+    });
+    const advanced = container.querySelector('#settings-panel-advanced') as HTMLElement;
+    expect(advanced.textContent).toContain('Story context');
+    expect(advanced.textContent).toContain('This chapter / this Studio project only');
+
+    const storyContextRow = Array.from(advanced.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Story context')
+    ) as HTMLButtonElement | undefined;
+    expect(storyContextRow).toBeDefined();
+    await act(async () => {
+      storyContextRow!.click();
+    });
+
+    expect(advanced.querySelector('#story-context-feature-toggle')?.getAttribute('aria-checked')).toBe('true');
+    expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).not.toBeNull();
+  });
+
+  it('defaults Story context off and hides the panel until the feature toggle is enabled', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (container.querySelector('#settings-tab-advanced') as HTMLButtonElement).click();
+    });
+    const advanced = container.querySelector('#settings-panel-advanced') as HTMLElement;
+    const storyContextRow = Array.from(advanced.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Story context')
+    ) as HTMLButtonElement | undefined;
+    expect(storyContextRow).toBeDefined();
+    await act(async () => {
+      storyContextRow!.click();
+    });
+
+    const toggle = advanced.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
+    expect(toggle).not.toBeNull();
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
+    expect(fake.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'GET_STORY_CONTEXT' }),
+      expect.anything()
+    );
+
+    await act(async () => {
+      toggle!.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(advanced.querySelector('#story-context-feature-toggle')?.getAttribute('aria-checked')).toBe('true');
+    expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).not.toBeNull();
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.storyContextFeatureEnabled).toBe(true);
+  });
+});

@@ -28,7 +28,7 @@ const OTHER_API: CustomApiConfig = {
 
 /** Builds the minimal popup state the panel reads. */
 function buildState(customApis: CustomApiConfig[]): PopupState {
-  return { ...DEFAULT_POPUP_STATE, customApis, activeEngineId: 'gg-translate' };
+  return { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis, activeEngineId: 'gg-translate' };
 }
 
 /**
@@ -353,6 +353,29 @@ describe('ApiManagerPanel editing', () => {
     );
     expect(badges).toHaveLength(1);
     expect(badges[0].getAttribute('title')).toBe('Story context is sent to this API');
+  });
+
+  it('hides the story context badge when the feature toggle is off', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ApiManagerPanel
+          state={{
+            ...buildState([{ ...SAVED_API, id: 'api_story', modelName: 'story-model', storyContextEnabled: true }]),
+            storyContextFeatureEnabled: false,
+          }}
+          updateState={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+
+    const badges = Array.from(container.querySelectorAll('span')).filter(
+      (span) => span.textContent?.trim() === 'Story context',
+    );
+    expect(badges).toHaveLength(0);
   });
 
   it('resets the active engine and removes the deleted API from the fallback chain', async () => {

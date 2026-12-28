@@ -581,6 +581,42 @@ describe('Cloud Pass quota scope', () => {
     googleRender.container.remove();
   });
 
+  it('shows the Story context badge only while the global feature toggle is on', async () => {
+    const optedInApi = {
+      id: 'api-1',
+      provider: 'openai' as const,
+      modelName: 'gpt-4o',
+      apiKey: 'key',
+      storyContextEnabled: true,
+    };
+    const enabledState: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      storyContextFeatureEnabled: true,
+      activeEngineId: 'api-1',
+      customApis: [optedInApi],
+    };
+    const enabledRender = await renderTranslationDropdown(enabledState);
+    const enabledOption = enabledRender.options.find((option) => option.textContent?.includes('gpt-4o'));
+    expect(enabledOption?.textContent).toContain('[Story context]');
+    await act(async () => {
+      enabledRender.root.unmount();
+    });
+    enabledRender.container.remove();
+
+    const disabledState: PopupState = {
+      ...enabledState,
+      storyContextFeatureEnabled: false,
+    };
+    const disabledRender = await renderTranslationDropdown(disabledState);
+    const disabledOption = disabledRender.options.find((option) => option.textContent?.includes('gpt-4o'));
+    expect(disabledOption).toBeDefined();
+    expect(disabledOption?.textContent).not.toContain('[Story context]');
+    await act(async () => {
+      disabledRender.root.unmount();
+    });
+    disabledRender.container.remove();
+  });
+
   it('keeps the Cloud Shared Pool option sign-in gated without a quota when signed out', async () => {
     const { container, root, options } = await renderTranslationDropdown(DEFAULT_POPUP_STATE);
 

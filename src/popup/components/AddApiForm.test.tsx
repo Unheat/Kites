@@ -180,7 +180,7 @@ describe('AddApiForm draft persistence', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={vi.fn()} onCancel={vi.fn()} />);
     });
 
     const provider = container.querySelector('select') as HTMLSelectElement;
@@ -197,7 +197,7 @@ describe('AddApiForm draft persistence', () => {
       typeInto(apiKeyInput, 'sk-draft-secret');
     });
 
-    const advancedToggle = findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)');
+    const advancedToggle = findButton(container, '▸ Advanced Options');
     await act(async () => {
       advancedToggle?.click();
     });
@@ -229,7 +229,7 @@ describe('AddApiForm draft persistence', () => {
     });
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={vi.fn()} onCancel={vi.fn()} />);
     });
     await settle(20);
 
@@ -1089,7 +1089,7 @@ describe('AddApiForm draft persistence', () => {
       typeInto(apiKeyInput, '  sk-key  ');
     });
     await act(async () => {
-      findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)')?.click();
+      findButton(container, '▸ Advanced Options')?.click();
     });
     const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
@@ -1251,7 +1251,7 @@ describe('AddApiForm draft persistence', () => {
       root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
     });
     await act(async () => {
-      findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)')?.click();
+      findButton(container, '▸ Advanced Options')?.click();
     });
     const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
@@ -1338,7 +1338,7 @@ describe('AddApiForm story context controls', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={onSave} onCancel={vi.fn()} />);
     });
 
     await act(async () => {
@@ -1368,7 +1368,7 @@ describe('AddApiForm story context controls', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={onSave} onCancel={vi.fn()} />);
     });
 
     await act(async () => {
@@ -1421,7 +1421,7 @@ describe('AddApiForm story context controls', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={onSave} onCancel={vi.fn()} />);
     });
 
     await act(async () => {
@@ -1461,11 +1461,77 @@ describe('AddApiForm story context controls', () => {
 
     root = createRoot(container);
     await act(async () => {
-      root!.render(<AddApiForm initialApi={initialApi} onSave={vi.fn()} onCancel={vi.fn()} />);
+      root!.render(<AddApiForm storyContextFeatureEnabled initialApi={initialApi} onSave={vi.fn()} onCancel={vi.fn()} />);
     });
 
     expect((container.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
     expect((container.querySelector('#custom-api-context-window') as HTMLInputElement).value).toBe('16384');
     expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
+  });
+
+  it('hides the per-API story context controls when the feature toggle is off', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm storyContextFeatureEnabled={false} onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+
+    const advancedToggle = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Advanced Options'),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      advancedToggle.click();
+    });
+
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(container.querySelector('#custom-api-context-window')).toBeNull();
+    expect(container.querySelector('#custom-api-story-budget')).toBeNull();
+  });
+
+  it('preserves saved story context settings when saving while the feature toggle is off', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+    const initialApi: CustomApiConfig = {
+      id: 'api_saved',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-saved',
+      storyContextEnabled: true,
+      contextWindow: 16384,
+      storyContextTokenBudget: 4096,
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <AddApiForm
+          initialApi={initialApi}
+          storyContextFeatureEnabled={false}
+          onSave={onSave}
+          onCancel={vi.fn()}
+        />,
+      );
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o-mini');
+    });
+    await act(async () => {
+      findButton(container, 'Save Changes')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      id: 'api_saved',
+      modelName: 'gpt-4o-mini',
+      storyContextEnabled: true,
+      contextWindow: 16384,
+      storyContextTokenBudget: 4096,
+    });
   });
 });

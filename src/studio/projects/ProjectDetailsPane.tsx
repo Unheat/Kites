@@ -18,14 +18,15 @@ import { useProjectLibraryRevision } from '../state/useProjectLibraryRevision';
 import { getTranslatedPageThumbnailUrl } from '../canvas/thumbnailRenderer';
 import type { BatchExportFormat } from '../export/batchExport';
 import type { PopupState } from '../../shared/types';
+import { STORAGE_KEYS } from '../../shared/constants';
 import {
   MAX_STORY_CONTEXT_CHARS,
-  MAX_STORY_CONTEXT_DIRECTIVE_CHARS,
   PREVIOUS_PAGES_LINES_PER_PAGE,
   PREVIOUS_PAGES_WINDOW_MAX,
   STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
   clampStoryContextLinesPerPage,
   clampStoryContextMaxPages,
+  isStoryContextFeatureEnabled,
   type StoryContextPageDialogue,
 } from '../../shared/storyContext';
 import {
@@ -54,11 +55,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [storyContextDraft, setStoryContextDraft] = useState('');
-  const [directiveDraft, setDirectiveDraft] = useState('');
   const [maxPagesDraft, setMaxPagesDraft] = useState(PREVIOUS_PAGES_WINDOW_MAX);
   const [linesPerPageDraft, setLinesPerPageDraft] = useState(PREVIOUS_PAGES_LINES_PER_PAGE);
   const [storyContextSaved, setStoryContextSaved] = useState(false);
   const [isSavingStoryContext, setIsSavingStoryContext] = useState(false);
+  const [storyContextFeatureEnabled, setStoryContextFeatureEnabled] = useState(false);
   const [storyContextEngines, setStoryContextEngines] = useState<string[]>([]);
   const [storyContextBudget, setStoryContextBudget] = useState(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
   const [previousPagesState, setPreviousPagesState] = useState<{
@@ -72,14 +73,12 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
 
   useEffect(() => {
     setStoryContextDraft(project?.storyContext ?? '');
-    setDirectiveDraft(project?.storyContextDirective ?? '');
     setMaxPagesDraft(clampStoryContextMaxPages(project?.storyContextMaxPages));
     setLinesPerPageDraft(clampStoryContextLinesPerPage(project?.storyContextLinesPerPage));
     setStoryContextSaved(false);
   }, [
     project?.id,
     project?.storyContext,
-    project?.storyContextDirective,
     project?.storyContextMaxPages,
     project?.storyContextLinesPerPage,
   ]);
@@ -87,25 +86,40 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
     let isCancelled = false;
+    const applyPopupState = (state?: Partial<PopupState>) => {
+      if (isCancelled || !state) return;
+      setStoryContextFeatureEnabled(isStoryContextFeatureEnabled(state));
+      setStoryContextEngines(
+        (state.customApis ?? [])
+          .filter((api) => api.storyContextEnabled === true)
+          .map((api) => api.modelName),
+      );
+      setStoryContextBudget(resolveStoryContextTokenBudget(state));
+    };
     chrome.runtime.sendMessage(
       { type: 'GET_POPUP_STATE', target: 'background', source: 'studio', request: true },
       (state?: Partial<PopupState>) => {
-        if (isCancelled || chrome.runtime.lastError || !state) return;
-        setStoryContextEngines(
-          (state.customApis ?? [])
-            .filter((api) => api.storyContextEnabled === true)
-            .map((api) => api.modelName),
-        );
-        setStoryContextBudget(resolveStoryContextTokenBudget(state));
+        if (chrome.runtime.lastError) return;
+        applyPopupState(state);
       },
     );
+    const handleStorageChange = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string,
+    ) => {
+      if (areaName !== 'local') return;
+      const next = changes[STORAGE_KEYS.POPUP_STATE]?.newValue as Partial<PopupState> | undefined;
+      if (next) applyPopupState(next);
+    };
+    chrome.storage?.onChanged?.addListener?.(handleStorageChange);
     return () => {
       isCancelled = true;
+      chrome.storage?.onChanged?.removeListener?.(handleStorageChange);
     };
   }, [project?.id]);
 
   useEffect(() => {
-    if (!project?.id) return;
+    if (!project?.id || !storyContextFeatureEnabled) return;
     const folderId = project.id;
     let isCancelled = false;
     void buildProjectPreviousPages(folderId, undefined, {
@@ -122,18 +136,17 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [project?.id, maxPagesDraft, linesPerPageDraft, libraryRevision]);
+  }, [project?.id, storyContextFeatureEnabled, maxPagesDraft, linesPerPageDraft, libraryRevision]);
 
   const previousPages = previousPagesState && previousPagesState.folderId === project?.id
     ? previousPagesState.pages
     : EMPTY_PREVIOUS_PAGES;
 
   const storyContextPreview = useMemo(() => {
-    if (!project?.id) return null;
+    if (!project?.id || !storyContextFeatureEnabled) return null;
     return fitProjectStoryContext(
       {
         storyContext: storyContextDraft,
-        storyContextDirective: directiveDraft,
         storyContextMaxPages: maxPagesDraft,
         storyContextLinesPerPage: linesPerPageDraft,
       },
@@ -142,8 +155,8 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     );
   }, [
     project?.id,
+    storyContextFeatureEnabled,
     storyContextDraft,
-    directiveDraft,
     maxPagesDraft,
     linesPerPageDraft,
     previousPages,
@@ -154,13 +167,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const savedLinesPerPage = clampStoryContextLinesPerPage(project?.storyContextLinesPerPage);
   const isStoryContextDirty =
     storyContextDraft !== (project?.storyContext ?? '') ||
-    directiveDraft !== (project?.storyContextDirective ?? '') ||
     maxPagesDraft !== savedMaxPages ||
     linesPerPageDraft !== savedLinesPerPage;
 
   /**
-   * Persists the project's "Story so far" note, directive, and context span through the project
-   * store.
+   * Persists the project's "Story so far" note and context span through the project store.
    *
    * @returns Resolves after the write and library notification complete.
    */
@@ -169,7 +180,6 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     setIsSavingStoryContext(true);
     try {
       await updateProjectStoryContext(project.id, storyContextDraft, {
-        directive: directiveDraft,
         maxPages: maxPagesDraft,
         linesPerPage: linesPerPageDraft,
       });
@@ -342,6 +352,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
         </div>
 
         {/* Story Context Section */}
+        {storyContextFeatureEnabled && (
         <div className="flex flex-col gap-2 p-3 rounded-xl bg-[#161924] border border-[#262a3b]">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
             <span>{t('studio.projects.details.storyContext')}</span>
@@ -368,24 +379,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             <span>{t('studio.projects.details.storyContextPrivacy')}</span>
             <span className="tabular-nums">{storyContextDraft.length}/{MAX_STORY_CONTEXT_CHARS}</span>
           </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-[0.65rem] font-semibold text-slate-300">{t('studio.projects.details.directiveLabel')}</span>
-            <textarea
-              aria-label={t('studio.projects.details.directiveAria')}
-              placeholder={t('studio.projects.details.directivePlaceholder')}
-              value={directiveDraft}
-              onChange={(e) => {
-                setDirectiveDraft(e.target.value.slice(0, MAX_STORY_CONTEXT_DIRECTIVE_CHARS));
-                setStoryContextSaved(false);
-              }}
-              rows={2}
-              maxLength={MAX_STORY_CONTEXT_DIRECTIVE_CHARS}
-              className="w-full p-2 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 placeholder:text-slate-600 resize-y focus:border-[#e85c82] focus:outline-none select-text"
-            />
-            <span className="self-end text-[0.65rem] text-[var(--color-studio-muted)] tabular-nums">
-              {directiveDraft.length}/{MAX_STORY_CONTEXT_DIRECTIVE_CHARS}
-            </span>
-          </div>
+
           <div className="flex flex-col gap-1.5">
             <span className="text-[0.65rem] font-semibold text-slate-300">{t('studio.projects.details.contextSpan')}</span>
             <div className="grid grid-cols-2 gap-2">
@@ -448,6 +442,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             {isSavingStoryContext ? t('studio.common.saving') : storyContextSaved ? t('studio.common.saved') : t('studio.projects.details.saveStoryContext')}
           </button>
         </div>
+        )}
       </div>
 
       {/* Bottom CTA Action Buttons */}

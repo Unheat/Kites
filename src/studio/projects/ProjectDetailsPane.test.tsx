@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { db } from '../../db';
 import { ProjectDetailsPane } from './ProjectDetailsPane';
-import { MAX_STORY_CONTEXT_CHARS, MAX_STORY_CONTEXT_DIRECTIVE_CHARS } from '../../shared/storyContext';
+import { MAX_STORY_CONTEXT_CHARS } from '../../shared/storyContext';
 import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 import type { PopupState } from '../../shared/types';
 import { DEFAULT_POPUP_STATE } from '../../shared/types';
@@ -165,6 +165,7 @@ describe('ProjectDetailsPane story context', () => {
       });
       const state: Partial<PopupState> = {
         ...DEFAULT_POPUP_STATE,
+        storyContextFeatureEnabled: true,
         customApis: [
           { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true },
           { id: 'api-2', provider: 'openai', modelName: 'gpt-4o-mini', apiKey: 'key' },
@@ -209,13 +210,12 @@ describe('ProjectDetailsPane story context', () => {
     expect(container.textContent).toContain('Saved');
   });
 
-  it('renders and saves the tone/style directive and context span', async () => {
+  it('renders and saves the context span', async () => {
     const projectId = (await db.projectFolders.add({
       title: 'Chapter 1',
       timestamp: NOW,
       isFavorite: false,
       storyContext: 'Hero is a knight.',
-      storyContextDirective: 'Formal tone.',
       storyContextMaxPages: 5,
       storyContextLinesPerPage: 3,
     }))!;
@@ -223,7 +223,7 @@ describe('ProjectDetailsPane story context', () => {
     (globalThis as any).chrome = {
       runtime: {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
-          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
         }),
       },
     };
@@ -241,19 +241,15 @@ describe('ProjectDetailsPane story context', () => {
     });
     await flush();
 
-    const directive = container.querySelector('textarea[aria-label="Tone / style directive"]') as HTMLTextAreaElement;
     const maxPages = container.querySelector('select[aria-label="Previous pages"]') as HTMLSelectElement;
     const linesPerPage = container.querySelector('select[aria-label="Lines per page"]') as HTMLSelectElement;
-    expect(directive.value).toBe('Formal tone.');
     expect(maxPages.value).toBe('5');
     expect(linesPerPage.value).toBe('3');
 
     await act(async () => {
-      typeInto(directive, '  Casual tone.  ');
       selectValue(maxPages, '2');
       selectValue(linesPerPage, '1');
     });
-    expect(container.textContent).toContain(`${'  Casual tone.  '.length}/${MAX_STORY_CONTEXT_DIRECTIVE_CHARS}`);
 
     const saveButton = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Save story context',
@@ -265,13 +261,12 @@ describe('ProjectDetailsPane story context', () => {
 
     const saved = await db.projectFolders.get(projectId);
     expect(saved?.storyContext).toBe('Hero is a knight.');
-    expect(saved?.storyContextDirective).toBe('Casual tone.');
     expect(saved?.storyContextMaxPages).toBe(2);
     expect(saved?.storyContextLinesPerPage).toBe(1);
     expect(container.textContent).toContain('Saved');
   });
 
-  it('shows the resolved token estimate including previous pages and updates with span and directive', async () => {
+  it('shows the resolved token estimate including previous pages and updates with span and note', async () => {
     const projectId = (await db.projectFolders.add({
       title: 'Chapter 1',
       timestamp: NOW,
@@ -285,7 +280,7 @@ describe('ProjectDetailsPane story context', () => {
     (globalThis as any).chrome = {
       runtime: {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
-          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
         }),
       },
     };
@@ -313,9 +308,9 @@ describe('ProjectDetailsPane story context', () => {
     const onePageTokens = getResolvedTokenCount(container);
     expect(onePageTokens).toBeLessThan(threePageTokens);
 
-    const directive = container.querySelector('textarea[aria-label="Tone / style directive"]') as HTMLTextAreaElement;
+    const note = container.querySelector('textarea[aria-label="Story so far"]') as HTMLTextAreaElement;
     await act(async () => {
-      typeInto(directive, 'Keep a formal tone and preserve honorifics throughout the chapter.');
+      typeInto(note, 'Hero is a knight and the villain is a duke from the northern kingdom.');
     });
     expect(getResolvedTokenCount(container)).toBeGreaterThan(onePageTokens);
   });
@@ -331,7 +326,7 @@ describe('ProjectDetailsPane story context', () => {
     (globalThis as any).chrome = {
       runtime: {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
-          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
         }),
       },
     };
@@ -373,6 +368,7 @@ describe('ProjectDetailsPane story context', () => {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
           callback({
             ...DEFAULT_POPUP_STATE,
+            storyContextFeatureEnabled: true,
             activeEngineId: 'api-1',
             customApis: [
               {
@@ -414,7 +410,7 @@ describe('ProjectDetailsPane story context', () => {
     (globalThis as any).chrome = {
       runtime: {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
-          callback({ ...DEFAULT_POPUP_STATE, customApis: [] });
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
         }),
       },
     };
@@ -434,5 +430,71 @@ describe('ProjectDetailsPane story context', () => {
     expect(container.textContent).toContain('No Custom API has story context enabled yet');
     const textarea = container.querySelector('textarea[aria-label="Story so far"]') as HTMLTextAreaElement;
     expect(textarea.value).toBe('');
+  });
+
+  it('does not render a tone/style directive editor', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.querySelector('textarea[aria-label="Tone / style directive"]')).toBeNull();
+    expect(container.textContent).not.toContain('Tone / style directive');
+  });
+
+  it('hides the Story context section when the feature toggle is off', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: false, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).not.toContain('Story context');
+    expect(container.querySelector('textarea[aria-label="Story so far"]')).toBeNull();
   });
 });

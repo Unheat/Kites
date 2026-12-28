@@ -220,7 +220,7 @@ flowchart TD
 - Defined in `src/shared/siteRules.ts` as the single source of truth across the Reader modal, ZIP exporter, and Stack selection hub.
 - **Paginated Gallery Normalization:** Automatically strips trailing numeric page segments (e.g. `https://nhentai.net/g/677759/6/` $\to$ `https://nhentai.net/g/677759/`), allowing translated pages across sequential URL navigations to accumulate under one unified chapter gallery.
 - **Reader Resume Key:** `ChapterReaderModal` keys saved reading positions by `getChapterScopeId(window.location.href)` (or an explicit `scopeId` prop), so paginated page URLs resolve to one chapter entry.
-- **Story context:** Live chapter sessions are keyed by `getChapterScopeId(window.location.href)` plus the language pair (`buildStoryContextKey`), captured at queue time onto `TranslationJob.chapterScopeKey` / `chapterPageIndex` (1-based; batch `pages` payload or single `TRANSLATE_IMAGE.pageIndex`). The reader header **Context** button opens `ChapterReaderContextPanel` to edit the chapter note, see previous-pages counts, and promote the chapter to a Studio project. Chapter-like detection (`chapterDetection.ts`) reports the top-frame flag to background. See [story-context.md](story-context.md).
+- **Story context:** Gated by the global `PopupState.storyContextFeatureEnabled` toggle (default off); while off the content script skips chapter-like reporting, story-context fetches, and reader Context props. When on, live chapter sessions are keyed by `getChapterScopeId(window.location.href)` plus the language pair (`buildStoryContextKey`), captured at queue time onto `TranslationJob.chapterScopeKey` / `chapterPageIndex` (1-based; batch `pages` payload or single `TRANSLATE_IMAGE.pageIndex`). The reader header **Context** button opens `ChapterReaderContextPanel` to edit the chapter note, see previous-pages counts, and promote the chapter to a Studio project. Chapter-like detection (`chapterDetection.ts`) reports the top-frame flag to background. See [story-context.md](story-context.md).
 
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.
@@ -233,7 +233,7 @@ flowchart TD
 
 ### 5. Reader Story Context Editor
 - `ChapterReaderModal` renders a **Context** header button (with the previous-pages count when non-zero) that toggles `ChapterReaderContextPanel` (`src/content/ChapterReaderContextPanel.tsx`).
-- The panel edits the live chapter note (4000-character cap, token estimate), shows the linked Studio project title/note preview and previous-pages/line counts, warns when the active engine cannot receive story context, and offers **Save** and **Save as Studio project** (when unlinked). The textarea overrides the reader root's `userSelect: none`.
+- The panel renders only while the global Story context feature toggle is on. It edits the live chapter note (4000-character cap, token estimate), shows the linked Studio project title/note preview and previous-pages/line counts, warns when the active engine cannot receive story context, and offers **Save** and **Save as Studio project** (when unlinked). The textarea overrides the reader root's `userSelect: none`.
 - The content script refreshes state on reader open, chapter-page changes, and background `STORY_CONTEXT_UPDATED` notifications; messages go through `src/content/storyContextClient.ts` and never read session storage directly.
 
 ### 6. Reader Resume (Last Page Remembered)

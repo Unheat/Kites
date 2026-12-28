@@ -55,11 +55,18 @@ function configureSidePanelPath(target: string): void {
 interface AddApiFormProps {
   /** Existing configuration to edit; omitted when creating a new API. */
   initialApi?: CustomApiConfig;
+  /** Whether the global Story context feature toggle is on; hides per-API story controls when off. */
+  storyContextFeatureEnabled?: boolean;
   onSave: (api: CustomApiConfig) => void | Promise<void>;
   onCancel: () => void | Promise<void>;
 }
 
-export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormProps) {
+export default function AddApiForm({
+  initialApi,
+  storyContextFeatureEnabled = false,
+  onSave,
+  onCancel,
+}: AddApiFormProps) {
   const { t } = useI18n();
   const draftTarget = customApiDraftTarget(initialApi);
   const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
@@ -80,9 +87,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
   );
   const [showAdvanced, setShowAdvanced] = useState(Boolean(
     initialApi?.customPrompt
-      || initialApi?.storyContextEnabled
+      || (storyContextFeatureEnabled && initialApi?.storyContextEnabled)
       || initialApi?.contextWindow !== undefined
-      || initialApi?.storyContextTokenBudget !== undefined,
+      || (storyContextFeatureEnabled && initialApi?.storyContextTokenBudget !== undefined),
   ));
   const [validationError, setValidationError] = useState('');
   const [isValidating, setIsValidating] = useState(false);
@@ -172,7 +179,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
     }
 
     const trimmedCustomPrompt = customPrompt.trim().slice(0, 4000);
-    const parsedContextWindow = contextWindow.trim() ? Number(contextWindow.trim()) : undefined;
+    const parsedContextWindow = storyContextFeatureEnabled && contextWindow.trim()
+      ? Number(contextWindow.trim())
+      : undefined;
     if (
       parsedContextWindow !== undefined
       && (!Number.isFinite(parsedContextWindow)
@@ -187,7 +196,9 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       );
       return;
     }
-    const parsedStoryBudget = storyContextTokenBudget.trim() ? Number(storyContextTokenBudget.trim()) : undefined;
+    const parsedStoryBudget = storyContextFeatureEnabled && storyContextTokenBudget.trim()
+      ? Number(storyContextTokenBudget.trim())
+      : undefined;
     if (
       parsedStoryBudget !== undefined
       && (!Number.isFinite(parsedStoryBudget)
@@ -202,6 +213,19 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       );
       return;
     }
+    const storyContextFields: Partial<CustomApiConfig> = storyContextFeatureEnabled
+      ? {
+          ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
+          ...(parsedContextWindow !== undefined ? { contextWindow: Math.round(parsedContextWindow) } : {}),
+          ...(parsedStoryBudget !== undefined ? { storyContextTokenBudget: Math.round(parsedStoryBudget) } : {}),
+        }
+      : {
+          ...(initialApi?.storyContextEnabled === true ? { storyContextEnabled: true } : {}),
+          ...(initialApi?.contextWindow !== undefined ? { contextWindow: initialApi.contextWindow } : {}),
+          ...(initialApi?.storyContextTokenBudget !== undefined
+            ? { storyContextTokenBudget: initialApi.storyContextTokenBudget }
+            : {}),
+        };
     const newApi: CustomApiConfig = {
       id: initialApi?.id ?? `api_${crypto.randomUUID()}`,
       provider,
@@ -210,9 +234,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
       ...(compatibleBaseUrl?.normalized ? { baseUrl: compatibleBaseUrl.normalized } : {}),
       ...(trimmedCustomPrompt ? { customPrompt: trimmedCustomPrompt } : {}),
       ...(showOutputModeControl ? { outputMode: effectiveOutputMode } : {}),
-      ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
-      ...(parsedContextWindow !== undefined ? { contextWindow: Math.round(parsedContextWindow) } : {}),
-      ...(parsedStoryBudget !== undefined ? { storyContextTokenBudget: Math.round(parsedStoryBudget) } : {}),
+      ...storyContextFields,
     };
 
     setIsValidating(true);
@@ -509,6 +531,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
               <span className="font-mono">{customPrompt.length}/4000</span>
             </div>
 
+            {storyContextFeatureEnabled && (
             <div className="mt-2 flex flex-col gap-2 border-t border-[var(--color-dust)] pt-2">
               <label className="flex items-start gap-2 text-xs text-[var(--color-ink)] cursor-pointer">
                 <input
@@ -582,6 +605,7 @@ export default function AddApiForm({ initialApi, onSave, onCancel }: AddApiFormP
                 {t('settings.api.form.defaultsHint')}
               </p>
             </div>
+            )}
           </div>
         )}
       </div>

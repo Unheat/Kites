@@ -147,9 +147,19 @@ once bubbles shorter than 4 Latin letters are excluded.
 
 ## Story context (v1)
 
+- **Global feature toggle default off.** `PopupState.storyContextFeatureEnabled` gates the whole
+  feature: while off, no panel/editor renders, background handlers reject story-context messages,
+  the context-menu item is absent, `queueTranslation` omits chapter scope fields, and both resolvers
+  return `undefined`. The toggle lives in Settings → Advanced → Integrations → Story context.
 - **Custom API only, opt-in default off.** WebLLM, Google Translate and the Cloudflare shared pool
   never receive story context; `TranslationManager` strips it for those engines even when a fallback
-  chain contains an opted-in Custom API. A saved API must set `storyContextEnabled: true`.
+  chain contains an opted-in Custom API. A saved API must set `storyContextEnabled: true`, and the
+  per-API controls/badges are hidden while the global toggle is off (saved fields are preserved on
+  save).
+- **Narrative only.** Story context carries the "Story so far" note and previous translated
+  dialogue; the former per-project tone/style directive was removed from the payload, prompt rules,
+  budget/drop order, Studio UI, and resolvers. Legacy stored `storyContextDirective` values are
+  ignored, not migrated; tone/style guidance belongs in the Custom prompt.
 - **Live chapter sessions are explicit and in-memory.** The chapter note lives in
   `chrome.storage.session` (`kites_story_context_session`, newest 50 entries by `updatedAt`) and is
   cleared when the browser restarts; it is not synced or persisted to IndexedDB until the user
@@ -158,8 +168,8 @@ once bubbles shorter than 4 Latin letters are excluded.
   `supported: false` and writes fail with an error.
 - **No automatic project linking.** A live chapter links to a Studio project only when the user
   chooses one in the popup (or promotes the chapter). The linked project's note comes first, then
-  the chapter note; its directive and span apply, its previous-pages window is preferred, and the
-  chapter window is used only when the project has no completed pages.
+  the chapter note; its span applies, its previous-pages window is preferred, and the chapter window
+  is used only when the project has no completed pages.
 - **Chapter scope follows `getChapterScopeId`.** Live sessions are keyed by the top-level tab URL
   plus the language pair. Hash-paginated readers share one session per hash, and `/chapter/1/2`-style
   paths save separately per page until per-site URL rules land. The chapter-like flag is in-memory
@@ -184,14 +194,10 @@ once bubbles shorter than 4 Latin letters are excluded.
 - **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line
   (hard caps); a project can select a smaller span via `storyContextMaxPages` (1..30) and
   `storyContextLinesPerPage` (1..8), still newest-first within the remaining budget. Manual
-  note/summary capped at 4000 characters and `min(2048, floor(budget/4))` tokens; per-project
-  directive capped at 1000 characters and `min(512, floor(budget/8))` tokens; default budget 8192
-  tokens (clamped 512..65536). Screen crops are excluded in v1.
+  note/summary capped at 4000 characters and `min(2048, floor(budget/4))` tokens; default budget
+  8192 tokens (clamped 512..65536). Screen crops are excluded in v1.
 - **Span is per project, not per API.** `storyContextMaxPages` and `storyContextLinesPerPage` live on
   the project row; changing the active API does not change the span.
-- **Directive stays in the data block.** The per-project tone/style directive is sent inside
-  `STORY_CONTEXT_JSON`, not the system prompt, and only reaches story-context-enabled Custom APIs.
-  It is not a replacement for the per-API `customPrompt`.
 - **Token counts are estimates.** `estimateTokenCount` is a heuristic, not the provider tokenizer, so
   the budget is a safety margin rather than an exact count. The engine still drops story layers when
   the prompt leaves less than 64 tokens for bubbles.

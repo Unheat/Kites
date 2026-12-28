@@ -108,7 +108,7 @@ function popupState(
   fallbackChain: string[] = [],
   customApis: PopupState['customApis'] = [],
 ): PopupState {
-  return { ...DEFAULT_POPUP_STATE, activeEngineId, fallbackChain, customApis };
+  return { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, activeEngineId, fallbackChain, customApis };
 }
 
 /**
@@ -406,5 +406,70 @@ describe('background live chapter story-context wiring', () => {
       },
       { frameId: 0 },
     );
+  });
+
+  it('does not capture chapter scope or send story context when the feature toggle is off', async () => {
+    dispatchState.popupState = {
+      ...popupState('api-1', [], [
+        { id: 'api-1', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextEnabled: true },
+      ]),
+      storyContextFeatureEnabled: false,
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+
+    await dispatchMessage({
+      type: 'TRANSLATE_IMAGE',
+      url: 'https://cdn.example.com/off.png',
+      pageIndex: 2,
+    }, { tab: { id: 3, url: 'https://example.com/chapter-1' } });
+    const captured = await db.translationJobs.where('srcUrl').equals('https://cdn.example.com/off.png').first();
+    expect(captured?.chapterScopeKey).toBeUndefined();
+    expect(captured?.chapterPageIndex).toBeUndefined();
+    fetchSpy.mockRestore();
+
+    dispatchState.sessionStore.set('kites_story_context_session', {
+      [scopeKey]: { note: 'Hero is a knight.', updatedAt: NOW, source: 'manual' },
+    });
+    const completedJobId = (await db.translationJobs.add({
+      timestamp: NOW,
+      completedAt: NOW,
+      status: 'completed',
+      chapterScopeKey: scopeKey,
+      chapterPageIndex: 1,
+    }))!;
+    const completedImageId = (await db.images.add({
+      jobId: completedJobId,
+      rawImageBlob: new NodeBlob(['raw']) as unknown as Blob,
+    }))!;
+    await db.textBlocks.add({
+      imageId: completedImageId,
+      originalText: 'source',
+      translatedText: 'Earlier dialogue.',
+      posX: 0,
+      posY: 0,
+      width: 10,
+      height: 10,
+      fontSize: 12,
+      fontFamily: 'sans-serif',
+      color: '#000000',
+    });
+    const jobId = (await db.translationJobs.add({
+      timestamp: NOW + 1,
+      status: 'queued',
+      srcUrl: 'live-off.png',
+      chapterScopeKey: scopeKey,
+      chapterPageIndex: 2,
+    }))!;
+    await db.images.add({
+      jobId,
+      rawImageBlob: new NodeBlob(['image']) as unknown as Blob,
+    });
+
+    await enqueueStudioJob(jobId);
+    expect(await waitForJobTerminalStatus(jobId)).toBe('completed');
+
+    const processJob = dispatchState.offscreenMessages.find((message) => message.type === 'PROCESS_JOB');
+    expect(processJob).toBeDefined();
+    expect(processJob.payload).not.toHaveProperty('storyContext');
   });
 });

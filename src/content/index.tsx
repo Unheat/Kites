@@ -4,6 +4,7 @@ import './content.css';
 import { Languages, Eye, EyeOff, ExternalLink, X, Crop, RotateCcw, Download } from 'lucide-react';
 import type { PopupState, CropOverlayItem, ViewportSelection, SiteSelectorRule, StoryContextResponse } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
+import { isStoryContextFeatureEnabled } from '../shared/storyContext';
 import { applyUiLanguageSetting, t, useI18n } from '../shared/i18n';
 import { isDomainDisabled, findMatchingSiteRule, hasMangaReaderContainer } from '../shared/siteRules';
 import { isChapterLikePage } from './chapterDetection';
@@ -1243,6 +1244,9 @@ function GlobalOverlay() {
   const [chapterPages, setChapterPages] = useState<ChapterReaderPage[]>([]);
   const [isTranslatingChapter, setIsTranslatingChapter] = useState<boolean>(false);
   const [storyContext, setStoryContext] = useState<ChapterReaderStoryContext | null>(null);
+  const [storyContextFeatureEnabled, setStoryContextFeatureEnabled] = useState(false);
+  const storyContextFeatureEnabledRef = useRef(false);
+  storyContextFeatureEnabledRef.current = storyContextFeatureEnabled;
   const isCustomReaderRef = useRef<boolean>(false);
   // Latest chapter page count for interval callbacks, so the recurring chapter scan does
   // not need chapterPages.length in its dependency array (which would recreate the
@@ -1278,6 +1282,7 @@ function GlobalOverlay() {
   /** Reports chapter-like status to background only when the top-frame value changes. */
   const reportChapterLikeIfChanged = useCallback((pageCount: number) => {
     if (window.top !== window) return;
+    if (!storyContextFeatureEnabledRef.current) return;
     const chapterLike = isChapterLikePage({
       isTopFrame: true,
       customSelector: getActiveCustomSelector(),
@@ -1348,7 +1353,7 @@ function GlobalOverlay() {
       window.removeEventListener('scroll', handleScroll);
       if (scrollTimeoutId !== null) window.clearTimeout(scrollTimeoutId);
     };
-  }, [isEnabled, isReaderOpen, refreshChapterPages, reportChapterLikeIfChanged]);
+  }, [isEnabled, isReaderOpen, storyContextFeatureEnabled, refreshChapterPages, reportChapterLikeIfChanged]);
 
   const handleTranslateChapter = useCallback(async (urls: string[]) => {
     if (urls.length === 0) return;
@@ -1394,6 +1399,7 @@ function GlobalOverlay() {
   }, []);
 
   const applyStoryContextResponse = useCallback((response: StoryContextResponse | null) => {
+    if (!storyContextFeatureEnabledRef.current) return;
     if (!response || response.status !== 'success') return;
     setStoryContext({
       note: response.note ?? '',
@@ -1411,16 +1417,22 @@ function GlobalOverlay() {
   }, [applyStoryContextResponse]);
 
   useEffect(() => {
-    if (!isReaderOpen) return;
-    void refreshStoryContext();
-  }, [isReaderOpen, chapterPages.length, refreshStoryContext]);
+    if (storyContextFeatureEnabled) return;
+    chapterLikeRef.current = null;
+    setStoryContext(null);
+  }, [storyContextFeatureEnabled]);
 
   useEffect(() => {
-    if (!isReaderOpen) return;
+    if (!isReaderOpen || !storyContextFeatureEnabled) return;
+    void refreshStoryContext();
+  }, [isReaderOpen, storyContextFeatureEnabled, chapterPages.length, refreshStoryContext]);
+
+  useEffect(() => {
+    if (!isReaderOpen || !storyContextFeatureEnabled) return;
     return subscribeStoryContextUpdated(() => {
       void refreshStoryContext();
     });
-  }, [isReaderOpen, refreshStoryContext]);
+  }, [isReaderOpen, storyContextFeatureEnabled, refreshStoryContext]);
 
   const handleSaveStoryContext = useCallback(async (note: string) => {
     const response = await saveStoryContext(note);
@@ -1860,6 +1872,7 @@ function GlobalOverlay() {
       setMode(state.manualMode || 'hover');
       setOnPageVisibility(resolveOnPageVisibilitySettings(state));
       setAutoTranslate(state.isAuto || false);
+      setStoryContextFeatureEnabled(isStoryContextFeatureEnabled(state));
     };
 
     const loadSettings = () => {
@@ -2521,9 +2534,9 @@ function GlobalOverlay() {
         }}
         onTranslateAll={handleTranslateChapter}
         isTranslatingChapter={isTranslatingChapter}
-        storyContext={storyContext ?? undefined}
-        onSaveStoryContext={handleSaveStoryContext}
-        onCreateProjectFromChapter={handleCreateProjectFromChapter}
+        storyContext={storyContextFeatureEnabled ? storyContext ?? undefined : undefined}
+        onSaveStoryContext={storyContextFeatureEnabled ? handleSaveStoryContext : undefined}
+        onCreateProjectFromChapter={storyContextFeatureEnabled ? handleCreateProjectFromChapter : undefined}
       />
 
       {/* Floating Reader Launch Pill */}

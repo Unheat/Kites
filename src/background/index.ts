@@ -29,7 +29,7 @@ import {
 } from './queueAdmission';
 import { buildRefererRule } from './dnrRefererRule';
 import { resolveStoryContextForJob, resolveStoryContextForStudioOcr } from './storyContextResolver';
-import type { StoryContextPayload } from '../shared/storyContext';
+import { isStoryContextFeatureEnabled, type StoryContextPayload } from '../shared/storyContext';
 import { resolveTranslationEngineKind } from '../shared/translationEngines';
 import { handleAddSelectionToStoryContext, handleStoryContextMessage } from './storyContextHandlers';
 import { buildBatchPageIndexMap, normalizeChapterPageIndex, resolveChapterScopeKey } from './storyContextScope';
@@ -266,6 +266,7 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
     customPrompt: typeof completedState.customPrompt === 'string'
       ? completedState.customPrompt.slice(0, 250)
       : '',
+    storyContextFeatureEnabled: completedState.storyContextFeatureEnabled === true,
     glossaryEnabled: completedState.glossaryEnabled === true,
     glossaryEntries: normalizeGlossaryEntries(completedState.glossaryEntries),
     disabledDomains: normalizeDisabledDomains(completedState.disabledDomains),
@@ -279,8 +280,22 @@ export function normalizePopupState(popupState: Partial<PopupState> | undefined)
 
 /**
  * Safely creates context menu items, avoiding duplicate ID runtime errors.
+ *
+ * The story-context selection item exists only while the global Story context feature toggle is
+ * enabled, so turning the feature off restores the pre-feature context menu.
+ *
+ * @returns Resolves after the menu rebuild is requested.
  */
-function setupContextMenu(): void {
+async function setupContextMenu(): Promise<void> {
+  let storyContextEnabled = false;
+  try {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
+    storyContextEnabled = isStoryContextFeatureEnabled(
+      data?.[STORAGE_KEYS.POPUP_STATE] as Partial<PopupState> | undefined,
+    );
+  } catch {
+    storyContextEnabled = false;
+  }
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create(
       {
@@ -306,20 +321,32 @@ function setupContextMenu(): void {
         }
       }
     );
-    chrome.contextMenus.create(
-      {
-        id: 'add-to-story-context',
-        title: 'Add to Kites Story Context',
-        contexts: ['selection'],
-      },
-      () => {
-        if (chrome.runtime.lastError) {
-          console.warn('[Background] Context menu setup warning:', chrome.runtime.lastError.message);
+    if (storyContextEnabled) {
+      chrome.contextMenus.create(
+        {
+          id: 'add-to-story-context',
+          title: 'Add to Kites Story Context',
+          contexts: ['selection'],
+        },
+        () => {
+          if (chrome.runtime.lastError) {
+            console.warn('[Background] Context menu setup warning:', chrome.runtime.lastError.message);
+          }
         }
-      }
-    );
+      );
+    }
   });
 }
+
+// Keep the story-context selection menu item in sync with the global feature toggle.
+chrome.storage?.onChanged?.addListener?.((changes, areaName) => {
+  if (areaName !== 'local') return;
+  const change = changes[STORAGE_KEYS.POPUP_STATE];
+  if (!change) return;
+  const before = isStoryContextFeatureEnabled(change.oldValue as Partial<PopupState> | undefined);
+  const after = isStoryContextFeatureEnabled(change.newValue as Partial<PopupState> | undefined);
+  if (before !== after) void setupContextMenu();
+});
 
 chrome.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnClickData, _tab?: chrome.tabs.Tab) => {
   if (info.menuItemId === 'translate-image' && info.srcUrl) {
@@ -807,7 +834,7 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.runtime.onInstalled.addListener(async () => {
   console.log('[Background] Extension installed/updated. Preloading active engine & default OCR...');
-  setupContextMenu();
+  void setupContextMenu();
   await resetOrphanedInFlightJobs();
   await cleanupOldJobs();
   try {
@@ -1115,6 +1142,7 @@ export async function queueTranslation(
   // what actually happened instead of assuming every request joined the queue.
   const stateData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
   const popupState = stateData[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
+  const storyContextEnabled = isStoryContextFeatureEnabled(popupState);
   const maxQueueCapacity = resolveQueueCapacity(popupState?.concurrency, isBatch);
   const queuedCount = await db.translationJobs.where('status').equals('queued').count();
   const admission = classifyQueueAdmission({
@@ -1145,8 +1173,8 @@ export async function queueTranslation(
     status: 'queued',
     srcUrl: srcUrl,
     tabId: tabId,
-    ...(chapterContext?.chapterScopeKey ? { chapterScopeKey: chapterContext.chapterScopeKey } : {}),
-    ...(chapterContext?.chapterPageIndex !== undefined ? { chapterPageIndex: chapterContext.chapterPageIndex } : {}),
+    ...(storyContextEnabled && chapterContext?.chapterScopeKey ? { chapterScopeKey: chapterContext.chapterScopeKey } : {}),
+    ...(storyContextEnabled && chapterContext?.chapterPageIndex !== undefined ? { chapterPageIndex: chapterContext.chapterPageIndex } : {}),
   });
   if (typeof tabId === 'number' && !isBatch) {
     notifyTranslationStarted(tabId, srcUrl);

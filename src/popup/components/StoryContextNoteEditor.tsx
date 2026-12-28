@@ -18,7 +18,7 @@ export interface StoryContextNoteEditorProps {
 }
 
 /**
- * Chapter note textarea, token/character counters, and previous-pages indicator.
+ * Chapter note textarea with one compact meta row for token/character counters and previous pages.
  *
  * @param props - Draft state and previous-pages counts.
  * @returns The rendered note editor.
@@ -40,21 +40,23 @@ export default function StoryContextNoteEditor({
         value={draft}
         disabled={disabled}
         maxLength={MAX_STORY_CONTEXT_CHARS}
-        rows={4}
+        rows={3}
         onChange={(event) => onChange(event.target.value.slice(0, MAX_STORY_CONTEXT_CHARS))}
-        className="w-full p-2 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:border-[var(--color-editorial)] transition-colors resize-y leading-relaxed disabled:opacity-50"
+        className="w-full resize-y rounded-md border border-[var(--color-dust)] bg-[var(--color-paper)] p-2 text-xs leading-relaxed text-[var(--color-ink)] placeholder-[var(--color-muted)] transition-colors focus:border-[var(--color-editorial)] disabled:opacity-50"
       />
-      <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
-        <span>{t('popup.storyContext.tokens', { count: estimateTokenCount(draft) })}</span>
-        <span className="tabular-nums">
-          {draft.length}/{MAX_STORY_CONTEXT_CHARS}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-[var(--color-muted)]">
+        <span className="flex items-center gap-1.5">
+          <span>{t('popup.storyContext.tokens', { count: estimateTokenCount(draft) })}</span>
+          <span className="tabular-nums">
+            {draft.length}/{MAX_STORY_CONTEXT_CHARS}
+          </span>
+        </span>
+        <span>
+          {hasResponse && previousPagesCount > 0
+            ? t('popup.storyContext.previousPages', { pages: previousPagesCount, lines: previousLinesCount })
+            : t('popup.storyContext.noPreviousPages')}
         </span>
       </div>
-      <span className="text-[11px] text-[var(--color-muted)]">
-        {hasResponse && previousPagesCount > 0
-          ? t('popup.storyContext.previousPages', { pages: previousPagesCount, lines: previousLinesCount })
-          : t('popup.storyContext.noPreviousPages')}
-      </span>
     </>
   );
 }
