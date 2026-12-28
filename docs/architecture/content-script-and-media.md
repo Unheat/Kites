@@ -220,7 +220,7 @@ flowchart TD
 - Defined in `src/shared/siteRules.ts` as the single source of truth across the Reader modal, ZIP exporter, and Stack selection hub.
 - **Paginated Gallery Normalization:** Automatically strips trailing numeric page segments (e.g. `https://nhentai.net/g/677759/6/` $\to$ `https://nhentai.net/g/677759/`), allowing translated pages across sequential URL navigations to accumulate under one unified chapter gallery.
 - **Reader Resume Key:** `ChapterReaderModal` keys saved reading positions by `getChapterScopeId(window.location.href)` (or an explicit `scopeId` prop), so paginated page URLs resolve to one chapter entry.
-- **Story context (PR 2):** Reserved for live chapter story-context keying (`TranslationJob.chapterScopeKey` / `buildStoryContextKey`); see [story-context.md](story-context.md).
+- **Story context:** Live chapter sessions are keyed by `getChapterScopeId(window.location.href)` plus the language pair (`buildStoryContextKey`), captured at queue time onto `TranslationJob.chapterScopeKey` / `chapterPageIndex` (1-based; batch `pages` payload or single `TRANSLATE_IMAGE.pageIndex`). The reader header **Context** button opens `ChapterReaderContextPanel` to edit the chapter note, see previous-pages counts, and promote the chapter to a Studio project. Chapter-like detection (`chapterDetection.ts`) reports the top-frame flag to background. See [story-context.md](story-context.md).
 
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.
@@ -231,7 +231,12 @@ flowchart TD
   - Enforces `SESSION_IMAGE_BYTE_LIMIT = 128 * 1024 * 1024` (128 MiB) via `estimateDataUrlBytes` in `chapterZip.ts`.
   - Safely prunes memory-resident blobs while keeping host DOM elements and persistent Dexie records intact.
 
-### 5. Reader Resume (Last Page Remembered)
+### 5. Reader Story Context Editor
+- `ChapterReaderModal` renders a **Context** header button (with the previous-pages count when non-zero) that toggles `ChapterReaderContextPanel` (`src/content/ChapterReaderContextPanel.tsx`).
+- The panel edits the live chapter note (4000-character cap, token estimate), shows the linked Studio project title/note preview and previous-pages/line counts, warns when the active engine cannot receive story context, and offers **Save** and **Save as Studio project** (when unlinked). The textarea overrides the reader root's `userSelect: none`.
+- The content script refreshes state on reader open, chapter-page changes, and background `STORY_CONTEXT_UPDATED` notifications; messages go through `src/content/storyContextClient.ts` and never read session storage directly.
+
+### 6. Reader Resume (Last Page Remembered)
 - `src/shared/readerProgress.ts` persists a map keyed by canonical chapter scope id: `{ [scopeId]: { scopeId, pageIndex, updatedAt } }` under `STORAGE_KEYS.READER_PROGRESS` (`kites_reader_progress` in `chrome.storage.local`).
 - **Restore on open:** once pages are available, the modal loads the saved zero-based `pageIndex`, clamps it to `pages.length - 1` (so a chapter whose page count changed still opens on a valid page), sets `currentIndex`/`activeScrollPage`, and scrolls the webtoon viewport to the matching `[data-reader-page]` element.
 - **Save on change and close:** page changes (single/double navigation or webtoon scroll) persist after a 400 ms debounce; closing flushes immediately. Saves are skipped until restore settles, when the chapter has no pages, or when the scope id is empty. Switching view modes syncs `currentIndex` and `activeScrollPage` so the remembered page stays coherent.
