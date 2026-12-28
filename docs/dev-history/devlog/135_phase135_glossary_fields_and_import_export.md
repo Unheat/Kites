@@ -74,6 +74,11 @@ WebLLM, and let users import/export glossaries as JSON, TSV, or BallonsTranslato
 - `npm run e2e` → 3/3 passed (`smoke-load`, `gg-translate`, `settings-matrix`).
 - `npm run docs:check` → undocumented symbols 851 (baseline 880, delta -29), 0 docstring shape
   violations; `npm run docs:api` → exit 0.
+- Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` then
+  `node scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate.json --repeats 2`;
+  `node scripts/translation-gate.mjs` passed against fingerprint `c18a4addaf53` (37 pipeline files).
+  All combos stayed within the baseline bands (`auto-vi-zh` 8/36 vs 2-11 band, `zh-en-zh` 8/36 vs
+  0-6 band, `ja-en-ja` 7/52 vs 4-5 band, `auto-en-zh` 2/36 vs 0-0 band; rate deltas ≤ 5.6 %).
 - Unit tests cover BOM, malformed JSON/TSV/TXT with locations, duplicates, 100-entry cap, field
   caps, prompt budget and escaping expansion, alias boundaries, merge/replace, export round-trips
   (including comment-prefixed sources), and storage normalization. Component tests cover edit,
