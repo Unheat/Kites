@@ -6,8 +6,8 @@ import {
   PREVIOUS_PAGES_WINDOW_MAX,
   STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
   buildStoryContextPrompt,
-  estimateTokenCount,
 } from './storyContext';
+import { estimateTokenCount } from './translation/tokenEstimation';
 import {
   buildProjectPreviousPages,
   fitProjectStoryContext,

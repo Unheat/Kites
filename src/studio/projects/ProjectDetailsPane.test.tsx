@@ -47,6 +47,25 @@ async function flush(): Promise<void> {
 }
 
 /**
+ * Polls the rendered pane until the expected text appears.
+ *
+ * @param container - Rendered pane container.
+ * @param text - Text to wait for.
+ * @param timeoutMs - Maximum wait in milliseconds.
+ * @returns Resolves once the text is present.
+ */
+async function waitForText(container: HTMLElement, text: string, timeoutMs = 1000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (container.textContent?.includes(text)) return;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  throw new Error(`Timed out waiting for "${text}"`);
+}
+
+/**
  * Reads the resolved story-context token estimate from the Story context header.
  *
  * @param container - Rendered pane container.
@@ -180,8 +199,8 @@ describe('ProjectDetailsPane story context', () => {
     ) as HTMLButtonElement;
     await act(async () => {
       saveButton.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await waitForText(container, 'Saved');
 
     const saved = await db.projectFolders.get(projectId);
     expect(saved?.storyContext).toBe('Hero is a knight.\nVillain is a duke.');
@@ -240,8 +259,8 @@ describe('ProjectDetailsPane story context', () => {
     ) as HTMLButtonElement;
     await act(async () => {
       saveButton.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await waitForText(container, 'Saved');
 
     const saved = await db.projectFolders.get(projectId);
     expect(saved?.storyContext).toBe('Hero is a knight.');
@@ -318,6 +337,7 @@ describe('ProjectDetailsPane story context', () => {
         sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
           callback({
             ...DEFAULT_POPUP_STATE,
+            activeEngineId: 'api-1',
             customApis: [
               {
                 id: 'api-1',
