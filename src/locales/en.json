@@ -100,8 +100,6 @@
       "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project.",
       "linkedProject": "Linked Studio project",
       "none": "None",
-      "linked": "Linked: {{title}}",
-      "projectFallback": "Project {{id}}",
       "unlink": "Unlink",
       "projectNoteLabel": "Project note (edit in Studio)",
       "projectNotePreview": "Project note preview",

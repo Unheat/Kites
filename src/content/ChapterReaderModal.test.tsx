@@ -550,6 +550,13 @@ describe('ChapterReaderModal UI & Controls', () => {
     expect(container.textContent).not.toContain('Save as Studio project');
   });
 
+  it('hides the Context button and panel when story-context props are absent', async () => {
+    const { container } = await renderReader({});
+
+    expect(container.querySelector('button[aria-label="Story context"]')).toBeNull();
+    expect(container.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
+  });
+
   it('disables the reader context editor when session storage is unavailable', async () => {
     const { container } = await renderReader({
       storyContext: {

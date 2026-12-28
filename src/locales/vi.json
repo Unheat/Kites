@@ -100,8 +100,6 @@
       "privacyNote": "Chỉ gửi tới engine Custom API của bạn khi API đó bật 'Gửi bối cảnh truyện'. Không bao giờ gửi tới WebLLM, Google Translate hoặc Cloud Share Pool. Ghi chú trực tiếp được lưu trong bộ nhớ cho đến khi bạn lưu vào dự án Studio.",
       "linkedProject": "Dự án Studio liên kết",
       "none": "Không có",
-      "linked": "Đã liên kết: {{title}}",
-      "projectFallback": "Dự án {{id}}",
       "unlink": "Hủy liên kết",
       "projectNoteLabel": "Ghi chú dự án (sửa trong Studio)",
       "projectNotePreview": "Xem trước ghi chú dự án",

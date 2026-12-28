@@ -63,15 +63,16 @@ directive so the payload is narrative only, add one-line scope labels, and keep 
    dropped.
 6. **i18n** — `src/locales/{en,vi,zh-CN}.json` add `popup.storyContext.featureLabel`,
    `settings.integrations.{storyContext,scopeAllImages,scopeStoryContext}`, compact narrative-only
-   help/placeholder/engine hint copy, and simplified `settings.api.form.advancedOptions`; 512 leaf
-   keys in each catalog.
+   help/placeholder/engine hint copy, and simplified `settings.api.form.advancedOptions`; 510 leaf
+   keys in each catalog (removed the now-unused `linked` and `projectFallback` keys).
 7. **Tests and docs** — new/updated coverage in `StoryContextPanel.test.tsx` (compact panel +
    section toggle/tooltip/close), `SettingsView.test.tsx` and `src/popup/index.test.tsx` (Advanced →
    Integrations placement, scope labels, default off), `normalizePopupState.test.ts`,
    `storyContextHandlers.test.ts`, `storyContextResolver.test.ts`, `storyContextDispatch.test.ts`,
    `ProjectDetailsPane.test.tsx`, `projectStore.test.ts`, `AddApiForm.test.tsx`,
-   `ApiManagerPanel.test.tsx`, `readingIntegration.test.tsx`, `storyContext.test.ts`,
-   `projectStoryContext.test.ts`, `BaseLlmTranslationEngine.test.ts`, `CustomApiEngine.test.ts`.
+   `ApiManagerPanel.test.tsx`, `EngineSelectionPanel.test.tsx`, `ChapterReaderModal.test.tsx`,
+   `readingIntegration.test.tsx`, `storyContext.test.ts`, `projectStoryContext.test.ts`,
+   `BaseLlmTranslationEngine.test.ts`, `CustomApiEngine.test.ts`.
    Updated `docs/architecture/{story-context,frontend,content-script-and-media,translation-waterfall,i18n}.md`,
    `docs/development/known-limitations.md`, `docs/fullplan.md`, `docs/README.md`, and
    `scripts/e2e/custom-api-story-context.mjs` (seeds the toggle and asserts no directive).
@@ -83,7 +84,7 @@ directive so the payload is narrative only, add one-line scope labels, and keep 
 | Check | Result |
 | --- | --- |
 | RED reproducer | `6f5bcb4a` (10 tests), `3caa1d29` (Advanced placement + narrative-only), `96358b4f` (engine directive tests) failed on the pre-implementation tree |
-| `npm test` | 183 files, 2359 tests passed |
+| `npm test` | 183 files, 2362 tests passed |
 | `npm run lint` | 0 errors, 89 warnings |
 | `npm run build` | exit 0 |
 | `npm run e2e` | 3/3 passed (smoke-load 9.1s, gg-translate 30.3s, settings-matrix 62.3s) |

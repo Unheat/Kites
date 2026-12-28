@@ -100,8 +100,6 @@
       "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到你的自定义 API 引擎。绝不会发送给 WebLLM、Google Translate 或 Cloud Share Pool。实时笔记会保留在内存中，直到你将其保存到 Studio 项目。",
       "linkedProject": "关联的 Studio 项目",
       "none": "无",
-      "linked": "已关联：{{title}}",
-      "projectFallback": "项目 {{id}}",
       "unlink": "取消关联",
       "projectNoteLabel": "项目笔记（在 Studio 中编辑）",
       "projectNotePreview": "项目笔记预览",
