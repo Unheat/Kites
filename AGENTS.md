@@ -31,7 +31,7 @@ The developer is a beginner learning full-stack, web extensions and client-side 
 ## 3. Architecture & Code Quality
 
 *   **Clean & Expandable Foundation (OCP)**: modular code, no hardcoded UI or backend services — interfaces so Local/OpenAI/Cloud swap without a rewrite. YAGNI, but core abstractions must not need replacing.
-*   **Leverage Existing Solutions**: search for standard libraries before writing complex custom logic.
+*   **Leverage Existing Solutions**: search for standard libraries before writing complex custom logic. If a fast, lightweight, well-maintained library clearly beats custom code for complex logic, use it — don't reinvent the wheel or hand-roll complex logic just to avoid a dependency; but never add a dependency for what a few lines or an already-installed package can do. Check MV3 CSP compatibility first: libraries that rely on `eval`, `new Function` or dynamic code import (e.g. `opencv.js`) cannot be used unless their internals are changed.
 *   **Performance vs UX**: prefer the efficient modern approach (`MutationObserver` over polling, CSS Anchors over JS math) when there is no trade-off; if it costs a feature or UX, stop and ask.
 *   **Mandatory Docstrings**: every function documents purpose, parameters and return value.
 *   **No Magic Numbers**: named constants at the top of the file with explanatory comments.
