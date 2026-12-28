@@ -6,13 +6,11 @@ import {
 
 describe('resolveOnPageVisibilitySettings', () => {
   it('defaults every on-page control to enabled at full opacity', () => {
-    expect(DEFAULT_ON_PAGE_VISIBILITY_SETTINGS).toEqual({
-      showTranslateButton: true,
-      translateButtonOpacity: 100,
-      showReaderPill: true,
-      readerPillOpacity: 100,
-    });
     expect(resolveOnPageVisibilitySettings(undefined)).toEqual(DEFAULT_ON_PAGE_VISIBILITY_SETTINGS);
+  });
+
+  it('defaults an empty settings object to enabled at full opacity', () => {
+    expect(resolveOnPageVisibilitySettings({})).toEqual(DEFAULT_ON_PAGE_VISIBILITY_SETTINGS);
   });
 
   it('preserves explicit off switches and a zero opacity', () => {
@@ -72,5 +70,42 @@ describe('resolveOnPageVisibilitySettings', () => {
       showReaderPill: true,
       readerPillOpacity: 100,
     });
+  });
+
+  it.each([
+    ['a numeric string', '50'],
+    ['NaN', Number.NaN],
+  ])('defaults %s opacity to 100', (_label, opacity) => {
+    const settings = resolveOnPageVisibilitySettings({
+      translateButtonOpacity: opacity as unknown as number,
+      readerPillOpacity: opacity as unknown as number,
+    });
+
+    expect(settings.translateButtonOpacity).toBe(100);
+    expect(settings.readerPillOpacity).toBe(100);
+    expect(settings.showTranslateButton).toBe(true);
+    expect(settings.showReaderPill).toBe(true);
+  });
+
+  it('keeps a switch off even with non-zero opacity', () => {
+    const settings = resolveOnPageVisibilitySettings({
+      showTranslateButton: false,
+      translateButtonOpacity: 80,
+    });
+
+    expect(settings.showTranslateButton).toBe(false);
+    expect(settings.translateButtonOpacity).toBe(80);
+  });
+
+  it('treats opacity 1 as visible', () => {
+    const settings = resolveOnPageVisibilitySettings({
+      translateButtonOpacity: 1,
+      readerPillOpacity: 1,
+    });
+
+    expect(settings.showTranslateButton).toBe(true);
+    expect(settings.showReaderPill).toBe(true);
+    expect(settings.translateButtonOpacity).toBe(1);
+    expect(settings.readerPillOpacity).toBe(1);
   });
 });

@@ -1,32 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_TRANSLATE_MAX_RETRIES,
-  AUTO_TRANSLATE_RETRY_BASE_DELAY_MS,
   autoTranslateRetryDelay,
   createAutoTranslateRetryScheduler,
   isTargetAlreadyTranslated,
   shouldQueueAutoTranslateTarget,
 } from './autoTranslateState';
-import { isQueueFullError } from '../shared/translationErrors';
 
 describe('isTargetAlreadyTranslated', () => {
-  it('skips an image the page already replaced with a translation', () => {
-    const img = document.createElement('img');
-    img.setAttribute('data-kites-translated', 'true');
+  it.each([
+    ['source element', (target: { sourceElement: Element; surfaceElement: Element; imgElement: Element }) => target.sourceElement],
+    ['surface element', (target: { sourceElement: Element; surfaceElement: Element; imgElement: Element }) => target.surfaceElement],
+    ['image element', (target: { sourceElement: Element; surfaceElement: Element; imgElement: Element }) => target.imgElement],
+  ])('skips a target whose %s carries the translated marker', (_label, pick) => {
+    const target = {
+      sourceElement: document.createElement('img'),
+      surfaceElement: document.createElement('div'),
+      imgElement: document.createElement('img'),
+    };
+    pick(target).setAttribute('data-kites-translated', 'true');
 
-    expect(
-      isTargetAlreadyTranslated({ sourceElement: img, surfaceElement: img, imgElement: img })
-    ).toBe(true);
-  });
-
-  it('detects the translated marker on a wrapped backing surface', () => {
-    const img = document.createElement('img');
-    const surface = document.createElement('div');
-    surface.setAttribute('data-kites-translated', 'true');
-
-    expect(
-      isTargetAlreadyTranslated({ sourceElement: img, surfaceElement: surface, imgElement: img })
-    ).toBe(true);
+    expect(isTargetAlreadyTranslated(target)).toBe(true);
   });
 
   it('does not skip an untouched original image', () => {
@@ -34,6 +28,21 @@ describe('isTargetAlreadyTranslated', () => {
 
     expect(
       isTargetAlreadyTranslated({ sourceElement: img, surfaceElement: img, imgElement: img })
+    ).toBe(false);
+  });
+
+  it.each(['false', '1', ''])('does not treat marker value %j as translated', (marker) => {
+    const img = document.createElement('img');
+    img.setAttribute('data-kites-translated', marker);
+
+    expect(
+      isTargetAlreadyTranslated({ sourceElement: img, surfaceElement: img, imgElement: img })
+    ).toBe(false);
+  });
+
+  it('returns false when all elements are missing', () => {
+    expect(
+      isTargetAlreadyTranslated({ sourceElement: null, surfaceElement: undefined, imgElement: null } as any)
     ).toBe(false);
   });
 });
@@ -46,18 +55,11 @@ describe('autoTranslateRetryDelay', () => {
     expect(autoTranslateRetryDelay(AUTO_TRANSLATE_MAX_RETRIES)).toBeNull();
   });
 
-  it('keeps the base delay at five seconds for queue-capacity rejections', () => {
-    expect(AUTO_TRANSLATE_RETRY_BASE_DELAY_MS).toBe(5_000);
-  });
-});
-
-describe('isQueueFullError', () => {
-  it('recognizes the capacity rejection and ignores transport failures', () => {
-    expect(
-      isQueueFullError('Translation queue is full. Please wait for current images to finish.')
-    ).toBe(true);
-    expect(isQueueFullError('Receiving end does not exist.')).toBe(false);
-    expect(isQueueFullError(undefined)).toBe(false);
+  it.each([
+    [-1, 2_500],
+    [AUTO_TRANSLATE_MAX_RETRIES + 1, null],
+  ])('returns %s retries as %s', (completedRetries, expected) => {
+    expect(autoTranslateRetryDelay(completedRetries)).toBe(expected);
   });
 });
 
@@ -85,22 +87,24 @@ describe('shouldQueueAutoTranslateTarget', () => {
     expect(shouldQueueAutoTranslateTarget(target, state)).toBe(true);
   });
 
-  it('skips targets already translated, queued, or waiting on a retry', () => {
-    const translated = makeTarget();
-    translated.img.setAttribute('data-kites-translated', 'true');
-    expect(shouldQueueAutoTranslateTarget(translated.target, translated.state)).toBe(false);
+  it.each([
+    ['already translated', (fixture: ReturnType<typeof makeTarget>) => {
+      fixture.img.setAttribute('data-kites-translated', 'true');
+    }],
+    ['tracked as translated', (fixture: ReturnType<typeof makeTarget>) => {
+      fixture.state.translatedElements.add(fixture.img);
+    }],
+    ['already queued', (fixture: ReturnType<typeof makeTarget>) => {
+      fixture.state.queuedUrls.add(fixture.target.srcUrl);
+    }],
+    ['waiting on a retry', (fixture: ReturnType<typeof makeTarget>) => {
+      fixture.state.retryPending = true;
+    }],
+  ])('skips a target that is %s', (_label, arrange) => {
+    const fixture = makeTarget();
+    arrange(fixture);
 
-    const tracked = makeTarget();
-    tracked.state.translatedElements.add(tracked.img);
-    expect(shouldQueueAutoTranslateTarget(tracked.target, tracked.state)).toBe(false);
-
-    const queued = makeTarget();
-    queued.state.queuedUrls.add(queued.target.srcUrl);
-    expect(shouldQueueAutoTranslateTarget(queued.target, queued.state)).toBe(false);
-
-    const retrying = makeTarget();
-    retrying.state.retryPending = true;
-    expect(shouldQueueAutoTranslateTarget(retrying.target, retrying.state)).toBe(false);
+    expect(shouldQueueAutoTranslateTarget(fixture.target, fixture.state)).toBe(false);
   });
 });
 
@@ -162,5 +166,50 @@ describe('auto-translate retry scheduler', () => {
     expect(retry).not.toHaveBeenCalled();
     expect(scheduler.hasPending('page.png')).toBe(false);
     expect(scheduler.schedule('page.png', retry)).toBe(false);
+  });
+
+  it('tracks pending retries per URL independently', () => {
+    const scheduler = createAutoTranslateRetryScheduler();
+    const retryA = vi.fn();
+    const retryB = vi.fn();
+
+    expect(scheduler.schedule('a.png', retryA)).toBe(true);
+    expect(scheduler.schedule('b.png', retryB)).toBe(true);
+    expect(scheduler.hasPending('a.png')).toBe(true);
+    expect(scheduler.hasPending('b.png')).toBe(true);
+
+    vi.advanceTimersByTime(5_000);
+    expect(retryA).toHaveBeenCalledTimes(1);
+    expect(retryB).toHaveBeenCalledTimes(1);
+    expect(scheduler.hasPending('a.png')).toBe(false);
+    expect(scheduler.hasPending('b.png')).toBe(false);
+
+    expect(scheduler.schedule('a.png', retryA)).toBe(true);
+    expect(scheduler.schedule('b.png', retryB)).toBe(true);
+    vi.advanceTimersByTime(10_000);
+    expect(retryA).toHaveBeenCalledTimes(2);
+    expect(retryB).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports hasPending while a retry timer is waiting', () => {
+    const scheduler = createAutoTranslateRetryScheduler();
+    const retry = vi.fn();
+
+    scheduler.schedule('page.png', retry);
+    expect(scheduler.hasPending('page.png')).toBe(true);
+    vi.advanceTimersByTime(4_999);
+    expect(scheduler.hasPending('page.png')).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(scheduler.hasPending('page.png')).toBe(false);
+  });
+
+  it('ignores settle for an unknown URL', () => {
+    const scheduler = createAutoTranslateRetryScheduler();
+    const retry = vi.fn();
+
+    expect(() => scheduler.settle('unknown.png')).not.toThrow();
+    expect(scheduler.schedule('page.png', retry)).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

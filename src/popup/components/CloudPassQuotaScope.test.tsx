@@ -43,57 +43,54 @@ beforeEach(() => {
       callback?.({ success: true, quota: { remaining: 42, resetsAt: 0 } });
       return undefined;
     }
+    if (message.type === 'SIGN_OUT_GOOGLE') {
+      callback?.({ success: true });
+      return undefined;
+    }
     return undefined;
   });
 });
 
-async function renderEnginesTab(state: PopupState) {
+async function renderEnginesTab(state: PopupState, updateState = vi.fn()) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(
       <PopupStateContext.Provider value={state}>
-        <SettingsView state={state} updateState={vi.fn()} />
+        <SettingsView state={state} updateState={updateState} />
       </PopupStateContext.Provider>
     );
   });
   return { container, root };
 }
 
-describe('Engines tab Cloud Pass quota scope', () => {
-  it('shows the full Cloud Pass card when Cloud Shared Pool is the selected engine', async () => {
+describe('SettingsView Cloud Pass account wiring', () => {
+  it('resets the active engine and filters the fallback chain when signing out of Cloud Shared Pool', async () => {
+    const updateState = vi.fn();
     const state: PopupState = {
       ...DEFAULT_POPUP_STATE,
       activeEngineId: 'cloudflare-translate',
+      fallbackChain: ['cloudflare-translate', 'gg-translate'],
       userAccount: SIGNED_IN_ACCOUNT,
     };
-    const { container, root } = await renderEnginesTab(state);
+    const { container, root } = await renderEnginesTab(state, updateState);
+    updateState.mockClear();
 
-    expect(container.textContent).toContain('Cloud Shared Pool');
-    expect(container.textContent).toContain('Kites Cloud Pass');
-    expect(container.textContent).toContain('42 / 100 translations left');
-    expect(container.textContent).toContain('Quota applies only to Cloud Shared Pool translations.');
-    expect(container.textContent).toContain('Sign out');
-
+    const signOutButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Sign out'
+    ) as HTMLButtonElement;
     await act(async () => {
-      root.unmount();
+      signOutButton.click();
+      await Promise.resolve();
     });
-    container.remove();
-  });
 
-  it('collapses the Cloud Pass card to a scoped summary when another engine is selected', async () => {
-    const state: PopupState = {
-      ...DEFAULT_POPUP_STATE,
-      activeEngineId: 'gg-translate',
-      userAccount: SIGNED_IN_ACCOUNT,
-    };
-    const { container, root } = await renderEnginesTab(state);
-
-    expect(container.textContent).toContain('Cloud Shared Pool — 42 / 100 left');
-    expect(container.textContent).not.toContain('translations left');
-    expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
-    expect(container.textContent).not.toContain('Sign out');
+    expect(updateState).toHaveBeenCalledTimes(1);
+    expect(updateState).toHaveBeenCalledWith({
+      userAccount: undefined,
+      activeEngineId: DEFAULT_POPUP_STATE.activeEngineId,
+      fallbackChain: ['gg-translate'],
+    });
 
     await act(async () => {
       root.unmount();

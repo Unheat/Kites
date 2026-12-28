@@ -38,6 +38,18 @@ describe('googleAuthUtils', () => {
       expect(url.searchParams.get('state')).toBe('random_state_123');
       expect(url.searchParams.get('prompt')).toBeNull();
     });
+
+    it('encodes an empty scopes array as an empty scope parameter', () => {
+      const url = new URL(
+        buildGoogleAuthUrl({
+          clientId: 'test-id',
+          redirectUri: 'https://test.chromiumapp.org/',
+          scopes: [],
+        })
+      );
+
+      expect(url.searchParams.get('scope')).toBe('');
+    });
   });
 
   describe('parseOAuthRedirectUrl', () => {
@@ -71,36 +83,55 @@ describe('googleAuthUtils', () => {
       expect(result.errorDescription).toBe('Bad URI');
     });
 
-    it('returns error for empty or malformed URL', () => {
-      expect(parseOAuthRedirectUrl('')).toEqual({
-        error: 'invalid_response',
-        errorDescription: 'Empty or invalid redirect URL',
-      });
-      expect(parseOAuthRedirectUrl('not-a-valid-url')).toEqual({
-        error: 'parse_failure',
-        errorDescription: expect.any(String),
-      });
-      expect(parseOAuthRedirectUrl('https://test-ext-id.chromiumapp.org/')).toEqual({
-        error: 'no_token_found',
-        errorDescription: expect.any(String),
-      });
+    it.each([
+      ['', { error: 'invalid_response', errorDescription: 'Empty or invalid redirect URL' }],
+      ['not-a-valid-url', { error: 'parse_failure', errorDescription: expect.any(String) }],
+      ['https://test-ext-id.chromiumapp.org/', { error: 'no_token_found', errorDescription: expect.any(String) }],
+    ])('returns an error for %j', (redirectUrl, expected) => {
+      expect(parseOAuthRedirectUrl(redirectUrl)).toEqual(expected);
+    });
+
+    it('parses access_token and expires_in from query search parameters', () => {
+      const result = parseOAuthRedirectUrl(
+        'https://test-ext-id.chromiumapp.org/?access_token=query-token&expires_in=1800&state=abc'
+      );
+
+      expect(result.accessToken).toBe('query-token');
+      expect(result.expiresIn).toBe(1800);
+      expect(result.state).toBe('abc');
+    });
+
+    it('parses state from the hash fragment and leaves non-numeric expires_in as NaN', () => {
+      const result = parseOAuthRedirectUrl(
+        'https://test-ext-id.chromiumapp.org/#access_token=hash-token&expires_in=soon&state=xyz'
+      );
+
+      expect(result.accessToken).toBe('hash-token');
+      expect(result.state).toBe('xyz');
+      expect(Number.isNaN(result.expiresIn)).toBe(true);
     });
   });
 
   describe('isUserCancellationError', () => {
-    it('detects user cancellation messages', () => {
-      expect(isUserCancellationError('The user did not approve access.')).toBe(true);
-      expect(isUserCancellationError('User cancelled the flow.')).toBe(true);
-      expect(isUserCancellationError('OAuth error: access_denied')).toBe(true);
-      expect(isUserCancellationError('window was closed')).toBe(true);
+    it.each([
+      'The user did not approve access.',
+      'User cancelled the flow.',
+      'User canceled the flow.',
+      'OAuth error: access_denied',
+      'window was closed',
+      'user_closed_window',
+    ])('detects user cancellation message %j', (message) => {
+      expect(isUserCancellationError(message)).toBe(true);
     });
 
-    it('returns false for system or network errors', () => {
-      expect(isUserCancellationError(undefined)).toBe(false);
-      expect(isUserCancellationError('')).toBe(false);
-      expect(isUserCancellationError('NetworkError: Failed to fetch')).toBe(false);
-      expect(isUserCancellationError('redirect_uri_mismatch')).toBe(false);
-      expect(isUserCancellationError('HTTP 500 Internal Server Error')).toBe(false);
+    it.each([
+      undefined,
+      '',
+      'NetworkError: Failed to fetch',
+      'redirect_uri_mismatch',
+      'HTTP 500 Internal Server Error',
+    ])('returns false for system or network error %j', (message) => {
+      expect(isUserCancellationError(message)).toBe(false);
     });
   });
 
@@ -140,6 +171,24 @@ describe('googleAuthUtils', () => {
       const result = await revokeGoogleToken('');
       expect(result).toBe(true);
       expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    it('returns false when the revoke endpoint responds with an error status', async () => {
+      (globalThis.fetch as any).mockResolvedValueOnce({ ok: false, status: 400 });
+
+      const result = await revokeGoogleToken('test-token-to-revoke');
+      expect(result).toBe(false);
+    });
+
+    it('URL-encodes tokens with reserved characters', async () => {
+      (globalThis.fetch as any).mockResolvedValueOnce({ ok: true, status: 200 });
+
+      await revokeGoogleToken('token+with/special=chars');
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'https://oauth2.googleapis.com/revoke?token=token%2Bwith%2Fspecial%3Dchars',
+        expect.any(Object)
+      );
     });
   });
 });

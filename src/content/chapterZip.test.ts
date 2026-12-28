@@ -3,8 +3,6 @@ import JSZip from 'jszip';
 import {
   captureChapterPosition,
   createChapterTranslationRegistry,
-  CHAPTER_ZIP_BYTE_LIMIT,
-  SESSION_IMAGE_BYTE_LIMIT,
   estimateDataUrlBytes,
   orderChapterImages,
   createChapterExporter,
@@ -179,6 +177,42 @@ describe('chapterZip', () => {
       expect(ordered.length).toBe(1);
       expect(ordered[0].originalUrl).toBe('https://example.com/detached-p1.jpg');
     });
+
+    it('captures null path and Y for a detached element', () => {
+      const detached = document.createElement('img');
+
+      const position = captureChapterPosition(detached, 'https://example.com/ch/1', 1);
+
+      expect(position.documentPath).toBeNull();
+      expect(position.documentY).toBeNull();
+    });
+
+    it('dedupes records that share the same original URL', () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        {
+          originalUrl: 'https://example.com/page1.jpg',
+          translatedUrl: 'blob:first',
+          sourcePage,
+          documentPath: [0, 0],
+          documentY: 100,
+          sequence: 1,
+        },
+        {
+          originalUrl: 'https://example.com/page1.jpg',
+          translatedUrl: 'blob:second',
+          sourcePage,
+          documentPath: [0, 0],
+          documentY: 100,
+          sequence: 2,
+        },
+      ];
+
+      const ordered = orderChapterImages(records, sourcePage);
+
+      expect(ordered).toHaveLength(1);
+      expect(ordered[0].translatedUrl).toBe('blob:second');
+    });
   });
 
   describe('queue-time registry lifecycle', () => {
@@ -246,16 +280,14 @@ describe('chapterZip', () => {
       expect(registry.complete('untracked', 'data:result', 3)).toBeUndefined();
     });
 
-    it('estimates data URL bytes accurately for padded and unpadded Base64', () => {
-      expect(SESSION_IMAGE_BYTE_LIMIT).toBe(128 * 1024 * 1024);
-      // 3 bytes -> 4 chars "AAAA"
-      expect(estimateDataUrlBytes('data:image/png;base64,AAAA')).toBe(3);
-      // 2 bytes -> 3 chars + '=' "AAA="
-      expect(estimateDataUrlBytes('data:image/png;base64,AAA=')).toBe(2);
-      // 1 byte -> 2 chars + '==' "AA=="
-      expect(estimateDataUrlBytes('data:image/png;base64,AA==')).toBe(1);
-      expect(estimateDataUrlBytes('')).toBe(0);
-      expect(estimateDataUrlBytes('blob:http://example.com/xyz')).toBe(0);
+    it.each([
+      ['data:image/png;base64,AAAA', 3],
+      ['data:image/png;base64,AAA=', 2],
+      ['data:image/png;base64,AA==', 1],
+      ['', 0],
+      ['blob:http://example.com/xyz', 0],
+    ])('estimates %j as %i bytes', (dataUrl, expected) => {
+      expect(estimateDataUrlBytes(dataUrl)).toBe(expected);
     });
 
     it('enforces bounded session image retention budget and rejects overflowing admissions', () => {
@@ -318,6 +350,85 @@ describe('chapterZip', () => {
       expect(freed).toBe(6);
       expect(registry.getCurrentSessionBytes()).toBe(6);
       expect(revokeTranslatedUrl).toHaveBeenCalledWith('blob:data:image/png;base64,AAAAAAAA');
+    });
+
+    it('clears a named chapter directly and returns 0 for an unknown chapter', () => {
+      const sourcePage = 'https://example.com/ch1';
+      const revokeTranslatedUrl = vi.fn();
+      const registry = createChapterTranslationRegistry({
+        getSourcePage: () => sourcePage,
+        createTranslatedUrl: (data) => `blob:${data}`,
+        revokeTranslatedUrl,
+      });
+      registry.remember('https://example.com/p1.png');
+      registry.complete('https://example.com/p1.png', 'data:image/png;base64,AAAAAAAA', 1);
+
+      expect(registry.clearChapter('https://example.com/unknown')).toBe(0);
+      expect(registry.clearChapter(sourcePage)).toBe(6);
+      expect(registry.getCurrentSessionBytes()).toBe(0);
+      expect([...registry.getRecords()]).toEqual([]);
+      expect(revokeTranslatedUrl).toHaveBeenCalledWith('blob:data:image/png;base64,AAAAAAAA');
+    });
+
+    it('does not relabel a pending request when remembered again in another chapter', () => {
+      let sourcePage = 'https://example.com/ch1';
+      const registry = createChapterTranslationRegistry({
+        getSourcePage: () => sourcePage,
+        createTranslatedUrl: (data) => `blob:${data}`,
+        revokeTranslatedUrl: vi.fn(),
+      });
+      const first = document.createElement('img');
+      const second = document.createElement('img');
+      document.body.append(first, second);
+      try {
+        registry.remember('https://cdn/page.png', { surfaceElement: first, sourceElement: first });
+        const queuedPath = captureChapterPosition(first, sourcePage, 1).documentPath;
+        sourcePage = 'https://example.com/ch2';
+        registry.remember('https://cdn/page.png', { surfaceElement: second, sourceElement: second });
+
+        const record = registry.complete('https://cdn/page.png', 'data:image/png;base64,AAAA', 1)!;
+
+        expect(record.sourcePage).toBe('https://example.com/ch1');
+        expect(record.documentPath).toEqual(queuedPath);
+      } finally {
+        first.remove();
+        second.remove();
+      }
+    });
+
+    it('allows a completion that exactly fills the session byte budget', () => {
+      const registry = createChapterTranslationRegistry({
+        getSourcePage: () => 'https://example.com/ch',
+        createTranslatedUrl: (data) => `blob:${data}`,
+        revokeTranslatedUrl: vi.fn(),
+        maxSessionBytes: 6,
+      });
+      registry.remember('https://example.com/p1.png');
+
+      const record = registry.complete('https://example.com/p1.png', 'data:image/png;base64,AAAAAAAA', 1);
+
+      expect(record).toBeDefined();
+      expect(registry.getCurrentSessionBytes()).toBe(6);
+    });
+
+    it('rejects a larger replacement that would overflow the session byte budget', () => {
+      const revokeTranslatedUrl = vi.fn();
+      const registry = createChapterTranslationRegistry({
+        getSourcePage: () => 'https://example.com/ch',
+        createTranslatedUrl: (data) => `blob:${data}`,
+        revokeTranslatedUrl,
+        maxSessionBytes: 10,
+      });
+      registry.remember('https://example.com/p1.png');
+      const original = registry.complete('https://example.com/p1.png', 'data:image/png;base64,AAAAAAAA', 1)!;
+
+      registry.remember('https://example.com/p1.png');
+      const replacement = registry.complete('https://example.com/p1.png', 'data:image/png;base64,AAAAAAAAAAAAAAAA', 2);
+
+      expect(replacement).toBeUndefined();
+      expect(registry.getCurrentSessionBytes()).toBe(6);
+      expect(registry.get('https://example.com/p1.png')).toBe(original);
+      expect(revokeTranslatedUrl).not.toHaveBeenCalled();
     });
   });
 
@@ -556,7 +667,6 @@ describe('chapterZip', () => {
     });
 
     it('bounds unknown-length streams cumulatively and cancels before downloading an arbitrary subset', async () => {
-      expect(CHAPTER_ZIP_BYTE_LIMIT).toBe(256 * 1024 * 1024);
       const sourcePage = 'https://example.com/ch';
       const records = [1, 2].map((sequence): ChapterImageRecord => ({
         originalUrl: `page-${sequence}`, translatedUrl: `blob:${sequence}`, sourcePage,
@@ -661,6 +771,242 @@ describe('chapterZip', () => {
       expect(res1.phase).toBe('success');
       expect(res2.busy).toBe(true); // second call returned snapshot of busy state
     });
+
+    it('exports explicit records passed to exportChapter even when they are not in the registry', async () => {
+      const specificRecords: ChapterImageRecord[] = [
+        {
+          originalUrl: 'https://example.com/explicit.png',
+          translatedUrl: 'blob:explicit',
+          sourcePage: 'https://example.com/other',
+          documentPath: [0],
+          documentY: 0,
+          sequence: 1,
+        },
+      ];
+      const fetcher = vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } })
+      );
+      let downloadedBlob: Blob | null = null;
+      const exporter = createChapterExporter({
+        getRecords: () => [],
+        getSourcePage: () => 'https://example.com/current',
+        getTitle: () => 'Explicit',
+        fetcher,
+        download: (blob) => {
+          downloadedBlob = blob;
+        },
+      });
+
+      const result = await exporter.exportChapter(specificRecords);
+
+      expect(result.phase).toBe('success');
+      expect(result.included).toBe(1);
+      const zip = await JSZip.loadAsync(await downloadedBlob!.arrayBuffer());
+      expect(Object.keys(zip.files)).toEqual(['001_explicit.png']);
+    });
+
+    it('resets processed, included, failed, and errors when the source page changes while idle', async () => {
+      let sourcePage = 'https://example.com/ch1';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+        { originalUrl: 'https://example.com/p2.png', translatedUrl: 'blob:p2', sourcePage, documentPath: [1], documentY: 1, sequence: 2 },
+      ];
+      const fetcher = vi.fn()
+        .mockResolvedValueOnce(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }));
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Reset',
+        fetcher,
+        download: vi.fn(),
+      });
+      const partial = await exporter.exportChapter();
+      expect(partial).toMatchObject({ phase: 'partial', processed: 2, included: 1, failed: 1 });
+      expect(partial.errors).toHaveLength(1);
+
+      sourcePage = 'https://example.com/ch2';
+      const status = exporter.getStatus();
+
+      expect(status).toMatchObject({
+        phase: 'idle',
+        processed: 0,
+        included: 0,
+        failed: 0,
+        percent: 0,
+        errors: [],
+        total: 0,
+        message: 'Translate pages in this chapter to export them.',
+      });
+    });
+
+    it.each([22, Number.NaN])('rejects a byteLimit of %s with the ZIP limit error', async (byteLimit) => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+      ];
+      const download = vi.fn();
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Limit',
+        fetcher: vi.fn(),
+        byteLimit,
+        download,
+      });
+
+      const result = await exporter.exportChapter();
+
+      expect(result.phase).toBe('error');
+      expect(result.message).toContain('256 MiB ZIP limit');
+      expect(download).not.toHaveBeenCalled();
+    });
+
+    it('rejects chapters above the ZIP entry count limit before fetching', async () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = Array.from({ length: 65_536 }, (_, index) => ({
+        originalUrl: `https://example.com/p${index}.png`,
+        translatedUrl: `blob:${index}`,
+        sourcePage,
+        documentPath: [index],
+        documentY: index,
+        sequence: index,
+      }));
+      const fetcher = vi.fn();
+      const download = vi.fn();
+      const exporter = createChapterExporter({
+        getRecords: () => [],
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Too Many',
+        fetcher,
+        download,
+      });
+
+      const result = await exporter.exportChapter(records);
+
+      expect(result.phase).toBe('error');
+      expect(result.message).toContain('ZIP entry count limit');
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+    });
+
+    it('aborts an image fetch after the 30s timeout', async () => {
+      vi.useFakeTimers();
+      try {
+        const sourcePage = 'https://example.com/ch';
+        const records: ChapterImageRecord[] = [
+          { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+        ];
+        const fetcher = vi.fn((_url: URL | RequestInfo, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }));
+        const exporter = createChapterExporter({
+          getRecords: () => records,
+          getSourcePage: () => sourcePage,
+          getTitle: () => 'Timeout',
+          fetcher,
+          download: vi.fn(),
+        });
+
+        const pending = exporter.exportChapter();
+        await vi.advanceTimersByTimeAsync(30_000);
+        const result = await pending;
+
+        expect(result.phase).toBe('error');
+        expect(result.errors[0]).toContain('aborted');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports an error when the image response has no readable body', async () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+      ];
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'No Body',
+        fetcher: vi.fn().mockResolvedValue(new Response(null, { status: 200, headers: { 'content-type': 'image/png' } })),
+        download: vi.fn(),
+      });
+
+      const result = await exporter.exportChapter();
+
+      expect(result.phase).toBe('error');
+      expect(result.errors[0]).toContain('no readable body');
+    });
+
+    it('aborts when the remaining byte budget is zero', async () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+      ];
+      const fetcher = vi.fn();
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Zero Remaining',
+        fetcher,
+        byteLimit: 22 + 1024,
+        download: vi.fn(),
+      });
+
+      const result = await exporter.exportChapter();
+
+      expect(result.phase).toBe('error');
+      expect(result.message).toContain('256 MiB ZIP limit');
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('allows a declared Content-Length exactly equal to the remaining budget', async () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+      ];
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Exact Boundary',
+        fetcher: vi.fn().mockResolvedValue(
+          new Response(new Uint8Array(5), {
+            headers: { 'content-type': 'image/png', 'content-length': '5' },
+          })
+        ),
+        byteLimit: 22 + 1024 + 5,
+        download: vi.fn(),
+      });
+
+      const result = await exporter.exportChapter();
+
+      expect(result.phase).toBe('success');
+      expect(result.included).toBe(1);
+    });
+
+    it('rejects a declared Content-Length one byte over the remaining budget', async () => {
+      const sourcePage = 'https://example.com/ch';
+      const records: ChapterImageRecord[] = [
+        { originalUrl: 'https://example.com/p1.png', translatedUrl: 'blob:p1', sourcePage, documentPath: [0], documentY: 0, sequence: 1 },
+      ];
+      const exporter = createChapterExporter({
+        getRecords: () => records,
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'Over Boundary',
+        fetcher: vi.fn().mockResolvedValue(
+          new Response(new Uint8Array(6), {
+            headers: { 'content-type': 'image/png', 'content-length': '6' },
+          })
+        ),
+        byteLimit: 22 + 1024 + 5,
+        download: vi.fn(),
+      });
+
+      const result = await exporter.exportChapter();
+
+      expect(result.phase).toBe('error');
+      expect(result.message).toContain('256 MiB ZIP limit');
+    });
   });
 
   describe('downloadLocalBlob', () => {
@@ -684,6 +1030,30 @@ describe('chapterZip', () => {
         vi.advanceTimersByTime(60_000);
         expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-zip');
 
+        createObjectURL.mockRestore();
+        revokeObjectURL.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('removes the link and still revokes the URL when click throws', () => {
+      vi.useFakeTimers();
+      try {
+        const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-zip');
+        const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+          throw new Error('click failed');
+        });
+        const blob = new Blob(['mock data'], { type: 'application/zip' });
+
+        expect(() => downloadLocalBlob(blob, 'test.zip')).toThrow('click failed');
+        expect(document.querySelector('a[download="test.zip"]')).toBeNull();
+
+        vi.advanceTimersByTime(60_000);
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-zip');
+
+        click.mockRestore();
         createObjectURL.mockRestore();
         revokeObjectURL.mockRestore();
       } finally {

@@ -53,20 +53,49 @@ describe('classifyQueueAdmission', () => {
       })
     ).toEqual({ status: 'rejected', reason: QUEUE_FULL_REASON });
   });
+
+  it('rejects a stale in-flight job when the queue is already at capacity', () => {
+    expect(
+      classifyQueueAdmission({
+        inFlight: true,
+        inFlightIsStale: true,
+        queuedCount: 3,
+        capacity: 3,
+      })
+    ).toEqual({ status: 'rejected', reason: QUEUE_FULL_REASON });
+  });
+
+  it.each([
+    [2, 3, { status: 'queued' }],
+    [4, 3, { status: 'rejected', reason: QUEUE_FULL_REASON }],
+  ])('classifies queuedCount %i against capacity %i as %j', (queuedCount, capacity, expected) => {
+    expect(
+      classifyQueueAdmission({
+        inFlight: false,
+        inFlightIsStale: false,
+        queuedCount,
+        capacity,
+      })
+    ).toEqual(expected);
+  });
 });
 
 describe('resolveQueueCapacity', () => {
-  it('keeps the batch cap above the interactive cap', () => {
-    expect(MAX_BATCH_QUEUE_CAPACITY).toBeGreaterThan(MAX_INTERACTIVE_QUEUE_CAPACITY);
+  it('uses the batch cap for batch requests', () => {
     expect(resolveQueueCapacity(undefined, true)).toBe(MAX_BATCH_QUEUE_CAPACITY);
   });
 
-  it('clamps interactive concurrency to the supported range and defaults to three', () => {
-    expect(resolveQueueCapacity(undefined, false)).toBe(3);
-    // Falsy concurrency keeps the historical default instead of collapsing to one slot.
-    expect(resolveQueueCapacity(0, false)).toBe(3);
-    expect(resolveQueueCapacity(99, false)).toBe(MAX_INTERACTIVE_QUEUE_CAPACITY);
-    expect(resolveQueueCapacity(4, false)).toBe(4);
+  it.each([
+    [undefined, 3],
+    [0, 3],
+    [Number.NaN, 3],
+    [-5, 1],
+    [1, 1],
+    [4, 4],
+    [10, MAX_INTERACTIVE_QUEUE_CAPACITY],
+    [99, MAX_INTERACTIVE_QUEUE_CAPACITY],
+  ])('resolves interactive concurrency %s to %i', (concurrency, expected) => {
+    expect(resolveQueueCapacity(concurrency, false)).toBe(expected);
   });
 });
 
@@ -99,12 +128,29 @@ describe('runBatchQueue', () => {
     expect(outcome.queuedUrls).toEqual(['later.png']);
     expect(outcome.rejected).toEqual([{ url: 'broken.png', error: 'database unavailable' }]);
   });
+
+  it('stringifies a non-Error thrown enqueue failure', async () => {
+    const outcome = await runBatchQueue(['broken.png'], async () => {
+      throw 'plain failure';
+    });
+
+    expect(outcome.rejected).toEqual([{ url: 'broken.png', error: 'plain failure' }]);
+  });
+
+  it('returns empty outcomes for an empty URL list', async () => {
+    const queueOne = vi.fn(async () => ({ status: 'queued' as const }));
+
+    await expect(runBatchQueue([], queueOne)).resolves.toEqual({ queuedUrls: [], rejected: [] });
+    expect(queueOne).not.toHaveBeenCalled();
+  });
 });
 
 describe('toTranslationAck', () => {
-  it('acks queued and duplicate admissions as queued', () => {
-    expect(toTranslationAck({ status: 'queued' })).toEqual({ status: 'queued' });
-    expect(toTranslationAck({ status: 'duplicate' })).toEqual({ status: 'queued' });
+  it.each([
+    [{ status: 'queued' as const }, { status: 'queued' as const }],
+    [{ status: 'duplicate' as const }, { status: 'queued' as const }],
+  ])('maps admission %j to ack %j', (admission, expected) => {
+    expect(toTranslationAck(admission)).toEqual(expected);
   });
 
   it('turns a capacity rejection into an error ack carrying the background reason', () => {

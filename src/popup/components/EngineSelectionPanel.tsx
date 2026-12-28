@@ -231,9 +231,13 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     // next browser start, which would silently download the gigabytes the user just freed.
     const current = stateRef.current;
     const repairs: Partial<PopupState> = {};
-    if (category === 'translation' && current.activeEngineId && deletedIds.has(current.activeEngineId)) {
-      repairs.activeEngineId = 'gg-translate';
-      repairs.fallbackChain = (current.fallbackChain || []).filter((id) => !deletedIds.has(id));
+    if (category === 'translation') {
+      if (current.activeEngineId && deletedIds.has(current.activeEngineId)) {
+        repairs.activeEngineId = 'gg-translate';
+      }
+      if ((current.fallbackChain || []).some((id) => deletedIds.has(id))) {
+        repairs.fallbackChain = (current.fallbackChain || []).filter((id) => !deletedIds.has(id));
+      }
     }
     if (category === 'ocr' && deletedIds.has(current.activeOcrId)) repairs.activeOcrId = DEFAULT_OCR_TIER_ID;
     if (category === 'color' && current.activeColorId && deletedIds.has(current.activeColorId)) repairs.activeColorId = 'none';

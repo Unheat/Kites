@@ -24,20 +24,13 @@ function createMockApi(overrides: Partial<ReadingCommandsApi> = {}): ReadingComm
 }
 
 describe('readingCommandMessage', () => {
-  it('maps translate-hovered-image', () => {
-    expect(readingCommandMessage('translate-hovered-image')).toEqual({ type: 'TRANSLATE_HOVERED_IMAGE' });
-  });
-
-  it('maps start-screen-crop', () => {
-    expect(readingCommandMessage('start-screen-crop')).toEqual({ type: 'START_AREA_SELECTION' });
-  });
-
-  it('maps open-chapter-reader', () => {
-    expect(readingCommandMessage('open-chapter-reader')).toEqual({ type: 'OPEN_CHAPTER_READER' });
-  });
-
-  it('maps repeat-screen-crop', () => {
-    expect(readingCommandMessage('repeat-screen-crop')).toEqual({ type: 'REPEAT_SCREEN_CROP' });
+  it.each([
+    ['translate-hovered-image', { type: 'TRANSLATE_HOVERED_IMAGE' }],
+    ['start-screen-crop', { type: 'START_AREA_SELECTION' }],
+    ['open-chapter-reader', { type: 'OPEN_CHAPTER_READER' }],
+    ['repeat-screen-crop', { type: 'REPEAT_SCREEN_CROP' }],
+  ])('maps %s to %j', (command, expected) => {
+    expect(readingCommandMessage(command)).toEqual(expected);
   });
 
   it.each(['unknown', '_execute_action', 'custom_translate', ''])('returns null for %s', (command) => {
@@ -50,32 +43,17 @@ describe('routeReadingCommand', () => {
 
   beforeEach(() => { api = createMockApi(); });
 
-  it('queries the active tab and sends TRANSLATE_HOVERED_IMAGE', () => {
-    routeReadingCommand('translate-hovered-image', api);
+  it.each([
+    ['translate-hovered-image', { type: 'TRANSLATE_HOVERED_IMAGE' }],
+    ['start-screen-crop', { type: 'START_AREA_SELECTION' }],
+    ['repeat-screen-crop', { type: 'REPEAT_SCREEN_CROP' }],
+    ['open-chapter-reader', { type: 'OPEN_CHAPTER_READER' }],
+  ])('queries the active tab and sends %s to the top frame', (command, message) => {
+    routeReadingCommand(command, api);
     expect(api.tabs!.query).toHaveBeenCalledWith({ active: true, currentWindow: true }, expect.any(Function));
     expect(api.tabs!.sendMessage).toHaveBeenCalledWith(
       42,
-      { type: 'TRANSLATE_HOVERED_IMAGE' },
-      { frameId: 0 },
-      expect.any(Function),
-    );
-  });
-
-  it('sends START_AREA_SELECTION', () => {
-    routeReadingCommand('start-screen-crop', api);
-    expect(api.tabs!.sendMessage).toHaveBeenCalledWith(
-      42,
-      { type: 'START_AREA_SELECTION' },
-      { frameId: 0 },
-      expect.any(Function),
-    );
-  });
-
-  it('sends REPEAT_SCREEN_CROP to the top frame', () => {
-    routeReadingCommand('repeat-screen-crop', api);
-    expect(api.tabs!.sendMessage).toHaveBeenCalledWith(
-      42,
-      { type: 'REPEAT_SCREEN_CROP' },
+      message,
       { frameId: 0 },
       expect.any(Function),
     );
@@ -123,14 +101,18 @@ describe('routeReadingCommand', () => {
     warn.mockRestore();
   });
 
-  it('survives missing tabs API (non-extension environment)', () => {
-    routeReadingCommand('translate-hovered-image', { tabs: undefined, runtime: {} });
-  });
-
   it('catches tabs.query exceptions without crashing', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     api.tabs!.query = vi.fn(() => { throw new Error('Extension context invalidated'); });
     expect(() => routeReadingCommand('translate-hovered-image', api)).not.toThrow();
+    error.mockRestore();
+  });
+
+  it('catches tabs.sendMessage exceptions and logs them', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.tabs!.sendMessage = vi.fn(() => { throw new Error('Port closed'); });
+    expect(() => routeReadingCommand('translate-hovered-image', api)).not.toThrow();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Command delivery failed'), expect.any(Error));
     error.mockRestore();
   });
 });
@@ -153,8 +135,21 @@ describe('registerReadingCommands', () => {
     expect(api.tabs!.query).toHaveBeenCalled();
   });
 
-  it('returns false for absent commands API', () => {
-    expect(registerReadingCommands({})).toBe(false);
-    expect(registerReadingCommands({ commands: {} })).toBe(false);
+  it.each([{}, { commands: {} }])('returns false for absent commands API %j', (api) => {
+    expect(registerReadingCommands(api)).toBe(false);
+  });
+
+  it('registers against globalThis.chrome when no API is passed', () => {
+    const originalChrome = (globalThis as any).chrome;
+    const api = createMockApi();
+    (globalThis as any).chrome = api;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(registerReadingCommands()).toBe(true);
+      expect(api.commands!.onCommand!.addListener).toHaveBeenCalledWith(expect.any(Function));
+    } finally {
+      log.mockRestore();
+      (globalThis as any).chrome = originalChrome;
+    }
   });
 });

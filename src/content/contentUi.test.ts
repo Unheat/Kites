@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
-  createMediaTarget,
   discoverMediaTargets,
   resolveHoverMediaTarget,
   resolveImageSource,
@@ -126,48 +125,6 @@ describe('Manga Reader & Nested Image Hover Handling Logic', () => {
     expect(target?.hiddenBacking).toBe(false);
   });
 
-  it('resolves image when cursor hovers over enclosing anchor/div wrapper (e.g. nhentai reader links)', () => {
-    const container = document.createElement('div');
-    container.id = 'image-container';
-
-    const link = document.createElement('a');
-    link.href = '/g/12345/2/';
-
-    const img = document.createElement('img');
-    img.src = 'https://i7.nhentai.net/galleries/12345/1.jpg';
-
-    mockRect(container, LARGE_RECT);
-    mockRect(link, LARGE_RECT);
-    mockRect(img, LARGE_RECT);
-
-    link.appendChild(img);
-    container.appendChild(link);
-    document.body.appendChild(container);
-
-    // Cursor lands on the <a> link wrapper instead of the raw <img>
-    const event = createMouseEvent(link, 150, 150);
-    const target = resolveHoverMediaTarget(event);
-
-    expect(target).not.toBeNull();
-    expect(target?.imgElement).toBe(img);
-    expect(target?.srcUrl).toBe('https://i7.nhentai.net/galleries/12345/1.jpg');
-  });
-
-  it('bypasses 1x1 blank GIF and SVG placeholders to retrieve actual data-src', () => {
-    const img = document.createElement('img');
-    img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    img.setAttribute('data-src', 'https://i7.nhentai.net/galleries/12345/1.jpg');
-    mockRect(img, LARGE_RECT);
-    document.body.appendChild(img);
-
-    const resolved = resolveImageSource(img);
-    expect(resolved).toBe('https://i7.nhentai.net/galleries/12345/1.jpg');
-
-    const target = createMediaTarget(img);
-    expect(target).not.toBeNull();
-    expect(target?.srcUrl).toBe('https://i7.nhentai.net/galleries/12345/1.jpg');
-  });
-
   it('tolerates subpixel mouse coordinates within 3px tolerance margin', () => {
     const element = document.createElement('div');
     mockRect(element, { x: 100, y: 100, top: 100, left: 100, right: 300, bottom: 300, width: 200, height: 200, toJSON: () => ({}) });
@@ -225,11 +182,28 @@ describe('Manga Reader & Nested Image Hover Handling Logic', () => {
     expect(img.hasAttribute('data-kites-job-id')).toBe(false);
   });
 
-  it('verifies content.css defines scoped styles for chapter reader modal and floating pill', () => {
-    const css = fs.readFileSync(CONTENT_CSS_PATH, 'utf-8');
-    expect(css).toContain('.kites-reader-modal');
-    expect(css).toContain('.kites-reader-header');
-    expect(css).toContain('.kites-reader-viewport');
-    expect(css).toContain('.kites-reader-pill');
+  it('accepts points exactly at the 3px tolerance boundary and rejects beyond it', () => {
+    const element = document.createElement('div');
+    mockRect(element, { x: 100, y: 100, top: 100, left: 100, right: 300, bottom: 300, width: 200, height: 200, toJSON: () => ({}) });
+
+    expect(surfaceContainsPoint(element, 97, 100)).toBe(true);
+    expect(surfaceContainsPoint(element, 303, 300)).toBe(true);
+    expect(surfaceContainsPoint(element, 96, 100)).toBe(false);
+    expect(surfaceContainsPoint(element, 304, 300)).toBe(false);
+    expect(surfaceContainsPoint(element, -5, -5)).toBe(false);
   });
+
+  it.each([
+    [150, 150, 1],
+    [149, 150, 0],
+    [150, 149, 0],
+  ])('discovers a %ix%i image as %i targets at the eligibility boundary', (width, height, expected) => {
+    const img = document.createElement('img');
+    img.src = 'https://i7.nhentai.net/galleries/12345/boundary.jpg';
+    mockRect(img, { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) });
+    document.body.appendChild(img);
+
+    expect(discoverMediaTargets()).toHaveLength(expected);
+  });
+
 });

@@ -247,7 +247,7 @@ describe('ChapterReaderModal UI & Controls', () => {
     expect(images[0].src).toContain('translated-p1');
   });
 
-  it('switches between Webtoon, Single, and Double spread modes', async () => {
+  it('switches to Single mode and navigates with ArrowLeft', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -567,5 +567,285 @@ describe('ChapterReaderModal UI & Controls', () => {
 
     expect(container.textContent).toContain('Live story context is unavailable in this browser.');
     expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')).toBeNull();
+  });
+
+  it('renders two pages per spread and advances by two in double mode', async () => {
+    const threePages: ChapterReaderPage[] = [
+      ...mockPages,
+      {
+        id: '3',
+        url: 'https://example.com/p3.jpg',
+        translatedUrl: 'blob:https://example.com/translated-p3',
+        width: 800,
+        height: 1200,
+        top: 1200,
+        isTranslated: true,
+        status: 'completed',
+      },
+    ];
+    const { container } = await renderReader({ pages: threePages });
+
+    const doubleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Double'));
+    await act(async () => {
+      doubleBtn?.click();
+    });
+
+    let images = container.querySelectorAll('img');
+    expect(images.length).toBe(2);
+    expect(images[0].src).toContain('translated-p1');
+    expect(images[1].src).toContain('translated-p2');
+    expect(container.textContent).toContain('Page 1-2 / 3');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+
+    images = container.querySelectorAll('img');
+    expect(images.length).toBe(1);
+    expect(images[0].src).toContain('translated-p3');
+    expect(container.textContent).toContain('Page 3 / 3');
+  });
+
+  it('switches back to webtoon mode showing all pages', async () => {
+    const { container } = await renderReader();
+
+    const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+    await act(async () => {
+      singleBtn?.click();
+    });
+    expect(container.querySelectorAll('img').length).toBe(1);
+
+    const webtoonBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Webtoon'));
+    await act(async () => {
+      webtoonBtn?.click();
+    });
+
+    expect(container.querySelectorAll('img').length).toBe(2);
+    expect(container.textContent).toContain('Page 1 / 2');
+  });
+
+  it('navigates in LTR direction and clamps at the first and last page', async () => {
+    const { container } = await renderReader();
+    const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+    await act(async () => {
+      singleBtn?.click();
+    });
+
+    const directionBtn = container.querySelector<HTMLButtonElement>('button[title^="Reading Direction"]')!;
+    expect(directionBtn.title).toContain('Right-to-Left');
+    await act(async () => {
+      directionBtn.click();
+    });
+    expect(container.querySelector('button[title^="Reading Direction"]')?.textContent).toContain('LTR');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(container.querySelector('img')?.src).toContain('translated-p2');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(container.querySelector('img')?.src).toContain('translated-p2');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(container.querySelector('img')?.src).toContain('translated-p1');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(container.querySelector('img')?.src).toContain('translated-p1');
+  });
+
+  it('cycles webtoon width presets with w and W', async () => {
+    const { container } = await renderReader();
+    const activeWidth = () => container.querySelector('button[title^="Width: "].active')?.getAttribute('title');
+    expect(activeWidth()).toBe('Width: md');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    });
+    expect(activeWidth()).toBe('Width: lg');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'W', bubbles: true }));
+    });
+    expect(activeWidth()).toBe('Width: full');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    });
+    expect(activeWidth()).toBe('Width: md');
+  });
+
+  it.each([
+    ['INPUT', () => document.createElement('input')],
+    ['TEXTAREA', () => document.createElement('textarea')],
+    ['contentEditable', () => {
+      const div = document.createElement('div');
+      Object.defineProperty(div, 'isContentEditable', { value: true });
+      return div;
+    }],
+  ])('ignores keyboard shortcuts when the target is %s', async (_label, createTarget) => {
+    const { container } = await renderReader();
+    const target = createTarget();
+    document.body.appendChild(target);
+
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+    });
+
+    expect(container.querySelector('img')?.src).toContain('translated-p1');
+  });
+
+  it('shows an error toast and skips export when no pages are translated', async () => {
+    const rawPages: ChapterReaderPage[] = [
+      { id: '1', url: 'https://example.com/raw1.jpg', width: 800, height: 1200, top: 0, isTranslated: false, status: 'idle' },
+    ];
+    const onExportZip = vi.fn();
+    const { container } = await renderReader({ pages: rawPages, onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="No translated pages"]')!;
+    await act(async () => {
+      exportBtn.click();
+    });
+
+    expect(onExportZip).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Translate pages in this reader before downloading ZIP.'
+    );
+  });
+
+  it('shows an error toast when ZIP export rejects', async () => {
+    const onExportZip = vi.fn().mockRejectedValue(new Error('zip failed'));
+    const { container } = await renderReader({ onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+    await act(async () => {
+      exportBtn.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('ZIP Export failed. Try again.');
+  });
+
+  it('ignores a second export click while an export is in flight', async () => {
+    let resolveExport!: () => void;
+    const onExportZip = vi.fn(() => new Promise<void>((resolve) => {
+      resolveExport = resolve;
+    }));
+    const { container } = await renderReader({ onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+    await act(async () => {
+      exportBtn.click();
+    });
+    expect(exportBtn.disabled).toBe(true);
+
+    await act(async () => {
+      exportBtn.click();
+    });
+    expect(onExportZip).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveExport();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Download started (2 pages)');
+  });
+
+  it('shows Translating x/y while chapter translation is in progress', async () => {
+    const mixedPages: ChapterReaderPage[] = [
+      mockPages[0],
+      { id: '2', url: 'https://example.com/raw2.jpg', width: 800, height: 1200, top: 600, isTranslated: false, status: 'queued' },
+    ];
+    const { container } = await renderReader({
+      pages: mixedPages,
+      isTranslatingChapter: true,
+      onTranslateAll: vi.fn(),
+    });
+
+    expect(container.textContent).toContain('Translating 1/2…');
+  });
+
+  it('shows All Translated when every page is translated', async () => {
+    const { container } = await renderReader();
+
+    expect(container.textContent).toContain('All Translated');
+  });
+
+  it('passes only untranslated URLs to onTranslateAll for mixed pages', async () => {
+    const mixedPages: ChapterReaderPage[] = [
+      mockPages[0],
+      { id: '2', url: 'https://example.com/raw2.jpg', width: 800, height: 1200, top: 600, isTranslated: false, status: 'idle' },
+      { id: '3', url: 'https://example.com/raw3.jpg', width: 800, height: 1200, top: 1200, isTranslated: false, status: 'idle' },
+    ];
+    const onTranslateAll = vi.fn();
+    const { container } = await renderReader({ pages: mixedPages, onTranslateAll });
+
+    const translateBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Translate Chapter')
+    );
+    expect(translateBtn?.textContent).toContain('Translate Chapter (2)');
+
+    await act(async () => {
+      translateBtn?.click();
+    });
+
+    expect(onTranslateAll).toHaveBeenCalledWith([
+      'https://example.com/raw2.jpg',
+      'https://example.com/raw3.jpg',
+    ]);
+  });
+
+  it('falls back to the raw URL when a translated page has no translatedUrl', async () => {
+    const pages: ChapterReaderPage[] = [
+      { ...mockPages[0], translatedUrl: undefined },
+    ];
+    const { container } = await renderReader({ pages });
+
+    expect(container.querySelector('img')?.src).toBe('https://example.com/p1.jpg');
+  });
+
+  it('traps Tab focus inside the dialog and restores focus on unmount', async () => {
+    const originalOffsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.parentElement;
+      },
+    });
+    try {
+      const outside = document.createElement('button');
+      document.body.appendChild(outside);
+      outside.focus();
+
+      const { container, root } = await renderReader();
+      const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button'));
+      expect(document.activeElement).toBe(buttons[0]);
+
+      const last = buttons[buttons.length - 1];
+      last.focus();
+      await act(async () => {
+        last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      });
+      expect(document.activeElement).toBe(buttons[0]);
+
+      buttons[0].focus();
+      await act(async () => {
+        buttons[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+      });
+      expect(document.activeElement).toBe(last);
+
+      await act(async () => {
+        root.unmount();
+      });
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      if (originalOffsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', originalOffsetParent);
+      else delete (HTMLElement.prototype as { offsetParent?: unknown }).offsetParent;
+    }
   });
 });
