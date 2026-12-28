@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, deleteJobs, type ImageRecord, type TextBlock } from '../../db';
 import type { TextObject } from '../types';
 import {
+  decodeImageLayerBitmaps,
   deletePageLayerTree,
   hydrateImageLayersFromTree,
+  imageLayersFromTree,
   loadOrMigratePageLayerTree,
   loadPageLayerTree,
   savePageLayerTree,
@@ -186,6 +188,22 @@ describe('page layer persistence', () => {
 
     await deletePageLayerTree(image.id!);
     expect(await loadPageLayerTree(image.id!)).toBeNull();
+  });
+
+  it('builds runtime sticker layers synchronously and decodes bitmaps separately', async () => {
+    const blob = new NodeBlob(['sticker'], { type: 'image/png' }) as unknown as Blob;
+    const tree = treeWithSticker('sticker-1', blob, 't-1');
+    const layers = imageLayersFromTree(tree, { createObjectUrl: () => 'blob:sync' });
+
+    expect(layers).toHaveLength(1);
+    expect(layers[0]).toMatchObject({ id: 'sticker-1', src: 'blob:sync', imageBitmap: undefined });
+    expect(layers[0].blob).toBe(blob);
+
+    const decoded = await decodeImageLayerBitmaps(layers, {
+      loadImage: async () => ({ width: 30, height: 40 } as HTMLImageElement),
+    });
+    expect(decoded[0].imageBitmap).toMatchObject({ width: 30, height: 40 });
+    expect(decoded[0].blob).toBe(blob);
   });
 
   it('keeps hydrated sticker layers when image decoding fails', async () => {

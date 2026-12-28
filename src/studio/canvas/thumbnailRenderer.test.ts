@@ -24,6 +24,8 @@ beforeEach(async () => {
 afterEach(async () => {
   clearThumbnailCache();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   await clearDatabase();
 });
 
@@ -167,6 +169,102 @@ describe('thumbnailRenderer', () => {
     createUrlSpy.mockRestore();
     renderTextSpy.mockRestore();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['raster opacity below 1', { rasterOpacity: 0.5, rasterBlend: 'normal' as const, backgroundAbove: false }],
+    ['non-normal raster blend mode', { rasterOpacity: 1, rasterBlend: 'multiply' as const, backgroundAbove: false }],
+    ['visible background above the raster', { rasterOpacity: 1, rasterBlend: 'normal' as const, backgroundAbove: true }],
+  ])('renders through the shared renderer when %s', async (_label, options) => {
+    const rawBlob = new NodeBlob(['raw'], { type: 'image/png' }) as unknown as Blob;
+    const cleanBlob = new NodeBlob(['clean'], { type: 'image/png' }) as unknown as Blob;
+    const imageId = (await db.images.add({
+      jobId: 5,
+      rawImageBlob: rawBlob,
+      translatedImageBlob: cleanBlob,
+    }))!;
+    const background = {
+      id: BACKGROUND_LAYER_ID,
+      kind: 'background' as const,
+      name: 'Original Scan',
+      visible: true,
+      locked: true,
+      opacity: 1,
+      blendMode: 'normal' as const,
+    };
+    const raster = {
+      id: RASTER_LAYER_ID,
+      kind: 'raster' as const,
+      name: 'Cleaned Background',
+      visible: true,
+      locked: false,
+      opacity: options.rasterOpacity,
+      blendMode: options.rasterBlend,
+    };
+    await db.pageLayers.put({
+      imageId,
+      updatedAt: 1,
+      tree: { version: 1, layers: options.backgroundAbove ? [raster, background] : [background, raster] },
+    });
+
+    const blobLabels = new Map<number, string>([
+      [rawBlob.size, 'background'],
+      [cleanBlob.size, 'raster'],
+    ]);
+    const urlToLabel = new Map<string, string>();
+    let urlCounter = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => {
+      const url = `blob:test-${++urlCounter}`;
+      const label = blobLabels.get((blob as Blob).size);
+      if (label) urlToLabel.set(url, label);
+      return url;
+    });
+
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: ((error: unknown) => void) | null = null;
+      naturalWidth = 100;
+      naturalHeight = 100;
+      width = 100;
+      height = 100;
+      private _src = '';
+      set src(value: string) {
+        this._src = value;
+        queueMicrotask(() => this.onload?.());
+      }
+      get src(): string {
+        return this._src;
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+
+    const drawCalls: string[] = [];
+    const fakeCtx = {
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      drawImage: vi.fn((source: { src?: string }) => {
+        const label = urlToLabel.get(source?.src ?? '');
+        if (label) drawCalls.push(label);
+      }),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => fakeCtx) as unknown as typeof HTMLCanvasElement.prototype.getContext
+    );
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((callback: BlobCallback) => callback(new Blob(['thumb'], { type: 'image/jpeg' })));
+
+    const url = await getTranslatedPageThumbnailUrl(5);
+
+    expect(url).toContain('blob:test-');
+    expect(toBlobSpy).toHaveBeenCalledTimes(1);
+    expect(drawCalls).toEqual(options.backgroundAbove ? ['raster', 'background'] : ['background', 'raster']);
   });
 
   it('defers revoking an invalidated URL so mounted consumers can swap first', async () => {

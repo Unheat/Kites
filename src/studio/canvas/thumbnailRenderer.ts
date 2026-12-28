@@ -3,6 +3,7 @@ import { restoreTextObject } from '../state/persistedTextObjects';
 import { hydrateImageLayersFromTree, loadOrMigratePageLayerTree } from '../layers/persistence';
 import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
 import { isBlobLike } from '../layers/tree';
+import type { PageLayerTree } from '../layers/types';
 
 /** In-memory URL cache for composited translated page previews keyed by jobId. */
 const compositedThumbnailCache = new Map<number, string>();
@@ -51,6 +52,28 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
 }
 
 /**
+ * Checks whether the base blob alone matches the shared layer render plan: no text
+ * blocks, no visible sticker layers, exactly one visible raster layer at full
+ * opacity with normal blending, and no visible background painted above it.
+ *
+ * @param tree - Page layer tree.
+ * @param hasTextBlocks - Whether the page has persisted text blocks.
+ * @returns True when the base blob can be used directly as the thumbnail.
+ */
+function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boolean): boolean {
+  if (hasTextBlocks) return false;
+  if (tree.layers.some((layer) => layer.kind === 'image' && layer.visible)) return false;
+  const visibleRasters = tree.layers.filter((layer) => layer.kind === 'raster' && layer.visible);
+  if (visibleRasters.length !== 1) return false;
+  const raster = visibleRasters[0];
+  if (raster.opacity !== 1 || raster.blendMode !== 'normal') return false;
+  const rasterIndex = tree.layers.indexOf(raster);
+  return !tree.layers.some(
+    (layer, index) => layer.kind === 'background' && layer.visible && index > rasterIndex
+  );
+}
+
+/**
  * Generates or retrieves a composited translated preview thumbnail for a job.
  * Loads the page's layer tree (migrating when absent), hydrates persisted stickers,
  * and paints the same layer plan as Studio and export through the shared renderer.
@@ -83,12 +106,9 @@ export async function getTranslatedPageThumbnailUrl(
 
   const textBlocks = await db.textBlocks.where({ imageId: imageRecord.id }).toArray();
   const tree = await loadOrMigratePageLayerTree(imageRecord, textBlocks);
-  const hasVisibleOverlay =
-    textBlocks.length > 0 || tree.layers.some((layer) => layer.kind === 'image' && layer.visible);
-  const rasterVisible = tree.layers.some((layer) => layer.kind === 'raster' && layer.visible);
 
-  // Fast path: no visible overlays and the clean plate is visible, so the base blob is the preview.
-  if (!hasVisibleOverlay && rasterVisible) {
+  // Fast path: the base blob alone matches the shared render plan.
+  if (canUseBaseBlobFastPath(tree, textBlocks.length > 0)) {
     const directUrl = URL.createObjectURL(baseBlob);
     compositedThumbnailCache.set(jobId, directUrl);
     return directUrl;

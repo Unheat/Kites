@@ -145,33 +145,31 @@ function defaultLoadImage(_blob: Blob, src: string): Promise<HTMLImageElement | 
 }
 
 /**
- * Rebuilds runtime sticker layers from the persisted image nodes of a layer tree.
- * A layer whose bytes are missing or fail to decode is still returned without a
- * bitmap so its tree node and blob are not dropped on the next save.
+ * Builds runtime sticker layers from the persisted image nodes of a layer tree
+ * synchronously, attaching blobs and object URLs without decoding bitmaps. The
+ * layer tree and runtime scene stay consistent while decoding runs asynchronously.
  *
  * @param tree - Layer tree containing persisted image nodes.
- * @param options - Optional image loader and URL factory overrides.
- * @returns Runtime image layers in tree order.
+ * @param options - Optional URL factory override.
+ * @returns Runtime image layers in tree order, with `imageBitmap` unset.
  */
-export async function hydrateImageLayersFromTree(
+export function imageLayersFromTree(
   tree: PageLayerTree,
-  options: HydrateImageLayersOptions = {}
-): Promise<ImageLayer[]> {
+  options: Pick<HydrateImageLayersOptions, 'createObjectUrl'> = {}
+): ImageLayer[] {
   const createObjectUrl = options.createObjectUrl ?? defaultCreateObjectUrl;
-  const loadImage = options.loadImage ?? defaultLoadImage;
   const normalized = normalizeLayerTree(tree);
   const layers: ImageLayer[] = [];
 
   for (const node of normalized.layers) {
     if (node.kind !== 'image' || !node.refId || !node.image) continue;
     const blob = node.image.blob;
-    const src = blob ? createObjectUrl(blob) : '';
-    let imageBitmap: ImageBitmap | HTMLImageElement | undefined;
+    let src = '';
     if (blob) {
       try {
-        imageBitmap = await loadImage(blob, src);
+        src = createObjectUrl(blob);
       } catch {
-        imageBitmap = undefined;
+        src = '';
       }
     }
     layers.push({
@@ -179,7 +177,7 @@ export async function hydrateImageLayersFromTree(
       name: node.name,
       src,
       blob,
-      imageBitmap,
+      imageBitmap: undefined,
       x: node.image.x,
       y: node.image.y,
       width: node.image.width,
@@ -194,4 +192,53 @@ export async function hydrateImageLayersFromTree(
   }
 
   return layers;
+}
+
+/**
+ * Decodes bitmaps for runtime sticker layers that carry a blob and URL. Layers
+ * whose bytes are missing or fail to decode are returned unchanged so their tree
+ * node and blob are not dropped on the next save.
+ *
+ * @param layers - Runtime image layers to decode.
+ * @param options - Optional image loader override.
+ * @returns Image layers with decoded bitmaps where decoding succeeded.
+ */
+export async function decodeImageLayerBitmaps(
+  layers: ImageLayer[],
+  options: Pick<HydrateImageLayersOptions, 'loadImage'> = {}
+): Promise<ImageLayer[]> {
+  const loadImage = options.loadImage ?? defaultLoadImage;
+  const decoded: ImageLayer[] = [];
+
+  for (const layer of layers) {
+    if (!layer.blob || !layer.src) {
+      decoded.push(layer);
+      continue;
+    }
+    let imageBitmap: ImageBitmap | HTMLImageElement | undefined;
+    try {
+      imageBitmap = await loadImage(layer.blob, layer.src);
+    } catch {
+      imageBitmap = undefined;
+    }
+    decoded.push(imageBitmap ? { ...layer, imageBitmap } : layer);
+  }
+
+  return decoded;
+}
+
+/**
+ * Rebuilds runtime sticker layers from the persisted image nodes of a layer tree.
+ * A layer whose bytes are missing or fail to decode is still returned without a
+ * bitmap so its tree node and blob are not dropped on the next save.
+ *
+ * @param tree - Layer tree containing persisted image nodes.
+ * @param options - Optional image loader and URL factory overrides.
+ * @returns Runtime image layers in tree order.
+ */
+export async function hydrateImageLayersFromTree(
+  tree: PageLayerTree,
+  options: HydrateImageLayersOptions = {}
+): Promise<ImageLayer[]> {
+  return decodeImageLayerBitmaps(imageLayersFromTree(tree, options), options);
 }

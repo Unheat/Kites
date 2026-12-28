@@ -59,8 +59,8 @@ import { FontManagerModal } from './modals/FontManagerModal';
 import { AppearanceSettingsModal } from './modals/AppearanceSettingsModal';
 import { LayersPanel } from './layers/LayersPanel';
 import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId } from './layers/scene';
-import { createDefaultLayerTree, findLayer } from './layers/tree';
-import { hydrateImageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
+import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
+import { decodeImageLayerBitmaps, imageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
 import type { PageLayerTree } from './layers/types';
 import type { BoundedDirtyRectPatch, ImageLayer, StudioTool, TextObject } from './types';
 
@@ -189,12 +189,30 @@ export const Studio: React.FC<StudioProps> = ({
     // An uploaded page starts without blocks; clear the previous page's text too.
     // Keep pipeline/persisted lines exact; only legacy objects missing layout need preparation.
     const prepared = initialTextObjects.map(prepareInitialTextObject);
-    const baseTree = initialLayerTree ?? createDefaultLayerTree({ textObjects: prepared, imageLayers: [] });
-    const reconciled = reconcileLayerTree(baseTree, { textObjects: prepared, imageLayers: [] });
-    const scene = applyLayerTreeToScene(reconciled, { textObjects: prepared, imageLayers: [] });
+    const baseTree = normalizeLayerTree(
+      initialLayerTree ?? createDefaultLayerTree({ textObjects: prepared, imageLayers: [] })
+    );
+    const objectUrls: string[] = [];
+    const createObjectUrl = (blob: Blob): string => {
+      if (typeof URL.createObjectURL !== 'function') return '';
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      return url;
+    };
+    // Build runtime sticker layers synchronously from persisted image nodes so the
+    // tree and scene stay consistent while bitmaps decode asynchronously.
+    const persistedLayers = imageLayersFromTree(baseTree, { createObjectUrl });
+    const reconciled = reconcileLayerTree(baseTree, {
+      textObjects: prepared,
+      imageLayers: persistedLayers,
+    });
+    const scene = applyLayerTreeToScene(reconciled, {
+      textObjects: prepared,
+      imageLayers: persistedLayers,
+    });
     studioStore.setState({
       textObjects: scene.textObjects,
-      imageLayers: [],
+      imageLayers: scene.imageLayers,
       layerTree: reconciled,
       selectedLayerId: null,
       selectedTextId: null,
@@ -202,30 +220,27 @@ export const Studio: React.FC<StudioProps> = ({
       editingTextId: null,
     });
 
-    const objectUrls: string[] = [];
-    void hydrateImageLayersFromTree(reconciled, {
-      createObjectUrl: (blob) => {
-        if (typeof URL.createObjectURL !== 'function') return '';
-        const url = URL.createObjectURL(blob);
-        objectUrls.push(url);
-        return url;
-      },
-    })
-      .then((hydrated) => {
-        if (cancelled || hydrated.length === 0) return;
-        const state = studioStore.getState();
-        const nextScene = applyLayerTreeToScene(reconciled, {
-          textObjects: state.textObjects,
-          imageLayers: hydrated,
+    if (scene.imageLayers.length > 0) {
+      void decodeImageLayerBitmaps(scene.imageLayers)
+        .then((decoded) => {
+          if (cancelled) return;
+          const decodedById = new Map(decoded.map((layer) => [layer.id, layer]));
+          const state = studioStore.getState();
+          let changed = false;
+          const nextLayers = state.imageLayers.map((live) => {
+            const decodedLayer = decodedById.get(live.id);
+            if (!decodedLayer?.imageBitmap || live.imageBitmap || live.blob !== decodedLayer.blob) {
+              return live;
+            }
+            changed = true;
+            return { ...live, imageBitmap: decodedLayer.imageBitmap };
+          });
+          if (changed) studioStore.setState({ imageLayers: nextLayers });
+        })
+        .catch((err) => {
+          console.warn('[Studio] Failed to hydrate persisted sticker layers:', err);
         });
-        studioStore.setState({
-          imageLayers: nextScene.imageLayers,
-          textObjects: nextScene.textObjects,
-        });
-      })
-      .catch((err) => {
-        console.warn('[Studio] Failed to hydrate persisted sticker layers:', err);
-      });
+    }
 
     return () => {
       cancelled = true;

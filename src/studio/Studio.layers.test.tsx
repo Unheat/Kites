@@ -89,6 +89,54 @@ describe('Studio layer integration', () => {
     expect(studioStore.getState().selectedLayerId).toBeNull();
   });
 
+  it('hydrates persisted sticker layers from the initial layer tree on load', () => {
+    const textObjects = [textObject('t-1', 'Loaded')];
+    const blob = new Blob(['sticker-bytes'], { type: 'image/png' });
+    const sticker: ImageLayer = {
+      id: 'sticker-1',
+      name: 'Star',
+      src: 'blob:sticker-1',
+      blob,
+      x: 4,
+      y: 5,
+      width: 6,
+      height: 7,
+      rotation: 0,
+      opacity: 0.9,
+      flipH: false,
+      flipV: false,
+    };
+    const tree = createDefaultLayerTree({ textObjects, imageLayers: [sticker] });
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:hydrated-sticker');
+
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={textObjects} initialLayerTree={tree} />
+      );
+    });
+
+    const state = studioStore.getState();
+    expect(state.layerTree.layers.map((layer) => layer.id)).toEqual([
+      BACKGROUND_LAYER_ID,
+      'layer:raster',
+      imageLayerId('sticker-1'),
+      textLayerId('t-1'),
+    ]);
+    expect(state.imageLayers).toHaveLength(1);
+    expect(state.imageLayers[0]).toMatchObject({
+      id: 'sticker-1',
+      name: 'Star',
+      src: 'blob:hydrated-sticker',
+      x: 4,
+      y: 5,
+      width: 6,
+      height: 7,
+      opacity: 0.9,
+    });
+    expect(state.imageLayers[0].blob).toBe(blob);
+    createUrlSpy.mockRestore();
+  });
+
   it('resets the layer tree and stickers when switching pages', () => {
     const pageA = [textObject('a-1', 'Page A')];
     const pageB = [textObject('b-1', 'Page B')];

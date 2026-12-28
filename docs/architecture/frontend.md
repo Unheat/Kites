@@ -122,17 +122,20 @@ extension, not by per-symbol docs.
   (`migratePageToLayerTree`: locked `Original Scan` → `Cleaned Background` → sticker image layers →
   text layers). `savePageRecords` writes the clean plate, text blocks and reconciled tree in one
   transaction; `deleteJobs`/`cleanupOldJobs` cascade `pageLayers`. Sticker bytes live on image
-  nodes and are hydrated into runtime `ImageLayer`s on page load, so stickers survive reload and
-  stay scoped to their page.
+  nodes; Studio builds runtime `ImageLayer`s synchronously from the tree on page load
+  (`imageLayersFromTree`) and decodes bitmaps asynchronously (`decodeImageLayerBitmaps`), so
+  stickers survive reload and stay scoped to their page.
 - **Shared renderer**: `resolveLayerRenderPlan` + `renderLayers`
   (`src/studio/layers/renderLayers.ts`) resolve the tree against the live scene and paint visible
   layers in tree order with per-layer opacity/blend. `StudioCanvas` (overlay layers),
-  `compositeExport`, `thumbnailRenderer` (now includes stickers) and `psdExport` (same plan; hidden
-  layers preserved with `hidden: true`, locked layers `protected.all`, opacity/blend written) all
-  consume it.
+  `compositeExport`, `thumbnailRenderer` (now includes stickers; the base-blob fast path is used
+  only for a single full-opacity normal raster with no visible overlays or background above it)
+  and `psdExport` (same plan; hidden layers preserved with `hidden: true`, locked layers
+  `protected.all`, opacity/blend written) all consume it.
 - **Layers panel**: `LayersPanel` renders the topmost-first list with select, show/hide, lock,
   opacity, drag reorder, rename and delete; selection stays in sync with canvas text/image
-  selection. Base layers are not deletable.
+  selection. Base layers are not deletable, and locked sticker layers disable edits in
+  `ImageLayerSettings`.
 - **Phase 1 limits**: see `docs/development/known-limitations.md`.
 
 ## What this doc intentionally omits
