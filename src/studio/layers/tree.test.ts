@@ -19,7 +19,7 @@ import {
   setLayerVisible,
   textLayerId,
 } from './tree';
-import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId } from './scene';
+import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, syncLayerTreeFromScene } from './scene';
 import type { ImageLayer, TextObject } from '../types';
 import type { PageLayerTree } from './types';
 
@@ -256,6 +256,30 @@ describe('layer tree helpers', () => {
     expect(applied.textObjects[0]).toMatchObject({ isVisible: false, isLocked: true, opacity: 0.25 });
     expect(applied.textObjects[1]).toMatchObject({ isVisible: true, isLocked: false, opacity: 0.9 });
     expect(applied.imageLayers[0]).toMatchObject({ isVisible: false, isLocked: true, opacity: 0.5 });
+  });
+
+  it('syncs tree properties from restored runtime objects before applying', () => {
+    const tree: PageLayerTree = {
+      version: 1,
+      layers: [
+        createLayerNode('background', { id: BACKGROUND_LAYER_ID }),
+        createLayerNode('raster', { id: RASTER_LAYER_ID }),
+        createLayerNode('text', { id: textLayerId('t-1'), refId: 't-1', visible: false, locked: true, opacity: 0.4 }),
+        createLayerNode('image', { id: imageLayerId('s1'), refId: 's1', visible: false, locked: true, opacity: 0.5 }),
+      ],
+    };
+    const restored = {
+      textObjects: [textObject('t-1', { isVisible: true, isLocked: false, opacity: 1 })],
+      imageLayers: [imageLayer('s1', { isVisible: true, isLocked: false, opacity: 1 })],
+    };
+
+    const synced = syncLayerTreeFromScene(tree, restored);
+    expect(findLayer(synced, textLayerId('t-1'))).toMatchObject({ visible: true, locked: false, opacity: 1 });
+    expect(findLayer(synced, imageLayerId('s1'))).toMatchObject({ visible: true, locked: false, opacity: 1 });
+
+    const applied = applyLayerTreeToScene(synced, restored);
+    expect(applied.textObjects[0]).toMatchObject({ isVisible: true, isLocked: false, opacity: 1 });
+    expect(applied.imageLayers[0]).toMatchObject({ isVisible: true, isLocked: false, opacity: 1 });
   });
 
   it('resolves the selected layer from canvas text/image selection', () => {

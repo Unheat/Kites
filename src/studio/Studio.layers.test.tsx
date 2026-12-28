@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Studio } from './Studio';
 import { studioStore } from './state/studioStore';
 import { studioUndoStack } from './state/undoStack';
-import { BACKGROUND_LAYER_ID, createDefaultLayerTree, findLayer, imageLayerId, textLayerId } from './layers/tree';
+import { BACKGROUND_LAYER_ID, createDefaultLayerTree, findLayer, imageLayerId, setLayerOpacity, textLayerId } from './layers/tree';
 import type { ImageLayer, TextObject } from './types';
 
 vi.mock('./canvas/StudioCanvas', () => ({ StudioCanvas: () => null }));
@@ -34,6 +34,19 @@ function row(layerId: string): HTMLElement {
   const element = container.querySelector(`[data-layer-id="${layerId}"]`);
   if (!element) throw new Error(`Missing layer row ${layerId}`);
   return element as HTMLElement;
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function buttonByText(text: string): HTMLButtonElement {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (element) => element.textContent?.trim() === text
+  );
+  if (!button) throw new Error(`Missing button ${text}`);
+  return button as HTMLButtonElement;
 }
 
 beforeEach(() => {
@@ -176,6 +189,72 @@ describe('Studio layer integration', () => {
     ]);
     expect(studioStore.getState().textObjects.map((obj) => obj.id)).toEqual(['b-1']);
     expect(studioStore.getState().imageLayers).toEqual([]);
+  });
+
+  it('restores sticker opacity when undoing an ImageLayerSettings change', () => {
+    const sticker: ImageLayer = {
+      id: 'sticker-1',
+      name: 'Star',
+      src: 'blob:sticker-1',
+      x: 4,
+      y: 5,
+      width: 6,
+      height: 7,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    const tree = createDefaultLayerTree({ textObjects: [], imageLayers: [sticker] });
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={[]} initialLayerTree={tree} />
+      );
+    });
+    act(() =>
+      studioStore.setState({
+        activeTool: 'image',
+        selectedImageLayerId: 'sticker-1',
+        selectedLayerId: imageLayerId('sticker-1'),
+      })
+    );
+
+    const opacityInput = container.querySelector('input[aria-label="Sticker opacity"]') as HTMLInputElement;
+    expect(opacityInput).not.toBeNull();
+    act(() => setInputValue(opacityInput, '0.5'));
+    expect(studioStore.getState().imageLayers[0].opacity).toBe(0.5);
+    expect(findLayer(studioStore.getState().layerTree, imageLayerId('sticker-1'))?.opacity).toBe(0.5);
+
+    act(() => buttonByText('Undo').click());
+    expect(studioStore.getState().imageLayers[0].opacity).toBe(1);
+    expect(findLayer(studioStore.getState().layerTree, imageLayerId('sticker-1'))?.opacity).toBe(1);
+  });
+
+  it('restores text opacity when undoing a paste-style snapshot', () => {
+    const before = [{ ...textObject('t-1', 'Styled'), opacity: 1 }];
+    const after = [{ ...before[0], opacity: 0.4 }];
+    const tree = createDefaultLayerTree({ textObjects: before });
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={before} initialLayerTree={tree} />
+      );
+    });
+    act(() => {
+      studioStore.setState({
+        textObjects: after,
+        layerTree: setLayerOpacity(studioStore.getState().layerTree, textLayerId('t-1'), 0.4),
+      });
+      studioUndoStack.push({
+        id: 'paste-style-test',
+        timestamp: Date.now(),
+        description: 'Paste Typography Style',
+        textObjects: { before, after },
+      });
+    });
+
+    act(() => buttonByText('Undo').click());
+    expect(studioStore.getState().textObjects[0].opacity).toBe(1);
+    expect(findLayer(studioStore.getState().layerTree, textLayerId('t-1'))?.opacity).toBe(1);
   });
 
   it('saves the reconciled layer tree including stickers through onSave', async () => {

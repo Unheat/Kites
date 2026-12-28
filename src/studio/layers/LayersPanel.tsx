@@ -89,21 +89,24 @@ export const LayersPanel: React.FC = () => {
   };
 
   const changeOpacity = (node: LayerNode, value: number): void => {
+    if (node.locked) return;
     applyTree(setLayerOpacity(reconciled, node.id, value));
   };
 
   const startRename = (node: LayerNode): void => {
+    if (node.locked) return;
     setRenamingId(node.id);
     setRenameValue(node.name);
   };
 
   const commitRename = (node: LayerNode): void => {
+    if (node.locked) return;
     studioStore.setState({ layerTree: renameLayer(reconciled, node.id, renameValue) });
     setRenamingId(null);
   };
 
   const handleDelete = (node: LayerNode): void => {
-    if (!LAYER_KIND_BY_ID[node.kind].deletable) return;
+    if (!LAYER_KIND_BY_ID[node.kind].deletable || node.locked) return;
     const state = studioStore.getState();
 
     if (node.kind === 'text' && node.refId) {
@@ -152,6 +155,10 @@ export const LayersPanel: React.FC = () => {
   };
 
   const handleDragStart = (event: React.DragEvent<HTMLLIElement>, node: LayerNode): void => {
+    if (node.locked) {
+      event.preventDefault();
+      return;
+    }
     setDraggingId(node.id);
     event.dataTransfer?.setData('text/plain', node.id);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -167,6 +174,8 @@ export const LayersPanel: React.FC = () => {
     const draggedId = event.dataTransfer?.getData('text/plain') || draggingId;
     setDraggingId(null);
     if (!draggedId || draggedId === target.id) return;
+    const draggedNode = findLayer(reconciled, draggedId);
+    if (!draggedNode || draggedNode.locked) return;
     applyTree(reorderLayer(reconciled, draggedId, target.id));
   };
 
@@ -189,7 +198,7 @@ export const LayersPanel: React.FC = () => {
               role="option"
               aria-selected={selected}
               data-layer-id={node.id}
-              draggable={!isRenaming}
+              draggable={!isRenaming && !node.locked}
               onDragStart={(event) => handleDragStart(event, node)}
               onDragOver={handleDragOver}
               onDrop={(event) => handleDrop(event, node)}
@@ -267,12 +276,13 @@ export const LayersPanel: React.FC = () => {
                 <button
                   type="button"
                   aria-label={`Rename ${node.name}`}
-                  title="Rename layer"
+                  title={node.locked ? 'Unlock layer to rename' : 'Rename layer'}
+                  disabled={node.locked}
                   onClick={(event) => {
                     event.stopPropagation();
                     startRename(node);
                   }}
-                  className="p-0.5 rounded text-slate-500 hover:text-white hover:bg-[#262a3b] opacity-0 group-hover:opacity-100 focus:opacity-100 shrink-0"
+                  className="p-0.5 rounded text-slate-500 hover:text-white hover:bg-[#262a3b] opacity-0 group-hover:opacity-100 focus:opacity-100 shrink-0 disabled:opacity-0"
                 >
                   <Pencil className="w-3 h-3" />
                 </button>
@@ -281,12 +291,13 @@ export const LayersPanel: React.FC = () => {
                 <button
                   type="button"
                   aria-label={`Delete ${node.name}`}
-                  title="Delete layer"
+                  title={node.locked ? 'Unlock layer to delete' : 'Delete layer'}
+                  disabled={node.locked}
                   onClick={(event) => {
                     event.stopPropagation();
                     handleDelete(node);
                   }}
-                  className="p-0.5 rounded text-slate-500 hover:text-[#e85c82] hover:bg-[#262a3b] shrink-0"
+                  className="p-0.5 rounded text-slate-500 hover:text-[#e85c82] hover:bg-[#262a3b] shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -309,8 +320,9 @@ export const LayersPanel: React.FC = () => {
             max="1"
             step="0.05"
             value={selectedNode.opacity}
+            disabled={selectedNode.locked}
             onChange={(event) => changeOpacity(selectedNode, Number(event.target.value))}
-            className="w-full accent-[#e85c82]"
+            className="w-full accent-[#e85c82] disabled:opacity-40 disabled:cursor-not-allowed"
           />
         </div>
       )}

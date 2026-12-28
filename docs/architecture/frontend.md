@@ -134,8 +134,9 @@ extension, not by per-symbol docs.
   `protected.all`, opacity/blend written) all consume it.
 - **Layers panel**: `LayersPanel` renders the topmost-first list with select, show/hide, lock,
   opacity, drag reorder, rename and delete; selection stays in sync with canvas text/image
-  selection. Base layers are not deletable, and locked sticker layers disable edits in
-  `ImageLayerSettings`.
+  selection. Base layers are not deletable; locked layers block delete, rename, reorder and
+  opacity edits, and locked sticker layers disable edits in `ImageLayerSettings`. Undo/redo syncs
+  restored runtime properties back into the tree (`syncLayerTreeFromScene`) before reconciling.
 - **Phase 1 limits**: see `docs/development/known-limitations.md`.
 
 ## What this doc intentionally omits

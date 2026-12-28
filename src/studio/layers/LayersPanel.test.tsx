@@ -188,6 +188,57 @@ describe('LayersPanel', () => {
     expect(container.querySelector(`button[aria-label="Delete Cleaned Background"]`)).toBeNull();
   });
 
+  it('blocks delete, rename, opacity and reorder on locked layers', () => {
+    seedStore();
+    act(() => root.render(<LayersPanel />));
+    act(() => buttonByLabel('Lock Lower text').click());
+    expect(findLayer(studioStore.getState().layerTree, textLayerId('t-1'))?.locked).toBe(true);
+
+    expect(buttonByLabel('Delete Lower text').disabled).toBe(true);
+    expect(buttonByLabel('Rename Lower text').disabled).toBe(true);
+
+    const nameSpan = row(textLayerId('t-1')).querySelector('[data-layer-name]') as HTMLElement;
+    act(() => {
+      nameSpan.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(container.querySelector('input[aria-label="Layer name"]')).toBeNull();
+
+    act(() => row(textLayerId('t-1')).click());
+    const slider = container.querySelector('input[aria-label="Layer opacity"]') as HTMLInputElement;
+    expect(slider.disabled).toBe(true);
+    act(() => setInputValue(slider, '0.2'));
+    expect(findLayer(studioStore.getState().layerTree, textLayerId('t-1'))?.opacity).toBe(1);
+
+    const dataTransfer = {
+      data: {} as Record<string, string>,
+      effectAllowed: 'move',
+      setData(type: string, value: string) {
+        this.data[type] = value;
+      },
+      getData(type: string) {
+        return this.data[type] ?? '';
+      },
+    };
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer });
+    act(() => {
+      row(textLayerId('t-1')).dispatchEvent(dragStart);
+    });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer });
+    act(() => {
+      row(RASTER_LAYER_ID).dispatchEvent(drop);
+    });
+
+    expect(studioStore.getState().layerTree.layers.map((layer) => layer.id)).toEqual([
+      BACKGROUND_LAYER_ID,
+      RASTER_LAYER_ID,
+      imageLayerId('s-1'),
+      textLayerId('t-1'),
+      textLayerId('t-2'),
+    ]);
+  });
+
   it('reorders layers by dragging a row onto another row', () => {
     seedStore();
     act(() => root.render(<LayersPanel />));

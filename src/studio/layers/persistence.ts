@@ -242,3 +242,36 @@ export async function hydrateImageLayersFromTree(
 ): Promise<ImageLayer[]> {
   return decodeImageLayerBitmaps(imageLayersFromTree(tree, options), options);
 }
+
+/**
+ * Hydrates sticker layers and revokes the temporary object URLs after the callback
+ * finishes. Use when the hydrated layers are only needed for one render/export pass.
+ *
+ * @param tree - Layer tree containing persisted image nodes.
+ * @param run - Callback receiving hydrated runtime image layers.
+ * @param options - Optional image loader override.
+ * @returns The callback result.
+ */
+export async function withHydratedImageLayers<T>(
+  tree: PageLayerTree,
+  run: (layers: ImageLayer[]) => Promise<T> | T,
+  options: Pick<HydrateImageLayersOptions, 'loadImage'> = {}
+): Promise<T> {
+  const objectUrls: string[] = [];
+  const layers = await hydrateImageLayersFromTree(tree, {
+    ...options,
+    createObjectUrl: (blob) => {
+      if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      return url;
+    },
+  });
+  try {
+    return await run(layers);
+  } finally {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    }
+  }
+}

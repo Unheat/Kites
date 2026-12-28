@@ -160,11 +160,15 @@ describe('thumbnailRenderer', () => {
       callback(new Blob(['thumb'], { type: 'image/jpeg' }))
     );
     const renderTextSpy = vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
 
     const url = await getTranslatedPageThumbnailUrl(4);
     expect(url).toContain('blob:test-');
     expect(drawCalls).toEqual(['background', 'raster', 'image:sticker']);
     expect(renderTextSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: '9' }));
+    const stickerUrl = [...urlToLabel.entries()].find(([, label]) => label === 'image:sticker')?.[0];
+    expect(stickerUrl).toBeDefined();
+    expect(revokeSpy).toHaveBeenCalledWith(stickerUrl);
 
     createUrlSpy.mockRestore();
     renderTextSpy.mockRestore();

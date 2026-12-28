@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import { triggerBrowserDownload } from '../../shared/utils/download';
-import { hydrateImageLayersFromTree, loadOrMigratePageLayerTree } from '../layers/persistence';
+import { loadOrMigratePageLayerTree, withHydratedImageLayers } from '../layers/persistence';
 
 export { triggerBrowserDownload };
 
@@ -82,13 +82,14 @@ export async function exportProjectBundle(
         ? await db.textBlocks.where({ imageId: imageRecord.id }).toArray()
         : [];
       const tree = await loadOrMigratePageLayerTree(imageRecord, textBlocks);
-      const imageLayers = await hydrateImageLayersFromTree(tree);
-      const psdBlob = await exportPageToPsdBlob(
-        imageRecord.rawImageBlob,
-        imageRecord.translatedImageBlob || null,
-        textBlocks,
-        tree,
-        imageLayers
+      const psdBlob = await withHydratedImageLayers(tree, (imageLayers) =>
+        exportPageToPsdBlob(
+          imageRecord.rawImageBlob,
+          imageRecord.translatedImageBlob || null,
+          textBlocks,
+          tree,
+          imageLayers
+        )
       );
       zip.file(`${pageNum}.psd`, psdBlob);
     } else {

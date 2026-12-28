@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { Blob as NodeBlob } from 'node:buffer';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, deleteJobs, type ImageRecord, type TextBlock } from '../../db';
 import type { TextObject } from '../types';
 import {
@@ -13,6 +13,7 @@ import {
   savePageLayerTree,
   savePageRecords,
   textObjectToTextBlock,
+  withHydratedImageLayers,
 } from './persistence';
 import { migratePageToLayerTree } from './migrate';
 import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, imageLayerId, textLayerId } from './tree';
@@ -204,6 +205,24 @@ describe('page layer persistence', () => {
     });
     expect(decoded[0].imageBitmap).toMatchObject({ width: 30, height: 40 });
     expect(decoded[0].blob).toBe(blob);
+  });
+
+  it('revokes temporary sticker URLs after a one-shot hydration callback', async () => {
+    const blob = new NodeBlob(['sticker'], { type: 'image/png' }) as unknown as Blob;
+    const tree = treeWithSticker('sticker-1', blob, 't-1');
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:temp');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const seen = await withHydratedImageLayers(
+      tree,
+      (layers) => layers.map((layer) => layer.src),
+      { loadImage: async () => undefined }
+    );
+
+    expect(seen).toEqual(['blob:temp']);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:temp');
+    createSpy.mockRestore();
+    revokeSpy.mockRestore();
   });
 
   it('keeps hydrated sticker layers when image decoding fails', async () => {

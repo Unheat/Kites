@@ -275,6 +275,7 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
             </div>
             <input
               type="range"
+              aria-label="Sticker opacity"
               min="0"
               max="1"
               step="0.05"

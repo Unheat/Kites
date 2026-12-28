@@ -58,7 +58,7 @@ import { ShortcutsModal } from './modals/ShortcutsModal';
 import { FontManagerModal } from './modals/FontManagerModal';
 import { AppearanceSettingsModal } from './modals/AppearanceSettingsModal';
 import { LayersPanel } from './layers/LayersPanel';
-import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId } from './layers/scene';
+import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, syncLayerTreeFromScene } from './layers/scene';
 import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
 import { decodeImageLayerBitmaps, imageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
 import type { PageLayerTree } from './layers/types';
@@ -416,14 +416,9 @@ export const Studio: React.FC<StudioProps> = ({
     const state = studioStore.getState();
     const nextTextObjects = patch.textObjects ?? state.textObjects;
     const nextImageLayers = patch.imageLayers ?? state.imageLayers;
-    const nextTree = reconcileLayerTree(state.layerTree, {
-      textObjects: nextTextObjects,
-      imageLayers: nextImageLayers,
-    });
-    const scene = applyLayerTreeToScene(nextTree, {
-      textObjects: nextTextObjects,
-      imageLayers: nextImageLayers,
-    });
+    const restoredScene = { textObjects: nextTextObjects, imageLayers: nextImageLayers };
+    const nextTree = reconcileLayerTree(syncLayerTreeFromScene(state.layerTree, restoredScene), restoredScene);
+    const scene = applyLayerTreeToScene(nextTree, restoredScene);
     const selectedId = state.selectedTextId;
     const stillExists = scene.textObjects.some((t) => t.id === selectedId);
     const selectedImageId = state.selectedImageLayerId;

@@ -1,5 +1,11 @@
 import type { ImageLayer, TextObject } from '../types';
-import { createImageLayerNode, createTextLayerNode, normalizeLayerTree } from './tree';
+import {
+  DEFAULT_LAYER_OPACITY,
+  clampLayerOpacity,
+  createImageLayerNode,
+  createTextLayerNode,
+  normalizeLayerTree,
+} from './tree';
 import type { LayerNode, LayerSceneRefs, PageLayerTree, PersistedImageLayer } from './types';
 
 function syncImageNode(node: LayerNode, layer: ImageLayer): LayerNode {
@@ -82,6 +88,45 @@ function syncImageLayerProps(layer: ImageLayer, node: LayerNode): ImageLayer {
   const lockedMatches = node.locked ? layer.isLocked === true : layer.isLocked !== true;
   if (visibleMatches && lockedMatches && layer.opacity === node.opacity) return layer;
   return { ...layer, isVisible: node.visible, isLocked: node.locked, opacity: node.opacity };
+}
+
+/**
+ * Mirrors runtime layer properties (visibility, lock, opacity) onto matching tree
+ * nodes. Used before reconciling restored undo/redo snapshots so stale tree
+ * properties do not overwrite the restored runtime state.
+ *
+ * @param tree - Layer tree to update.
+ * @param scene - Runtime text objects and image layers carrying authoritative properties.
+ * @returns Tree with matching node properties synced from the runtime scene.
+ */
+export function syncLayerTreeFromScene(tree: PageLayerTree, scene: LayerSceneRefs): PageLayerTree {
+  const textById = new Map(scene.textObjects.map((obj) => [obj.id, obj]));
+  const imageById = new Map(scene.imageLayers.map((layer) => [layer.id, layer]));
+  let changed = false;
+  const layers = tree.layers.map((node) => {
+    if (node.kind === 'text' && node.refId) {
+      const obj = textById.get(node.refId);
+      if (!obj) return node;
+      const visible = obj.isVisible !== false;
+      const locked = obj.isLocked === true;
+      const opacity = clampLayerOpacity(obj.opacity ?? DEFAULT_LAYER_OPACITY);
+      if (node.visible === visible && node.locked === locked && node.opacity === opacity) return node;
+      changed = true;
+      return { ...node, visible, locked, opacity };
+    }
+    if (node.kind === 'image' && node.refId) {
+      const layer = imageById.get(node.refId);
+      if (!layer) return node;
+      const visible = layer.isVisible !== false;
+      const locked = layer.isLocked === true;
+      const opacity = clampLayerOpacity(layer.opacity ?? DEFAULT_LAYER_OPACITY);
+      if (node.visible === visible && node.locked === locked && node.opacity === opacity) return node;
+      changed = true;
+      return { ...node, visible, locked, opacity };
+    }
+    return node;
+  });
+  return changed ? { ...tree, layers } : tree;
 }
 
 /**

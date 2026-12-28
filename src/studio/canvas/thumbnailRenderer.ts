@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import { restoreTextObject } from '../state/persistedTextObjects';
-import { hydrateImageLayersFromTree, loadOrMigratePageLayerTree } from '../layers/persistence';
+import { loadOrMigratePageLayerTree, withHydratedImageLayers } from '../layers/persistence';
 import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
 import { isBlobLike } from '../layers/tree';
 import type { PageLayerTree } from '../layers/types';
@@ -115,64 +115,65 @@ export async function getTranslatedPageThumbnailUrl(
   }
 
   try {
-    const imageLayers = await hydrateImageLayersFromTree(tree);
-    const textObjects = textBlocks.map((block) => restoreTextObject(block));
-    const rawImg = imageRecord.rawImageBlob ? await loadImageFromBlob(imageRecord.rawImageBlob) : null;
-    const cleanImg = imageRecord.translatedImageBlob
-      ? await loadImageFromBlob(imageRecord.translatedImageBlob)
-      : rawImg;
-    const baseImg = cleanImg || rawImg;
-    if (!baseImg) {
-      const fallback = URL.createObjectURL(baseBlob);
-      compositedThumbnailCache.set(jobId, fallback);
-      return fallback;
-    }
+    return await withHydratedImageLayers(tree, async (imageLayers) => {
+      const textObjects = textBlocks.map((block) => restoreTextObject(block));
+      const rawImg = imageRecord.rawImageBlob ? await loadImageFromBlob(imageRecord.rawImageBlob) : null;
+      const cleanImg = imageRecord.translatedImageBlob
+        ? await loadImageFromBlob(imageRecord.translatedImageBlob)
+        : rawImg;
+      const baseImg = cleanImg || rawImg;
+      if (!baseImg) {
+        const fallback = URL.createObjectURL(baseBlob);
+        compositedThumbnailCache.set(jobId, fallback);
+        return fallback;
+      }
 
-    const origW = baseImg.naturalWidth || baseImg.width || 800;
-    const origH = baseImg.naturalHeight || baseImg.height || 1200;
+      const origW = baseImg.naturalWidth || baseImg.width || 800;
+      const origH = baseImg.naturalHeight || baseImg.height || 1200;
 
-    // Scale down proportionally to bounded thumbnail dimension to minimize memory
-    const scale = Math.min(1.0, maxDimension / Math.max(origW, origH));
-    const thumbW = Math.max(50, Math.round(origW * scale));
-    const thumbH = Math.max(50, Math.round(origH * scale));
+      // Scale down proportionally to bounded thumbnail dimension to minimize memory
+      const scale = Math.min(1.0, maxDimension / Math.max(origW, origH));
+      const thumbW = Math.max(50, Math.round(origW * scale));
+      const thumbH = Math.max(50, Math.round(origH * scale));
 
-    const canvas = document.createElement('canvas');
-    canvas.width = thumbW;
-    canvas.height = thumbH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return URL.createObjectURL(baseBlob);
+      const canvas = document.createElement('canvas');
+      canvas.width = thumbW;
+      canvas.height = thumbH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return URL.createObjectURL(baseBlob);
 
-    const plan = resolveLayerRenderPlan(
-      tree,
-      {
-        imageLayers,
-        textObjects,
-        originalImage: rawImg,
-        cleanedSource: cleanImg,
-      },
-      { viewMode: 'translated' }
-    );
-    ctx.save();
-    ctx.scale(scale, scale);
-    renderLayers(ctx, plan);
-    ctx.restore();
-
-    return await new Promise<string>((resolve) => {
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            const fallback = URL.createObjectURL(baseBlob);
-            compositedThumbnailCache.set(jobId, fallback);
-            resolve(fallback);
-            return;
-          }
-          const compositeUrl = URL.createObjectURL(blob);
-          compositedThumbnailCache.set(jobId, compositeUrl);
-          resolve(compositeUrl);
+      const plan = resolveLayerRenderPlan(
+        tree,
+        {
+          imageLayers,
+          textObjects,
+          originalImage: rawImg,
+          cleanedSource: cleanImg,
         },
-        'image/jpeg',
-        0.85
+        { viewMode: 'translated' }
       );
+      ctx.save();
+      ctx.scale(scale, scale);
+      renderLayers(ctx, plan);
+      ctx.restore();
+
+      return await new Promise<string>((resolve) => {
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              const fallback = URL.createObjectURL(baseBlob);
+              compositedThumbnailCache.set(jobId, fallback);
+              resolve(fallback);
+              return;
+            }
+            const compositeUrl = URL.createObjectURL(blob);
+            compositedThumbnailCache.set(jobId, compositeUrl);
+            resolve(compositeUrl);
+          },
+          'image/jpeg',
+          0.85
+        );
+      });
     });
   } catch (err) {
     console.warn('[thumbnailRenderer] Failed compositing translated preview, falling back to base image:', err);
