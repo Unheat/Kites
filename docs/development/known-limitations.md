@@ -159,10 +159,17 @@ once bubbles shorter than 4 Latin letters are excluded.
   When the current job's `projectOrder` is unknown, the fallback is the last N completed jobs in that
   order. Jobs created before `chapterScopeKey` existed cannot contribute to live chapter windows
   (PR 2); there is no backfill of pre-existing translations.
-- **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line,
-  newest-first within the remaining budget; manual note/summary capped at 4000 characters and
-  `min(2048, floor(budget/4))` tokens; default budget 8192 tokens (clamped 512..65536). Screen crops
-  are excluded in v1.
+- **Window and note caps.** Up to 30 previous pages, 8 lines per page, 200 characters per line
+  (hard caps); a project can select a smaller span via `storyContextMaxPages` (1..30) and
+  `storyContextLinesPerPage` (1..8), still newest-first within the remaining budget. Manual
+  note/summary capped at 4000 characters and `min(2048, floor(budget/4))` tokens; per-project
+  directive capped at 1000 characters and `min(512, floor(budget/8))` tokens; default budget 8192
+  tokens (clamped 512..65536). Screen crops are excluded in v1.
+- **Span is per project, not per API.** `storyContextMaxPages` and `storyContextLinesPerPage` live on
+  the project row; changing the active API does not change the span.
+- **Directive stays in the data block.** The per-project tone/style directive is sent inside
+  `STORY_CONTEXT_JSON`, not the system prompt, and only reaches story-context-enabled Custom APIs.
+  It is not a replacement for the per-API `customPrompt`.
 - **Token counts are estimates.** `estimateTokenCount` is a heuristic, not the provider tokenizer, so
   the budget is a safety margin rather than an exact count. The engine still drops story layers when
   the prompt leaves less than 64 tokens for bubbles.

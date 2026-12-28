@@ -23,7 +23,7 @@ const NOW = 1729800000000;
  * @param folder - Project folder row to persist.
  * @returns Inserted folder id.
  */
-async function addFolder(folder: { title: string; timestamp: number; isFavorite: boolean; storyContext?: string }): Promise<number> {
+async function addFolder(folder: Parameters<typeof db.projectFolders.add>[0]): Promise<number> {
   return (await db.projectFolders.add(folder))!;
 }
 
@@ -361,6 +361,82 @@ describe('resolveStoryContextForJob', () => {
     )).toBeUndefined();
   });
 
+  it('applies the project directive and context span', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextDirective: '  Keep a formal tone.  ',
+      storyContextMaxPages: 2,
+      storyContextLinesPerPage: 1,
+    });
+    for (let order = 0; order < 4; order += 1) {
+      await addProjectJob(folderId, order, [
+        { translatedText: `Page ${order + 1} line one.` },
+        { translatedText: `Page ${order + 1} line two.` },
+      ]);
+    }
+    const currentJobId = await addProjectJob(folderId, 4, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 4 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Hero is a knight.',
+      directive: 'Keep a formal tone.',
+      previousPages: [
+        { page: 3, lines: ['Page 3 line one.'] },
+        { page: 4, lines: ['Page 4 line one.'] },
+      ],
+    });
+  });
+
+  it('resolves a directive-only project and clamps out-of-range stored span values', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContextDirective: 'Keep a formal tone.',
+      storyContextMaxPages: 999,
+      storyContextLinesPerPage: 0,
+    });
+    await addProjectJob(folderId, 0, [
+      { translatedText: 'Page 1 line one.' },
+      { translatedText: 'Page 1 line two.' },
+    ]);
+    const currentJobId = await addProjectJob(folderId, 1, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 1 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      directive: 'Keep a formal tone.',
+      previousPages: [{ page: 1, lines: ['Page 1 line one.'] }],
+    });
+  });
+
+  it('returns a directive-only payload when the project has no note or previous pages', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContextDirective: 'Keep a formal tone.',
+    });
+    const currentJobId = await addProjectJob(folderId, 0, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForJob(
+      { id: currentJobId, folderId, projectOrder: 0 },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({ directive: 'Keep a formal tone.' });
+  });
+
   it('bounds the resolved payload by the configured story-context budget', async () => {
     const folderId = await addFolder({
       title: 'Chapter 1',
@@ -439,6 +515,38 @@ describe('resolveStoryContextForStudioOcr', () => {
       { projectId: folderId },
       popupState('gg-translate'),
     )).toBeUndefined();
+  });
+
+  it('forwards the project directive and span through Studio OCR resolution', async () => {
+    const folderId = await addFolder({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+      storyContextDirective: 'Keep a formal tone.',
+      storyContextMaxPages: 1,
+      storyContextLinesPerPage: 1,
+    });
+    await addProjectJob(folderId, 0, [
+      { translatedText: 'Page 1 line one.' },
+      { translatedText: 'Page 1 line two.' },
+    ]);
+    await addProjectJob(folderId, 1, [
+      { translatedText: 'Page 2 line one.' },
+      { translatedText: 'Page 2 line two.' },
+    ]);
+    const currentJobId = await addProjectJob(folderId, 2, [{ translatedText: 'Current dialogue.' }]);
+
+    const payload = await resolveStoryContextForStudioOcr(
+      { projectId: folderId, jobId: currentJobId },
+      popupState('api-1', [], [optedInApi]),
+    );
+
+    expect(payload).toEqual({
+      manualNote: 'Hero is a knight.',
+      directive: 'Keep a formal tone.',
+      previousPages: [{ page: 2, lines: ['Page 2 line one.'] }],
+    });
   });
 
   it('gates on the Studio-selected engine when the global active engine is unsupported', async () => {
