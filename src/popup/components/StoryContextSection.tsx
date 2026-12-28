@@ -16,6 +16,8 @@ export interface StoryContextSectionProps {
   activeTabTitle?: string;
   /** Active tab URL used as a label fallback. */
   activeTabUrl?: string;
+  /** Opens Manage Custom APIs, optionally editing one saved API. */
+  onManageApis?: (apiId?: string) => void;
   /** Closes the integration panel and returns to the Integrations list. */
   onClose: () => void;
 }
@@ -26,7 +28,7 @@ export interface StoryContextSectionProps {
  * Renders the panel header with the help/privacy tooltip, the scope line, the global feature
  * switch, and the compact chapter panel only while the feature is enabled.
  *
- * @param props - Popup state, state updater, active tab identity, and close callback.
+ * @param props - Popup state, state updater, active tab identity, API manager callback, and close callback.
  * @returns The rendered Story context integration panel.
  */
 export default function StoryContextSection({
@@ -35,6 +37,7 @@ export default function StoryContextSection({
   activeTabId,
   activeTabTitle,
   activeTabUrl,
+  onManageApis,
   onClose,
 }: StoryContextSectionProps) {
   const { t } = useI18n();
@@ -94,6 +97,8 @@ export default function StoryContextSection({
         {enabled ? (
           <StoryContextPanel
             state={state}
+            updateState={updateState}
+            onManageApis={onManageApis}
             activeTabId={activeTabId}
             activeTabTitle={activeTabTitle}
             activeTabUrl={activeTabUrl}

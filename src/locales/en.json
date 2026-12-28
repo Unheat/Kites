@@ -96,8 +96,14 @@
       "noPreviousPages": "No previous translated pages yet.",
       "saving": "Saving…",
       "clearing": "Clearing…",
-      "engineHint": "Story context is only sent to Custom APIs with \"Send story context\" enabled. Enable it in Settings → Advanced → Integrations → Manage Custom APIs.",
-      "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project.",
+      "engineHint": "Story context is only sent to Custom APIs. Active engine: {{engine}}.",
+      "engineStatusSent": "Story context is sent to {{api}}.",
+      "engineStatusApiOff": "Story context is off for {{api}}. Turn on \"Send story context\" for this API.",
+      "actionEditApi": "Edit API",
+      "actionManageApis": "Manage Custom APIs",
+      "actionSwitchApi": "Switch to {{api}}",
+      "unknownEngine": "Unknown engine",
+      "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Shared Pool. Live notes stay in memory until you save them to a Studio project.",
       "linkedProject": "Linked Studio project",
       "none": "None",
       "unlink": "Unlink",
@@ -1517,7 +1523,7 @@
       "engineHint": "Story context is only sent to Custom APIs with 'Send story context' enabled.",
       "saving": "Saving…",
       "saveAsProject": "Save as Studio project",
-      "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Share Pool. Live notes stay in memory until you save them to a Studio project."
+      "privacyNote": "Sent only to your Custom API engine when 'Send story context' is enabled on that API. Never sent to WebLLM, Google Translate, or the Cloud Shared Pool. Live notes stay in memory until you save them to a Studio project."
     },
     "zip": {
       "limitMessage": "Chapter exceeds the 256 MiB ZIP limit",

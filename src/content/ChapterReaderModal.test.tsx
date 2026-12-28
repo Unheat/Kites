@@ -485,7 +485,7 @@ describe('ChapterReaderModal UI & Controls', () => {
     expect(textarea?.style.userSelect).toBe('text');
     expect(container.textContent).toContain('Previous pages: 2 pages / 5 lines will be included');
     expect(container.textContent).toContain('Save as Studio project');
-    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Share Pool');
+    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Shared Pool');
   });
 
   it('saves the chapter note and creates a Studio project from the reader panel', async () => {
