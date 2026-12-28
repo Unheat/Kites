@@ -15,7 +15,8 @@ export const MAX_GLOSSARY_DESCRIPTION_LENGTH = 160;
 /**
  * Maximum escaped JSON characters emitted inside GLOSSARY_JSON.
  * Keeps the glossary block within Cloudflare's 2048-char cumulative prompt cap
- * and WebLLM's 550-token input budget even when many rich entries match.
+ * and WebLLM's 1024-token window; a full block plus the system prompt can still
+ * exceed WebLLM's 550-token soft input target and shrink bubble headroom.
  */
 export const MAX_GLOSSARY_PROMPT_CHARS = 512;
 /** Maximum accepted glossary import file size in bytes. */
@@ -252,7 +253,8 @@ function toPromptEntry(entry: GlossaryEntry): Record<string, unknown> {
 /**
  * Selects the richest prompt entries that fit within MAX_GLOSSARY_PROMPT_CHARS.
  * Keeps every source/target when possible, then upgrades entries with optional fields while
- * they fit; drops trailing base entries only when even source/target alone exceed the budget.
+ * they fit; when even source/target alone exceed the budget, keeps the base entries that fit
+ * in order and skips any that do not.
  * @param entries - Normalized glossary entries.
  * @returns Prompt objects whose escaped JSON fits the budget.
  */
@@ -284,7 +286,8 @@ function buildPromptEntries(entries: readonly GlossaryEntry[]): Record<string, u
 /**
  * Serializes literal terminology data for the user message (or flat-prompt fallback).
  * JSON escaping preserves data boundaries; instructions within terms remain untrusted.
- * Empty optional fields are omitted and the escaped JSON is bounded to MAX_GLOSSARY_PROMPT_CHARS.
+ * Empty optional fields are omitted and the escaped JSON is bounded to MAX_GLOSSARY_PROMPT_CHARS;
+ * if no entry fits the budget, the block contains an empty JSON array.
  * This is defense in depth, not a guarantee against model prompt injection.
  * @param entries - Validated source/preferred-translation mappings.
  * @returns Prompt suffix, or no suffix when no mappings apply.
@@ -387,11 +390,15 @@ function stripBom(text: string): string {
 
 /**
  * Checks whether a text glossary line is a comment.
+ * Lines with a tab or `->` are data rows even when they start with a comment prefix, so
+ * exported sources beginning with `#`, `//`, or `\\` round-trip instead of being skipped.
  * @param line - Trimmed line.
- * @returns True for `#`, `//`, or `\\` comment prefixes.
+ * @returns True for comment lines without tab-separated or arrow-separated data.
  */
 function isCommentLine(line: string): boolean {
-  return line.startsWith('#') || line.startsWith('//') || line.startsWith('\\\\');
+  const hasCommentPrefix = line.startsWith('#') || line.startsWith('//') || line.startsWith('\\\\');
+  if (!hasCommentPrefix) return false;
+  return !line.includes('\t') && !line.includes('->');
 }
 
 /**

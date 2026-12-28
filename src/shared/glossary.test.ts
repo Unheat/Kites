@@ -390,7 +390,7 @@ describe('glossary utilities', () => {
       const prompt = buildGlossaryPrompt([{ source: pathological, target: pathological }]);
       const serialized = prompt.split('GLOSSARY_JSON:\n')[1].split('\nEND_GLOSSARY_JSON')[0];
       expect(serialized.length).toBeLessThanOrEqual(MAX_GLOSSARY_PROMPT_CHARS);
-      expect(() => JSON.parse(serialized)).not.toThrow();
+      expect(JSON.parse(serialized)).toEqual([]);
     });
   });
 
@@ -561,6 +561,18 @@ describe('glossary utilities', () => {
         { source: 'A->B', target: 'C' },
         { source: 'D', target: 'E#F' },
       ]);
+    });
+
+    it('round-trips comment-prefixed sources through TSV and TXT exports', () => {
+      const entries: GlossaryEntry[] = [
+        { source: '#1', target: 'T1' },
+        { source: '//note', target: 'T2' },
+        { source: '\\\\path', target: 'T3' },
+      ];
+      for (const format of ['tsv', 'txt'] as const) {
+        const text = serializeGlossaryFile(entries, format);
+        expect(parseGlossaryFile(text, format).entries).toEqual(entries);
+      }
     });
 
     it('exports empty glossaries safely', () => {

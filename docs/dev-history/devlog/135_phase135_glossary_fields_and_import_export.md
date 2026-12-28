@@ -43,9 +43,10 @@ WebLLM, and let users import/export glossaries as JSON, TSV, or BallonsTranslato
    `mergeGlossaryEntries`, `detectGlossaryFormat`, `parseGlossaryAliases`, and `GlossaryFileError`.
    JSON accepts canonical `{source,target,...}` and BallonsTranslator `{src,dst,info}` rows; TSV
    accepts `source<TAB>target[<TAB>note]`; TXT accepts `source->target [# note]` or tab-separated
-   lines. Import strips a UTF-8 BOM, skips `#`/`//`/`\\` comments and blank lines, rejects malformed
-   rows with entry/line locations, keeps the first row per exact source, enforces the 100-entry and
-   field caps, and reports duplicate, dropped, and truncated counts. Export writes lossless JSON,
+   lines. Import strips a UTF-8 BOM, skips `#`/`//`/`\\` comment lines unless they contain a tab or
+   `->` (so exported comment-prefixed sources round-trip), rejects malformed rows with entry/line
+   locations, keeps the first row per exact source, enforces the 100-entry and field caps, and
+   reports duplicate, dropped, and truncated counts. Export writes lossless JSON,
    BallonsTranslator-compatible TSV/TXT (description as the optional note; tab fallback when `->` or
    `#` would be ambiguous), and sanitizes tabs/newlines in text cells.
 5. **Panel UI (`src/popup/components/GlossaryPanel.tsx`).** Entry rows show origin badges, category,
@@ -74,10 +75,14 @@ WebLLM, and let users import/export glossaries as JSON, TSV, or BallonsTranslato
 - `npm run docs:check` → undocumented symbols 851 (baseline 880, delta -29), 0 docstring shape
   violations; `npm run docs:api` → exit 0.
 - Unit tests cover BOM, malformed JSON/TSV/TXT with locations, duplicates, 100-entry cap, field
-  caps, prompt budget and escaping expansion, alias boundaries, merge/replace, export round-trips,
-  and storage normalization. Component tests cover edit, optional fields, duplicate add, import
-  merge/replace/errors, unsupported extensions, and all three export formats. No browser UI
-  screenshot was taken for the panel; visual layout is unverified beyond jsdom rendering.
+  caps, prompt budget and escaping expansion, alias boundaries, merge/replace, export round-trips
+  (including comment-prefixed sources), and storage normalization. Component tests cover edit,
+  optional fields, duplicate add, import merge/replace/errors, unsupported extensions, and all three
+  export formats. No browser UI screenshot was taken for the panel; visual layout is unverified
+  beyond jsdom rendering.
+- Measured with `estimateTokenCount`: a 509-char bounded glossary JSON is 278 tokens and the base
+  system prompt plus `GLOSSARY_PROMPT_RULES` is 369 tokens, so a full block can exceed WebLLM's
+  550-token soft input target while staying under its 1024-token window.
 
 ## Decision
 
@@ -85,7 +90,8 @@ Glossary entries stay backwards compatible by keeping optional fields optional a
 ones; JSON is the lossless interchange format, while TSV/TXT follow the BallonsTranslator
 `source<TAB>target[<TAB>note]` / `source->target [# note]` shapes and carry only source, target, and
 description. The serialized `GLOSSARY_JSON` block is hard-bounded to 512 escaped characters so rich
-metadata cannot push Cloudflare or WebLLM prompts past their caps.
+metadata cannot push Cloudflare or WebLLM prompts past their caps; a full block plus the system
+prompt can still exceed WebLLM's 550-token soft input target and shrink bubble headroom.
 
 ## Roadblocks
 
