@@ -344,7 +344,7 @@ describe('Geometry Utilities', () => {
 
     it('measures horizontal left-aligned lines by their top-left corners', () => {
       const a = rect(0, 0, 100, 20);
-      const b = rect(0, 30, 100, 20);
+      const b = rect(0, 30, 80, 20);
       a.assignedDirection = 'h';
       b.assignedDirection = 'h';
       expect(a.distance(b)).toBeCloseTo(30, 5);
@@ -368,14 +368,14 @@ describe('Geometry Utilities', () => {
 
     it('measures vertical top-aligned lines by their top-left corners', () => {
       const a = rect(0, 0, 20, 100);
-      const b = rect(30, 0, 20, 100);
+      const b = rect(30, 0, 20, 80);
       expect(a.distance(b)).toBeCloseTo(30, 5);
     });
 
     it('measures vertical bottom-aligned lines by their bottom-right corners', () => {
       const a = rect(0, 0, 20, 100);
-      const b = rect(30, -20, 20, 100);
-      expect(a.distance(b)).toBeCloseTo(Math.hypot(30, 20), 5);
+      const b = rect(2, 4, 20, 96);
+      expect(a.distance(b)).toBeCloseTo(2, 5);
     });
 
     it('computes aspect ratio, centroid, and true AABB', () => {
