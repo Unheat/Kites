@@ -145,6 +145,10 @@ export default function SettingsView({
             activeTabId={activeTabId}
             activeTabTitle={activeTabTitle}
             activeTabUrl={activeTabUrl}
+            onManageApis={(apiId) => {
+              setPendingDraftTarget(apiId ?? null);
+              setOpenPanel('api');
+            }}
             onClose={closePanel}
           />
         );

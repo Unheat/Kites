@@ -96,8 +96,14 @@
       "noPreviousPages": "还没有之前已翻译的页面。",
       "saving": "正在保存…",
       "clearing": "正在清除…",
-      "engineHint": "故事背景只会发送给启用了“发送故事背景”的自定义 API。请在设置 → 高级 → 集成 → 管理自定义 API 中启用。",
-      "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到你的自定义 API 引擎。绝不会发送给 WebLLM、Google Translate 或 Cloud Share Pool。实时笔记会保留在内存中，直到你将其保存到 Studio 项目。",
+      "engineHint": "故事背景只会发送给自定义 API。当前引擎：{{engine}}。",
+      "engineStatusSent": "故事背景会发送到 {{api}}。",
+      "engineStatusApiOff": "{{api}} 的故事背景已关闭。请为该 API 启用“发送故事背景”。",
+      "actionEditApi": "编辑 API",
+      "actionManageApis": "管理自定义 API",
+      "actionSwitchApi": "切换到 {{api}}",
+      "unknownEngine": "未知引擎",
+      "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到你的自定义 API 引擎。绝不会发送给 WebLLM、Google Translate 或 Cloud Shared Pool。实时笔记会保留在内存中，直到你将其保存到 Studio 项目。",
       "linkedProject": "关联的 Studio 项目",
       "none": "无",
       "unlink": "取消关联",
@@ -1517,7 +1523,7 @@
       "engineHint": "故事背景仅发送到启用了“发送故事背景”的自定义 API。",
       "saving": "正在保存…",
       "saveAsProject": "保存为工作室项目",
-      "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到您的自定义 API 引擎。绝不会发送到 WebLLM、Google Translate 或 Cloud Share Pool。实时备注会保留在内存中，直到您将其保存到工作室项目。"
+      "privacyNote": "仅当该 API 启用“发送故事背景”时，才会发送到您的自定义 API 引擎。绝不会发送到 WebLLM、Google Translate 或 Cloud Shared Pool。实时备注会保留在内存中，直到您将其保存到工作室项目。"
     },
     "zip": {
       "limitMessage": "章节超过 256 MiB 的 ZIP 限制",

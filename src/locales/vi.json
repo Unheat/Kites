@@ -96,8 +96,14 @@
       "noPreviousPages": "Chưa có trang đã dịch trước đó.",
       "saving": "Đang lưu…",
       "clearing": "Đang xóa…",
-      "engineHint": "Bối cảnh truyện chỉ được gửi tới Custom API có bật \"Gửi bối cảnh truyện\". Hãy bật trong Cài đặt → Nâng cao → Tích hợp → Quản lý Custom API.",
-      "privacyNote": "Chỉ gửi tới engine Custom API của bạn khi API đó bật 'Gửi bối cảnh truyện'. Không bao giờ gửi tới WebLLM, Google Translate hoặc Cloud Share Pool. Ghi chú trực tiếp được lưu trong bộ nhớ cho đến khi bạn lưu vào dự án Studio.",
+      "engineHint": "Bối cảnh truyện chỉ được gửi tới Custom API. Engine đang dùng: {{engine}}.",
+      "engineStatusSent": "Bối cảnh truyện được gửi tới {{api}}.",
+      "engineStatusApiOff": "Bối cảnh truyện đang tắt cho {{api}}. Hãy bật \"Gửi bối cảnh truyện\" cho API này.",
+      "actionEditApi": "Sửa API",
+      "actionManageApis": "Quản lý Custom API",
+      "actionSwitchApi": "Chuyển sang {{api}}",
+      "unknownEngine": "Engine không xác định",
+      "privacyNote": "Chỉ gửi tới engine Custom API của bạn khi API đó bật 'Gửi bối cảnh truyện'. Không bao giờ gửi tới WebLLM, Google Translate hoặc Cloud Shared Pool. Ghi chú trực tiếp được lưu trong bộ nhớ cho đến khi bạn lưu vào dự án Studio.",
       "linkedProject": "Dự án Studio liên kết",
       "none": "Không có",
       "unlink": "Hủy liên kết",
@@ -1517,7 +1523,7 @@
       "engineHint": "Bối cảnh truyện chỉ được gửi đến Custom API có bật 'Gửi bối cảnh truyện'.",
       "saving": "Đang lưu…",
       "saveAsProject": "Lưu thành dự án Studio",
-      "privacyNote": "Chỉ gửi đến công cụ Custom API của bạn khi bật 'Gửi bối cảnh truyện' trên API đó. Không bao giờ gửi đến WebLLM, Google Translate hoặc Cloud Share Pool. Ghi chú trực tiếp được giữ trong bộ nhớ cho đến khi bạn lưu vào dự án Studio."
+      "privacyNote": "Chỉ gửi đến công cụ Custom API của bạn khi bật 'Gửi bối cảnh truyện' trên API đó. Không bao giờ gửi đến WebLLM, Google Translate hoặc Cloud Shared Pool. Ghi chú trực tiếp được giữ trong bộ nhớ cho đến khi bạn lưu vào dự án Studio."
     },
     "zip": {
       "limitMessage": "Chương vượt quá giới hạn ZIP 256 MiB",

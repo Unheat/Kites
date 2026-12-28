@@ -68,8 +68,9 @@ extension, not by per-symbol docs.
   default off), and the compact `StoryContextPanel` only while the toggle is on. `useStoryContextPanel`
   loads `GET_STORY_CONTEXT` and `GET_STORY_CONTEXT_PROJECTS`, saves/clears the live chapter note,
   links or unlinks a Studio project, and promotes the chapter via `CREATE_PROJECT_FROM_CHAPTER`.
-  The compact panel shows the scope label, a 3-row note editor with token/character counters and
-  previous-pages counts, linked project note preview, engine hint, and status/error lines; editing
+  The compact panel shows the scope label, an always-visible engine status line with a direct
+  action (Edit API / Switch to API / Manage Custom APIs), a 3-row note editor with token/character
+  counters and previous-pages counts, linked project note preview, and status/error lines; editing
   is disabled when session storage is unavailable or the tab has no chapter scope. The Home tab no
   longer renders story context. See [story-context.md](story-context.md).
 - **Glossary**: `GlossaryPanel` manages the global `PopupState.glossaryEntries` list (max 100

@@ -350,8 +350,8 @@ persisted.
 non-zero) that toggles `ChapterReaderContextPanel` (`src/content/ChapterReaderContextPanel.tsx`).
 The panel shows the linked project title and note preview, a chapter-note textarea capped at 4000
 characters with a token estimate, previous-pages/line counts, an engine hint when the active engine
-cannot receive story context, **Save**, **Save as Studio project** (when unlinked), and the privacy
-note. The textarea overrides the reader root's `userSelect: none` so the note can be selected and
+cannot receive story context (the same Custom-API-only rule as the popup status line), **Save**,
+**Save as Studio project** (when unlinked), and the privacy note. The textarea overrides the reader root's `userSelect: none` so the note can be selected and
 edited. The content script refreshes story context when the reader opens, when chapter pages change,
 and on `STORY_CONTEXT_UPDATED`; Save and promote errors surface in the panel.
 
@@ -367,12 +367,27 @@ help/privacy `HelpTooltip` and close button, the scope line, the global feature 
 toggle is on.
 
 The compact panel loads `GET_STORY_CONTEXT` and `GET_STORY_CONTEXT_PROJECTS`, shows the scope label
-(`hostname + path` or "Not a chapter page"), a 3-row chapter note editor with one meta row for
-token/character counters and previous-pages counts, **Save**/**Clear**, a linked-project selector
-with **Unlink** and compact project-note preview, **Create Studio project**, an
-engine hint when the active engine cannot receive story context, and status/error lines. Editing is
-disabled when session storage is unavailable or the tab has no chapter scope. The panel refetches
-when the popup languages change.
+(`hostname + path` or "Not a chapter page"), an always-visible engine status line, a 3-row chapter
+note editor with one meta row for token/character counters and previous-pages counts,
+**Save**/**Clear**, a linked-project selector with **Unlink** and compact project-note preview,
+**Create Studio project**, and status/error lines. Editing is disabled when session storage is
+unavailable or the tab has no chapter scope. The panel refetches when the popup languages change.
+
+The engine status line is derived from live popup state (`resolveStoryContextEngineStatus` in
+`storyContextPanelHelpers.ts`) and has three states:
+
+- **Sent** (`data-story-context-engine-status="sent"`): the active engine is a saved Custom API with
+  `storyContextEnabled: true`; the line names the API as `provider/modelName` and shows no action.
+- **API off** (`api-off`): the active engine is a saved Custom API with the toggle off; the line
+  explains that "Send story context" is off for that API and offers **Edit API**, which opens
+  `ApiManagerPanel` with `initialDraftTarget` set to that API's id.
+- **Unsupported** (`unsupported`): the active engine is not a Custom API (WebLLM, Google Translate,
+  Cloud Shared Pool, or an unknown id); the line names the active engine and offers **Switch to
+  `<provider>/<model>`** (sets `activeEngineId` to the first opted-in Custom API) when one exists,
+  otherwise **Manage Custom APIs** (opens `ApiManagerPanel`).
+
+`SettingsView` wires `onManageApis` to set `pendingDraftTarget` and open the `api` integration panel;
+`StoryContextSection` forwards `updateState` and `onManageApis` to `StoryContextPanel`.
 
 ## Privacy boundary
 

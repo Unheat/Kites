@@ -17,7 +17,7 @@ vi.hoisted(() => {
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import SettingsView from './SettingsView';
-import { DEFAULT_POPUP_STATE, type PopupState } from '../../shared/types';
+import { DEFAULT_POPUP_STATE, type CustomApiConfig, type PopupState } from '../../shared/types';
 import { applyUiLanguageSetting } from '../../shared/i18n';
 
 afterEach(() => {
@@ -856,6 +856,109 @@ describe('SettingsView Story context placement', () => {
     await act(async () => {
       root.unmount();
     });
+    container.remove();
+  });
+
+  /**
+   * Renders SettingsView and opens the Story context integration panel.
+   *
+   * @param state - Popup state to render.
+   * @param updateState - State update callback.
+   * @returns The rendered container, root, and Advanced pane element.
+   */
+  async function renderStoryContext(state: PopupState, updateState = vi.fn()) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SettingsView state={state} updateState={updateState} />);
+    });
+    await openSettingsTab(container, 'Advanced');
+    const advanced = container.querySelector('#settings-panel-advanced') as HTMLElement;
+    const storyContextRow = Array.from(advanced.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Story context')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      storyContextRow.click();
+    });
+    return { container, root, advanced };
+  }
+
+  it('opens Manage Custom APIs from the Story context engine status action', async () => {
+    const { container, root, advanced } = await renderStoryContext({
+      ...DEFAULT_POPUP_STATE,
+      storyContextFeatureEnabled: true,
+      activeEngineId: 'gg-translate',
+      customApis: [],
+    });
+    const status = advanced.querySelector('[data-story-context-engine-status="unsupported"]')!;
+    expect(status.textContent).toContain('Active engine: Google Translate.');
+    const manageButton = Array.from(status.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Manage Custom APIs',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      manageButton.click();
+    });
+    expect(advanced.textContent).toContain('No custom APIs configured.');
+    expect(advanced.querySelector('#story-context-feature-toggle')).toBeNull();
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('opens the active API edit form from the Story context engine status action', async () => {
+    const api: CustomApiConfig = {
+      id: 'api-1',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'key',
+      storyContextEnabled: false,
+    };
+    const { container, root, advanced } = await renderStoryContext({
+      ...DEFAULT_POPUP_STATE,
+      storyContextFeatureEnabled: true,
+      activeEngineId: 'api-1',
+      customApis: [api],
+    });
+    const status = advanced.querySelector('[data-story-context-engine-status="api-off"]')!;
+    const editButton = Array.from(status.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Edit API',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      editButton.click();
+    });
+    expect(advanced.textContent).toContain('Save Changes');
+    expect(Array.from(advanced.querySelectorAll('input')).some((input) => input.value === 'gpt-4o')).toBe(true);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('switches the active engine to an opted-in API from the Story context status action', async () => {
+    const api: CustomApiConfig = {
+      id: 'api-1',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'key',
+      storyContextEnabled: true,
+    };
+    const updateState = vi.fn();
+    const { container, root, advanced } = await renderStoryContext(
+      {
+        ...DEFAULT_POPUP_STATE,
+        storyContextFeatureEnabled: true,
+        activeEngineId: 'gg-translate',
+        customApis: [api],
+      },
+      updateState,
+    );
+    const status = advanced.querySelector('[data-story-context-engine-status="unsupported"]')!;
+    const switchButton = Array.from(status.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Switch to openai/gpt-4o',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      switchButton.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ activeEngineId: 'api-1' });
+    await act(async () => root.unmount());
     container.remove();
   });
 });

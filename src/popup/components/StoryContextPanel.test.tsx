@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import StoryContextPanel from './StoryContextPanel';
 import StoryContextSection from './StoryContextSection';
@@ -124,17 +124,26 @@ describe('StoryContextPanel', () => {
   });
 
   /**
-   * Renders the panel with the supplied popup state.
+   * Renders the panel with the supplied popup state and action callbacks.
    *
    * @param state - Popup state override.
+   * @param handlers - Optional updateState and onManageApis callbacks.
    * @returns Nothing.
    */
-  async function renderPanel(state: Partial<PopupState> = {}): Promise<void> {
+  async function renderPanel(
+    state: Partial<PopupState> = {},
+    handlers: {
+      updateState?: (updates: Partial<PopupState>) => void | Promise<void>;
+      onManageApis?: (apiId?: string) => void;
+    } = {},
+  ): Promise<void> {
     root = createRoot(container);
     await act(async () => {
       root!.render(
         <StoryContextPanel
           state={{ ...DEFAULT_POPUP_STATE, sourceLang: 'ja', targetLang: 'en', activeEngineId: 'api-1', customApis: [optedInApi], ...state }}
+          updateState={handlers.updateState ?? vi.fn()}
+          onManageApis={handlers.onManageApis ?? vi.fn()}
           activeTabId={9}
           activeTabTitle="Chapter 1"
           activeTabUrl="https://example.com/chapter-1"
@@ -148,7 +157,7 @@ describe('StoryContextPanel', () => {
     await renderPanel();
 
     expect(container.textContent).toContain('example.com/chapter-1');
-    expect(container.textContent).not.toContain('Story context');
+    expect(container.textContent).not.toContain('Live chapter context: your Story so far note');
     expect(container.textContent).not.toContain('Never sent to WebLLM');
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')!;
     expect(textarea.value).toBe('Hero is a knight.');
@@ -267,10 +276,109 @@ describe('StoryContextPanel', () => {
     expect(container.textContent).toContain('Created "Created Chapter" (3 pages adopted)');
   });
 
-  it('shows the disabled hint when the active engine does not support story context', async () => {
+  it('shows the target API and no action when the active Custom API opted in', async () => {
+    await renderPanel();
+    const status = container.querySelector('[data-story-context-engine-status="sent"]');
+    expect(status?.textContent).toContain('Story context is sent to openai/gpt-4o.');
+    expect(status?.querySelector('button')).toBeNull();
+  });
+
+  it('shows the API-off status and opens that API edit form', async () => {
+    const onManageApis = vi.fn();
+    await renderPanel(
+      { activeEngineId: 'api-1', customApis: [{ ...optedInApi, storyContextEnabled: false }] },
+      { onManageApis },
+    );
+    const status = container.querySelector('[data-story-context-engine-status="api-off"]');
+    expect(status?.textContent).toContain('Story context is off for openai/gpt-4o.');
+    expect(status?.textContent).toContain('Turn on "Send story context" for this API.');
+    const editButton = Array.from(status!.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Edit API',
+    )!;
+    expect(editButton).toBeDefined();
+    await act(async () => {
+      editButton.click();
+    });
+    expect(onManageApis).toHaveBeenCalledWith('api-1');
+  });
+
+  it.each([
+    ['gg-translate', 'Google Translate'],
+    ['cloudflare-translate', 'Cloud Shared Pool'],
+    ['Qwen2.5-3B-Instruct-q4f16_1-MLC', 'Qwen2.5-3B-Instruct-q4f16_1-MLC'],
+    ['mystery-engine', 'mystery-engine'],
+    ['', 'Unknown engine'],
+  ])('shows the Custom-API-only status for %s and opens Manage Custom APIs', async (engineId, engineLabel) => {
+    const onManageApis = vi.fn();
+    await renderPanel({ activeEngineId: engineId, customApis: [] }, { onManageApis });
+    const status = container.querySelector('[data-story-context-engine-status="unsupported"]');
+    expect(status?.textContent).toContain(
+      `Story context is only sent to Custom APIs. Active engine: ${engineLabel}.`,
+    );
+    const manageButton = Array.from(status!.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Manage Custom APIs',
+    )!;
+    expect(manageButton).toBeDefined();
+    await act(async () => {
+      manageButton.click();
+    });
+    expect(onManageApis).toHaveBeenCalledWith();
+  });
+
+  it('offers a one-click switch to an opted-in Custom API when another engine is active', async () => {
+    const updateState = vi.fn();
+    await renderPanel({ activeEngineId: 'gg-translate', customApis: [optedInApi] }, { updateState });
+    const status = container.querySelector('[data-story-context-engine-status="unsupported"]')!;
+    expect(status.textContent).toContain('Active engine: Google Translate.');
+    const switchButton = Array.from(status.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Switch to openai/gpt-4o',
+    )!;
+    expect(switchButton).toBeDefined();
+    expect(Array.from(status.querySelectorAll('button')).some(
+      (button) => button.textContent?.trim() === 'Manage Custom APIs',
+    )).toBe(false);
+    await act(async () => {
+      switchButton.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ activeEngineId: 'api-1' });
+  });
+
+  it('updates the status line immediately after switching to an opted-in API', async () => {
     contextResponse = { ...contextResponse, activeEngineSupportsStoryContext: false };
-    await renderPanel({ activeEngineId: 'gg-translate', customApis: [] });
-    expect(container.textContent).toContain('only sent to Custom APIs with "Send story context" enabled');
+    function StatefulPanel() {
+      const [state, setState] = useState<PopupState>({
+        ...DEFAULT_POPUP_STATE,
+        sourceLang: 'ja',
+        targetLang: 'en',
+        activeEngineId: 'gg-translate',
+        customApis: [optedInApi],
+      });
+      return (
+        <StoryContextPanel
+          state={state}
+          updateState={(updates) => setState((previous) => ({ ...previous, ...updates }))}
+          onManageApis={vi.fn()}
+          activeTabId={9}
+          activeTabTitle="Chapter 1"
+          activeTabUrl="https://example.com/chapter-1"
+        />
+      );
+    }
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<StatefulPanel />);
+    });
+    await flush();
+    const switchButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Switch to openai/gpt-4o',
+    )!;
+    await act(async () => {
+      switchButton.click();
+    });
+    await flush();
+    const status = container.querySelector('[data-story-context-engine-status="sent"]');
+    expect(status?.textContent).toContain('Story context is sent to openai/gpt-4o.');
+    expect(container.querySelector('[data-story-context-engine-status="unsupported"]')).toBeNull();
   });
 
   it('shows Not a chapter page and disables editing when the page has no chapter scope', async () => {
@@ -285,6 +393,9 @@ describe('StoryContextPanel', () => {
     await renderPanel();
     expect(container.textContent).toContain('Live chapter context is unavailable in this browser.');
     expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chapter story context"]')).toBeNull();
+    expect(container.querySelector('[data-story-context-engine-status="sent"]')?.textContent).toContain(
+      'Story context is sent to openai/gpt-4o.',
+    );
   });
 });
 
@@ -360,7 +471,7 @@ describe('StoryContextSection', () => {
     expect(container.textContent).toContain('Story context');
     expect(container.textContent).toContain('This chapter / this Studio project only');
     expect(container.textContent).toContain('Live chapter context: your Story so far note plus previous translated pages');
-    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Share Pool');
+    expect(container.textContent).toContain('Never sent to WebLLM, Google Translate, or the Cloud Shared Pool');
     const toggle = container.querySelector<HTMLButtonElement>('#story-context-feature-toggle')!;
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(toggle.getAttribute('aria-label')).toBe('Enable Story context');
@@ -400,5 +511,30 @@ describe('StoryContextSection', () => {
       { type: 'GET_STORY_CONTEXT', target: 'background', source: 'popup', request: true, payload: { tabId: 9 } },
       expect.any(Function),
     );
+  });
+
+  it('forwards the engine status action to Manage Custom APIs', async () => {
+    const onManageApis = vi.fn();
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <StoryContextSection
+          state={{ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, activeEngineId: 'gg-translate', customApis: [] }}
+          updateState={vi.fn()}
+          onManageApis={onManageApis}
+          activeTabId={9}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+    const manageButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Manage Custom APIs',
+    )!;
+    expect(manageButton).toBeDefined();
+    await act(async () => {
+      manageButton.click();
+    });
+    expect(onManageApis).toHaveBeenCalledWith();
   });
 });
