@@ -134,7 +134,7 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
 
     await expect(engine.translate(['Test text'])).rejects.toMatchObject({
       name: 'CloudflarePoolExhaustedError',
-      code,
+      message,
     });
   });
 
