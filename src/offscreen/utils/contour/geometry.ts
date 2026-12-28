@@ -3,20 +3,6 @@ import { CONTOUR_ELLIPSE_POINTS, CORNER_CONTOUR_SEGMENTS } from './constants';
 import { add, sub, mul, div, f32 } from './numeric';
 
 /**
- * Extracts pure alphabetical stem and trailing punctuation from a word.
- *
- * @param word - Input token.
- * @returns Separated stem and trailing punctuation string.
- */
-export function extractStemAndPunct(word: string): { stem: string; trailingPunct: string } {
-  const match = word.match(/^(.*?)((?:[.,!?:;…)]|[\u2026\u2014\u2013\u3001\u3002])+)$/);
-  if (match) {
-    return { stem: match[1], trailingPunct: match[2] };
-  }
-  return { stem: word, trailingPunct: '' };
-}
-
-/**
  * Generates polygon boundary points for a speech bubble or ellipse container.
  * When radius is omitted or >= min(w, h)/2, generates a smooth 32-vertex ellipse.
  * When 0 < radius < min(w, h)/2, generates a rounded rectangle contour.
