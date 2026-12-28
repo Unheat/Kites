@@ -25,6 +25,21 @@ cannot reintroduce a silent pass.
 The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.config.ts` or
 `package.json`. Pass `--no-build` only when you deliberately want to test an existing build.
 
+**Headless by default.** Every e2e launch runs in Chrome's new headless mode (the full Chrome
+binary, which loads unpacked extensions since Chrome 112), so the suite does not open a visible
+window or steal focus. Hardware WebGPU is still available there on macOS, so the WebLLM and
+colorization flows run headless too. Set `KITES_E2E_HEADED=1` to watch a run in a real window while
+debugging:
+
+```bash
+KITES_E2E_HEADED=1 npm run e2e -- --only=gg-translate
+```
+
+`scripts/e2e/harness.mjs` exports `HEADLESS` for this; scripts must use it (or `launchExtension`)
+instead of hardcoding `headless: false`. Playwright scripts also need `channel: 'chromium'` (or an
+explicit full-Chrome `executablePath`): Playwright's default headless build is
+`chrome-headless-shell`, which cannot load extensions.
+
 **Fresh clone prerequisites.** Run `npm install` and `npx playwright install chromium` once;
 `playwright-core` does not download a browser by itself. The first run of a test that needs model
 weights (OCR, WebLLM, neural bubble detector) downloads them into `test/model/.chrome-profile`,
@@ -38,8 +53,8 @@ uses the network.
    manifest entry whose script is gone.
 2. **Import the shared harness.** `scripts/e2e/harness.mjs` owns Chromium arguments, console
    capture, service-worker readiness, popup-state seeding, overlay waits, real-pointer hover,
-   baked-image polling and engine assertions. Every new browser test must use it; the four legacy
-   members (`smoke-load`, `colorize`, `stall-recovery`, `bake-visual`) still own their launchers and
+   baked-image polling and engine assertions. Every new browser test must use it; the three
+   Playwright members (`smoke-load`, `colorize`, `stall-recovery`) still own their launchers and
    should move onto the harness when they are next touched. Do not add another launcher.
 3. **Drive the user path.** Tag the image, scroll it into view, move the real pointer onto it, wait
    for `#kites-translate-btn` to be visible, then click. A synthetic event or an off-screen image
@@ -89,8 +104,8 @@ uses the network.
 
 ## CI and pre-push
 
-CI runs `npm run e2e:check` (fast, no browser). GitHub-hosted runners cannot load an unpacked
-extension in a real window or provide WebGPU, so no browser suite runs there.
+CI runs `npm run e2e:check` (fast, no browser). GitHub-hosted runners cannot provide hardware
+WebGPU or the cached model weights, so no browser suite runs there.
 
 The gate is tracked at [`.githooks/pre-push`](../../.githooks/pre-push) and runs `npm test`,
 `npm run e2e:check`, and the core `npm run e2e` suite. `npm install` activates it automatically

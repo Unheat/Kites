@@ -11,6 +11,8 @@
  *     missing control into a pass. The only escape hatch is an inline annotation.
  *  5. Any browser-launching script under `scripts/` is registered or annotated
  *     `// e2e:not-a-test` so new tests cannot hide outside the manifest.
+ *  6. No registered script hardcodes `headless: false`; every launch uses `HEADLESS` from the
+ *     harness (or `launchExtension`) so normal runs never open a visible window.
  *
  * Run with `npm run e2e:check`; CI and the pre-push hook run it before any browser test.
  *
@@ -104,6 +106,9 @@ for (const test of E2E_TESTS) {
   }
   if (source.includes('networkidle0')) {
     violations.push(`${label}: uses networkidle0, which hangs on pages that keep a connection open`);
+  }
+  if (/\bheadless\s*:\s*false\b/.test(source)) {
+    violations.push(`${label}: hardcodes headless: false — use HEADLESS from scripts/e2e/harness.mjs so the suite stays headless`);
   }
   // A click guarded by `if` is a silent no-op when the control is missing. Scan the lines after
   // each guard (including a `{ ... }` block) and honour the documented escape hatch.

@@ -8,6 +8,7 @@
  *   npm run e2e -- --only=gg-translate
  *   npm run e2e -- --list
  *   npm run e2e -- --no-build   # never rebuild dist/, even if it looks stale
+ *   KITES_E2E_HEADED=1 npm run e2e   # watch the run in a visible Chrome window
  *
  * The runner refuses to test a stale `dist/`: a browser e2e against yesterday's build proves
  * nothing about today's source. `npm run build` is invoked once when the build output is older
@@ -121,7 +122,7 @@ function runTest(test) {
       env: { ...process.env, KITES_E2E: test.id },
     });
     // A timed-out test can leave its Chromium child running. Kill the whole process group so the
-    // next suite does not inherit a window full of tabs; fall back to the direct child on Windows.
+    // next suite does not inherit a browser full of tabs; fall back to the direct child on Windows.
     const terminate = (signal) => {
       if (process.platform !== 'win32' && child.pid) {
         try {

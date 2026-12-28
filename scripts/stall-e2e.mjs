@@ -19,7 +19,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas } from 'canvas';
-import { closeContextPages, releaseProfileLock } from './e2e/harness.mjs';
+import { closeContextPages, HEADLESS, releaseProfileLock } from './e2e/harness.mjs';
 
 const argValue = (name, fallback) => {
   const index = process.argv.indexOf(name);
@@ -71,7 +71,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 const ctx = await chromium.launchPersistentContext(profile, {
-  headless: false, executablePath: exe,
+  headless: HEADLESS, executablePath: exe,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--enable-unsafe-webgpu'],
 });
 

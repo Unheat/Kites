@@ -26,8 +26,13 @@ export const DIST_PATH = path.join(REPO_ROOT, 'dist');
  */
 export const MODEL_PROFILE_DIR = path.join(REPO_ROOT, 'test', 'model', '.chrome-profile');
 
-/** Chrome refuses to load an extension headless, so every e2e launch uses a real window. */
-export const HEADLESS = false;
+/**
+ * Whether e2e browsers run headless. Chrome 112+ loads unpacked extensions in new headless mode
+ * (Puppeteer's `headless: true` launches the full Chrome binary, not chrome-headless-shell), so the
+ * suite runs without opening a visible window or stealing focus. Set `KITES_E2E_HEADED=1` to watch
+ * a run in a real window while debugging.
+ */
+export const HEADLESS = process.env.KITES_E2E_HEADED !== '1';
 
 /** Default viewport for page-level assertions; tall enough to centre an 800px image. */
 export const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
@@ -60,7 +65,7 @@ export function extensionArgs(extraArgs = []) {
 }
 
 /**
- * Launch Chrome with the built extension loaded.
+ * Launch Chrome with the built extension loaded, headless unless `KITES_E2E_HEADED=1` is set.
  *
  * @param options.userDataDir Persistent profile directory; omit it for a throwaway profile.
  * @param options.extraArgs Additional Chromium switches.

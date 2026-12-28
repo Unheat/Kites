@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
 import puppeteer from 'puppeteer';
-import { closeContextPages } from './e2e/harness.mjs';
+import { closeContextPages, HEADLESS } from './e2e/harness.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,13 +54,13 @@ async function runE2eColorTest() {
   pageUrl = `http://127.0.0.1:${port}/`;
   console.log(`[Server] Local test HTTP server running at ${pageUrl}`);
 
-  const chromePath = puppeteer.executablePath();
+  const chromePath = await puppeteer.executablePath();
   const userDataDir = `/tmp/kites-e2e-color-profile-${Date.now()}`;
 
   console.log('[Playwright] Launching Chrome with unpacked Kites extension & WebGPU flags...');
   const context = await chromium.launchPersistentContext(userDataDir, {
     executablePath: chromePath,
-    headless: false,
+    headless: HEADLESS,
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [
       `--disable-extensions-except=${distPath}`,
