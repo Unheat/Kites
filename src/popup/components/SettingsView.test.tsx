@@ -390,7 +390,7 @@ describe('SettingsView', () => {
     container.remove();
   });
 
-  it('renders the on-page visibility controls in the Reading pane and writes changes', async () => {
+  it('renders the Floating Controls section with two uniform cards and writes changes', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -402,12 +402,21 @@ describe('SettingsView', () => {
     await openSettingsTab(container, 'Reading');
 
     const headings = Array.from(container.querySelectorAll('h3')).map((heading) => heading.textContent);
-    expect(headings.indexOf('Reader')).toBeGreaterThan(headings.indexOf('Selection'));
+    expect(headings.indexOf('Floating Controls')).toBeGreaterThan(headings.indexOf('Selection'));
+    expect(headings.indexOf('Floating Controls')).toBeLessThan(headings.indexOf('History'));
+    expect(headings).not.toContain('Reader');
+
+    const translateCard = container.querySelector('[data-kites-control="translateButton"]') as HTMLElement;
+    const readerCard = container.querySelector('[data-kites-control="readerPill"]') as HTMLElement;
+    expect(translateCard?.getAttribute('role')).toBe('group');
+    expect(readerCard?.getAttribute('role')).toBe('group');
+    expect(translateCard?.textContent).toContain('Translate Button');
+    expect(readerCard?.textContent).toContain('Open Reader Pill');
 
     const showTranslateSwitch = container.querySelector<HTMLButtonElement>('#show-translate-button');
     expect(showTranslateSwitch?.getAttribute('role')).toBe('switch');
     expect(showTranslateSwitch?.getAttribute('aria-checked')).toBe('true');
-    expect(showTranslateSwitch?.getAttribute('aria-label')).toBe('Show Translate Button');
+    expect(showTranslateSwitch?.getAttribute('aria-label')).toBe('Translate Button');
     expect(showTranslateSwitch?.getAttribute('aria-describedby')).toBe('show-translate-button-description');
     expect(container.querySelector('#show-translate-button-description')?.textContent).toContain(
       'Off hides the floating translate button on images. Right-click an image and choose Translate Image instead.'
@@ -425,10 +434,18 @@ describe('SettingsView', () => {
     expect(opacitySlider?.step).toBe('5');
     expect(opacitySlider?.value).toBe('100');
     expect(opacitySlider?.disabled).toBe(false);
-    expect(opacitySlider?.getAttribute('aria-label')).toBe('Button opacity');
+    expect(opacitySlider?.getAttribute('aria-label')).toBe('Translate Button opacity');
     expect(opacitySlider?.getAttribute('aria-valuetext')).toBe('100% (Visible)');
-    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
-    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('1');
+    expect(translateCard?.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
+    expect(translateCard?.querySelectorAll('svg.lucide-languages')).toHaveLength(1);
+    expect(readerCard?.querySelectorAll('svg.lucide-book-open')).toHaveLength(0);
+    const opacityRow = opacitySlider?.parentElement;
+    expect(opacityRow?.textContent).toContain('Opacity');
+    expect(opacityRow?.textContent).toContain('100%');
+    expect(opacityRow?.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
+    expect(
+      translateCard?.querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]')?.style.opacity
+    ).toBe('1');
 
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(opacitySlider, '50');
     await act(async () => {
@@ -439,7 +456,8 @@ describe('SettingsView', () => {
     const readerSwitch = container.querySelector<HTMLButtonElement>('#show-reader-pill');
     expect(readerSwitch?.getAttribute('role')).toBe('switch');
     expect(readerSwitch?.getAttribute('aria-checked')).toBe('true');
-    expect(readerSwitch?.getAttribute('aria-label')).toBe('Floating Open Reader Pill');
+    expect(readerSwitch?.getAttribute('aria-label')).toBe('Open Reader Pill');
+    expect(readerSwitch?.getAttribute('aria-describedby')).toBe('show-reader-pill-description');
     expect(container.querySelector('#show-reader-pill-description')?.textContent).toContain(
       'Shows the Open Reader pill at the bottom-right when translated pages are available.'
     );
@@ -449,42 +467,95 @@ describe('SettingsView', () => {
     });
     expect(updateState).toHaveBeenCalledWith({ showReaderPill: false });
 
+    const readerSlider = container.querySelector<HTMLInputElement>('#reader-pill-opacity');
+    expect(readerSlider?.type).toBe('range');
+    expect(readerSlider?.min).toBe('0');
+    expect(readerSlider?.max).toBe('100');
+    expect(readerSlider?.step).toBe('5');
+    expect(readerSlider?.value).toBe('100');
+    expect(readerSlider?.disabled).toBe(false);
+    expect(readerSlider?.getAttribute('aria-label')).toBe('Open Reader Pill opacity');
+    expect(readerSlider?.getAttribute('aria-valuetext')).toBe('100% (Visible)');
+    expect(readerCard?.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Visible');
+    expect(
+      readerCard?.querySelector<HTMLElement>('[data-kites-opacity-preview="readerPill"]')?.style.opacity
+    ).toBe('1');
+
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(readerSlider, '50');
+    await act(async () => {
+      readerSlider?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ readerPillOpacity: 50 });
+
     await act(async () => {
       root.unmount();
     });
     container.remove();
   });
 
-  it('reflects opacity states and disables the slider while the translate button is off', async () => {
+  it('reflects opacity states, turns the switch off at 0%, and restores 100% when turned on', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
+    const updateState = vi.fn();
 
     const renderWith = async (overrides: Partial<PopupState>) => {
       await act(async () => {
-        root.render(<SettingsView state={{ ...DEFAULT_POPUP_STATE, ...overrides }} updateState={vi.fn()} />);
+        root.render(<SettingsView state={{ ...DEFAULT_POPUP_STATE, ...overrides }} updateState={updateState} />);
       });
     };
+    const translateCard = () => container.querySelector('[data-kites-control="translateButton"]') as HTMLElement;
+    const readerCard = () => container.querySelector('[data-kites-control="readerPill"]') as HTMLElement;
 
-    await renderWith({ translateButtonOpacity: 50 });
+    await renderWith({ translateButtonOpacity: 50, readerPillOpacity: 25 });
     await openSettingsTab(container, 'Reading');
-    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Faint');
+    expect(translateCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Faint');
     expect(
       container.querySelector<HTMLInputElement>('#translate-button-opacity')?.getAttribute('aria-valuetext')
     ).toBe('50% (Faint)');
-    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0.5');
+    expect(
+      translateCard().querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]')?.style.opacity
+    ).toBe('0.5');
+    expect(readerCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Dim');
+    expect(
+      readerCard().querySelector<HTMLElement>('[data-kites-opacity-preview="readerPill"]')?.style.opacity
+    ).toBe('0.25');
 
     await renderWith({ translateButtonOpacity: 25 });
-    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Dim');
-    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0.25');
-
-    await renderWith({ translateButtonOpacity: 0 });
-    expect(container.querySelector('[data-kites-opacity-state]')?.textContent).toBe('Invisible');
-    expect(container.querySelector<HTMLElement>('[data-kites-opacity-preview]')?.style.opacity).toBe('0');
+    expect(translateCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Dim');
+    expect(
+      translateCard().querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]')?.style.opacity
+    ).toBe('0.25');
 
     await renderWith({ showTranslateButton: false, translateButtonOpacity: 50 });
     expect(container.querySelector<HTMLButtonElement>('#show-translate-button')?.getAttribute('aria-checked')).toBe('false');
     expect(container.querySelector<HTMLInputElement>('#translate-button-opacity')?.disabled).toBe(true);
+    expect(translateCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Hidden');
+
+    await renderWith({ showReaderPill: false, readerPillOpacity: 50 });
+    expect(container.querySelector<HTMLButtonElement>('#show-reader-pill')?.getAttribute('aria-checked')).toBe('false');
+    expect(container.querySelector<HTMLInputElement>('#reader-pill-opacity')?.disabled).toBe(true);
+    expect(readerCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Hidden');
+
+    await renderWith({ translateButtonOpacity: 0 });
+    expect(translateCard().querySelector('[data-kites-opacity-state]')?.textContent).toBe('Hidden');
+    expect(container.querySelector<HTMLButtonElement>('#show-translate-button')?.getAttribute('aria-checked')).toBe('false');
+
+    updateState.mockClear();
+    await renderWith({ translateButtonOpacity: 50 });
+    const slider = container.querySelector<HTMLInputElement>('#translate-button-opacity')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '0');
+    await act(async () => {
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateState).toHaveBeenCalledWith({ translateButtonOpacity: 0, showTranslateButton: false });
+
+    updateState.mockClear();
+    await renderWith({ showTranslateButton: false, translateButtonOpacity: 0 });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('#show-translate-button')?.click();
+    });
+    expect(updateState).toHaveBeenCalledWith({ showTranslateButton: true, translateButtonOpacity: 100 });
 
     await act(async () => {
       root.unmount();

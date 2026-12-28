@@ -9,6 +9,7 @@ const media = vi.hoisted(() => ({
   targets: [] as MediaTarget[],
   underPointer: null as MediaTarget | null,
   resolve: vi.fn(),
+  discover: vi.fn(),
 }));
 vi.mock('./captureArea', async (importOriginal) => ({
   ...await importOriginal<typeof import('./captureArea')>(),
@@ -17,7 +18,10 @@ vi.mock('./captureArea', async (importOriginal) => ({
 }));
 vi.mock('./mediaTargets', async (importOriginal) => ({
   ...await importOriginal<typeof import('./mediaTargets')>(),
-  discoverMediaTargets: () => media.targets,
+  discoverMediaTargets: () => {
+    media.discover();
+    return media.targets;
+  },
   resolveMediaTargetAtPoint: (x: number, y: number) => {
     media.resolve(x, y);
     return media.underPointer;
@@ -32,6 +36,7 @@ let state: {
   showTranslateButton: boolean;
   translateButtonOpacity: number;
   showReaderPill: boolean;
+  readerPillOpacity: number;
 };
 let content: typeof import('./index');
 let sendMessage: ReturnType<typeof vi.fn>;
@@ -132,6 +137,7 @@ beforeEach(() => {
   media.targets = [];
   media.underPointer = null;
   media.resolve.mockClear();
+  media.discover.mockClear();
   messages.clear();
   document.body.innerHTML = '';
   state = {
@@ -141,6 +147,7 @@ beforeEach(() => {
     showTranslateButton: true,
     translateButtonOpacity: 100,
     showReaderPill: true,
+    readerPillOpacity: 100,
   };
   storageChangeListener = null;
   sendMessage = vi.fn();
@@ -415,6 +422,24 @@ describe('real content reading shortcut wiring', () => {
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
   });
 
+  it('skips persistent discovery while the translate button is off', async () => {
+    const target = image('https://example.com/persistent-off.png');
+    media.targets = [target];
+    state.showTranslateButton = false;
+    await mount('persistent');
+    const callsWhileOff = media.discover.mock.calls.length;
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+
+    // A resize would trigger the persistent observer's rescan if tracking were still active.
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(media.discover.mock.calls.length).toBe(callsWhileOff);
+
+    await pushState({ showTranslateButton: true });
+    expect(media.discover.mock.calls.length).toBeGreaterThan(callsWhileOff);
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
+  });
+
   it('hides the hover translate button when the switch is off and restores it when turned on', async () => {
     const target = image('https://example.com/hover.png');
     media.targets = [target];
@@ -422,13 +447,15 @@ describe('real content reading shortcut wiring', () => {
     state.showTranslateButton = false;
     await mount('hover');
     await hover(target);
+    expect(media.resolve).not.toHaveBeenCalled();
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
 
     await pushState({ showTranslateButton: true });
+    expect(media.resolve).toHaveBeenCalledWith(80, 90);
     expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
   });
 
-  it('applies translate button opacity and disables interaction at 0%', async () => {
+  it('applies translate button opacity and unmounts it at 0%', async () => {
     const target = image('https://example.com/opacity.png');
     media.targets = [target];
     media.underPointer = target;
@@ -454,23 +481,7 @@ describe('real content reading shortcut wiring', () => {
     }
 
     await pushState({ translateButtonOpacity: 0 });
-    const fadedControl = document.querySelector<HTMLElement>('[data-kites-translate-control]');
-    const fadedButton = document.querySelector<HTMLButtonElement>('[data-kites-translate-button]');
-    const fadedActionButtons = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-kites-toggle-btn], [data-kites-download-btn], [data-kites-edit-btn]'
-      ),
-    ];
-    expect(fadedControl?.style.opacity).toBe('0');
-    expect(fadedControl?.style.pointerEvents).toBe('none');
-    expect(fadedButton?.style.pointerEvents).toBe('none');
-    expect(fadedButton?.disabled).toBe(true);
-    expect(fadedControl?.getAttribute('aria-hidden')).toBe('true');
-    expect(fadedActionButtons).toHaveLength(3);
-    for (const actionButton of fadedActionButtons) {
-      expect(actionButton.disabled).toBe(true);
-      expect(actionButton.tabIndex).toBe(-1);
-    }
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
   });
 
   it('hides the floating Open Reader pill when the switch is off and restores it when on', async () => {
@@ -487,5 +498,110 @@ describe('real content reading shortcut wiring', () => {
 
     await pushState({ showReaderPill: false });
     expect(document.querySelector('.kites-reader-pill')).toBeNull();
+  });
+
+  it('applies reader pill opacity and unmounts the pill at 0%', async () => {
+    const first = image('https://example.com/page-1.png');
+    const second = image('https://example.com/page-2.png');
+    media.targets = [first, second];
+    media.underPointer = first;
+    state.readerPillOpacity = 50;
+    await mount('persistent');
+    expect(document.querySelector<HTMLElement>('.kites-reader-pill')?.style.opacity).toBe('0.5');
+
+    await pushState({ readerPillOpacity: 0 });
+    expect(document.querySelector('.kites-reader-pill')).toBeNull();
+  });
+
+  it('spins the mounted button when background reports a queued menu translation', async () => {
+    const target = image('https://example.com/menu.png');
+    media.targets = [target];
+    media.underPointer = target;
+    await mount('hover');
+
+    await deliver({ type: 'TRANSLATION_STARTED', payload: { originalUrl: target.srcUrl } });
+    const control = document.querySelector<HTMLElement>('[data-kites-translate-control]');
+    expect(control?.dataset.kitesSrcUrl).toBe(target.srcUrl);
+    expect(control?.querySelector('button')?.disabled).toBe(true);
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await deliver({
+      type: 'IMAGE_TRANSLATED',
+      payload: { originalUrl: target.srcUrl, bakedBase64: 'data:image/png;base64,AA==', jobId: 21 },
+    });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  });
+
+  it('clears a menu-triggered spinner on TRANSLATION_ERROR', async () => {
+    const target = image('https://example.com/menu-error.png');
+    media.targets = [target];
+    media.underPointer = target;
+    await mount('hover');
+
+    await deliver({ type: 'TRANSLATION_STARTED', payload: { originalUrl: target.srcUrl } });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(1);
+
+    await deliver({
+      type: 'TRANSLATION_ERROR',
+      payload: { originalUrl: target.srcUrl, error: 'boom' },
+    });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  });
+
+  it('keeps menu-triggered translations silent when the translate button is off', async () => {
+    const target = image('https://example.com/menu-off.png');
+    media.targets = [target];
+    media.underPointer = target;
+    state.showTranslateButton = false;
+    await mount('hover');
+
+    await deliver({ type: 'TRANSLATION_STARTED', payload: { originalUrl: target.srcUrl } });
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+  });
+
+  it('counts a menu-triggered job toward busy and clears it on failure', async () => {
+    const target = image('https://example.com/menu-busy.png');
+    media.targets = [target];
+    media.underPointer = target;
+    state.showTranslateButton = false;
+    await mount('hover');
+    move();
+
+    await deliver({ type: 'TRANSLATION_STARTED', payload: { originalUrl: target.srcUrl } });
+    await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await deliver({
+      type: 'TRANSLATION_ERROR',
+      payload: { originalUrl: target.srcUrl, error: 'boom' },
+    });
+    await deliver({ type: 'TRANSLATE_HOVERED_IMAGE' });
+    expect(sendMessage).toHaveBeenCalledWith(
+      { type: 'TRANSLATE_IMAGE', url: target.srcUrl },
+      expect.any(Function)
+    );
+  });
+
+  it('auto-translates silently when the translate button is off', async () => {
+    const target = image('https://example.com/auto-off.png');
+    media.targets = [target];
+    state.isAuto = true;
+    state.showTranslateButton = false;
+    vi.stubGlobal('IntersectionObserver', VisibleIntersectionObserver);
+    await mount('hover');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      { type: 'TRANSLATE_IMAGE', url: target.srcUrl },
+      expect.any(Function)
+    );
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
+
+    await deliver({
+      type: 'IMAGE_TRANSLATED',
+      payload: { originalUrl: target.srcUrl, bakedBase64: 'data:image/png;base64,AA==', jobId: 23 },
+    });
+    expect(target.imgElement!.src).toBe('blob:translated');
+    expect(document.querySelectorAll('[data-kites-translate-control]')).toHaveLength(0);
   });
 });

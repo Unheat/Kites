@@ -227,6 +227,7 @@ describe('normalizePopupState', () => {
       showTranslateButton: _showTranslateButton,
       translateButtonOpacity: _translateButtonOpacity,
       showReaderPill: _showReaderPill,
+      readerPillOpacity: _readerPillOpacity,
       ...legacyState
     } = DEFAULT_POPUP_STATE;
     const result = normalizePopupState(legacyState);
@@ -234,6 +235,7 @@ describe('normalizePopupState', () => {
     expect(result.state.showTranslateButton).toBe(true);
     expect(result.state.translateButtonOpacity).toBe(100);
     expect(result.state.showReaderPill).toBe(true);
+    expect(result.state.readerPillOpacity).toBe(100);
     expect(result.changed).toBe(true);
   });
 
@@ -243,6 +245,18 @@ describe('normalizePopupState', () => {
       showTranslateButton: false,
       translateButtonOpacity: 0,
       showReaderPill: false,
+      readerPillOpacity: 0,
+    };
+    expect(normalizePopupState(saved)).toEqual({ state: saved, changed: false });
+  });
+
+  it('keeps the stored opacity when a control is switched off', () => {
+    const saved: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      showTranslateButton: false,
+      translateButtonOpacity: 50,
+      showReaderPill: false,
+      readerPillOpacity: 25,
     };
     expect(normalizePopupState(saved)).toEqual({ state: saved, changed: false });
   });
@@ -263,10 +277,42 @@ describe('normalizePopupState', () => {
     expect(result.state.translateButtonOpacity).toBe(expected);
   });
 
+  it.each([
+    [-20, 0],
+    [0, 0],
+    [37.6, 38],
+    [100, 100],
+    [150, 100],
+    [Number.NaN, 100],
+    ['50', 100],
+    [undefined, 100],
+  ])('normalizes readerPillOpacity %s to %i', (readerPillOpacity, expected) => {
+    const saved = { ...DEFAULT_POPUP_STATE, readerPillOpacity } as unknown as PopupState;
+    const result = normalizePopupState(saved);
+
+    expect(result.state.readerPillOpacity).toBe(expected);
+  });
+
   it('flags changed when clamping an out-of-range translateButtonOpacity', () => {
     const result = normalizePopupState({ ...DEFAULT_POPUP_STATE, translateButtonOpacity: 150 });
 
     expect(result.state.translateButtonOpacity).toBe(100);
+    expect(result.changed).toBe(true);
+  });
+
+  it('folds zero opacity into off for both controls', () => {
+    const result = normalizePopupState({
+      ...DEFAULT_POPUP_STATE,
+      showTranslateButton: true,
+      translateButtonOpacity: 0,
+      showReaderPill: true,
+      readerPillOpacity: 0,
+    });
+
+    expect(result.state.showTranslateButton).toBe(false);
+    expect(result.state.translateButtonOpacity).toBe(0);
+    expect(result.state.showReaderPill).toBe(false);
+    expect(result.state.readerPillOpacity).toBe(0);
     expect(result.changed).toBe(true);
   });
 

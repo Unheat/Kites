@@ -1,41 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_TRANSLATE_BUTTON_OPACITY,
-  MAX_TRANSLATE_BUTTON_OPACITY,
-  MIN_TRANSLATE_BUTTON_OPACITY,
-  TRANSLATE_BUTTON_OPACITY_STATES,
-  TRANSLATE_BUTTON_OPACITY_STEP,
-  clampTranslateButtonOpacity,
-  getTranslateButtonOpacityLabel,
-  getTranslateButtonOpacityState,
-  isTranslateButtonInteractive,
-  translateButtonOpacityFraction,
+  DEFAULT_ON_PAGE_OPACITY,
+  DEFAULT_READER_PILL_OPACITY,
+  MAX_ON_PAGE_OPACITY,
+  MIN_ON_PAGE_OPACITY,
+  ON_PAGE_FLOATING_CONTROLS,
+  ON_PAGE_OPACITY_STATES,
+  ON_PAGE_OPACITY_STEP,
+  clampOnPageOpacity,
+  getOnPageOpacityLabel,
+  getOnPageOpacityState,
+  isOnPageControlVisible,
+  isOnPageOpacityInteractive,
+  onPageOpacityFraction,
 } from './onPageVisibility';
 
 describe('on-page visibility opacity catalog', () => {
-  it('exposes the requested slider bounds and default', () => {
-    expect(DEFAULT_TRANSLATE_BUTTON_OPACITY).toBe(100);
-    expect(MIN_TRANSLATE_BUTTON_OPACITY).toBe(0);
-    expect(MAX_TRANSLATE_BUTTON_OPACITY).toBe(100);
-    expect(TRANSLATE_BUTTON_OPACITY_STEP).toBe(5);
+  it('exposes the requested slider bounds and defaults for both controls', () => {
+    expect(DEFAULT_ON_PAGE_OPACITY).toBe(100);
+    expect(DEFAULT_READER_PILL_OPACITY).toBe(100);
+    expect(MIN_ON_PAGE_OPACITY).toBe(0);
+    expect(MAX_ON_PAGE_OPACITY).toBe(100);
+    expect(ON_PAGE_OPACITY_STEP).toBe(5);
   });
 
   it.each([
-    [0, 'invisible', 'Invisible'],
+    [0, 'hidden', 'Hidden'],
     [1, 'dim', 'Dim'],
     [49, 'dim', 'Dim'],
     [50, 'faint', 'Faint'],
     [99, 'faint', 'Faint'],
     [100, 'visible', 'Visible'],
   ] as const)('maps %i%% to %s (%s)', (opacity, stateId, label) => {
-    expect(getTranslateButtonOpacityState(opacity)).toBe(stateId);
-    expect(getTranslateButtonOpacityLabel(opacity)).toBe(label);
+    expect(getOnPageOpacityState(opacity)).toBe(stateId);
+    expect(getOnPageOpacityLabel(opacity)).toBe(label);
   });
 
   it('clamps out-of-range opacity to the nearest state', () => {
-    expect(getTranslateButtonOpacityState(-20)).toBe('invisible');
-    expect(getTranslateButtonOpacityState(140)).toBe('visible');
-    expect(getTranslateButtonOpacityLabel(Number.NaN)).toBe('Visible');
+    expect(getOnPageOpacityState(-20)).toBe('hidden');
+    expect(getOnPageOpacityState(140)).toBe('visible');
+    expect(getOnPageOpacityLabel(Number.NaN)).toBe('Visible');
   });
 
   it.each([
@@ -50,34 +54,64 @@ describe('on-page visibility opacity catalog', () => {
     [100, 100],
     [150, 100],
   ])('clamps %s to %i', (raw, expected) => {
-    expect(clampTranslateButtonOpacity(raw)).toBe(expected);
+    expect(clampOnPageOpacity(raw)).toBe(expected);
   });
 
   it('treats only zero opacity as non-interactive', () => {
-    expect(isTranslateButtonInteractive(0)).toBe(false);
-    expect(isTranslateButtonInteractive(1)).toBe(true);
-    expect(isTranslateButtonInteractive(100)).toBe(true);
-    expect(isTranslateButtonInteractive(-5)).toBe(false);
+    expect(isOnPageOpacityInteractive(0)).toBe(false);
+    expect(isOnPageOpacityInteractive(1)).toBe(true);
+    expect(isOnPageOpacityInteractive(100)).toBe(true);
+    expect(isOnPageOpacityInteractive(-5)).toBe(false);
   });
 
   it('converts percentages to CSS opacity fractions', () => {
-    expect(translateButtonOpacityFraction(0)).toBe(0);
-    expect(translateButtonOpacityFraction(50)).toBe(0.5);
-    expect(translateButtonOpacityFraction(100)).toBe(1);
-    expect(translateButtonOpacityFraction(250)).toBe(1);
+    expect(onPageOpacityFraction(0)).toBe(0);
+    expect(onPageOpacityFraction(50)).toBe(0.5);
+    expect(onPageOpacityFraction(100)).toBe(1);
+    expect(onPageOpacityFraction(250)).toBe(1);
   });
 
-  it('keeps catalog ranges contiguous and ordered from invisible to visible', () => {
-    expect(TRANSLATE_BUTTON_OPACITY_STATES.map((state) => state.id)).toEqual([
-      'invisible',
+  it.each([
+    [false, 100, false],
+    [true, 0, false],
+    [true, 1, true],
+    [true, 100, true],
+    [false, 0, false],
+  ])('isOnPageControlVisible(%s, %i) is %s', (show, opacity, expected) => {
+    expect(isOnPageControlVisible(show, opacity)).toBe(expected);
+  });
+
+  it('keeps catalog ranges contiguous and ordered from hidden to visible', () => {
+    expect(ON_PAGE_OPACITY_STATES.map((state) => state.id)).toEqual([
+      'hidden',
       'dim',
       'faint',
       'visible',
     ]);
-    for (let index = 1; index < TRANSLATE_BUTTON_OPACITY_STATES.length; index += 1) {
-      expect(TRANSLATE_BUTTON_OPACITY_STATES[index].min).toBe(
-        TRANSLATE_BUTTON_OPACITY_STATES[index - 1].max + 1
+    for (let index = 1; index < ON_PAGE_OPACITY_STATES.length; index += 1) {
+      expect(ON_PAGE_OPACITY_STATES[index].min).toBe(
+        ON_PAGE_OPACITY_STATES[index - 1].max + 1
       );
     }
+  });
+
+  it('defines unique ids, fields and element ids for both floating controls', () => {
+    expect(ON_PAGE_FLOATING_CONTROLS.map((control) => control.id)).toEqual([
+      'translateButton',
+      'readerPill',
+    ]);
+    for (const key of ['id', 'showField', 'opacityField', 'switchId', 'sliderId'] as const) {
+      const values = ON_PAGE_FLOATING_CONTROLS.map((control) => control[key]);
+      expect(new Set(values).size).toBe(values.length);
+    }
+    expect(ON_PAGE_FLOATING_CONTROLS.map((control) => control.switchId)).toEqual([
+      'show-translate-button',
+      'show-reader-pill',
+    ]);
+    expect(ON_PAGE_FLOATING_CONTROLS.map((control) => control.sliderId)).toEqual([
+      'translate-button-opacity',
+      'reader-pill-opacity',
+    ]);
+    expect(ON_PAGE_FLOATING_CONTROLS.map((control) => control.defaultOpacity)).toEqual([100, 100]);
   });
 });

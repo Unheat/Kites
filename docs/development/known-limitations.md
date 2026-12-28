@@ -117,6 +117,21 @@ once bubbles shorter than 4 Latin letters are excluded.
   page is persisted at all. Without that row the job reports `Translation finished but its page
   could not be recovered.` rather than leaving the tab spinning.
 
+## Visibility controls
+
+- **Off is silent.** With the translate button off, auto-translate and right-click menu
+  translations still run and swap images, but show no on-page spinner, progress, or error
+  feedback. A non-interactive progress indicator while off is not implemented.
+- **Batch and chapter translations never spin floating buttons**, even when the button is on; they
+  keep the popup gallery badges and the chapter reader header/pills.
+- **The reader pill needs at least two translated pages**, is independent of the translate-button
+  switch, and stays hidden while dismissed or while the reader is open.
+- **0% and off are the same state.** Effective visibility is switch on and opacity > 0; legacy
+  stored 0% folds to off when popup state is normalized. The reader pill dims to
+  `opacity × 0.35` while the page scrolls.
+- **Menu-triggered jobs count toward busy** while pending, like button-click, shortcut, and
+  auto-translate jobs; they spin the mounted button only when it is visible.
+
 ## Verification caveats
 
 - **This machine cannot produce clean timings.** The harness and its helpers keep the GPU at

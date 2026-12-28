@@ -159,6 +159,36 @@ The image's registry identity is its `data-kites-orig-src`, not the live `img.sr
 translation the live source is a blob. The control also receives the target captured when it was
 mounted, so the eye toggle never re-resolves a recycled backing image by URL.
 
+### 5. Floating Control Visibility, Opacity, and Menu-Triggered Spinners
+
+Both floating controls share one visibility model: **effective visibility = switch on and
+opacity > 0**. `resolveOnPageVisibilitySettings` reads `showTranslateButton`,
+`translateButtonOpacity`, `showReaderPill` and `readerPillOpacity` from `PopupState`, clamps both
+opacities to 0–100, and folds 0% into the effective show booleans so the render gates and the
+tracking gates agree. 0% therefore unmounts the control exactly like switching it off; the
+background normalizer folds legacy `{ show: true, opacity: 0 }` into off.
+
+- **Translate button**: opacity applies to the control wrapper. Off gates rendering, hover
+  tracking, and persistent discovery: both effects early-return and clear `activeImg` /
+  `consistentImages`. The shortcut pointer tracker also listens to `mouseover`, so re-enabling the
+  switch while the pointer already rests over an image re-resolves the hover target at the last
+  cursor position (`resolveHoverAtCursor`) without waiting for a new mouse event. Pending jobs
+  still track `translatingUrls` for busy/duplicate semantics, but `rememberPendingImage` is
+  skipped while hidden so off stays silent.
+- **Menu-triggered spinner**: right-click → Translate Image queues in the background without
+  passing through the content script's request path. After admitting a non-batch job,
+  `queueTranslation` calls `notifyTranslationStarted` (`src/background/translationEvents.ts`),
+  which sends `TRANSLATION_STARTED` with `{ originalUrl }` to the tab. The content handler
+  (`src/content/translationEvents.ts`) adds the URL to `translatingUrls` (so the job counts toward
+  busy) and pins a pending control when the translate button is visible; with the switch off the
+  render gate hides everything. Batch and chapter queues do not send it and keep their own
+  progress UI.
+- **Reader pill**: independent of the translate-button switch; it still requires `pageCount >= 2`,
+  not dismissed, and the reader closed. Opacity applies to the pill wrapper; while scrolling the
+  wrapper dims to `fraction × SCROLL_DIM_FACTOR` (`0.35`). At 0% the render gate unmounts it, and
+  the pill itself renders non-interactive (`pointer-events: none`, `aria-hidden`, both buttons
+  disabled with `tabIndex -1`) if ever mounted at 0%.
+
 ---
 
 ## Distraction-Free Chapter Reader & Streaming Mode (`ChapterReaderModal.tsx`)

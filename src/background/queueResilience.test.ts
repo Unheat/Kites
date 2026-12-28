@@ -682,7 +682,7 @@ describe('queue capacity limit', () => {
 });
 
 describe('context menu Translate Image', () => {
-  it('queues right-click translations even when the floating button is hidden', async () => {
+  it('queues right-click translations even when the floating button is hidden and notifies the tab', async () => {
     (chrome.storage.local.get as any).mockResolvedValueOnce({
       [STORAGE_KEYS.POPUP_STATE]: { ...DEFAULT_POPUP_STATE, showTranslateButton: false },
     });
@@ -700,5 +700,38 @@ describe('context menu Translate Image', () => {
       .first();
     expect(job?.status).toBe('queued');
     expect(job?.tabId).toBe(1);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(1, {
+      type: 'TRANSLATION_STARTED',
+      payload: { originalUrl: 'https://cdn.example.com/context-menu.webp' },
+    });
+  });
+
+  it('does not notify the tab for batch or rejected queue admissions', async () => {
+    await queueTranslation('https://cdn.example.com/batch.webp', 1, true);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
+    );
+
+    (chrome.storage.local.get as any).mockResolvedValueOnce({
+      popupState: { concurrency: 1 },
+    });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'processing',
+      srcUrl: 'https://cdn.example.com/active.webp',
+      tabId: 1,
+    });
+    await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/q1.webp',
+      tabId: 1,
+    });
+    await queueTranslation('https://cdn.example.com/rejected.webp', 1);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ type: 'TRANSLATION_STARTED' })
+    );
   });
 });

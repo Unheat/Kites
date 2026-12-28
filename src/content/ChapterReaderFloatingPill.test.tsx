@@ -29,6 +29,7 @@ describe('ChapterReaderFloatingPill UI', () => {
       root.render(
         <ChapterReaderFloatingPill
           pageCount={1}
+          opacity={100}
           onOpen={vi.fn()}
           onDismiss={vi.fn()}
         />
@@ -50,6 +51,7 @@ describe('ChapterReaderFloatingPill UI', () => {
       root.render(
         <ChapterReaderFloatingPill
           pageCount={5}
+          opacity={100}
           onOpen={onOpen}
           onDismiss={onDismiss}
         />
@@ -74,5 +76,83 @@ describe('ChapterReaderFloatingPill UI', () => {
       dismissBtn.click();
     });
     expect(onDismiss).toHaveBeenCalled();
+  });
+
+  it('applies the configured opacity to the pill wrapper', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+
+    await act(async () => {
+      root.render(
+        <ChapterReaderFloatingPill
+          pageCount={5}
+          opacity={50}
+          onOpen={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      );
+    });
+
+    const pill = container.querySelector<HTMLElement>('.kites-reader-pill');
+    expect(pill?.style.opacity).toBe('0.5');
+    expect(pill?.style.pointerEvents).toBe('auto');
+  });
+
+  it('multiplies the configured opacity by the scroll dim factor while scrolling', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+
+    await act(async () => {
+      root.render(
+        <ChapterReaderFloatingPill
+          pageCount={5}
+          opacity={50}
+          onOpen={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      );
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+
+    const pill = container.querySelector<HTMLElement>('.kites-reader-pill');
+    expect(pill?.classList.contains('kites-scrolling')).toBe(true);
+    expect(pill?.style.opacity).toBe('0.175');
+  });
+
+  it('renders a non-interactive pill at 0% opacity', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+
+    await act(async () => {
+      root.render(
+        <ChapterReaderFloatingPill
+          pageCount={5}
+          opacity={0}
+          onOpen={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      );
+    });
+
+    const pill = container.querySelector<HTMLElement>('.kites-reader-pill');
+    expect(pill?.style.opacity).toBe('0');
+    expect(pill?.style.pointerEvents).toBe('none');
+    expect(pill?.getAttribute('aria-hidden')).toBe('true');
+
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button.disabled).toBe(true);
+      expect(button.tabIndex).toBe(-1);
+    }
   });
 });

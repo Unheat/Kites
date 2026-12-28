@@ -4,13 +4,14 @@
 import { DEFAULT_OCR_TIER_ID } from './ocrTiers';
 import { DEFAULT_BUBBLE_MODE } from './bubbleTiers';
 import { DEFAULT_SFX_POLICY, type SfxPolicyId } from './sfx/sfxPolicy';
-import { DEFAULT_TRANSLATE_BUTTON_OPACITY } from './onPageVisibility';
+import { DEFAULT_ON_PAGE_OPACITY, DEFAULT_READER_PILL_OPACITY } from './onPageVisibility';
 export type MessageType = 
   | 'TRANSLATE_IMAGE'    // Content -> Background
   | 'PROCESS_JOB'        // Background -> Offscreen (job queue dispatch)
   | 'JOB_COMPLETED'      // Offscreen -> Background/App (job queue completion)
   | 'JOB_ERROR'          // Offscreen -> Background/App (job queue failure)
   | 'IMAGE_TRANSLATED'   // Background -> Content (finished page bitmap)
+  | 'TRANSLATION_STARTED' // Background -> Content (non-batch job admitted to the queue)
   | 'PROCESS_PROJECT'    // Background -> Offscreen
   | 'PROCESS_COMPLETE'   // Offscreen -> Background
   | 'PROCESS_ERROR'      // Offscreen -> Background
@@ -37,6 +38,17 @@ export type MessageType =
 export interface TranslateImageMessage {
   type: 'TRANSLATE_IMAGE';
   url: string;
+}
+
+/** Background -> Content notice that a non-batch translation job was admitted to the queue. */
+export interface TranslationStartedMessage {
+  /** Message discriminator. */
+  type: 'TRANSLATION_STARTED';
+  /** Queued image identity. */
+  payload: {
+    /** Original image URL that entered the queue. */
+    originalUrl: string;
+  };
 }
 
 export interface ProcessJobMessage {
@@ -259,10 +271,12 @@ export interface PopupState {
   manualMode: 'hover' | 'persistent';
   /** Whether the floating translate button renders on hovered or persistent images. */
   showTranslateButton: boolean;
-  /** Opacity percentage (0–100) applied to the floating translate button. */
+  /** Opacity percentage (0–100) applied to the floating translate button; 0% behaves as off. */
   translateButtonOpacity: number;
   /** Whether the floating Open Reader pill renders when translated pages are available. */
   showReaderPill: boolean;
+  /** Opacity percentage (0–100) applied to the floating Open Reader pill; 0% behaves as off. */
+  readerPillOpacity: number;
   concurrency: number;
   isDark: boolean;
   sourceLang: string;
@@ -313,8 +327,9 @@ export const DEFAULT_POPUP_STATE: PopupState = {
   isAuto: false,
   manualMode: 'hover',
   showTranslateButton: true,
-  translateButtonOpacity: DEFAULT_TRANSLATE_BUTTON_OPACITY,
+  translateButtonOpacity: DEFAULT_ON_PAGE_OPACITY,
   showReaderPill: true,
+  readerPillOpacity: DEFAULT_READER_PILL_OPACITY,
   concurrency: 1,
   isDark: true,
   sourceLang: 'auto',

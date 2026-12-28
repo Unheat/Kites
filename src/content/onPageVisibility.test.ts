@@ -10,6 +10,7 @@ describe('resolveOnPageVisibilitySettings', () => {
       showTranslateButton: true,
       translateButtonOpacity: 100,
       showReaderPill: true,
+      readerPillOpacity: 100,
     });
     expect(resolveOnPageVisibilitySettings(undefined)).toEqual(DEFAULT_ON_PAGE_VISIBILITY_SETTINGS);
   });
@@ -20,11 +21,29 @@ describe('resolveOnPageVisibilitySettings', () => {
         showTranslateButton: false,
         translateButtonOpacity: 0,
         showReaderPill: false,
+        readerPillOpacity: 0,
       })
     ).toEqual({
       showTranslateButton: false,
       translateButtonOpacity: 0,
       showReaderPill: false,
+      readerPillOpacity: 0,
+    });
+  });
+
+  it('folds zero opacity into effective visibility for both controls', () => {
+    expect(
+      resolveOnPageVisibilitySettings({
+        showTranslateButton: true,
+        translateButtonOpacity: 0,
+        showReaderPill: true,
+        readerPillOpacity: 0,
+      })
+    ).toEqual({
+      showTranslateButton: false,
+      translateButtonOpacity: 0,
+      showReaderPill: false,
+      readerPillOpacity: 0,
     });
   });
 
@@ -34,11 +53,13 @@ describe('resolveOnPageVisibilitySettings', () => {
         showTranslateButton: 'false' as unknown as boolean,
         translateButtonOpacity: 250,
         showReaderPill: 0 as unknown as boolean,
+        readerPillOpacity: 250,
       })
     ).toEqual({
       showTranslateButton: true,
       translateButtonOpacity: 100,
       showReaderPill: true,
+      readerPillOpacity: 100,
     });
 
     expect(
@@ -46,9 +67,10 @@ describe('resolveOnPageVisibilitySettings', () => {
         translateButtonOpacity: -25,
       })
     ).toEqual({
-      showTranslateButton: true,
+      showTranslateButton: false,
       translateButtonOpacity: 0,
       showReaderPill: true,
+      readerPillOpacity: 100,
     });
   });
 });
