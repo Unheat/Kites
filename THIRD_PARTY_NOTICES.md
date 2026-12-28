@@ -171,7 +171,7 @@ The permissions, disclaimers, and copyright notices of all upstream authors are 
 - **Source Repository:** [https://github.com/crxjs/chrome-extension-tools](https://github.com/crxjs/chrome-extension-tools)
 - **Copyright:** Copyright (c) 2019 jacksteamdev
 - **License:** MIT License
-- **Role:** Manifest V3 Vite plugin (`@crxjs/vite-plugin`) and configuration workarounds for Vite 8 compatibility.
+- **Role:** Manifest V3 Vite plugin (`@crxjs/vite-plugin`) powering the extension build.
 
 ---
 

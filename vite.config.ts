@@ -22,20 +22,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       crx({ manifest }),
     ],
-    // WORKAROUND: @crxjs/vite-plugin 2.7.1 only discovers extra extension
-    // entries from build.rollupOptions during serve. Explicit entries prevent Vite 8
-    // from discovering dependencies after Chrome starts the MV3 worker, which can
-    // return 504 Outdated Optimize Dep and abort service-worker registration.
     optimizeDeps: {
-      entries: [
-        'popup.html',
-        'sidepanel.html',
-        'index.html',
-        'src/offscreen/offscreen.html',
-        'src/content/index.tsx',
-        'src/content/untaint.ts',
-        'src/background/index.ts',
-      ],
+      // Native Node dependencies must stay excluded so Vite never pre-bundles
+      // .node binaries or ppu-paddle-ocr's desktop/OpenCV fallback.
       exclude: [
         '@napi-rs/canvas',
         '@napi-rs/canvas-darwin-arm64',
@@ -47,11 +36,9 @@ export default defineConfig(({ mode }) => {
     build: {
       minify: isProd,
       modulePreload: false,
-      // WORKAROUND: Keep deprecated rollupOptions until CRXJS reads Vite 8's
-      // rolldownOptions in its raw config hook. Vite 8 aliases this internally.
       // Native Node dependencies must stay external so Rolldown never parses .node
       // binaries or bundles ppu-paddle-ocr's desktop/OpenCV fallback.
-      rollupOptions: {
+      rolldownOptions: {
         external: [
           'ppu-paddle-ocr',
           'ppu-paddle-ocr/node',

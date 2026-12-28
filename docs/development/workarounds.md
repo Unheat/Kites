@@ -4,17 +4,15 @@ This document preserves the complete technical background, rationale, and implem
 
 ---
 
-## 1. Vite 8 + CRXJS 2.7.1 Build Configuration
+## 1. Vite 8 + CRXJS Build Configuration
 
 **Affected Files:** [`vite.config.ts`](../../vite.config.ts)  
 **Related Devlog:** [`013_phase13_dev_instrumentation_and_vite8_crxjs_compatibility.md`](../dev-history/devlog/013_phase13_dev_instrumentation_and_vite8_crxjs_compatibility.md)  
-**Upstream Contribution:** `scratches/reference/chrome-extension-tools` (branch `fix/vite-8-rolldown-options`, commit `28aed46`)
+**Upstream Contribution:** `scratches/reference/chrome-extension-tools` (branch `fix/vite-8-rolldown-options`, commit `28aed46`; merged as crxjs/chrome-extension-tools PR #1244 and released in `@crxjs/vite-plugin` 3.0.0)
 
-* **Do not rename `build.rollupOptions` to `build.rolldownOptions` in `vite.config.ts` yet:**
-  Vite 8 accepts and internally aliases the deprecated `build.rollupOptions` key, but `@crxjs/vite-plugin` 2.7.1 inspects the raw `build.rollupOptions` key to discover extra HTML entry points. Using only `rolldownOptions` omits `src/offscreen/offscreen.html` and `index.html` from CRXJS dev dependency discovery. Vite can then re-optimize dependencies while Chrome is registering the MV3 service worker, returning `504 Outdated Optimize Dep` and making Chrome fail registration with status code 3.
-* **Keep explicit `optimizeDeps.entries` for every Kites runtime entry:**
-  Entries include `popup.html`, `index.html`, `src/offscreen/offscreen.html`, `src/content/index.tsx`, and `src/background/index.ts`. These entries force cold-start dependency discovery before the extension requests modules.
-* **Keep Node/native packages in both `optimizeDeps.exclude` and `build.rollupOptions.external`:**
+* **Use `build.rolldownOptions` (retired workaround):**
+  `@crxjs/vite-plugin` 3.0.0 reads `config.build.rolldownOptions.input` (falling back to `build.rollupOptions.input`) in its raw config hook and merges those entries with manifest-discovered content scripts, background worker, and HTML pages into `optimizeDeps.entries`. The earlier rule to keep the deprecated `build.rollupOptions` key and an explicit `optimizeDeps.entries` list is retired; Kites now uses `build.rolldownOptions` and relies on CRXJS for dev entry discovery. Do not reintroduce an explicit `optimizeDeps.entries` list unless a future CRXJS release stops merging `rolldownOptions.input` and manifest entries.
+* **Keep Node/native packages in both `optimizeDeps.exclude` and `build.rolldownOptions.external`:**
   Packages: `ppu-paddle-ocr`, `ppu-paddle-ocr/node`, `@napi-rs/canvas`, `@napi-rs/canvas-darwin-arm64`, `canvas`, and `onnxruntime-node`. Without these exclusions, Rolldown may attempt to parse native `.node` binaries as UTF-8 and bundle the desktop/OpenCV fallback into the browser extension.
 * **Keep `build.minify` mode-aware:**
   `minify: mode === 'production'` leaves dev output readable while production dead-code elimination removes blocks guarded by `import.meta.env.DEV`, including performance timing and diagnostic logs.

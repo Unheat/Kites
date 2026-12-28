@@ -61,5 +61,5 @@ Add detailed pipeline timing and translation diagnostics for local development w
 ## Next Steps / Key Takeaways
 
 * **Key Takeaway:** A deprecation warning does not mean an ecosystem plugin already supports the replacement field. Verify raw plugin configuration hooks before renaming compatibility-sensitive Vite options.
-* **Maintenance Rule:** Do not remove explicit `optimizeDeps.entries`, native-package exclusions, or `build.rollupOptions` until Kites upgrades to a released CRXJS version with verified Vite 8 `rolldownOptions` support.
-* **Next Action:** Submit the prepared CRXJS branch upstream after checking for duplicate issues or pull requests and following the repository contribution template.
+* **Maintenance Rule (retired 2026-12-28):** The `build.rollupOptions` and explicit `optimizeDeps.entries` requirements are retired now that `@crxjs/vite-plugin` 3.0.0 reads `build.rolldownOptions.input` and merges it with manifest entries into `optimizeDeps.entries`. Keep the native-package exclusions (`optimizeDeps.exclude` and `build.rolldownOptions.external`) and mode-aware `build.minify`.
+* **Next Action:** Upstream fix merged as crxjs/chrome-extension-tools PR #1244 and shipped in `@crxjs/vite-plugin` 3.0.0; Kites migrated to `build.rolldownOptions` and removed the explicit `optimizeDeps.entries` list on 2026-12-28.
