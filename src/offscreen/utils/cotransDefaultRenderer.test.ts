@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { createCanvas } from 'canvas';
 import { calcHorizontal, compactSpecialSymbols, resizeRegionToFontSize, measureDefaultLayout, renderRegionDefault } from './cotransDefaultRenderer';
+import { rotatePoint } from './renderer/regionGeometry';
 import { fitFontSizeWithLines } from './typesetLayout';
 import { sanitizeTypesetText } from '../../shared/utils/textCleaning';
+import { loadHyphenationLanguage } from './hyphenation';
 
 /** Minimal ctx: measureText returns 10px per character; font is a no-op setter. */
 function mockCtx() {
@@ -12,10 +14,34 @@ function mockCtx() {
   } as any;
 }
 
+/** Minimal ctx recording draw calls; measureText scales 0.6em per character. */
+function recordingCtx() {
+  const fills: Array<{ text: string; x: number; y: number; font: string; baseline: string }> = [];
+  const strokes: Array<{ text: string; x: number; y: number }> = [];
+  const ctx: any = {
+    font: '', textBaseline: '', textAlign: '', fillStyle: '', strokeStyle: '',
+    lineJoin: '', miterLimit: 0, lineWidth: 0,
+    measureText: (t: string) => {
+      const match = ctx.font.match(/(\d+(?:\.\d+)?)px/);
+      const size = match ? Number(match[1]) : 16;
+      return { width: t.length * size * 0.6 };
+    },
+    save: () => {}, restore: () => {}, setTransform: () => {},
+    fillText: (text: string, x: number, y: number) => {
+      fills.push({ text, x, y, font: ctx.font, baseline: ctx.textBaseline });
+    },
+    strokeText: (text: string, x: number, y: number) => { strokes.push({ text, x, y }); },
+  };
+  return { ctx, fills, strokes };
+}
+
 describe('calcHorizontal', () => {
-  it('keeps short text on a single line', () => {
-    const { lineTexts } = calcHorizontal(mockCtx(), 10, 'Hello there', 1000, 1000, true);
-    expect(lineTexts).toEqual(['Hello there']);
+  it.each([
+    { name: 'short text', text: 'Hello there', expected: ['Hello there'] },
+    { name: 'long words in a wide box', text: 'the reinforcements arrive', expected: ['the reinforcements arrive'] },
+  ])('keeps $name on a single line without hyphenation', ({ text, expected }) => {
+    const { lineTexts } = calcHorizontal(mockCtx(), 10, text, 1000, 1000, true);
+    expect(lineTexts).toEqual(expected);
   });
 
   it('hyphenates a long word that exceeds the line width', () => {
@@ -27,24 +53,52 @@ describe('calcHorizontal', () => {
     expect(joined).toContain('reinforcements');
   });
 
-  it('does not hyphenate when the box is wide enough', () => {
-    const { lineTexts } = calcHorizontal(mockCtx(), 10, 'the reinforcements arrive', 1000, 1000, true);
-    expect(lineTexts.length).toBe(1);
-    expect(lineTexts[0]).toBe('the reinforcements arrive');
+  it.each(['', '   '])('returns no lines for blank text %j', (text) => {
+    expect(calcHorizontal(mockCtx(), 10, text, 100, 100, true)).toEqual({ lineTexts: [], lineWidths: [] });
+  });
+
+  it('omits hyphen characters when hyphenate is false', () => {
+    const { lineTexts } = calcHorizontal(mockCtx(), 10, 'the reinforcements arrive', 100, 80, false);
+    expect(lineTexts.length).toBeGreaterThan(1);
+    expect(lineTexts.every((line) => !line.endsWith('-'))).toBe(true);
+  });
+
+  it('expands maxWidth when maxHeight cannot hold the expected lines', () => {
+    const { lineTexts, lineWidths } = calcHorizontal(mockCtx(), 10, 'aaaa bbbb cccc dddd', 50, 10, true);
+    expect(Math.max(...lineWidths)).toBeGreaterThan(50);
+    expect(lineTexts.length).toBeLessThan(4);
+  });
+
+  it('splits a single word wider than maxWidth into characters when no syllable break exists', () => {
+    const { lineTexts, lineWidths } = calcHorizontal(mockCtx(), 10, 'abcdefghij', 50, 100, true, undefined, 'xx');
+    expect(lineTexts).toEqual(['abcde', 'fghij']);
+    expect(lineWidths).toEqual([50, 50]);
+  });
+
+  it('truncates fractional font sizes before measuring', () => {
+    const ctx = mockCtx();
+    const { lineTexts } = calcHorizontal(ctx, 10.9, 'Hello there', 1000, 1000, true);
+    expect(lineTexts).toEqual(['Hello there']);
+    expect(ctx.font).toContain('10px');
+    expect(ctx.font).not.toContain('10.9px');
   });
 });
 
 describe('compactSpecialSymbols', () => {
-  it('collapses ellipses and strips full-width spaces after punctuation', () => {
-    expect(compactSpecialSymbols('wait...')).toBe('wait…');
-    expect(compactSpecialSymbols('really..')).toBe('really…');
-    expect(compactSpecialSymbols('Stop!　Go')).toBe('Stop!Go');
-  });
-
-  it('keeps ASCII spaces after punctuation so English words stay separate', () => {
+  it.each([
+    { input: '', expected: '' },
+    { input: 'wait...', expected: 'wait…' },
+    { input: 'really..', expected: 'really…' },
+    { input: 'wait.', expected: 'wait.' },
+    { input: '...wait', expected: '…wait' },
+    { input: 'Stop!　Go', expected: 'Stop!Go' },
+    { input: 'Stop!　　　Go', expected: 'Stop!Go' },
+    { input: 'a　b', expected: 'a　b' },
     // Fusing "Teacher, please" caused mid-word char-slicing ("Teacher,p-"/"lease").
-    expect(compactSpecialSymbols('Teacher, please')).toBe('Teacher, please');
-    expect(compactSpecialSymbols('Stop! Go')).toBe('Stop! Go');
+    { input: 'Teacher, please', expected: 'Teacher, please' },
+    { input: 'Stop! Go', expected: 'Stop! Go' },
+  ])('compacts $input to $expected', ({ input, expected }) => {
+    expect(compactSpecialSymbols(input)).toBe(expected);
   });
 });
 
@@ -120,6 +174,47 @@ describe('resizeRegionToFontSize (hybrid layout semantics)', () => {
     const r = region(30, 150, 24, '先生', 'teacher');
     const { fontSize } = resizeRegionToFontSize(r, 1000, 1500);
     expect(fontSize).toBe(24);
+  });
+
+  it('unrotates a rotated region before scaling and rotates the scaled quad back', () => {
+    const center = { x: 100, y: 100 };
+    const base = [{ x: 93, y: 93 }, { x: 107, y: 93 }, { x: 107, y: 107 }, { x: 93, y: 107 }];
+    const r = {
+      ...region(14, 14, 4, 'ab', 'a much longer translation than the source'),
+      angle: 30,
+      polygon: base.map((p) => rotatePoint(p, center, -30)),
+    };
+    const { fontSize, dstPoints } = resizeRegionToFontSize(r, 888, 1214);
+    expect(fontSize).toBe(11);
+    expect(dstPoints).toHaveLength(4);
+    const unrotated = dstPoints.map((p) => rotatePoint(p, center, 30));
+    const xs = unrotated.map((p) => p.x);
+    const ys = unrotated.map((p) => p.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(14 * (11 / 4), 4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(14 * (11 / 4), 4);
+  });
+
+  it.each([0, -5])('falls back to the page minimum font size when fontSize is %s', (fontSize) => {
+    const r = region(14, 14, fontSize, 'ab', 'a much longer translation than the source');
+    const { fontSize: resolved, dstPoints } = resizeRegionToFontSize(r, 888, 1214);
+    expect(resolved).toBe(11);
+    expect(dstPoints).toEqual(r.polygon);
+  });
+
+  it('clips a scaled destination quad that extends past the page origin', () => {
+    const r = {
+      ...region(14, 14, 4, 'ab', 'a much longer translation than the source'),
+      polygon: [{ x: -10, y: -10 }, { x: 4, y: -10 }, { x: 4, y: 4 }, { x: -10, y: 4 }],
+    };
+    const { fontSize, dstPoints } = resizeRegionToFontSize(r, 888, 1214);
+    expect(fontSize).toBe(11);
+    expect(dstPoints[0]).toEqual({ x: 0, y: 0 });
+    for (const p of dstPoints) {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(888);
+      expect(p.y).toBeLessThanOrEqual(1214);
+    }
   });
 });
 
@@ -266,11 +361,126 @@ describe('font family propagation', () => {
 
     const result = renderRegionDefault(drawCtx, metadata, metadata.polygon, 16);
     expect(result).not.toBeNull();
+    expect(fillSpy.mock.calls.length).toBeGreaterThan(0);
     // Verify all fillText draws have screen X (tl.x + lineX) >= 4
     for (const call of fillSpy.mock.calls) {
       const drawnX = call[1] as number;
       const screenX = tlX + drawnX;
       expect(screenX).toBeGreaterThanOrEqual(4);
     }
+  });
+});
+
+describe('renderRegionDefault options', () => {
+  it.each([
+    { name: 'zero-width quad', dstPoints: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 100 }, { x: 0, y: 100 }] },
+    { name: 'zero-height quad', dstPoints: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 0 }] },
+  ])('returns null for a $name', ({ dstPoints }) => {
+    const { ctx } = recordingCtx();
+    const metadata = region(100, 100, 16, 'テスト', 'Hello');
+    expect(renderRegionDefault(ctx, metadata, dstPoints, 16)).toBeNull();
+  });
+
+  it('returns null for a whitespace-only translation', () => {
+    const { ctx } = recordingCtx();
+    const metadata = region(100, 100, 16, 'テスト', '   ');
+    expect(renderRegionDefault(ctx, metadata, metadata.polygon, 16)).toBeNull();
+  });
+
+  it.each([
+    { name: 'null', strokeColor: null, expectStroke: false },
+    { name: 'transparent', strokeColor: 'transparent', expectStroke: false },
+    { name: 'a color', strokeColor: '#ffffff', expectStroke: true },
+  ])('handles strokeColor $name', ({ strokeColor, expectStroke }) => {
+    const { ctx, fills, strokes } = recordingCtx();
+    const metadata = { ...region(140, 100, 20, '', 'Hello world'), strokeColor };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 20);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    if (expectStroke) expect(strokes.length).toBeGreaterThan(0);
+    else expect(strokes).toHaveLength(0);
+  });
+
+  it.each(['left', 'center', 'right'] as const)('positions lines with %s alignment', (alignment) => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = { ...region(100, 100, 10, '', 'aa bbbbbbbbbb cccc'), alignment };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 10);
+    expect(result).not.toBeNull();
+    expect(result!.lines).toEqual(['aa bbbbbbbbbb', 'cccc']);
+    expect(result!.positionedLines).toBeUndefined();
+    const widths = result!.lines.map((line) => line.length * result!.fontSize * 0.6);
+    const maxWidth = Math.max(...widths);
+    const base = (100 - maxWidth) / 2;
+    fills.forEach((fill, index) => {
+      const expected = base + (alignment === 'center' ? (maxWidth - widths[index]) / 2
+        : alignment === 'right' ? maxWidth - widths[index] : 0);
+      expect(fill.x).toBeCloseTo(expected, 4);
+    });
+  });
+
+  it('draws contour positionedLines at their baselines and reports their spacing', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16);
+    expect(result).not.toBeNull();
+    expect(result!.positionedLines).toBeDefined();
+    expect(result!.positionedLines!.length).toBe(result!.lineCount);
+    expect(result!.lineCount).toBeGreaterThan(1);
+    expect(result!.lineSpacing).toBeCloseTo(
+      (result!.positionedLines![1].y - result!.positionedLines![0].y) / result!.fontSize, 4);
+    fills.forEach((fill, index) => {
+      expect(fill.y).toBeCloseTo(result!.positionedLines![index].baseline!, 4);
+      expect(fill.baseline).toBe('alphabetic');
+    });
+  });
+
+  it('renders bold text when isBold is set', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16, undefined, 'sans-serif', true);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.every((fill) => fill.font.startsWith('bold '))).toBe(true);
+  });
+
+  it('uses an explicit frame instead of the destination quad dimensions', () => {
+    const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
+    const withoutFrame = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16)!;
+    const withFrame = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16,
+      undefined, 'sans-serif', false, undefined, 'en', { width: 50, height: 50 })!;
+    expect(withFrame.fontSize).toBeLessThan(withoutFrame.fontSize);
+  });
+
+  it('uses the injected measure cache for contour layout', () => {
+    const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
+    const uncached = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16)!;
+    const cached = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16,
+      undefined, 'sans-serif', false, { measure: () => 1000, clear: () => {} })!;
+    expect(uncached.fontSize).toBeGreaterThan(9);
+    expect(cached.fontSize).toBe(9);
+  });
+
+  it('derives fixed mode from typesetMode when fixed is omitted', () => {
+    const metadata = { ...region(200, 200, 30, '', 'Hi'), typesetMode: 'contour' as const };
+    const derived = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 30)!;
+    const unfixed = renderRegionDefault(recordingCtx().ctx, { ...metadata, fixed: false }, metadata.polygon, 30)!;
+    expect(derived.fontSize).toBeGreaterThan(60);
+    expect(unfixed.fontSize).toBeLessThanOrEqual(48);
+  });
+});
+
+describe('renderRegionDefault hyphenation targetLang', () => {
+  beforeAll(async () => {
+    await loadHyphenationLanguage('en');
+  });
+
+  it('forwards targetLang to the contour typesetter', () => {
+    const metadata = { ...region(200, 200, 16, '', 'the reinforcements'), fixed: true, typesetMode: 'contour' as const };
+    const english = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16,
+      undefined, 'sans-serif', false, undefined, 'en')!;
+    const unsupported = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16,
+      undefined, 'sans-serif', false, undefined, 'xx')!;
+    expect(english.fontSize).toBeGreaterThan(29.9);
+    expect(unsupported.fontSize).toBeLessThan(20);
   });
 });

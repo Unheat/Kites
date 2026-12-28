@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createCanvas } from 'canvas';
-import { detectBlockTextColorsFromContext } from './textColorDetection';
+import { detectBlockTextColors, detectBlockTextColorsFromContext } from './textColorDetection';
 import type { OcrBox } from '../engines/ocr/BaseOcrEngine';
 
 const CANVAS_W = 400;
@@ -31,33 +31,18 @@ function bake(bg: string, ink?: string, box: OcrBox = BOX) {
 }
 
 describe('detectBlockTextColorsFromContext', () => {
-  it('detects black ink on a white bubble and snaps it to pure black', () => {
-    expect(bake('#ffffff', '#1a1a1a')).toEqual({ textColor: '#000000', strokeColor: '#ffffff' });
-  });
-
-  it('detects white ink on a black panel', () => {
-    expect(bake('#0d0d0d', '#f5f5f2')).toEqual({ textColor: '#ffffff', strokeColor: '#000000' });
-  });
-
-  it('preserves genuinely colored ink', () => {
+  it.each([
+    { name: 'black ink on a white bubble and snaps it to pure black', bg: '#ffffff', ink: '#1a1a1a', expected: { textColor: '#000000', strokeColor: '#ffffff' } },
+    { name: 'white ink on a black panel', bg: '#0d0d0d', ink: '#f5f5f2', expected: { textColor: '#ffffff', strokeColor: '#000000' } },
     // rgb(20,115,235) has mid Rec.601 luminance and must pass through unsnapped.
-    expect(bake('#ffffff', 'rgb(20,115,235)')).toEqual({ textColor: '#1473eb', strokeColor: '#ffffff' });
-  });
-
-  it('snaps slightly-off white ink to pure white on a colored bubble', () => {
-    // Off-white ink is distinguishable only against a non-white background; the
-    // snap then forces the rendered fill to crisp pure white.
-    expect(bake('#808080', 'rgb(250,248,245)')).toEqual({ textColor: '#ffffff', strokeColor: '#000000' });
-  });
-
-  it('falls back to null when ink is indistinguishable from the bubble', () => {
-    // Off-white text on a white bubble sits inside the ink distance threshold —
-    // undetectable by design; the caller keeps its background-adaptive fallback.
-    expect(bake('#ffffff', 'rgb(250,248,245)')).toBeNull();
-  });
-
-  it('accepts the documented saturated-red tradeoff (snaps to black)', () => {
-    expect(bake('#ffffff', 'rgb(255,0,0)')).toEqual({ textColor: '#000000', strokeColor: '#ffffff' });
+    { name: 'genuinely colored ink', bg: '#ffffff', ink: 'rgb(20,115,235)', expected: { textColor: '#1473eb', strokeColor: '#ffffff' } },
+    // Off-white ink is distinguishable only against a non-white background; the snap then forces pure white.
+    { name: 'slightly-off white ink on a colored bubble', bg: '#808080', ink: 'rgb(250,248,245)', expected: { textColor: '#ffffff', strokeColor: '#000000' } },
+    { name: 'the documented saturated-red tradeoff (snaps to black)', bg: '#ffffff', ink: 'rgb(255,0,0)', expected: { textColor: '#000000', strokeColor: '#ffffff' } },
+    // Off-white text on a white bubble sits inside the ink distance threshold — undetectable by design.
+    { name: 'ink indistinguishable from the bubble', bg: '#ffffff', ink: 'rgb(250,248,245)', expected: null },
+  ])('detects $name', ({ bg, ink, expected }) => {
+    expect(bake(bg, ink)).toEqual(expected);
   });
 
   it('returns null for a box with no ink (uniform bubble)', () => {
@@ -111,5 +96,97 @@ describe('detectBlockTextColorsFromContext', () => {
     const result = detectBlockTextColorsFromContext(ctx as any, [BOX], CANVAS_W, CANVAS_H)[0];
     // Koharu 1:1 color clustering rejects the grey halo as an antialiasing blend and snaps black core to #000000
     expect(result).toEqual({ textColor: '#000000', strokeColor: '#ffffff' });
+  });
+
+  it('returns an empty array for no boxes', () => {
+    const ctx = createCanvas(CANVAS_W, CANVAS_H).getContext('2d');
+    expect(detectBlockTextColorsFromContext(ctx as any, [], CANVAS_W, CANVAS_H)).toEqual([]);
+  });
+
+  it('returns results aligned by box index', () => {
+    const canvas = createCanvas(CANVAS_W, CANVAS_H);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#101010';
+    for (let i = 0; i < 5; i++) {
+      ctx.fillRect(BOX.x + 10 + i * 30, BOX.y + 15, 20, BOX.h - 30);
+    }
+    const emptyBox: OcrBox = { x: 10, y: 10, w: 50, h: 50 };
+    const results = detectBlockTextColorsFromContext(ctx as any, [BOX, emptyBox], CANVAS_W, CANVAS_H);
+    expect(results).toEqual([
+      { textColor: '#000000', strokeColor: '#ffffff' },
+      null,
+    ]);
+  });
+
+  it.each([
+    { name: 'right of the canvas', box: { x: 410, y: 60, w: 50, h: 50 } },
+    { name: 'below the canvas', box: { x: 100, y: 210, w: 50, h: 50 } },
+  ])('returns null for a box $name', ({ box }) => {
+    const ctx = createCanvas(CANVAS_W, CANVAS_H).getContext('2d');
+    expect(detectBlockTextColorsFromContext(ctx as any, [box], CANVAS_W, CANVAS_H)).toEqual([null]);
+  });
+
+  it('clamps negative box coordinates to the canvas origin', () => {
+    const canvas = createCanvas(CANVAS_W, CANVAS_H);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#101010';
+    ctx.fillRect(2, 2, 10, 10);
+    const result = detectBlockTextColorsFromContext(
+      ctx as any,
+      [{ x: -2, y: -2, w: 20, h: 20 }],
+      CANVAS_W,
+      CANVAS_H,
+    )[0];
+    expect(result).toEqual({ textColor: '#000000', strokeColor: '#ffffff' });
+  });
+
+  it('samples a box exactly at the minimum box size and rejects one pixel smaller', () => {
+    const canvas = createCanvas(CANVAS_W, CANVAS_H);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#101010';
+    ctx.fillRect(100, 60, 4, 4);
+    const atMinimum = detectBlockTextColorsFromContext(
+      ctx as any,
+      [{ x: 100, y: 60, w: 4, h: 4 }],
+      CANVAS_W,
+      CANVAS_H,
+    )[0];
+    expect(atMinimum).toEqual({ textColor: '#000000', strokeColor: '#ffffff' });
+    const belowMinimum = detectBlockTextColorsFromContext(
+      ctx as any,
+      [{ x: 100, y: 60, w: 3, h: 4 }],
+      CANVAS_W,
+      CANVAS_H,
+    )[0];
+    expect(belowMinimum).toBeNull();
+  });
+
+  it('returns null and warns when reading pixels throws', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = new Error('read failed');
+    const ctx = { getImageData: () => { throw error; } };
+    const results = detectBlockTextColorsFromContext(ctx as any, [BOX], CANVAS_W, CANVAS_H);
+    expect(results).toEqual([null]);
+    expect(warn).toHaveBeenCalledWith(
+      '[textColorDetection] Box color detection failed; falling back for this block:', error);
+    warn.mockRestore();
+  });
+});
+
+describe('detectBlockTextColors', () => {
+  it('returns nulls when OffscreenCanvas is unavailable', async () => {
+    expect(typeof OffscreenCanvas).toBe('undefined');
+    const results = await detectBlockTextColors({} as ImageBitmap, [BOX, BOX]);
+    expect(results).toEqual([null, null]);
+  });
+
+  it('returns an empty array for no boxes', async () => {
+    expect(await detectBlockTextColors({} as ImageBitmap, [])).toEqual([]);
   });
 });

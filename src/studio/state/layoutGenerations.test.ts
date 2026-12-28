@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextObject } from '../types';
 import {
   isLayoutStillPending,
@@ -6,6 +6,7 @@ import {
   recordGeneratedLayout,
   resetLayoutRecordsForTests,
   snapshotLayoutRecords,
+  subscribeGeneratedLayouts,
 } from './layoutGenerations';
 
 const baseObject = (overrides: Partial<TextObject> = {}): TextObject => ({
@@ -25,18 +26,42 @@ const baseObject = (overrides: Partial<TextObject> = {}): TextObject => ({
 describe('Studio layout generation tracking', () => {
   beforeEach(() => resetLayoutRecordsForTests());
 
-  it('excludes paint, selection, and position from the invalidation fingerprint', () => {
+  it.each([
+    { name: 'excludes position', override: { x: 500, y: -40 }, same: true },
+    { name: 'excludes paint and visibility', override: { color: '#ff0000', isVisible: false }, same: true },
+    { name: 'includes text', override: { text: 'Changed' }, same: false },
+    { name: 'includes fontSize', override: { fontSize: 24 }, same: false },
+    { name: 'includes width', override: { width: 260 }, same: false },
+    { name: 'includes height', override: { height: 140 }, same: false },
+    { name: 'includes targetLang', override: { targetLang: 'de' }, same: false },
+    { name: 'includes fontFamily', override: { fontFamily: 'serif' }, same: false },
+    { name: 'includes bold', override: { bold: true }, same: false },
+    { name: 'includes italic', override: { italic: true }, same: false },
+    { name: 'includes uppercase', override: { uppercase: true }, same: false },
+    { name: 'includes lowercase', override: { lowercase: true }, same: false },
+    { name: 'includes letterSpacing', override: { letterSpacing: 2 }, same: false },
+    { name: 'includes lineSpacing', override: { lineSpacing: 1.5 }, same: false },
+    { name: 'includes isVertical', override: { isVertical: true }, same: false },
+    { name: 'includes direction', override: { direction: 'rtl' as const }, same: false },
+    { name: 'includes borderRadius', override: { borderRadius: 12 }, same: false },
+    {
+      name: 'includes contourPoints',
+      override: { contourPoints: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] },
+      same: false,
+    },
+    { name: 'includes typesetMode', override: { typesetMode: 'contour' as const }, same: false },
+    { name: 'includes roundFit', override: { roundFit: { width: 200, fontSize: 16, fittedWidth: 200, fittedFontSize: 16 } }, same: false },
+    { name: 'includes charStyles bold', override: { charStyles: [{ bold: true }] }, same: false },
+    { name: 'includes charStyles fontSize', override: { charStyles: [{ fontSize: 24 }] }, same: false },
+    { name: 'includes charStyles italic', override: { charStyles: [null, { italic: true }] }, same: false },
+  ])('layoutFingerprint $name', ({ override, same }) => {
     const obj = baseObject();
-    expect(layoutFingerprint({ ...obj, x: 500, y: -40 })).toBe(layoutFingerprint(obj));
-    expect(layoutFingerprint({ ...obj, color: '#ff0000', isVisible: false })).toBe(layoutFingerprint(obj));
-  });
-
-  it('includes text, metrics, and box dimensions in the fingerprint', () => {
-    const obj = baseObject();
-    expect(layoutFingerprint({ ...obj, text: 'Changed' })).not.toBe(layoutFingerprint(obj));
-    expect(layoutFingerprint({ ...obj, fontSize: 24 })).not.toBe(layoutFingerprint(obj));
-    expect(layoutFingerprint({ ...obj, width: 260 })).not.toBe(layoutFingerprint(obj));
-    expect(layoutFingerprint({ ...obj, targetLang: 'de' })).not.toBe(layoutFingerprint(obj));
+    const changed = layoutFingerprint({ ...obj, ...override });
+    if (same) {
+      expect(changed).toBe(layoutFingerprint(obj));
+    } else {
+      expect(changed).not.toBe(layoutFingerprint(obj));
+    }
   });
 
   it('keeps a moved object pending so readiness can retry it without losing the move', () => {
@@ -48,32 +73,30 @@ describe('Studio layout generation tracking', () => {
     expect(isLayoutStillPending(moved, snapshot.get(moved.id))).toBe(true);
   });
 
-  it('rejects a manually resized object after the snapshot', () => {
+  it.each([
+    {
+      name: 'a manually resized object',
+      mutate: (generated: TextObject): TextObject => ({ ...generated, width: 420 }),
+    },
+    {
+      name: 'undo/restore that swaps in older lines with identical layout inputs',
+      mutate: (generated: TextObject): TextObject => ({ ...generated, lines: ['Hello world from', 'Studio'] }),
+    },
+    {
+      name: 'objects re-flowed a second time',
+      mutate: (generated: TextObject): TextObject => {
+        const reflowed = { ...generated, lines: ['Hello', 'world from', 'Studio'] };
+        recordGeneratedLayout(reflowed);
+        return reflowed;
+      },
+    },
+  ] as Array<{ name: string; mutate: (generated: TextObject) => TextObject }>)('rejects $name after the snapshot', ({ mutate }) => {
     const generated = baseObject();
     recordGeneratedLayout(generated);
     const snapshot = snapshotLayoutRecords([generated]);
 
-    const resized = { ...generated, width: 420 };
-    expect(isLayoutStillPending(resized, snapshot.get(resized.id))).toBe(false);
-  });
-
-  it('rejects undo/restore that swaps in older lines with identical layout inputs', () => {
-    const generated = baseObject();
-    recordGeneratedLayout(generated);
-    const snapshot = snapshotLayoutRecords([generated]);
-
-    const olderPreLoadLayout = { ...generated, lines: ['Hello world from', 'Studio'] };
-    expect(isLayoutStillPending(olderPreLoadLayout, snapshot.get(olderPreLoadLayout.id))).toBe(false);
-  });
-
-  it('rejects objects re-flowed a second time after the snapshot', () => {
-    const generated = baseObject();
-    recordGeneratedLayout(generated);
-    const snapshot = snapshotLayoutRecords([generated]);
-
-    const reflowed = { ...generated, lines: ['Hello', 'world from', 'Studio'] };
-    recordGeneratedLayout(reflowed);
-    expect(isLayoutStillPending(reflowed, snapshot.get(reflowed.id))).toBe(false);
+    const changed = mutate(generated);
+    expect(isLayoutStillPending(changed, snapshot.get(changed.id))).toBe(false);
   });
 
   it('ignores persisted/pipeline objects that have no generation record', () => {
@@ -88,5 +111,60 @@ describe('Studio layout generation tracking', () => {
     recordGeneratedLayout(generated);
     const persisted = { ...generated, lines: [...generated.lines!] };
     expect(snapshotLayoutRecords([persisted]).size).toBe(0);
+  });
+
+  it('does nothing when recording an object without lines', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeGeneratedLayouts(listener);
+    const object = baseObject({ lines: undefined });
+    recordGeneratedLayout(object);
+    expect(listener).not.toHaveBeenCalled();
+    expect(snapshotLayoutRecords([object]).size).toBe(0);
+    unsubscribe();
+  });
+
+  it('notifies subscribers of generated layouts until unsubscribed', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeGeneratedLayouts(listener);
+    const first = baseObject();
+    recordGeneratedLayout(first);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(first, expect.objectContaining({
+      lines: first.lines,
+      width: first.width,
+      height: first.height,
+      positionedLines: first.positionedLines,
+      fingerprint: expect.any(String),
+    }));
+    expect(listener.mock.calls[0][1].fingerprint.length).toBeGreaterThan(0);
+    unsubscribe();
+    recordGeneratedLayout(baseObject({ id: 'bubble-2', lines: ['Other'] }));
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('overwrites the record for the same object id', () => {
+    const first = baseObject();
+    recordGeneratedLayout(first);
+    const second = { ...first, lines: ['Hello', 'world', 'from Studio'] };
+    recordGeneratedLayout(second);
+
+    const snapshot = snapshotLayoutRecords([first, second]);
+    expect(snapshot.get(first.id)?.lines).toBe(second.lines);
+    expect(isLayoutStillPending(second, snapshot.get(second.id))).toBe(true);
+    expect(isLayoutStillPending(first, snapshot.get(first.id))).toBe(false);
+  });
+
+  it('snapshots multiple objects as an independent copy', () => {
+    const first = baseObject();
+    const second = baseObject({ id: 'bubble-2', lines: ['Second bubble'] });
+    recordGeneratedLayout(first);
+    recordGeneratedLayout(second);
+
+    const snapshot = snapshotLayoutRecords([first, second]);
+    expect(snapshot.size).toBe(2);
+    expect(snapshot.get('bubble-1')?.lines).toBe(first.lines);
+    expect(snapshot.get('bubble-2')?.lines).toBe(second.lines);
+    snapshot.clear();
+    expect(snapshotLayoutRecords([first, second]).size).toBe(2);
   });
 });

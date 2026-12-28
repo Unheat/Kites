@@ -105,4 +105,129 @@ describe('ContourSelectionOverlay', () => {
     act(() => { overlay.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     expect(onSelectionChange).toHaveBeenLastCalledWith(6, 8);
   });
+
+  it('selects the whitespace run under a double click', () => {
+    const onSelectionChange = vi.fn();
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={geometry}
+          selectionStart={null}
+          selectionEnd={null}
+          onIndexAtPointer={() => 5}
+          onSelectionChange={onSelectionChange}
+          onFocusEditor={() => {}}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[data-testid="contour-selection-overlay"]')!;
+    act(() => { overlay.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(onSelectionChange).toHaveBeenLastCalledWith(5, 6);
+  });
+
+  it('focuses the editor and collapses the selection on a single click without movement', () => {
+    const onSelectionChange = vi.fn();
+    const onIndexAtPointer = vi.fn().mockReturnValue(7);
+    const onFocusEditor = vi.fn();
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={geometry}
+          selectionStart={null}
+          selectionEnd={null}
+          onIndexAtPointer={onIndexAtPointer}
+          onSelectionChange={onSelectionChange}
+          onFocusEditor={onFocusEditor}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[data-testid="contour-selection-overlay"]')!;
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })); });
+    expect(onFocusEditor).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).toHaveBeenLastCalledWith(7, 7);
+    expect(container.querySelector('.contour-caret')).not.toBeNull();
+    // A move with no primary button held is ignored.
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0 })); });
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('normalizes a reversed drag range', () => {
+    const onSelectionChange = vi.fn();
+    const onIndexAtPointer = vi.fn()
+      .mockReturnValueOnce(8)
+      .mockReturnValueOnce(6);
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={geometry}
+          selectionStart={null}
+          selectionEnd={null}
+          onIndexAtPointer={onIndexAtPointer}
+          onSelectionChange={onSelectionChange}
+          onFocusEditor={() => {}}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[data-testid="contour-selection-overlay"]')!;
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })); });
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1 })); });
+    expect(onSelectionChange).toHaveBeenLastCalledWith(6, 8);
+  });
+
+  it('ends the drag on pointerup so later moves are ignored', () => {
+    const onSelectionChange = vi.fn();
+    const onIndexAtPointer = vi.fn().mockReturnValue(6);
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={geometry}
+          selectionStart={null}
+          selectionEnd={null}
+          onIndexAtPointer={onIndexAtPointer}
+          onSelectionChange={onSelectionChange}
+          onFocusEditor={() => {}}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[data-testid="contour-selection-overlay"]')!;
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })); });
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); });
+    act(() => { overlay.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1 })); });
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders no caret when geometry has no cells', () => {
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={{ value: '', lines: [], rects: [] }}
+          selectionStart={0}
+          selectionEnd={0}
+          onIndexAtPointer={() => 0}
+          onSelectionChange={() => {}}
+          onFocusEditor={() => {}}
+        />,
+      );
+    });
+    expect(container.querySelector('.contour-caret')).toBeNull();
+  });
+
+  it('renders no highlight when selection start equals end', () => {
+    act(() => {
+      root.render(
+        <ContourSelectionOverlay
+          geometry={geometry}
+          selectionStart={3}
+          selectionEnd={3}
+          onIndexAtPointer={() => 0}
+          onSelectionChange={() => {}}
+          onFocusEditor={() => {}}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[data-testid="contour-selection-overlay"]')!;
+    const highlights = Array.from(overlay.querySelectorAll('div')).filter((child) =>
+      (child as HTMLElement).style.background && !child.classList.contains('contour-caret'));
+    expect(highlights).toEqual([]);
+  });
 });

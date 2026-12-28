@@ -103,7 +103,7 @@ function expectQuad(actual: Point2D[], expected: Point2D[]): void {
 }
 
 describe('Canvas Typesetting', () => {
-  it('routes non-Western targets to the legacy renderer and draws them', () => {
+  it('routes non-Western targets to the legacy renderer with vertical punctuation conversion', () => {
     const mockCtx = createMockCtx();
 
     const straightBox: Point2D[] = [
@@ -115,16 +115,28 @@ describe('Canvas Typesetting', () => {
 
     const results = renderTextBlocksBatch(
       mockCtx,
-      [{ text: 'これはテストです', polygon: straightBox, direction: 'v' }],
+      [{ text: '「はい…」', polygon: straightBox, direction: 'v' }],
       'ja',
       { width: 100, height: 100 }
     );
 
-    expect(mockCtx.save).toHaveBeenCalled();
-    expect(mockCtx.restore).toHaveBeenCalled();
-    expect(mockCtx.fillText).toHaveBeenCalled();
+    // Legacy-only signals: canvas bidi direction is set and vertical punctuation is converted.
+    expect(mockCtx.direction).toBe('ltr');
+    expect(vi.mocked(mockCtx.fillText).mock.calls.map((call) => call[0]).join('')).toBe('﹁はい⋮﹂');
     expect(results[0]).not.toBeNull();
     expect(results[0]!.lineCount).toBeGreaterThan(0);
+  });
+
+  it('sets rtl canvas direction for RTL targets', () => {
+    const mockCtx = createMockCtx();
+    const results = renderTextBlocksBatch(
+      mockCtx,
+      [{ text: 'مرحبا', polygon: quad(0, 0, 100, 100) }],
+      'ar',
+      { width: 100, height: 100 }
+    );
+    expect(mockCtx.direction).toBe('rtl');
+    expect(results[0]).not.toBeNull();
   });
 
   it('reports horizontal legacy rows, final collision center, spacing and actual rotation', () => {
@@ -170,6 +182,7 @@ describe('Canvas Typesetting', () => {
     expect(getRenderedBlockGeometry(points.slice(0, 3))).toBeNull();
     expect(getRenderedBlockGeometry(quad(0, 0, 0, 10))).toBeNull();
     expect(getRenderedBlockGeometry(quad(NaN, 0, 10, 10))).toBeNull();
+    expect(getRenderedBlockGeometry([{ x: 0, y: NaN }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }])).toBeNull();
   });
 
   it('reports exact default baseline spacing without refitting saved lines', () => {
@@ -183,21 +196,15 @@ describe('Canvas Typesetting', () => {
     expect(draws[1][2] - draws[0][2]).toBeCloseTo(info!.fontSize * info!.lineSpacing);
   });
 
-  it('skips blocks with empty text or degenerate polygons', () => {
+  it.each([
+    { name: 'empty text', block: { text: '   ', polygon: quad(0, 0, 10, 10) } },
+    { name: 'degenerate polygon', block: { text: 'text', polygon: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } },
+    { name: 'skipped block', block: { text: 'text', polygon: quad(0, 0, 10, 10), isSkipped: true } },
+    { name: 'three-point polygon in default renderer', block: { text: 'text', polygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] } },
+  ])('skips blocks with $name', ({ block }) => {
     const mockCtx = createMockCtx();
-    const degenerate: Point2D[] = [{ x: 0, y: 0 }, { x: 1, y: 1 }];
-
-    const results = renderTextBlocksBatch(
-      mockCtx,
-      [
-        { text: '   ', polygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] },
-        { text: 'text', polygon: degenerate }
-      ],
-      'en',
-      { width: 100, height: 100 }
-    );
-
-    expect(results).toEqual([null, null]);
+    const results = renderTextBlocksBatch(mockCtx, [block], 'en', { width: 100, height: 100 });
+    expect(results).toEqual([null]);
   });
 
   it('converts CJK horizontal punctuation to vertical equivalents', () => {
@@ -206,15 +213,22 @@ describe('Canvas Typesetting', () => {
     expect(output).toBe('﹁はい⋮﹂');
   });
 
-  it('groups short English words using Cotrans seg_eng semantics', () => {
-    const input = 'This is a test of segEng';
-    const grouped = segEng(input);
-    // 'is' glues right onto the shorter neighbor 'a'; 'of' glues left onto 'test'
-    expect(grouped).toEqual(['This', 'is a', 'test of', 'segEng']);
+  it('maps the prolonged sound mark and passes unmapped characters through', () => {
+    expect(convertCjkPunctuation('ー')).toBe('|');
+    expect(convertCjkPunctuation('')).toBe('');
+    expect(convertCjkPunctuation('abc')).toBe('abc');
   });
 
-  it('adds a space after sentence punctuation followed by a letter (seg_eng)', () => {
-    expect(segEng('Stop!Go now')).toEqual(['Stop!', 'Go now']);
+  it.each([
+    { name: 'groups short English words using Cotrans seg_eng semantics', input: 'This is a test of segEng', expected: ['This', 'is a', 'test of', 'segEng'] },
+    { name: 'adds a space after sentence punctuation followed by a letter', input: 'Stop!Go now', expected: ['Stop!', 'Go now'] },
+    { name: 'returns an empty token for empty or whitespace-only input', input: '   ', expected: [''] },
+    { name: 'keeps a single word whole', input: 'Hello', expected: ['Hello'] },
+    { name: 'normalizes newlines and repeated spaces', input: 'Hello\n   world', expected: ['Hello', 'world'] },
+    { name: 'leaves a two-letter word alone beside a long neighbor', input: 'is extraordinary', expected: ['is', 'extraordinary'] },
+    { name: 'glues a one-letter word to the next word', input: 'a extraordinary', expected: ['a extraordinary'] },
+  ])('segEng $name', ({ input, expected }) => {
+    expect(segEng(input)).toEqual(expected);
   });
 
   it('calculates polygon centroid using image moments', () => {
@@ -229,6 +243,12 @@ describe('Canvas Typesetting', () => {
     expect(centroid.y).toBeCloseTo(20);
   });
 
+  it('falls back to vertex averages for empty, short, and zero-area polygons', () => {
+    expect(calculatePolygonCentroid([])).toEqual({ x: 0, y: 0 });
+    expect(calculatePolygonCentroid([{ x: 0, y: 0 }, { x: 10, y: 20 }])).toEqual({ x: 5, y: 10 });
+    expect(calculatePolygonCentroid([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 20 }])).toEqual({ x: 10, y: 10 });
+  });
+
   it('separates overlapping boxes via the spiral collision solver', () => {
     const overlapping: RectXYXY[] = [
       { x1: 10, y1: 10, x2: 60, y2: 60 },
@@ -239,6 +259,48 @@ describe('Canvas Typesetting', () => {
     const [a, b] = solved;
     const stillOverlaps = !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2);
     expect(stillOverlaps).toBe(false);
+  });
+
+  it('returns empty and single-box inputs from the spiral solver unchanged', () => {
+    expect(solveCollisionsSpiralXYXY({ width: 500, height: 500 }, [])).toEqual([]);
+    const box: RectXYXY = { x1: 10, y1: 10, x2: 50, y2: 50 };
+    expect(solveCollisionsSpiralXYXY({ width: 500, height: 500 }, [box])).toEqual([box]);
+  });
+
+  it('leaves non-overlapping boxes unchanged in the spiral solver', () => {
+    const boxes: RectXYXY[] = [
+      { x1: 10, y1: 10, x2: 50, y2: 50 },
+      { x1: 200, y1: 200, x2: 240, y2: 240 },
+    ];
+    expect(solveCollisionsSpiralXYXY({ width: 500, height: 500 }, boxes, 15, 3)).toEqual(boxes);
+  });
+
+  it('leaves an unsolvable box in place when the page has no free position', () => {
+    const boxes: RectXYXY[] = [
+      { x1: 0, y1: 0, x2: 600, y2: 600 },
+      { x1: 10, y1: 10, x2: 20, y2: 20 },
+    ];
+    const solved = solveCollisionsSpiralXYXY({ width: 500, height: 500 }, boxes, 15, 3);
+    expect(solved[1]).toEqual(boxes[1]);
+  });
+
+  it('applies padding during solving and removes it from the result', () => {
+    const boxes: RectXYXY[] = [
+      { x1: 0, y1: 0, x2: 10, y2: 10 },
+      { x1: 12, y1: 0, x2: 22, y2: 10 },
+    ];
+    const solved = solveCollisionsSpiralXYXY({ width: 500, height: 500 }, boxes, 15, 10);
+    expect(solved[1].y1).toBeGreaterThan(boxes[1].y1);
+    const [a, b] = solved;
+    expect(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2).toBe(true);
+  });
+
+  it('does not move boxes when maxIterations is zero', () => {
+    const boxes: RectXYXY[] = [
+      { x1: 10, y1: 10, x2: 60, y2: 60 },
+      { x1: 20, y1: 20, x2: 70, y2: 70 },
+    ];
+    expect(solveCollisionsSpiralXYXY({ width: 500, height: 500 }, boxes, 0, 3)).toEqual(boxes);
   });
 
   it('propagates custom fontFamily with CJK fallback in legacy renderer', () => {
@@ -450,9 +512,117 @@ describe('Canvas Typesetting', () => {
       { width: 500, height: 500 }
     );
 
-    expect(narrowResults[0]).toBeDefined();
-    expect(expandedResults[0]).toBeDefined();
+    expect(narrowResults[0]).not.toBeNull();
+    expect(expandedResults[0]).not.toBeNull();
     // Font size in expanded chamber must be larger than or equal to narrow box
     expect(expandedResults[0]!.fontSize).toBeGreaterThanOrEqual(narrowResults[0]!.fontSize);
+  });
+
+  it('wraps CJK text by character when isWestern is false', () => {
+    const sizedCtx = {
+      font: '',
+      measureText: (t: string) => {
+        const match = sizedCtx.font.match(/(\d+(?:\.\d+)?)px/);
+        const size = match ? Number(match[1]) : 16;
+        return { width: t.length * size * 0.6 };
+      },
+    } as unknown as OffscreenCanvasRenderingContext2D;
+    const cjk = calculateOptimalFontSize(sizedCtx, '日本語テスト', 50, 100, false);
+    const western = calculateOptimalFontSize(sizedCtx, '日本語テスト', 50, 100, true);
+    expect(cjk.fontSize).toBe(24);
+    expect(western.fontSize).toBe(11);
+  });
+
+  it('returns no lines for empty text in calculateOptimalFontSize', () => {
+    const result = calculateOptimalFontSize(createMockCtx(), '', 100, 100, true);
+    expect(result.lines).toEqual([]);
+    expect(result.fontSize).toBe(36);
+  });
+
+  it('clamps calculateOptimalFontSize to the 9px floor for a tiny box and 36px ceiling for a large box', () => {
+    const tiny = calculateOptimalFontSize(createMockCtx(), 'Hello world', 10, 10, true);
+    expect(tiny.fontSize).toBe(9);
+    const large = calculateOptimalFontSize(createMockCtx(), 'Hi', 1000, 1000, true);
+    expect(large.fontSize).toBe(36);
+  });
+
+  it('applies bold weight in calculateOptimalFontSize', () => {
+    const ctx = createMockCtx();
+    calculateOptimalFontSize(ctx, 'Hi', 100, 100, true, 'sans-serif', true);
+    expect(ctx.font).toContain('bold');
+  });
+
+  it('aligns lines left and center according to alignment', () => {
+    const render = (alignment: 'left' | 'center') => {
+      const ctx = createCanvas(400, 200).getContext('2d');
+      const fillSpy = vi.spyOn(ctx, 'fillText');
+      renderTextBlocksBatch(
+        ctx as unknown as OffscreenCanvasRenderingContext2D,
+        [{ text: 'i WWW', polygon: quad(0, 0, 70, 100), fontSize: 30, alignment }],
+        'en',
+        { width: 400, height: 200 }
+      );
+      return fillSpy.mock.calls.map((call) => ({ text: call[0], x: call[1] as number }));
+    };
+    const left = render('left');
+    const center = render('center');
+    expect(left.map((call) => call.text)).toEqual(['i', 'WWW']);
+    expect(left[0].x).toBe(left[1].x);
+    expect(center[0].x).toBeGreaterThan(center[1].x);
+  });
+
+  it('derives the initial font target from sourceLineCount when fontSize is absent', () => {
+    const ctx = createCanvas(500, 500).getContext('2d');
+    const render = (sourceLineCount: number) => renderTextBlocksBatch(
+      ctx as unknown as OffscreenCanvasRenderingContext2D,
+      [{ text: 'a b', polygon: quad(0, 0, 500, 500), sourceLineCount }],
+      'en',
+      { width: 500, height: 500 }
+    )[0]!;
+    expect(render(1).fontSize).toBeGreaterThan(render(100).fontSize);
+  });
+
+  it('skips strokeText when strokeColor is transparent in the legacy renderer', () => {
+    const mockCtx = createMockCtx();
+    renderTextBlocksBatch(
+      mockCtx,
+      [{ text: 'あ', polygon: quad(0, 0, 100, 100), strokeColor: 'transparent' }],
+      'ja',
+      { width: 100, height: 100 }
+    );
+    expect(mockCtx.strokeText).not.toHaveBeenCalled();
+    expect(mockCtx.fillText).toHaveBeenCalled();
+
+    const strokedCtx = createMockCtx();
+    renderTextBlocksBatch(
+      strokedCtx,
+      [{ text: 'あ', polygon: quad(0, 0, 100, 100), strokeColor: '#000000' }],
+      'ja',
+      { width: 100, height: 100 }
+    );
+    expect(strokedCtx.strokeText).toHaveBeenCalled();
+  });
+
+  it('returns 0 from measureBubbleLayoutFontSize for empty text or invalid box dimensions', () => {
+    const ctx = createCanvas(500, 500).getContext('2d');
+    expect(measureBubbleLayoutFontSize(ctx, { text: '   ', polygon: quad(0, 0, 100, 100) }, { x: 0, y: 0, w: 100, h: 100 })).toBe(0);
+    expect(measureBubbleLayoutFontSize(ctx, { text: 'Hi', polygon: quad(0, 0, 100, 100) }, { x: 0, y: 0, w: NaN, h: 100 })).toBe(0);
+  });
+
+  it('measures simple mode without a contour and forwards a minFontSize override', () => {
+    const ctx = createCanvas(500, 500).getContext('2d');
+    const simple = measureBubbleLayoutFontSize(
+      ctx,
+      { text: 'Hello world', typesetMode: 'simple', polygon: quad(0, 0, 100, 100) },
+      { x: 0, y: 0, w: 100, h: 100 }
+    );
+    expect(simple).toBeGreaterThan(0);
+    const pinned = measureBubbleLayoutFontSize(
+      ctx,
+      { text: 'Hi', typesetMode: 'contour', polygon: quad(0, 0, 100, 100) },
+      { x: 0, y: 0, w: 100, h: 100 },
+      'sans-serif', false, 'en', 20
+    );
+    expect(pinned).toBeGreaterThanOrEqual(20);
   });
 });

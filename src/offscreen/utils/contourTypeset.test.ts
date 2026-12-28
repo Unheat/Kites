@@ -6,7 +6,7 @@ import {
   buildSegmentMeasures,
   largestFittingFontSize,
   wrapTextContour,
-  generateBubbleContour
+  generateBubbleContour,
 } from './contourTypeset';
 import type { Point2D } from '../../shared/utils/geometry';
 
@@ -15,6 +15,11 @@ function mustWrap(...args: Parameters<typeof wrapTextContour>) {
   const result = wrapTextContour(...args);
   if (!result) throw new Error('Expected a layout for a valid frame');
   return result;
+}
+
+/** Single rectangular contour in frame-local coordinates. */
+function rect(width: number, height: number): Point2D[] {
+  return [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
 }
 
 describe('Koharu contourTypeset', () => {
@@ -88,6 +93,27 @@ describe('Koharu contourTypeset', () => {
     expect(profiles![0].width).toBeCloseTo(92);
   });
 
+  it('returns null profiles for non-positive line count and narrow frames', () => {
+    expect(computeContourProfiles(rect(100, 100), 0, 16, 1.25, 4)).toBeNull();
+    expect(computeContourProfiles(rect(100, 100), 1, 16, 1.25, 4, undefined, undefined, {
+      frame: { width: 8, height: 100 }, ink: { before: 16, after: 0 }, airX: 4, airY: 4,
+    })).toBeNull();
+  });
+
+  it('uses explicit metrics frame, ink band, and air overrides', () => {
+    const profiles = computeContourProfiles(rect(100, 100), 1, 16, 1.25, 4, undefined, undefined, {
+      frame: { width: 100, height: 100 }, ink: { before: 10, after: 2 }, airX: 6, airY: 8,
+    })!;
+    expect(profiles[0].width).toBe(88);
+    expect(profiles[0].baseline).toBe(54);
+    expect(profiles[0].y).toBe(44);
+    expect(profiles[0].height).toBe(20);
+  });
+
+  it('returns null profiles for a degenerate contour', () => {
+    expect(computeContourProfiles([{ x: 5, y: 5 }, { x: 5, y: 5 }, { x: 5, y: 5 }], 1, 16, 1.25, 4)).toBeNull();
+  });
+
   it('breaks lines optimally with 2D Dynamic Programming without overflowing chords', () => {
     const text = 'If this continues we will not last five minutes';
     const measure = (s: string) => s.length * 8; // 8px per char
@@ -146,31 +172,53 @@ describe('Koharu contourTypeset', () => {
   });
 
   describe('generateBubbleContour', () => {
-    it('generates a smooth 32-vertex ellipse when radius is omitted or spans half dimension', () => {
-      const ellipse = generateBubbleContour(200, 100);
-      expect(ellipse).toHaveLength(32);
-      // Min X and Max X should be close to 0 and 200
-      const xs = ellipse.map(p => p.x);
-      expect(Math.min(...xs)).toBeCloseTo(0, 1);
-      expect(Math.max(...xs)).toBeCloseTo(200, 1);
-    });
-
-    it('generates a rounded rectangle when radius is smaller than half dimension', () => {
-      const rounded = generateBubbleContour(200, 100, 20);
-      expect(rounded.length).toBeGreaterThanOrEqual(32);
-      const xs = rounded.map(p => p.x);
+    it.each([
+      { name: 'a smooth 32-vertex ellipse when radius is omitted', width: 200, height: 100, radius: undefined, expectedLength: 32, mode: 'ellipse' },
+      { name: 'a smooth 32-vertex ellipse when radius spans half dimension', width: 200, height: 100, radius: 50, expectedLength: 32, mode: 'ellipse' },
+      { name: 'a 36-vertex rounded rectangle when radius is smaller than half dimension', width: 200, height: 100, radius: 20, expectedLength: 36, mode: 'rounded' },
+      { name: 'a sharp 4-vertex rectangle when radius is 0', width: 200, height: 100, radius: 0, expectedLength: 4, mode: 'rect' },
+    ])('generates $name', ({ width, height, radius, expectedLength, mode }) => {
+      const contour = generateBubbleContour(width, height, radius);
+      expect(contour).toHaveLength(expectedLength);
+      const xs = contour.map((p) => p.x);
+      const ys = contour.map((p) => p.y);
       expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
-      expect(Math.max(...xs)).toBeLessThanOrEqual(200);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(width);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(height);
+      if (mode === 'ellipse') {
+        expect(Math.min(...xs)).toBeCloseTo(0, 1);
+        expect(Math.max(...xs)).toBeCloseTo(width, 1);
+        expect(Math.min(...ys)).toBeCloseTo(0, 1);
+        expect(Math.max(...ys)).toBeCloseTo(height, 1);
+      } else if (mode === 'rounded') {
+        // Rounded corners never touch the sharp rectangle corner.
+        expect(contour.some((p) => p.x === 0 && p.y === 0)).toBe(false);
+        expect(Math.min(...ys)).toBeCloseTo(0, 5);
+        expect(Math.max(...ys)).toBeCloseTo(height, 5);
+      } else {
+        expect(contour).toEqual([
+          { x: 0, y: 0 },
+          { x: width, y: 0 },
+          { x: width, y: height },
+          { x: 0, y: height },
+        ]);
+      }
     });
 
-    it('generates a sharp 4-vertex rectangle when radius is 0', () => {
-      const rect = generateBubbleContour(200, 100, 0);
-      expect(rect).toHaveLength(4);
-      expect(rect).toEqual([
-        { x: 0, y: 0 },
-        { x: 200, y: 0 },
-        { x: 200, y: 100 },
-        { x: 0, y: 100 },
+    it('clamps a negative radius to a sharp rectangle and an oversized radius to an ellipse', () => {
+      expect(generateBubbleContour(200, 100, -10)).toEqual([
+        { x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 },
+      ]);
+      expect(generateBubbleContour(200, 100, 500)).toHaveLength(32);
+    });
+
+    it('returns a degenerate rectangle for zero width or negative height', () => {
+      expect(generateBubbleContour(0, 100)).toEqual([
+        { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 100 }, { x: 0, y: 100 },
+      ]);
+      expect(generateBubbleContour(200, -100)).toEqual([
+        { x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: -100 }, { x: 0, y: -100 },
       ]);
     });
   });
@@ -219,5 +267,6 @@ describe('Koharu contourTypeset', () => {
       // Now it should scale up into the 20s or 30s to fit the large container.
       expect(result.fontSize).toBeGreaterThan(18.0);
     });
+
   });
 });

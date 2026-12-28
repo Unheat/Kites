@@ -110,6 +110,55 @@ describe('Studio canvas layout routing', () => {
     expect(findLayer(studioStore.getState().layerTree, textLayerId(object.id))?.opacity).toBe(0.4);
   });
 
+  it('copies the selected object typography style on Ctrl+Alt+C', () => {
+    act(() => shortcut('c', window, true));
+    expect(studioStore.getState().clipboardStyle).toMatchObject({
+      fontFamily: 'sans-serif', fontSize: 18, color: '#000', lineSpacing: 1.2,
+    });
+  });
+
+  it.each(['b', 'i'])('ignores alt-modified whole-box %s shortcut', (key) => {
+    act(() => shortcut(key, window, true));
+    expect(layout.apply).not.toHaveBeenCalled();
+    expect(studioStore.getState().textObjects[0]).toBe(object);
+  });
+
+  it('ignores shortcuts when no object is selected', () => {
+    act(() => studioStore.setState({ selectedTextId: null, clipboardStyle: undefined }));
+    act(() => shortcut('b'));
+    act(() => shortcut('c', window, true));
+    expect(layout.apply).not.toHaveBeenCalled();
+    expect(studioStore.getState().clipboardStyle).toBeUndefined();
+    expect(studioStore.getState().textObjects[0]).toBe(object);
+  });
+
+  it('pushes one undo entry when a changed inline edit is committed on blur', () => {
+    act(() => studioStore.setState({ editingTextId: object.id }));
+    const textarea = container.querySelector('textarea')!;
+    act(() => changeText(textarea, 'Changed dialogue'));
+    act(() => textarea.blur());
+    expect(studioStore.getState().editingTextId).toBeNull();
+    expect(studioUndoStack.canUndo()).toBe(true);
+    const action = studioUndoStack.undo({});
+    expect(action?.description).toBe('Edit Dialogue Text');
+    expect(action?.textObjects?.before[0].text).toBe('Pipeline fitted text');
+    expect(action?.textObjects?.after[0].text).toBe('Changed dialogue');
+  });
+
+  it('edits and commits a manual text box without typesetMode through the global default', () => {
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    const textarea = container.querySelector('textarea')!;
+    expect(textarea.value).toBe('Pipeline fitted text');
+    act(() => changeText(textarea, 'Manual edit'));
+    expect(layout.apply).toHaveBeenCalledWith(object, { text: 'Manual edit' }, 'simple');
+    act(() => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    const committed = studioStore.getState().textObjects[0];
+    expect(committed.text).toBe('Manual edit');
+    expect(committed.typesetMode).toBeUndefined();
+    expect(studioStore.getState().editingTextId).toBeNull();
+    expect(studioUndoStack.canUndo()).toBe(true);
+  });
+
   it('prepares manual text boxes before paint without stamping global editing mode', () => {
     // Toolbar needs a post-mount render after its overlay canvas ref is assigned.
     act(() => studioStore.setState({ zoom: 1.1 }));
