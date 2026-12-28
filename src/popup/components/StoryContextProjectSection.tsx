@@ -6,8 +6,6 @@ export interface StoryContextProjectSectionProps {
   projects: StoryContextProjectsResponse['projects'];
   /** Linked project id, or null. */
   projectId: number | null;
-  /** Linked project title, when known. */
-  projectTitle?: string;
   /** Linked project note preview, when present. */
   projectNote?: string;
   /** Whether linking and promotion are allowed. */
@@ -31,7 +29,6 @@ export interface StoryContextProjectSectionProps {
 export default function StoryContextProjectSection({
   projects,
   projectId,
-  projectTitle,
   projectNote,
   canEdit,
   isLinking,
@@ -41,17 +38,29 @@ export default function StoryContextProjectSection({
 }: StoryContextProjectSectionProps) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col gap-1 pt-1 border-t border-[var(--color-dust)]/40">
-      <label className="text-[11px] font-semibold text-[var(--color-ink)]" htmlFor="story-context-project">
-        {t('popup.storyContext.linkedProject')}
-      </label>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[11px] font-medium text-[var(--color-muted)]" htmlFor="story-context-project">
+          {t('popup.storyContext.linkedProject')}
+        </label>
+        {projectId !== null && (
+          <button
+            type="button"
+            onClick={() => onLink(null)}
+            disabled={isLinking}
+            className="text-[11px] font-medium text-[var(--color-editorial)] hover:underline disabled:opacity-50 cursor-pointer"
+          >
+            {t('popup.storyContext.unlink')}
+          </button>
+        )}
+      </div>
       <select
         id="story-context-project"
         aria-label={t('popup.storyContext.linkedProject')}
         value={projectId ?? ''}
         disabled={!canEdit || isLinking}
         onChange={(event) => onLink(event.target.value ? Number(event.target.value) : null)}
-        className="w-full p-1.5 text-xs bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded text-[var(--color-ink)] disabled:opacity-50"
+        className="h-8 w-full rounded-md border border-[var(--color-dust)] bg-[var(--color-paper)] px-2 text-xs text-[var(--color-ink)] focus:border-[var(--color-editorial)] disabled:opacity-50"
       >
         <option value="">{t('popup.storyContext.none')}</option>
         {projects?.map((project) => (
@@ -60,29 +69,12 @@ export default function StoryContextProjectSection({
           </option>
         ))}
       </select>
-      {projectId !== null && (
-        <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
-          <span className="truncate">
-            {t('popup.storyContext.linked', {
-              title: projectTitle ?? t('popup.storyContext.projectFallback', { id: projectId }),
-            })}
-          </span>
-          <button
-            type="button"
-            onClick={() => onLink(null)}
-            disabled={isLinking}
-            className="text-[var(--color-editorial)] underline disabled:opacity-50 cursor-pointer"
-          >
-            {t('popup.storyContext.unlink')}
-          </button>
-        </div>
-      )}
       {projectNote && (
         <div className="flex flex-col gap-0.5">
-          <span className="text-[10px] text-[var(--color-muted)]">{t('popup.storyContext.projectNoteLabel')}</span>
+          <span className="text-[11px] text-[var(--color-muted)]">{t('popup.storyContext.projectNoteLabel')}</span>
           <div
             aria-label={t('popup.storyContext.projectNotePreview')}
-            className="max-h-20 overflow-y-auto p-1.5 rounded bg-[var(--color-vellum)] border border-[var(--color-dust)]/50 text-[11px] text-[var(--color-ink)] whitespace-pre-wrap"
+            className="max-h-16 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--color-dust)]/60 bg-[var(--color-paper)] px-2 py-1.5 text-[11px] leading-snug text-[var(--color-ink)]"
           >
             {projectNote}
           </div>
@@ -92,7 +84,7 @@ export default function StoryContextProjectSection({
         type="button"
         onClick={onCreate}
         disabled={isCreating || !canEdit}
-        className="w-full py-1.5 px-2 rounded border border-[var(--color-dust)] text-[var(--color-ink)] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        className="h-8 w-full rounded-md border border-[var(--color-dust)] bg-[var(--color-paper)] px-2.5 text-xs font-medium text-[var(--color-ink)] transition-colors hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
       >
         {isCreating ? t('popup.storyContext.creating') : t('popup.storyContext.createProject')}
       </button>

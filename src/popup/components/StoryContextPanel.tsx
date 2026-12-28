@@ -1,5 +1,3 @@
-import { BookOpen } from 'lucide-react';
-import HelpTooltip from './HelpTooltip';
 import StoryContextNoteEditor from './StoryContextNoteEditor';
 import StoryContextProjectSection from './StoryContextProjectSection';
 import { useStoryContextPanel } from './useStoryContextPanel';
@@ -20,10 +18,11 @@ export interface StoryContextPanelProps {
 }
 
 /**
- * Popup Home tab panel for the live chapter story-context session.
+ * Compact Settings → Advanced → Integrations panel for the live chapter story-context session.
  *
  * Lets the user edit the chapter note, see previous-pages counts, link an existing Studio project
- * explicitly, or promote the chapter into a new Studio project.
+ * explicitly, or promote the chapter into a new Studio project. Help and privacy copy live in the
+ * section's HelpTooltip.
  *
  * @param props - Popup state and active tab identity.
  * @returns The rendered story-context panel.
@@ -63,24 +62,13 @@ export default function StoryContextPanel({
   const projectId = response?.projectId ?? null;
 
   return (
-    <div className="p-3 bg-[var(--color-paper)] border border-[var(--color-dust)] rounded-md shadow-sm flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <BookOpen size={15} className="text-[var(--color-editorial)]" />
-          <h3 className="text-sm font-bold text-[var(--color-editorial)]">{t('popup.storyContext.title')}</h3>
-          <HelpTooltip
-            id="story-context-help"
-            size="sm"
-            content={t('popup.storyContext.help')}
-          />
-        </div>
-        <span className="text-[10px] text-[var(--color-muted)] truncate max-w-[150px]" title={scopeLabel}>
-          {scopeLabel}
-        </span>
-      </div>
+    <div className="flex flex-col gap-2 rounded-md border border-[var(--color-dust)] bg-[var(--color-vellum)] p-2.5">
+      <span className="truncate text-[11px] text-[var(--color-muted)]" title={scopeLabel}>
+        {scopeLabel}
+      </span>
 
       {!supported ? (
-        <p role="status" className="text-[11px] text-[var(--color-muted)] leading-relaxed">
+        <p role="status" className="text-xs leading-relaxed text-[var(--color-muted)]">
           {t('popup.storyContext.unavailable')}
         </p>
       ) : (
@@ -103,7 +91,7 @@ export default function StoryContextPanel({
               type="button"
               onClick={() => void handleSave()}
               disabled={isSaving || !canEdit || draft === (response?.note ?? '')}
-              className="flex-1 py-1.5 px-2 rounded bg-[var(--color-editorial)] text-[var(--color-paper)] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="h-8 flex-1 rounded-md bg-[var(--color-editorial)] px-2.5 text-xs font-semibold text-[var(--color-paper)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
             >
               {isSaving ? t('popup.storyContext.saving') : t('common.save')}
             </button>
@@ -111,7 +99,7 @@ export default function StoryContextPanel({
               type="button"
               onClick={() => void handleClear()}
               disabled={isClearing || !canEdit || (!draft && projectId === null)}
-              className="py-1.5 px-2 rounded border border-[var(--color-dust)] text-[var(--color-ink)] text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="h-8 rounded-md border border-[var(--color-dust)] bg-[var(--color-paper)] px-2.5 text-xs font-medium text-[var(--color-ink)] transition-colors hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
             >
               {isClearing ? t('popup.storyContext.clearing') : t('common.clear')}
             </button>
@@ -120,7 +108,6 @@ export default function StoryContextPanel({
           <StoryContextProjectSection
             projects={projects}
             projectId={projectId}
-            projectTitle={response?.projectTitle}
             projectNote={response?.projectNote}
             canEdit={canEdit}
             isLinking={isLinking}
@@ -130,7 +117,7 @@ export default function StoryContextPanel({
           />
 
           {!engineSupported && (
-            <p className="text-[11px] text-[var(--color-warn)] leading-relaxed">
+            <p className="text-[11px] leading-snug text-[var(--color-warn)]">
               {t('popup.storyContext.engineHint')}
             </p>
           )}
@@ -145,8 +132,6 @@ export default function StoryContextPanel({
               {error}
             </p>
           )}
-
-          <p className="text-[10px] text-[var(--color-muted)] leading-relaxed">{t('popup.storyContext.privacyNote')}</p>
         </>
       )}
     </div>

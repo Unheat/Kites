@@ -183,6 +183,7 @@ async function addChapterJob(
 beforeEach(async () => {
   state.popupState = {
     ...DEFAULT_POPUP_STATE,
+    storyContextFeatureEnabled: true,
     sourceLang: 'ja',
     targetLang: 'en',
     activeEngineId: 'api-1',

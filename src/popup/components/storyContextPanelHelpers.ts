@@ -1,7 +1,7 @@
 /**
  * storyContextPanelHelpers.ts
  *
- * Messaging and label helpers for the popup Home tab story-context panel.
+ * Messaging and label helpers for the popup Settings story-context panel.
  */
 import { t as defaultTranslate, type TranslateFn } from '../../shared/i18n';
 

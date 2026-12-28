@@ -108,7 +108,7 @@ function popupState(
   fallbackChain: string[] = [],
   customApis: PopupState['customApis'] = [],
 ): PopupState {
-  return { ...DEFAULT_POPUP_STATE, activeEngineId, fallbackChain, customApis };
+  return { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, activeEngineId, fallbackChain, customApis };
 }
 
 /**

@@ -681,7 +681,7 @@ describe('story context prompt and budget integration', () => {
 
     const tight = new StoryContextMockEngine();
     (tight as any).maxInputTokens = 4000;
-    (tight as any).maxContextWindow = 600;
+    (tight as any).maxContextWindow = 560;
     (tight as any).storyContextBubbleReserveTokens = 0;
     tight.mockResponse = '{"b0":"Hello"}';
     await tight.translate(['こんにちは'], 'ja', 'en', {
@@ -704,7 +704,7 @@ describe('story context prompt and budget integration', () => {
 
     const pagesDropped = new StoryContextMockEngine();
     (pagesDropped as any).maxInputTokens = 4000;
-    (pagesDropped as any).maxContextWindow = 600;
+    (pagesDropped as any).maxContextWindow = 560;
     (pagesDropped as any).storyContextBubbleReserveTokens = 0;
     pagesDropped.mockResponse = '{"b0":"Hello"}';
     await pagesDropped.translate(['こんにちは'], 'ja', 'en', {
@@ -719,7 +719,7 @@ describe('story context prompt and budget integration', () => {
     logSpy.mockClear();
     const summaryDropped = new StoryContextMockEngine();
     (summaryDropped as any).maxInputTokens = 4000;
-    (summaryDropped as any).maxContextWindow = 600;
+    (summaryDropped as any).maxContextWindow = 560;
     (summaryDropped as any).storyContextBubbleReserveTokens = 0;
     summaryDropped.mockResponse = '{"b0":"Hello"}';
     await summaryDropped.translate(['こんにちは'], 'ja', 'en', {
@@ -738,7 +738,7 @@ describe('story context prompt and budget integration', () => {
     logSpy.mockClear();
     const manualTruncated = new StoryContextMockEngine();
     (manualTruncated as any).maxInputTokens = 4000;
-    (manualTruncated as any).maxContextWindow = 600;
+    (manualTruncated as any).maxContextWindow = 560;
     (manualTruncated as any).storyContextBubbleReserveTokens = 0;
     manualTruncated.mockResponse = '{"b0":"Hello"}';
     const longNote = 'word '.repeat(400).trim();

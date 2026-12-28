@@ -21,7 +21,7 @@ const SAVED_API: CustomApiConfig = {
 
 /** Builds the minimal popup state the panel reads. */
 function buildState(customApis: CustomApiConfig[]): PopupState {
-  return { ...DEFAULT_POPUP_STATE, customApis, activeEngineId: 'gg-translate' };
+  return { ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis, activeEngineId: 'gg-translate' };
 }
 
 /**

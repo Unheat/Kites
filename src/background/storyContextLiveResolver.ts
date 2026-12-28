@@ -2,7 +2,7 @@
  * storyContextLiveResolver.ts
  *
  * Resolves story context for live chapter jobs: the chapter session note, an explicitly linked
- * Studio project note/directive/span/window, and the chapter previous-pages window.
+ * Studio project note/span/window, and the chapter previous-pages window.
  */
 
 import { db, type ProjectFolder } from '../db';
@@ -13,7 +13,7 @@ import {
   resolveProjectStoryContextSpan,
   resolveStoryContextTokenBudget,
 } from '../shared/projectStoryContext';
-import { normalizeStoryContextNote, type StoryContextPayload } from '../shared/storyContext';
+import { isStoryContextFeatureEnabled, normalizeStoryContextNote, type StoryContextPayload } from '../shared/storyContext';
 import { buildChapterPreviousPages } from './storyContextChapterWindow';
 import { readStoryContextSessionMap } from './storyContextSession';
 
@@ -28,9 +28,9 @@ export interface LiveStoryContextJobRef {
 /**
  * Resolves story context for a live chapter job.
  *
- * A linked Studio project contributes its note first, then the chapter note, plus its directive and
- * span; its previous-pages window is preferred, falling back to the chapter window when the
- * project has no completed pages. Without a link, only the chapter note and chapter window apply.
+ * A linked Studio project contributes its note first, then the chapter note, plus its span; its
+ * previous-pages window is preferred, falling back to the chapter window when the project has no
+ * completed pages. Without a link, only the chapter note and chapter window apply.
  *
  * @param job - Job reference carrying a live chapter scope key.
  * @param popupState - Saved popup state used for budget selection.
@@ -40,6 +40,7 @@ export async function resolveLiveChapterStoryContext(
   job: LiveStoryContextJobRef,
   popupState: PopupState | undefined,
 ): Promise<StoryContextPayload | undefined> {
+  if (!isStoryContextFeatureEnabled(popupState)) return undefined;
   const scopeKey = job.chapterScopeKey;
   if (!scopeKey) return undefined;
   const sessionMap = await readStoryContextSessionMap();
@@ -60,14 +61,13 @@ export async function resolveLiveChapterStoryContext(
   if (previousPages.length === 0) {
     previousPages = await buildChapterPreviousPages(scopeKey, job.id);
   }
-  if (!manualNote && !project?.storyContextDirective && previousPages.length === 0) return undefined;
+  if (!manualNote && previousPages.length === 0) return undefined;
 
   const fitted = fitProjectStoryContext(
     {
       storyContext: manualNote,
       ...(project
         ? {
-            storyContextDirective: project.storyContextDirective,
             storyContextMaxPages: project.storyContextMaxPages,
             storyContextLinesPerPage: project.storyContextLinesPerPage,
           }

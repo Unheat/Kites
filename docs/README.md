@@ -39,7 +39,7 @@ Read in this order:
 | [Overview](architecture/overview.md) | Six-part runtime topology, security and privacy boundaries |
 | [Pipeline](architecture/pipeline.md) | Numbered pipeline stages, algorithms, thresholds, known limits |
 | [Translation waterfall](architecture/translation-waterfall.md) | Engine selection, WebLLM request path, `auto` source resolution, target-language oracle |
-| [Story context](architecture/story-context.md) | Opt-in "Story so far" note and previous-pages dialogue, prompt format, budget/drop order, engine gating, Studio project context, live chapter sessions, reader/popup editors, select-to-add, promote-to-project |
+| [Story context](architecture/story-context.md) | Global feature toggle (default off), narrative-only "Story so far" note and previous-pages dialogue, prompt format, budget/drop order, engine gating, Studio project context, live chapter sessions, reader/popup editors, select-to-add, promote-to-project |
 | [Page text pipeline](architecture/page-text-pipeline.md) | Contract-level index of OCR → balloon ownership → merge → region units |
 | [Typesetting pipeline contract](architecture/typesetting-pipeline-contract.md) | Route ownership, donor mapping, parity limits, evidence requirements |
 | [Contour canvas renderer](architecture/cotrans-default-renderer.md) | Font resolution, measurement, draw order, placement |

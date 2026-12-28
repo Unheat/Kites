@@ -5,7 +5,6 @@ import '../index.css';
 import EngineDropdown from './components/EngineDropdown';
 import SettingsView from './components/SettingsView';
 import BatchScanPanel from './components/BatchScanPanel';
-import StoryContextPanel from './components/StoryContextPanel';
 import { PopupStateContext } from './services/PopupStateContext';
 import { PopupStateWriteTracker } from './services/popupStateWriteTracker';
 
@@ -463,13 +462,6 @@ export function PopupApp() {
             <div className="flex flex-col gap-3">
               <EngineDropdown state={state} updateState={updateState} />
 
-              <StoryContextPanel
-                state={state}
-                activeTabId={activeTabId}
-                activeTabTitle={activeTabTitle}
-                activeTabUrl={activeTabUrl}
-              />
-
               <div className="flex flex-col gap-2 pt-2">
                 <button
                   onClick={async () => {
@@ -502,6 +494,9 @@ export function PopupApp() {
                 initialPane={initialNav?.pane}
                 initialPanel={initialNav?.panel}
                 initialDraftTarget={initialNav?.draftTarget}
+                activeTabId={activeTabId}
+                activeTabTitle={activeTabTitle}
+                activeTabUrl={activeTabUrl}
               />
             </PopupStateContext.Provider>
           )}

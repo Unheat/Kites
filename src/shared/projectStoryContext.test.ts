@@ -109,7 +109,7 @@ describe('fitProjectStoryContext', () => {
     expect(result.payload).toEqual({ manualNote: 'Hero is a knight.' });
   });
 
-  it('builds a payload from the note, directive, and span-bounded previous pages', () => {
+  it('builds a payload from the note and span-bounded previous pages', () => {
     const pages = [
       { page: 1, lines: ['One A', 'One B'] },
       { page: 2, lines: ['Two A', 'Two B'] },
@@ -118,7 +118,6 @@ describe('fitProjectStoryContext', () => {
     const result = fitProjectStoryContext(
       {
         storyContext: '  Hero is a knight.  ',
-        storyContextDirective: '  Keep a formal tone.  ',
         storyContextMaxPages: 2,
         storyContextLinesPerPage: 1,
       },
@@ -127,7 +126,6 @@ describe('fitProjectStoryContext', () => {
 
     expect(result.payload).toEqual({
       manualNote: 'Hero is a knight.',
-      directive: 'Keep a formal tone.',
       previousPages: [
         { page: 2, lines: ['Two A'] },
         { page: 3, lines: ['Three A'] },
@@ -150,7 +148,7 @@ describe('fitProjectStoryContext', () => {
   it('fits the payload to the supplied token budget and reports the dropped layer', () => {
     const longNote = 'word '.repeat(600).trim();
     const result = fitProjectStoryContext(
-      { storyContext: longNote, storyContextDirective: 'Keep a formal tone.' },
+      { storyContext: longNote },
       [],
       512,
     );
@@ -196,7 +194,6 @@ describe('resolveProjectStoryContextPreview', () => {
       timestamp: NOW,
       isFavorite: false,
       storyContext: 'Hero is a knight.',
-      storyContextDirective: 'Keep a formal tone.',
       storyContextMaxPages: 2,
       storyContextLinesPerPage: 1,
     }))!;
@@ -213,7 +210,6 @@ describe('resolveProjectStoryContextPreview', () => {
 
     expect(result.payload).toEqual({
       manualNote: 'Hero is a knight.',
-      directive: 'Keep a formal tone.',
       previousPages: [
         { page: 2, lines: ['Page 2 A'] },
         { page: 3, lines: ['Page 3 A'] },

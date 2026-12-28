@@ -7,7 +7,7 @@
 
 import { db } from '../db';
 import { STORAGE_KEYS } from '../shared/constants';
-import { normalizeStoryContextNote } from '../shared/storyContext';
+import { isStoryContextFeatureEnabled, normalizeStoryContextNote } from '../shared/storyContext';
 import type { PopupState, StoryContextResponse } from '../shared/types';
 import { engineSupportsStoryContext } from '../shared/translationEngines';
 import { buildChapterPreviousPages } from './storyContextChapterWindow';
@@ -131,10 +131,11 @@ export async function buildStoryContextResponse(
   popupState: PopupState | undefined,
 ): Promise<StoryContextResponse> {
   const supported = isStoryContextSessionAvailable();
-  const activeEngineSupportsStoryContext = engineSupportsStoryContext(
-    popupState?.activeEngineId ?? '',
-    popupState?.customApis,
-  );
+  const activeEngineSupportsStoryContext = isStoryContextFeatureEnabled(popupState)
+    && engineSupportsStoryContext(
+      popupState?.activeEngineId ?? '',
+      popupState?.customApis,
+    );
   const chapterLike = tabId !== undefined ? getChapterLikeForTab(tabId) ?? false : false;
   const scopeKey = resolveChapterScopeKey(tabUrl, popupState);
   if (!scopeKey) {

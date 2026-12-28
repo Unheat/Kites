@@ -39,7 +39,7 @@ const KILO_BASE_URL = 'https://api.kilo.ai/api/gateway';
 const KILO_MODEL = process.env.KITES_KILO_MODEL ?? 'kilo-auto/free';
 const KILO_API_KEY = 'anonymous';
 const STORY_NOTE =
-  'The story follows a student named Ren and her teacher Captain Aoi. Keep the tone urgent and dramatic.';
+  'The story follows a student named Ren and her teacher Captain Aoi.';
 const PAGE_ONE = path.join(REPO_ROOT, 'src', 'test', 'test-img', 'image4.jpg');
 const PAGE_TWO = path.join(REPO_ROOT, 'src', 'test', 'test-img', 'image6.jpg');
 const EVIDENCE_DIR = process.env.KITES_KILO_EVIDENCE_DIR ?? '/tmp/kites-kilo-story-context';
@@ -295,6 +295,7 @@ runE2E('custom-api-story-context', async () => {
     const worker = await target.worker();
 
     const applied = await seedPopupState(worker, {
+      storyContextFeatureEnabled: true,
       isExtensionEnabled: true,
       isAuto: false,
       manualMode: 'hover',
@@ -418,6 +419,10 @@ runE2E('custom-api-story-context', async () => {
     assert(
       second.parsed.storyContext.manual_note === STORY_NOTE,
       `Page 2 story context note mismatch: ${JSON.stringify(second.parsed.storyContext)}`
+    );
+    assert(
+      !('directive' in first.parsed.storyContext) && !('directive' in second.parsed.storyContext),
+      'Story context must be narrative only and never include a directive.'
     );
     assert(
       Array.isArray(second.parsed.storyContext.previous_pages) && second.parsed.storyContext.previous_pages.length > 0,

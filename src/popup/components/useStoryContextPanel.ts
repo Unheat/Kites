@@ -11,7 +11,7 @@ import type {
 import { useI18n } from '../../shared/i18n';
 
 /**
- * Owns the popup story-context panel's loading, saving, linking, and promotion state.
+ * Owns the popup Settings story-context panel's loading, saving, linking, and promotion state.
  *
  * @param state - Saved popup state (languages drive refetching).
  * @param activeTabId - Active tab id.

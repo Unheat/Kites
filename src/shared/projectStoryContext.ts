@@ -15,7 +15,7 @@ import {
   clampStoryContextTokenBudget,
   estimateStoryContextPromptTokens,
   fitStoryContextToBudget,
-  normalizeStoryContextDirective,
+  isStoryContextFeatureEnabled,
   normalizeStoryContextNote,
   type StoryContextFitResult,
   type StoryContextPageDialogue,
@@ -25,6 +25,8 @@ import { engineSupportsStoryContext } from './translationEngines';
 
 /** Minimal popup-state fields needed for story-context engine gating and budget selection. */
 export interface StoryContextPopupState {
+  /** Whether the opt-in Story context feature is enabled globally. */
+  storyContextFeatureEnabled?: boolean;
   /** Active engine id. */
   activeEngineId?: string;
   /** Ordered fallback engine ids. */
@@ -33,12 +35,10 @@ export interface StoryContextPopupState {
   customApis?: CustomApiConfig[];
 }
 
-/** Project fields that configure the story-context span and user-authored text. */
+/** Project fields that configure the story-context span and user-authored narrative note. */
 export interface ProjectStoryContextSource {
   /** User-authored "Story so far" note. */
   storyContext?: string;
-  /** User-authored tone/style directive. */
-  storyContextDirective?: string;
   /** Configured previous-page count (clamped 1..30; absent means 30). */
   storyContextMaxPages?: number;
   /** Configured lines per previous page (clamped 1..8; absent means 8). */
@@ -98,10 +98,14 @@ function waterfallEngineIds(popupState: StoryContextPopupState | undefined): str
 /**
  * Checks whether any engine in the waterfall can receive story context.
  *
+ * The global feature toggle must be on; when it is off no engine receives story context even if
+ * a Custom API opted in.
+ *
  * @param popupState - Saved popup state.
- * @returns True when at least one engine supports story context and opted in.
+ * @returns True when the feature is enabled and at least one engine supports story context and opted in.
  */
 export function anyEngineSupportsStoryContext(popupState: StoryContextPopupState | undefined): boolean {
+  if (!isStoryContextFeatureEnabled(popupState)) return false;
   return waterfallEngineIds(popupState).some((engineId) =>
     engineSupportsStoryContext(engineId, popupState?.customApis),
   );
@@ -244,11 +248,11 @@ export async function buildProjectPreviousPages(
 /**
  * Fits a project's story context into a token budget.
  *
- * Builds the raw payload from the project note, directive, and span-bounded previous pages, then
- * applies {@link fitStoryContextToBudget}. The returned token estimate counts the static prompt
- * rules plus the serialized `STORY_CONTEXT_JSON` block.
+ * Builds the raw payload from the project note and span-bounded previous pages, then applies
+ * {@link fitStoryContextToBudget}. The returned token estimate counts the static prompt rules plus
+ * the serialized `STORY_CONTEXT_JSON` block.
  *
- * @param source - Project note, directive, and span settings.
+ * @param source - Project note and span settings.
  * @param previousPages - Candidate previous pages, in any order.
  * @param tokenBudget - Configured story-context token budget (default 8192, clamped 512..65536).
  * @returns The fitted payload, token estimate, previous-page count, budget, and dropped layer.
@@ -260,14 +264,12 @@ export function fitProjectStoryContext(
 ): ResolvedProjectStoryContext {
   const span = resolveProjectStoryContextSpan(source);
   const manualNote = normalizeStoryContextNote(source.storyContext);
-  const directive = normalizeStoryContextDirective(source.storyContextDirective);
   const boundedPages = [...previousPages]
     .sort((a, b) => a.page - b.page)
     .slice(-span.maxPages)
     .map((entry) => ({ page: entry.page, lines: entry.lines.slice(0, span.linesPerPage) }));
   const raw: StoryContextPayload = {
     ...(manualNote ? { manualNote } : {}),
-    ...(directive ? { directive } : {}),
     ...(boundedPages.length > 0 ? { previousPages: boundedPages } : {}),
   };
   const budget = clampStoryContextTokenBudget(tokenBudget);
@@ -284,11 +286,11 @@ export function fitProjectStoryContext(
 /**
  * Resolves a project's story-context payload from Dexie for one job or preview.
  *
- * Reads the project's previous pages with its configured span, then fits the note, directive, and
- * previous pages to the supplied token budget. Engine gating is the caller's responsibility.
+ * Reads the project's previous pages with its configured span, then fits the note and previous
+ * pages to the supplied token budget. Engine gating is the caller's responsibility.
  *
  * @param folderId - Studio project folder id.
- * @param source - Project note, directive, and span settings.
+ * @param source - Project note and span settings.
  * @param options - Optional current job id and token budget.
  * @returns The fitted payload and its token estimate.
  */

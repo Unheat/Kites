@@ -59,7 +59,18 @@ extension, not by per-symbol docs.
   and draft intact, and a manual close leaves the autosaved draft for the next open. Storage helpers
   live in `src/popup/services/customApiDraft.ts`; the `useCustomApiDraft` hook owns restore,
   debounce, flush, and clear.
-- **Story context**: the Home tab renders `StoryContextPanel` for the active tab (`activeTabId`/`title`/`url` from `chrome.tabs.query`). `useStoryContextPanel` loads `GET_STORY_CONTEXT` and `GET_STORY_CONTEXT_PROJECTS`, saves/clears the live chapter note, links or unlinks a Studio project, and promotes the chapter via `CREATE_PROJECT_FROM_CHAPTER`. The panel shows the scope label, token/character counters, previous-pages counts, linked project note preview, engine hint, and privacy note; editing is disabled when session storage is unavailable or the tab has no chapter scope. See [story-context.md](story-context.md).
+- **Story context**: Settings → Advanced → Integrations lists a **Story context** row next to
+  **Name Dictionary** and **Custom Prompt** with the scope line "This chapter / this Studio project
+  only" (the other two show "Applies to all images"). Opening it renders `StoryContextSection`
+  (`activeTabId`/`title`/`url` from `chrome.tabs.query`): header with help/privacy `HelpTooltip` and
+  close button, scope line, the global feature toggle (`PopupState.storyContextFeatureEnabled`,
+  default off), and the compact `StoryContextPanel` only while the toggle is on. `useStoryContextPanel`
+  loads `GET_STORY_CONTEXT` and `GET_STORY_CONTEXT_PROJECTS`, saves/clears the live chapter note,
+  links or unlinks a Studio project, and promotes the chapter via `CREATE_PROJECT_FROM_CHAPTER`.
+  The compact panel shows the scope label, a 3-row note editor with token/character counters and
+  previous-pages counts, linked project note preview, engine hint, and status/error lines; editing
+  is disabled when session storage is unavailable or the tab has no chapter scope. The Home tab no
+  longer renders story context. See [story-context.md](story-context.md).
 - **Glossary**: `GlossaryPanel` manages the global `PopupState.glossaryEntries` list (max 100
   entries; 200-char source/target/alias, 8 aliases, 40-char category/gender, 160-char description).
   Legacy `{source,target}` rows keep their exact shape; optional `category`, `gender`, `aliases`,
@@ -92,7 +103,7 @@ extension, not by per-symbol docs.
   hover/persistent tracking as well as rendering.
 - **Entry point**: `index.tsx`; media discovery in `mediaTargets.ts`, overlay placement in
   `overlayPlacement.ts`.
-- **Story context**: `chapterDetection.ts` decides whether the top frame looks like a chapter reader and reports changes to background; `storyContextClient.ts` sends `GET_STORY_CONTEXT` / `SET_STORY_CONTEXT` / `CREATE_PROJECT_FROM_CHAPTER` / `STORY_CONTEXT_CHAPTER_ACTIVE` and subscribes to `STORY_CONTEXT_UPDATED`. The reader header **Context** button opens `ChapterReaderContextPanel`. `TRANSLATE_IMAGE` carries `pageIndex` when the URL is in the detected chapter list; `BATCH_QUEUE_TRANSLATIONS` carries `pages: [{ url, pageIndex }]`.
+- **Story context**: gated by `PopupState.storyContextFeatureEnabled` (default off); while off the content script skips chapter-like reporting, story-context fetches, and reader Context props. `chapterDetection.ts` decides whether the top frame looks like a chapter reader and reports changes to background; `storyContextClient.ts` sends `GET_STORY_CONTEXT` / `SET_STORY_CONTEXT` / `CREATE_PROJECT_FROM_CHAPTER` / `STORY_CONTEXT_CHAPTER_ACTIVE` and subscribes to `STORY_CONTEXT_UPDATED`. The reader header **Context** button opens `ChapterReaderContextPanel`. `TRANSLATE_IMAGE` carries `pageIndex` when the URL is in the detected chapter list; `BATCH_QUEUE_TRANSLATIONS` carries `pages: [{ url, pageIndex }]`.
 - **Known constraints**: clear `srcset` on swap; treat its own mutations as self-mutating; never run
   DOM-dependent libraries off the page.
 
@@ -104,7 +115,7 @@ extension, not by per-symbol docs.
 - **Data flow**: receives runtime messages → validates the route (`target`, `source`, `request`) →
   forwards to offscreen → relays completion back to the tab.
 - **Entry point**: `index.ts`; message contracts in `src/shared/types.ts`.
-- **Story context**: `storyContextHandlers.ts` routes `GET_STORY_CONTEXT`, `SET_STORY_CONTEXT`, `CLEAR_STORY_CONTEXT_SESSION`, `GET_STORY_CONTEXT_PROJECTS`, `SET_CHAPTER_PROJECT`, `CREATE_PROJECT_FROM_CHAPTER`, and `STORY_CONTEXT_CHAPTER_ACTIVE`; `storyContextSession.ts` owns the `chrome.storage.session` map; `storyContextScope.ts` resolves chapter keys and page indexes; `storyContextLiveResolver.ts` merges the chapter note/window with an explicitly linked Studio project; `storyContextPromote.ts` creates a project and adopts chapter jobs; the `add-to-story-context` context-menu item appends selected text to the chapter note. Queue-time capture writes `chapterScopeKey`/`chapterPageIndex` onto `TranslationJob`.
+- **Story context**: gated by `PopupState.storyContextFeatureEnabled` (default off); while off handlers reject story-context messages, selection append returns false, the context menu omits `add-to-story-context`, and `queueTranslation` omits `chapterScopeKey`/`chapterPageIndex`. `storyContextHandlers.ts` routes `GET_STORY_CONTEXT`, `SET_STORY_CONTEXT`, `CLEAR_STORY_CONTEXT_SESSION`, `GET_STORY_CONTEXT_PROJECTS`, `SET_CHAPTER_PROJECT`, `CREATE_PROJECT_FROM_CHAPTER`, and `STORY_CONTEXT_CHAPTER_ACTIVE`; `storyContextSession.ts` owns the `chrome.storage.session` map; `storyContextScope.ts` resolves chapter keys and page indexes; `storyContextLiveResolver.ts` merges the chapter note/window with an explicitly linked Studio project; `storyContextPromote.ts` creates a project and adopts chapter jobs; the `add-to-story-context` context-menu item appends selected text to the chapter note. Queue-time capture writes `chapterScopeKey`/`chapterPageIndex` onto `TranslationJob`.
 
 ## Studio (`src/studio/`)
 
@@ -121,10 +132,11 @@ extension, not by per-symbol docs.
   which persists and queues pages sequentially with per-page progress and partial-failure errors.
   The relative path is stored in `TranslationJob.srcUrl` so page labels and order match the folder;
   `projectOrder` follows the sorted order. Multi-file selection keeps its original selection order.
-- **Project story context**: `ProjectDetailsPane`'s Story context section edits the project's
-  "Story so far" note, tone/style directive, and context span (previous pages 1..30, lines per page
-  1..8), and shows the resolved token estimate for the fitted payload (note + directive + previous
-  pages) with the active story-context budget. Saving goes through
+- **Project story context**: `ProjectDetailsPane`'s Story context section renders only while the
+  global feature toggle is on (it reacts to `GET_POPUP_STATE` and `chrome.storage.onChanged`). It
+  edits the project's "Story so far" note and context span (previous pages 1..30, lines per page
+  1..8), and shows the resolved token estimate for the fitted payload (note + previous pages) with
+  the active story-context budget. Saving goes through
   `updateProjectStoryContext(projectId, text, options)`; the resolver and preview share
   `src/shared/projectStoryContext.ts`.
 - **Shared behaviour**: Studio uses the same page-text prefix (`analyzePageText`) and the same preserved

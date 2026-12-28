@@ -695,7 +695,7 @@ export default function ChapterReaderModal({
         </div>
       </header>
 
-      {showContextPanel && (
+      {(storyContext || onSaveStoryContext) && showContextPanel && (
         <ChapterReaderContextPanel
           storyContext={storyContext}
           onSave={onSaveStoryContext}

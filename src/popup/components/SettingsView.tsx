@@ -14,6 +14,7 @@ import {
   KeyRound,
   Network,
   BookOpen,
+  BookMarked,
   Globe,
   MessageSquare,
   Pencil,
@@ -22,6 +23,7 @@ import {
 import GlossaryPanel from './GlossaryPanel';
 import CustomPromptPanel from './CustomPromptPanel';
 import SiteRulesPanel from './SiteRulesPanel';
+import StoryContextSection from './StoryContextSection';
 import ReadingShortcutsHelp from './ReadingShortcutsHelp';
 import ApiManagerPanel from './ApiManagerPanel';
 import FallbackConfigPanel from './FallbackConfigPanel';
@@ -46,13 +48,19 @@ interface SettingsViewProps {
   initialPanel?: IntegrationPanel | null;
   /** Draft target (`new` or an API id) whose form should open on first mount. */
   initialDraftTarget?: string | null;
+  /** Active tab id used by the Story context panel to resolve the chapter session. */
+  activeTabId?: number;
+  /** Active tab title used as the promoted project title. */
+  activeTabTitle?: string;
+  /** Active tab URL used as a label fallback. */
+  activeTabUrl?: string;
 }
 
 /** The three panes of the Settings tab. */
 type SettingsPane = 'engines' | 'reading' | 'advanced';
 
 /** Integration panels that open inside the Advanced pane. */
-type IntegrationPanel = 'api' | 'fallback' | 'glossary' | 'prompt' | 'siteRules';
+type IntegrationPanel = 'api' | 'fallback' | 'glossary' | 'prompt' | 'storyContext' | 'siteRules';
 
 const SETTINGS_PANES: { id: SettingsPane; labelKey: string }[] = [
   { id: 'engines', labelKey: 'settings.panes.engines' },
@@ -77,6 +85,9 @@ export default function SettingsView({
   initialPane,
   initialPanel,
   initialDraftTarget,
+  activeTabId,
+  activeTabTitle,
+  activeTabUrl,
 }: SettingsViewProps) {
   const { t } = useI18n();
   const [pane, setPane] = useState<SettingsPane>(initialPane ?? 'engines');
@@ -123,6 +134,17 @@ export default function SettingsView({
           <CustomPromptPanel
             customPrompt={state.customPrompt ?? ''}
             updateState={updateState}
+            onClose={closePanel}
+          />
+        );
+      case 'storyContext':
+        return (
+          <StoryContextSection
+            state={state}
+            updateState={updateState}
+            activeTabId={activeTabId}
+            activeTabTitle={activeTabTitle}
+            activeTabUrl={activeTabUrl}
             onClose={closePanel}
           />
         );
@@ -410,9 +432,14 @@ export default function SettingsView({
                     onClick={() => setOpenPanel('glossary')}
                     className={SETTINGS_ROW_BUTTON_CLASS}
                   >
-                    <div className="flex items-center gap-2">
-                      <BookOpen size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">{t('settings.integrations.glossary')}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <BookOpen size={16} className="text-[var(--color-muted)] shrink-0" />
+                      <span className="flex min-w-0 flex-col text-left">
+                        <span className="font-medium text-sm">{t('settings.integrations.glossary')}</span>
+                        <span className="text-[11px] leading-snug text-[var(--color-muted)]">
+                          {t('settings.integrations.scopeAllImages')}
+                        </span>
+                      </span>
                     </div>
                     <Pencil
                       size={14}
@@ -426,9 +453,35 @@ export default function SettingsView({
                     onClick={() => setOpenPanel('prompt')}
                     className={SETTINGS_ROW_BUTTON_CLASS}
                   >
-                    <div className="flex items-center gap-2">
-                      <MessageSquare size={16} className="text-[var(--color-muted)]" />
-                      <span className="font-medium text-sm">{t('settings.integrations.customPrompt')}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <MessageSquare size={16} className="text-[var(--color-muted)] shrink-0" />
+                      <span className="flex min-w-0 flex-col text-left">
+                        <span className="font-medium text-sm">{t('settings.integrations.customPrompt')}</span>
+                        <span className="text-[11px] leading-snug text-[var(--color-muted)]">
+                          {t('settings.integrations.scopeAllImages')}
+                        </span>
+                      </span>
+                    </div>
+                    <Pencil
+                      size={14}
+                      className="text-[var(--color-editorial)] shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel('storyContext')}
+                    className={SETTINGS_ROW_BUTTON_CLASS}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <BookMarked size={16} className="text-[var(--color-muted)] shrink-0" />
+                      <span className="flex min-w-0 flex-col text-left">
+                        <span className="font-medium text-sm">{t('settings.integrations.storyContext')}</span>
+                        <span className="text-[11px] leading-snug text-[var(--color-muted)]">
+                          {t('settings.integrations.scopeStoryContext')}
+                        </span>
+                      </span>
                     </div>
                     <Pencil
                       size={14}

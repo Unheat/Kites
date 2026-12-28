@@ -29,6 +29,7 @@ import {
 import HelpTooltip from './HelpTooltip';
 import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloudPass';
 import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../shared/translationEngines';
+import { isStoryContextFeatureEnabled } from '../../shared/storyContext';
 import { useI18n, t as translate, type TranslateFn } from '../../shared/i18n';
 
 export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
@@ -634,7 +635,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                       const isUninstalledLocal = engine.type === 'local' && !engine.isDownloaded;
                       const isAuthRequired = resolveTranslationEngineKind(engine.id, state.customApis) === 'cloudflare-translate'
                         && !state.userAccount?.signedIn;
-                      const supportsStoryContext = engineSupportsStoryContext(engine.id, state.customApis);
+                      const supportsStoryContext = isStoryContextFeatureEnabled(state)
+                        && engineSupportsStoryContext(engine.id, state.customApis);
                       const isSelectable = !isGpuDisabledForModel && !isUninstalledLocal && !isAuthRequired;
                       // Deletion stays available when GPU acceleration is off: that is exactly when a
                       // user wants the gigabytes back, and deleting files needs no WebGPU session.
@@ -803,6 +805,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
               ) : (
                 <div className="p-2 overflow-y-auto flex-1 custom-scrollbar">
                   <AddApiForm
+                    storyContextFeatureEnabled={isStoryContextFeatureEnabled(state)}
                     onSave={(api) => {
                       const write = updateState({ customApis: [...state.customApis, api] });
                       setShowAddApi(false);

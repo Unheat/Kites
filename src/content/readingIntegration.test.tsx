@@ -37,6 +37,7 @@ let state: {
   translateButtonOpacity: number;
   showReaderPill: boolean;
   readerPillOpacity: number;
+  storyContextFeatureEnabled: boolean;
 };
 let content: typeof import('./index');
 let sendMessage: ReturnType<typeof vi.fn>;
@@ -148,6 +149,7 @@ beforeEach(() => {
     translateButtonOpacity: 100,
     showReaderPill: true,
     readerPillOpacity: 100,
+    storyContextFeatureEnabled: true,
   };
   storageChangeListener = null;
   sendMessage = vi.fn();
@@ -622,14 +624,15 @@ describe('real content reading shortcut wiring', () => {
   });
 
   it('stays quiet about chapter-like status while the story-context feature toggle is off', async () => {
+    state.storyContextFeatureEnabled = false;
     const first = image('https://example.com/chapter-off-1.png');
     const second = image('https://example.com/chapter-off-2.png');
     media.targets = [first, second];
     await mount('persistent');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-    const storyCalls = () => sendMessage.mock.calls.filter(([message]: [any]) =>
-      String(message?.type ?? '').includes('STORY_CONTEXT')
+    const storyCalls = () => sendMessage.mock.calls.filter((call: any[]) =>
+      String(call[0]?.type ?? '').includes('STORY_CONTEXT')
     );
     expect(storyCalls()).toHaveLength(0);
 
