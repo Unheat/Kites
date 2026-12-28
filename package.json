@@ -72,7 +72,7 @@
     "wanakana": "^5.3.1"
   },
   "devDependencies": {
-    "@crxjs/vite-plugin": "^2.7.1",
+    "@crxjs/vite-plugin": "^3.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",
