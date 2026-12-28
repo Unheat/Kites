@@ -54,7 +54,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.150",
     "@ai-sdk/google": "^3.0.156",
-    "@ai-sdk/openai": "^3.0.112",
+    "@ai-sdk/openai": "^4.0.144",
     "@mlc-ai/web-llm": "0.2.89",
     "ag-psd": "^34.2.9",
     "ai": "^6.0.280",
