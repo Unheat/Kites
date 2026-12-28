@@ -1063,4 +1063,24 @@ describe('AddApiForm story context controls', () => {
     expect((container.querySelector('#custom-api-context-window') as HTMLInputElement).value).toBe('16384');
     expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
   });
+
+  it('hides the per-API story context controls when the feature toggle is off', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm storyContextFeatureEnabled={false} onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+
+    const advancedToggle = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Advanced Options'),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      advancedToggle.click();
+    });
+
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(container.querySelector('#custom-api-context-window')).toBeNull();
+    expect(container.querySelector('#custom-api-story-budget')).toBeNull();
+  });
 });

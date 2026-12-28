@@ -699,3 +699,28 @@ describe('SettingsView', () => {
     container.remove();
   });
 });
+
+describe('SettingsView Story context placement', () => {
+  it('renders Story context in the Reading pane with the feature toggle off by default', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const reading = container.querySelector('#settings-panel-reading') as HTMLElement;
+    expect(reading.textContent).toContain('Story context');
+    const toggle = reading.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
+    expect(toggle).not.toBeNull();
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    expect(reading.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});

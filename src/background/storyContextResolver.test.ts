@@ -861,3 +861,19 @@ describe('resolveStoryContextForJob live chapter sessions', () => {
     expect(estimateTokenCount(buildStoryContextPrompt(payload))).toBeLessThanOrEqual(512);
   });
 });
+
+describe('story context feature toggle', () => {
+  it('disables engine gating and resolution when the global feature toggle is off', async () => {
+    const disabled = { ...popupState('api-1', [], [optedInApi]), storyContextFeatureEnabled: false };
+    expect(anyEngineSupportsStoryContext(disabled)).toBe(false);
+
+    const folderId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Hero is a knight.',
+    }))!;
+    const jobId = await addProjectJob(folderId, 0, [{ translatedText: 'Earlier dialogue.' }]);
+    expect(await resolveStoryContextForJob({ id: jobId, folderId }, disabled)).toBeUndefined();
+  });
+});

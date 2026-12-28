@@ -620,4 +620,27 @@ describe('real content reading shortcut wiring', () => {
       payload: { chapterLike: true },
     });
   });
+
+  it('stays quiet about chapter-like status while the story-context feature toggle is off', async () => {
+    const first = image('https://example.com/chapter-off-1.png');
+    const second = image('https://example.com/chapter-off-2.png');
+    media.targets = [first, second];
+    await mount('persistent');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    const storyCalls = () => sendMessage.mock.calls.filter(([message]: [any]) =>
+      String(message?.type ?? '').includes('STORY_CONTEXT')
+    );
+    expect(storyCalls()).toHaveLength(0);
+
+    await pushState({ storyContextFeatureEnabled: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'STORY_CONTEXT_CHAPTER_ACTIVE',
+      target: 'background',
+      source: 'content',
+      request: true,
+      payload: { chapterLike: true },
+    });
+  });
 });
