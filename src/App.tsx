@@ -9,6 +9,7 @@ import {
 } from './db';
 import {
   Upload,
+  FolderOpen,
   Trash2,
   FileImage,
   Layers,
@@ -23,6 +24,8 @@ import type { TextObject } from './studio/types';
 import type { ProjectFolder } from './db';
 import {
   BatchUploadError,
+  collectFolderUploadFiles,
+  getUploadDisplayName,
   uploadStudioPagesBatch,
   type BatchUploadProgress,
 } from './shared/studioUpload';
@@ -146,6 +149,7 @@ export default function App() {
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const activeBlobUrlsRef = useRef<string[]>([]);
   const jobLoadVersionRef = useRef(0);
   const uploadInFlightRef = useRef(false);
@@ -294,7 +298,7 @@ export default function App() {
     setUploadProgress({
       current: 1,
       total: fileList.length,
-      currentFileName: fileList[0].name,
+      currentFileName: getUploadDisplayName(fileList[0]),
     });
 
     let firstQueuedId: number | null = null;
@@ -344,6 +348,23 @@ export default function App() {
     const files = fileList ? Array.from(fileList) : [];
     event.currentTarget.value = '';
     if (files.length > 0) await handlePageUpload(files);
+  };
+
+  /**
+   * Filters and naturally sorts a selected folder, then queues its supported pages.
+   * @param event Folder file-input change event.
+   * @returns Resolves after the selected folder uploads complete or an error is shown.
+   */
+  const handleFolderUpload = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const fileList = event.currentTarget.files;
+    const selection = collectFolderUploadFiles(fileList ?? []);
+    event.currentTarget.value = '';
+    if (uploadInFlightRef.current) return;
+    if (selection.files.length === 0) {
+      setUploadError('No supported images found in the selected folder.');
+      return;
+    }
+    await handlePageUpload(selection.files);
   };
 
   const handleDeleteJob = async (jobId: number, e: React.MouseEvent) => {
@@ -412,6 +433,14 @@ export default function App() {
         accept={STUDIO_IMAGE_INPUT_ACCEPT}
         multiple
         onChange={handleManualUpload}
+        disabled={isUploading}
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={folderInputRef}
+        webkitdirectory=""
+        onChange={handleFolderUpload}
         disabled={isUploading}
         className="hidden"
       />
@@ -493,6 +522,14 @@ export default function App() {
                     </div>
                   )}
                 </button>
+                <button
+                  onClick={() => folderInputRef.current?.click()}
+                  disabled={isUploading}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border border-dashed border-[#282d3f] hover:border-slate-500 bg-[#090a0f] text-xs text-slate-300 font-medium transition"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Upload Folder</span>
+                </button>
               </div>
 
               <div className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -541,6 +578,7 @@ export default function App() {
                 initialTextObjects={studioTextObjects}
                 jobTitle={activeJob?.srcUrl || `Manga Page #${activeJobId}`}
                 onUploadPage={handlePageUpload}
+                onUploadError={setUploadError}
                 isUploadingPage={isUploading}
                 uploadProgress={uploadProgress}
                 projectId={currentProjectId ?? undefined}
@@ -589,6 +627,14 @@ export default function App() {
                         ? 'Queueing page…'
                         : 'Upload Manga Pages'}
                     </span>
+                  </button>
+                  <button
+                    onClick={() => folderInputRef.current?.click()}
+                    disabled={isUploading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#181a26] hover:bg-[#282d3f] border border-[#282d3f] text-slate-200 text-xs font-semibold transition"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    <span>Upload Folder</span>
                   </button>
                 </div>
               </div>

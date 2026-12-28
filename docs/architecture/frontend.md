@@ -62,6 +62,14 @@ extension, not by per-symbol docs.
 - **Data flow**: IndexedDB (`images`, `textBlocks`) → canvas render of the clean plate plus text
   objects → edits persist back to `textBlocks`; re-OCR of a crop goes through `StudioOcr`.
 - **Entry point**: `Studio.tsx` → `canvas/StudioCanvas.tsx`; text painting in `canvas/TextRenderer.ts`.
+- **Page upload**: Studio accepts single/multi-file selection (`ImageLayerSettings` and the App
+  library drawer/empty state) and whole-folder selection through `<input type="file"
+  webkitdirectory>`. Folder selection filters to supported raster images (PNG, JPEG, WebP, AVIF;
+  SVG/GIF/empty files are skipped), sorts by `webkitRelativePath` in natural order (`page2` before
+  `page10`), and passes the ordered list to `uploadStudioPagesBatch` (`src/shared/studioUpload.ts`),
+  which persists and queues pages sequentially with per-page progress and partial-failure errors.
+  The relative path is stored in `TranslationJob.srcUrl` so page labels and order match the folder;
+  `projectOrder` follows the sorted order. Multi-file selection keeps its original selection order.
 - **Shared behaviour**: Studio uses the same page-text prefix (`analyzePageText`) and the same preserved
   artwork rule as the reader. Anything that changes either must be changed in `src/offscreen/`, not
   copied into Studio.
