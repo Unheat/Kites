@@ -364,4 +364,71 @@ describe('PopupApp Custom API draft reopen', () => {
     expect(container.textContent).not.toContain('Manage Custom APIs');
     expect(container.querySelector('#settings-panel-advanced')).toBeNull();
   });
+
+  it('persists an Engines-pane Custom API save before closing the side panel', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html');
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    const events: string[] = [];
+    const originalSet = fake.local.set.getMockImplementation()!;
+    fake.local.set.mockImplementation(async (items: Record<string, unknown>) => {
+      events.push('set:start');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await originalSet(items);
+      events.push('set:done');
+    });
+    fake.sidePanel.close.mockImplementation(async () => {
+      events.push('close');
+    });
+
+    root = await renderPopup(container);
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Translation engine"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes('Add Custom API Key'))
+        ?.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const modelInput = container.querySelector(
+      'input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]'
+    ) as HTMLInputElement;
+    const apiKeyInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    expect(modelInput).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(modelInput, 'gpt-4o');
+      modelInput.dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(apiKeyInput, 'sk-engines-secret');
+      apiKeyInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === 'Save API')
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(events).toEqual(['set:start', 'set:done', 'close']);
+    expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
+    expect(fake.store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
+  });
 });

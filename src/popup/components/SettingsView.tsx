@@ -31,7 +31,7 @@ import { FloatingVisibilityControls } from './OnPageVisibilityControls';
 
 interface SettingsViewProps {
   state: PopupState;
-  updateState: (updates: Partial<PopupState>) => void;
+  updateState: (updates: Partial<PopupState>) => void | Promise<void>;
   /** Pane to show on first mount (deep link or restored Custom API draft). */
   initialPane?: SettingsPane;
   /** Integration panel to open on first mount. */
