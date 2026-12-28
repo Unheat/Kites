@@ -97,7 +97,7 @@ graph TB
   - Converts large Base64 strings to same-origin Blob URLs (`URL.createObjectURL(blob)`) to avoid DOM bloat and CSP rejections.
   - Intercepts SPA re-renders and re-applies the translated image.
 - **Screen Crop Translation (`ScreenCropManager`):** For protected canvas elements, WebGL viewers, or complex panels, users can draw a screen-pinned crop box (Xnip-style `position: fixed` viewport overlay) to translate arbitrary screen areas.
-- **Distraction-Free Chapter Reader Modal (`ChapterReaderModal.tsx`):** Provides fullscreen reading with webtoon vertical scroll and double-page spreads, live streaming page updates, canonical chapter scope resolution (`getChapterScopeId`), and ordered ZIP export bounded by a 256 MiB ZIP budget, with a separate 128 MiB cap on the content-side session asset pool.
+- **Distraction-Free Chapter Reader Modal (`ChapterReaderModal.tsx`):** Provides fullscreen reading with webtoon vertical scroll and double-page spreads, live streaming page updates, canonical chapter scope resolution (`getChapterScopeId`), per-chapter reading-progress resume (`src/shared/readerProgress.ts`, `chrome.storage.local` under `STORAGE_KEYS.READER_PROGRESS`), and ordered ZIP export bounded by a 256 MiB ZIP budget, with a separate 128 MiB cap on the content-side session asset pool.
 - **Reading Shortcuts:** `Ctrl+Shift+Z` / `Alt+Shift+Z` (translate), `Ctrl+Shift+X` / `Alt+Shift+X` (screen crop), `Ctrl+Shift+M` / `Alt+Shift+M` (chapter reader), and unmodified `F` (toggle original) with editable-target and modifier guards in `readingShortcuts.ts`.
 
 👉 *Detailed guide: [`docs/architecture/content-script-and-media.md`](content-script-and-media.md)*

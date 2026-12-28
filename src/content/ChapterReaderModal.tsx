@@ -1,5 +1,12 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useFocusTrap } from './useFocusTrap';
+import { getChapterScopeId } from '../shared/siteRules';
+import {
+  clampReaderPageIndex,
+  getReaderProgressPageIndex,
+  loadReaderProgress,
+  saveReaderProgress,
+} from '../shared/readerProgress';
 import {
   X,
   ChevronLeft,
@@ -36,6 +43,8 @@ export interface ChapterReaderModalProps {
   onClose: () => void;
   pages: ChapterReaderPage[];
   title?: string;
+  /** Canonical chapter scope id; defaults to getChapterScopeId(window.location.href). */
+  scopeId?: string;
   onExportZip?: () => void;
   onTranslateAll?: (urls: string[]) => void;
   isTranslatingChapter?: boolean;
@@ -46,6 +55,9 @@ const WIDTH_CLASSES: Record<WebtoonWidthPreset, string> = {
   lg: 'width-lg',
   full: 'width-full',
 };
+
+/** Delay before persisting a page change so rapid webtoon scrolling writes once. */
+const READER_PROGRESS_SAVE_DEBOUNCE_MS = 400;
 
 /**
  * Distraction-free full-screen chapter reader modal displaying all manga/webtoon pages.
@@ -60,6 +72,7 @@ export default function ChapterReaderModal({
   onClose,
   pages,
   title,
+  scopeId,
   onExportZip,
   onTranslateAll,
   isTranslatingChapter = false,
@@ -76,6 +89,10 @@ export default function ChapterReaderModal({
   const containerRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const resolvedScopeId = scopeId ?? getChapterScopeId(window.location.href);
+  const currentPageIndexRef = useRef(0);
+  const restoreCompletedRef = useRef(false);
+  const pendingScrollIndexRef = useRef<number | null>(null);
 
   useFocusTrap(modalRef, isOpen);
 
@@ -101,6 +118,81 @@ export default function ChapterReaderModal({
   const untranslatedUrls = pages.filter((p) => !p.isTranslated).map((p) => p.url);
   const translatedCount = pages.filter((p) => p.isTranslated).length;
   const isAllTranslated = totalPages > 0 && translatedCount === totalPages;
+  const currentPageIndex = totalPages > 0
+    ? clampReaderPageIndex(viewMode === 'webtoon' ? activeScrollPage - 1 : currentIndex, totalPages)
+    : 0;
+
+  useEffect(() => {
+    currentPageIndexRef.current = currentPageIndex;
+  }, [currentPageIndex]);
+
+  // Restore the last read page once per open session, after pages are available.
+  useEffect(() => {
+    if (!isOpen) {
+      restoreCompletedRef.current = false;
+      pendingScrollIndexRef.current = null;
+      return;
+    }
+    if (restoreCompletedRef.current || pages.length === 0 || !resolvedScopeId) return;
+    let cancelled = false;
+    void loadReaderProgress().then((entries) => {
+      if (cancelled) return;
+      restoreCompletedRef.current = true;
+      const savedIndex = getReaderProgressPageIndex(entries, resolvedScopeId, pages.length);
+      if (savedIndex === null) return;
+      setCurrentIndex(savedIndex);
+      setActiveScrollPage(savedIndex + 1);
+      pendingScrollIndexRef.current = savedIndex;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, pages.length, resolvedScopeId]);
+
+  // Scroll the webtoon viewport to a restored or mode-switched page.
+  useEffect(() => {
+    if (!isOpen || viewMode !== 'webtoon') return;
+    const targetIndex = pendingScrollIndexRef.current;
+    if (targetIndex === null) return;
+    pendingScrollIndexRef.current = null;
+    const container = containerRef.current;
+    if (!container) return;
+    const pageElement = container.querySelector<HTMLElement>(`[data-reader-page="${targetIndex + 1}"]`);
+    if (!pageElement) return;
+    const previousScrollBehavior = container.style.scrollBehavior;
+    container.style.scrollBehavior = 'auto';
+    container.scrollTop = pageElement.offsetTop;
+    container.style.scrollBehavior = previousScrollBehavior;
+  }, [isOpen, viewMode, pages.length, currentIndex, activeScrollPage]);
+
+  // Persist page changes after a short debounce; closing flushes immediately.
+  useEffect(() => {
+    if (!isOpen || pages.length === 0 || !resolvedScopeId) return;
+    const timer = window.setTimeout(() => {
+      if (!restoreCompletedRef.current) return;
+      void saveReaderProgress(resolvedScopeId, currentPageIndexRef.current);
+    }, READER_PROGRESS_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, resolvedScopeId, pages.length, viewMode, currentIndex, activeScrollPage]);
+
+  const handleClose = useCallback(() => {
+    if (isOpen && pages.length > 0 && resolvedScopeId && restoreCompletedRef.current) {
+      void saveReaderProgress(resolvedScopeId, currentPageIndexRef.current);
+    }
+    onClose();
+  }, [isOpen, onClose, pages.length, resolvedScopeId]);
+
+  const handleViewModeChange = (nextMode: ReaderViewMode) => {
+    if (nextMode === viewMode) return;
+    if (nextMode === 'webtoon') {
+      const targetIndex = clampReaderPageIndex(currentIndex, totalPages);
+      setActiveScrollPage(targetIndex + 1);
+      pendingScrollIndexRef.current = targetIndex;
+    } else if (viewMode === 'webtoon') {
+      setCurrentIndex(clampReaderPageIndex(activeScrollPage - 1, totalPages));
+    }
+    setViewMode(nextMode);
+  };
 
   const handleZipClick = async () => {
     if (translatedCount === 0) {
@@ -142,7 +234,7 @@ export default function ChapterReaderModal({
 
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        handleClose();
         return;
       }
 
@@ -188,7 +280,7 @@ export default function ChapterReaderModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, viewMode, totalPages, isRtl]);
+  }, [isOpen, handleClose, viewMode, totalPages, isRtl]);
 
   // Track active page during continuous vertical scrolling
   const handleScroll = useCallback(() => {
@@ -254,7 +346,7 @@ export default function ChapterReaderModal({
         {/* Left: Close & Title & Page counter */}
         <div className="kites-reader-header-left" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="kites-reader-btn"
             style={{
               padding: '6px 8px',
@@ -310,7 +402,7 @@ export default function ChapterReaderModal({
           }}
         >
           <button
-            onClick={() => setViewMode('webtoon')}
+            onClick={() => handleViewModeChange('webtoon')}
             className={`kites-reader-btn ${viewMode === 'webtoon' ? 'active' : ''}`}
             style={{
               padding: '4px 8px',
@@ -331,7 +423,7 @@ export default function ChapterReaderModal({
             <span>Webtoon</span>
           </button>
           <button
-            onClick={() => setViewMode('single')}
+            onClick={() => handleViewModeChange('single')}
             className={`kites-reader-btn ${viewMode === 'single' ? 'active' : ''}`}
             style={{
               padding: '4px 8px',
@@ -352,7 +444,7 @@ export default function ChapterReaderModal({
             <span>Single</span>
           </button>
           <button
-            onClick={() => setViewMode('double')}
+            onClick={() => handleViewModeChange('double')}
             className={`kites-reader-btn ${viewMode === 'double' ? 'active' : ''}`}
             style={{
               padding: '4px 8px',

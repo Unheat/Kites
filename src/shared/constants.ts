@@ -19,6 +19,8 @@ export const STORAGE_KEYS = {
   ACTIVE_COLOR_ID: 'activeColorId',
   /** In-progress Custom API form drafts keyed by target (`new` or an existing API id). */
   CUSTOM_API_DRAFT: 'customApiDraft',
+  /** Reader resume positions keyed by canonical chapter scope id. */
+  READER_PROGRESS: 'kites_reader_progress',
   /** Set to true to log one line per OCR block in the pipeline stage audit (debugging aid). */
   DEBUG_PIPELINE_AUDIT: 'kites_debug_pipeline_audit',
 } as const;

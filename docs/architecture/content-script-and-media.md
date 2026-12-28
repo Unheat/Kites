@@ -208,6 +208,8 @@ flowchart TD
     ViewMode -->|Single| SingleSpread["Single Page Spread"]
     ViewMode -->|Double| DoubleSpread["Double Page Manga Spread"]
 
+    ModalView <-->|Save / Restore page| ProgressStore["chrome.storage.local<br/>(READER_PROGRESS)"]
+    ScopeResolver -.->|scopeId key| ProgressStore
     StreamingQueue["Background Translation Pipeline"] -.->|Live Hot-Swap| ModalView
 ```
 
@@ -218,6 +220,7 @@ flowchart TD
 ### 2. Canonical Chapter Scope Resolver (`getChapterScopeId`)
 - Defined in `src/shared/siteRules.ts` as the single source of truth across the Reader modal, ZIP exporter, and Stack selection hub.
 - **Paginated Gallery Normalization:** Automatically strips trailing numeric page segments (e.g. `https://nhentai.net/g/677759/6/` $\to$ `https://nhentai.net/g/677759/`), allowing translated pages across sequential URL navigations to accumulate under one unified chapter gallery.
+- **Reader Resume Key:** `ChapterReaderModal` keys saved reading positions by `getChapterScopeId(window.location.href)` (or an explicit `scopeId` prop), so paginated page URLs resolve to one chapter entry.
 
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.
@@ -227,6 +230,13 @@ flowchart TD
 - To prevent browser tab crashes during 100+ page webtoon translation sessions:
   - Enforces `SESSION_IMAGE_BYTE_LIMIT = 128 * 1024 * 1024` (128 MiB) via `estimateDataUrlBytes` in `chapterZip.ts`.
   - Safely prunes memory-resident blobs while keeping host DOM elements and persistent Dexie records intact.
+
+### 5. Reader Resume (Last Page Remembered)
+- `src/shared/readerProgress.ts` persists a map keyed by canonical chapter scope id: `{ [scopeId]: { scopeId, pageIndex, updatedAt } }` under `STORAGE_KEYS.READER_PROGRESS` (`kites_reader_progress` in `chrome.storage.local`).
+- **Restore on open:** once pages are available, the modal loads the saved zero-based `pageIndex`, clamps it to `pages.length - 1` (so a chapter whose page count changed still opens on a valid page), sets `currentIndex`/`activeScrollPage`, and scrolls the webtoon viewport to the matching `[data-reader-page]` element.
+- **Save on change and close:** page changes (single/double navigation or webtoon scroll) persist after a 400 ms debounce; closing flushes immediately. Saves are skipped until restore settles, when the chapter has no pages, or when the scope id is empty. Switching view modes syncs `currentIndex` and `activeScrollPage` so the remembered page stays coherent.
+- **Bounded storage:** every save drops entries older than 30 days and keeps the newest 50 chapters. Storage read/write failures are logged and degrade gracefully so reading is never interrupted.
+- **Known scope limits:** `getChapterScopeId` preserves URL hashes (hash-paginated readers share one chapter scope) and does not normalize `/chapter/1/2`-style paths; per-site URL rules are a separate later item. Custom reader pages opened from the Batch Scan hub are keyed by the active tab URL.
 
 ---
 

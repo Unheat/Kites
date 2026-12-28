@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import ChapterReaderModal, { type ChapterReaderPage } from './ChapterReaderModal';
+import { STORAGE_KEYS } from '../shared/constants';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Longer than the reader's save debounce so a scheduled save has fired. */
+const SAVE_DEBOUNCE_WAIT_MS = 1_000;
+
 describe('ChapterReaderModal UI & Controls', () => {
   let roots: Array<ReturnType<typeof createRoot>> = [];
+  let storedProgress: Record<string, unknown>;
+  let storageGet: ReturnType<typeof vi.fn>;
+  let storageSet: ReturnType<typeof vi.fn>;
 
   const mockPages: ChapterReaderPage[] = [
     {
@@ -41,7 +48,70 @@ describe('ChapterReaderModal UI & Controls', () => {
       } catch {}
     });
     roots = [];
+    storedProgress = {};
+    storageGet = vi.fn(async (key: string) => ({ [key]: storedProgress[key] }));
+    storageSet = vi.fn(async (patch: Record<string, unknown>) => {
+      Object.assign(storedProgress, patch);
+    });
+    vi.stubGlobal('chrome', { storage: { local: { get: storageGet, set: storageSet } } });
   });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Flushes pending storage promises scheduled by reader effects. */
+  const flushStorage = async () => {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  /** Renders the modal into a fresh container and returns the container and root. */
+  const renderReader = async (props: Partial<ComponentProps<typeof ChapterReaderModal>> = {}) => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <ChapterReaderModal
+          isOpen={true}
+          onClose={vi.fn()}
+          pages={mockPages}
+          {...props}
+        />
+      );
+    });
+    return { container, root };
+  };
+
+  /** Gives reader pages deterministic 1200px-tall stacked geometry in jsdom. */
+  const installPageGeometry = () => {
+    const originalOffsetTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop');
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+      configurable: true,
+      get(this: HTMLElement) {
+        const page = this.getAttribute('data-reader-page');
+        return page ? (Number(page) - 1) * 1200 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-reader-page') ? 1200 : 0;
+      },
+    });
+    return () => {
+      if (originalOffsetTop) Object.defineProperty(HTMLElement.prototype, 'offsetTop', originalOffsetTop);
+      else delete (HTMLElement.prototype as { offsetTop?: unknown }).offsetTop;
+      if (originalOffsetHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
+      else delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+    };
+  };
 
   it('renders nothing when isOpen is false', async () => {
     const container = document.createElement('div');
@@ -242,5 +312,149 @@ describe('ChapterReaderModal UI & Controls', () => {
     });
 
     expect(onExportZip).toHaveBeenCalled();
+  });
+
+  it('restores the saved page on open and scrolls the webtoon viewport to it', async () => {
+    const scopeId = 'https://example.com/chapter-1/';
+    storedProgress[STORAGE_KEYS.READER_PROGRESS] = {
+      [scopeId]: { scopeId, pageIndex: 1, updatedAt: 1000 },
+    };
+    const threePages: ChapterReaderPage[] = [
+      ...mockPages,
+      { id: '3', url: 'https://example.com/p3.jpg', width: 800, height: 1200, top: 1200, isTranslated: false, status: 'idle' },
+    ];
+    const restoreGeometry = installPageGeometry();
+    try {
+      const { container } = await renderReader({ pages: threePages, scopeId });
+      await flushStorage();
+
+      expect(container.textContent).toContain('Page 2 / 3');
+      const viewport = container.querySelector<HTMLElement>('.kites-reader-viewport')!;
+      expect(viewport.scrollTop).toBe(1200);
+
+      const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+      await act(async () => {
+        singleBtn?.click();
+      });
+      const images = container.querySelectorAll('img');
+      expect(images.length).toBe(1);
+      expect(images[0].src).toContain('translated-p2');
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('clamps a saved page index that exceeds the current page count', async () => {
+    const scopeId = 'https://example.com/chapter-1/';
+    storedProgress[STORAGE_KEYS.READER_PROGRESS] = {
+      [scopeId]: { scopeId, pageIndex: 9, updatedAt: 1000 },
+    };
+
+    const { container } = await renderReader({ scopeId });
+    await flushStorage();
+
+    expect(container.textContent).toContain('Page 2 / 2');
+    const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+    await act(async () => {
+      singleBtn?.click();
+    });
+    const images = container.querySelectorAll('img');
+    expect(images.length).toBe(1);
+    expect(images[0].src).toContain('translated-p2');
+  });
+
+  it('saves the current page when the reader closes', async () => {
+    const scopeId = 'https://example.com/chapter-1/';
+    const onClose = vi.fn();
+    const { container } = await renderReader({ scopeId, onClose });
+    await flushStorage();
+
+    const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+    await act(async () => {
+      singleBtn?.click();
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(container.textContent).toContain('Page 2 / 2');
+
+    const closeBtn = container.querySelector<HTMLButtonElement>('button[title="Exit Reader (Esc)"]')!;
+    await act(async () => {
+      closeBtn.click();
+    });
+
+    expect(onClose).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
+        [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+      });
+    });
+  });
+
+  it('saves progress after a page change in single mode', async () => {
+    vi.useFakeTimers();
+    const scopeId = 'https://example.com/chapter-1/';
+    const { container } = await renderReader({ scopeId });
+    await flushStorage();
+
+    const singleBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Single'));
+    await act(async () => {
+      singleBtn?.click();
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_WAIT_MS);
+    });
+    await flushStorage();
+
+    expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
+      [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+    });
+  });
+
+  it('saves the active page after scrolling in webtoon mode', async () => {
+    vi.useFakeTimers();
+    const scopeId = 'https://example.com/chapter-1/';
+    const restoreGeometry = installPageGeometry();
+    try {
+      const { container } = await renderReader({ scopeId });
+      await flushStorage();
+
+      const viewport = container.querySelector<HTMLElement>('.kites-reader-viewport')!;
+      Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 600 });
+      viewport.scrollTop = 1200;
+      await act(async () => {
+        viewport.dispatchEvent(new Event('scroll'));
+      });
+      expect(container.textContent).toContain('Page 2 / 2');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_WAIT_MS);
+      });
+      await flushStorage();
+
+      expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
+        [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+      });
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('does not persist progress when the chapter has no pages', async () => {
+    const scopeId = 'https://example.com/chapter-1/';
+    const { container } = await renderReader({ scopeId, pages: [] });
+    await flushStorage();
+
+    const closeBtn = container.querySelector<HTMLButtonElement>('button[title="Exit Reader (Esc)"]')!;
+    await act(async () => {
+      closeBtn.click();
+    });
+    await flushStorage();
+
+    expect(storageSet).not.toHaveBeenCalled();
   });
 });
