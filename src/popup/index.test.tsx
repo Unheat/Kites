@@ -18,15 +18,32 @@ const SAVED_API: CustomApiConfig = {
   outputMode: 'json-object',
 };
 
+interface FakeChromeOptions {
+  /** Emit `chrome.storage.onChanged` events for local writes, as Chrome does. */
+  echoStorageChanges?: boolean;
+  /** Hold local writes until `releaseWrites()` is called. */
+  deferWrites?: boolean;
+}
+
+type FakeStorageChange = { oldValue?: unknown; newValue?: unknown };
+type FakeStorageListener = (changes: Record<string, FakeStorageChange>, areaName: string) => void;
+
 /**
  * Installs an in-memory `chrome.storage.local` fake and the extension APIs the popup calls.
  *
  * @param popupState - State returned by the background `GET_POPUP_STATE` handler.
  * @param initialStorage - Optional persisted entries to seed the fake store with.
+ * @param options - Storage echo and write-gating controls for drag tests.
  * @returns The backing map and mocked extension APIs.
  */
-function installFakeChrome(popupState: PopupState, initialStorage: Record<string, unknown> = {}) {
+function installFakeChrome(
+  popupState: PopupState,
+  initialStorage: Record<string, unknown> = {},
+  options: FakeChromeOptions = {}
+) {
   const store = new Map<string, unknown>(Object.entries(initialStorage));
+  const storageListeners = new Set<FakeStorageListener>();
+  const pendingWrites: Array<() => void> = [];
   const local = {
     get: vi.fn((keys?: string | string[] | null, callback?: (data: Record<string, unknown>) => void) => {
       let result: Record<string, unknown> = {};
@@ -44,9 +61,26 @@ function installFakeChrome(popupState: PopupState, initialStorage: Record<string
       return Promise.resolve(result);
     }),
     set: vi.fn(async (items: Record<string, unknown>) => {
-      for (const [key, value] of Object.entries(items)) {
-        store.set(key, structuredClone(value));
+      const applyWrite = () => {
+        const changes: Record<string, FakeStorageChange> = {};
+        for (const [key, value] of Object.entries(items)) {
+          changes[key] = { oldValue: structuredClone(store.get(key)), newValue: structuredClone(value) };
+          store.set(key, structuredClone(value));
+        }
+        if (options.echoStorageChanges) {
+          for (const listener of storageListeners) listener(changes, 'local');
+        }
+      };
+      if (options.deferWrites) {
+        await new Promise<void>((resolve) => {
+          pendingWrites.push(() => {
+            applyWrite();
+            resolve();
+          });
+        });
+        return;
       }
+      applyWrite();
     }),
     remove: vi.fn(async (keys: string | string[]) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key);
@@ -97,13 +131,27 @@ function installFakeChrome(popupState: PopupState, initialStorage: Record<string
     sidePanel,
     storage: {
       local,
-      onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      onChanged: {
+        addListener: vi.fn((listener: FakeStorageListener) => {
+          storageListeners.add(listener);
+        }),
+        removeListener: vi.fn((listener: FakeStorageListener) => {
+          storageListeners.delete(listener);
+        }),
+      },
     },
   };
   const emitMessage = (message: unknown) => {
     for (const listener of messageListeners) listener(message);
   };
-  return { store, local, sendMessage, sidePanel, emitMessage };
+  const releaseWrites = () => {
+    const pending = pendingWrites.splice(0);
+    for (const release of pending) release();
+  };
+  const emitStorageChange = (changes: Record<string, FakeStorageChange>, areaName = 'local') => {
+    for (const listener of storageListeners) listener(changes, areaName);
+  };
+  return { store, local, sendMessage, sidePanel, emitMessage, pendingWrites, releaseWrites, emitStorageChange };
 }
 
 /**
@@ -430,5 +478,191 @@ describe('PopupApp Custom API draft reopen', () => {
     expect(events).toEqual(['set:start', 'set:done', 'close']);
     expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState | undefined)?.customApis).toHaveLength(1);
     expect(fake.store.has(STORAGE_KEYS.CUSTOM_API_DRAFT)).toBe(false);
+  });
+});
+
+describe('PopupApp Floating Controls opacity drag', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    container.id = 'root';
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    document.documentElement.style.cssText = '';
+    document.body.style.cssText = '';
+  });
+
+  /**
+   * Opens Settings → Reading so the Floating Controls sliders are visible.
+   *
+   * @returns Nothing.
+   */
+  async function openReadingSettings() {
+    await act(async () => {
+      (container.querySelector('button[title="Settings"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (container.querySelector('#settings-tab-reading') as HTMLButtonElement).click();
+    });
+  }
+
+  /**
+   * Sets a range input's value and dispatches the input event React listens to.
+   *
+   * @param input - Range input to update.
+   * @param value - Next string value.
+   * @returns Nothing.
+   */
+  async function setRangeValue(input: HTMLInputElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /**
+   * Drains pending microtasks so the serialized storage write queue reaches `local.set`.
+   *
+   * @returns Nothing.
+   */
+  async function flushMicrotasks() {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it('ignores storage echoes from its own writes while dragging the opacity slider', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true },
+      { echoStorageChanges: true, deferWrites: true }
+    );
+    root = await renderPopup(container);
+    await openReadingSettings();
+
+    const slider = container.querySelector<HTMLInputElement>('#translate-button-opacity')!;
+    const preview = () =>
+      container.querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]');
+    expect(slider.value).toBe('100');
+
+    await setRangeValue(slider, '90');
+    await flushMicrotasks();
+    expect(fake.pendingWrites).toHaveLength(1);
+
+    await setRangeValue(slider, '85');
+    await flushMicrotasks();
+    // The first write's echo arrives while the UI already shows the newer 85% step.
+    await act(async () => {
+      fake.releaseWrites();
+    });
+    await flushMicrotasks();
+    expect(slider.value).toBe('85');
+    expect(preview()?.style.opacity).toBe('0.85');
+
+    // The second write's echo must not disturb the newer local value either.
+    await act(async () => {
+      fake.releaseWrites();
+    });
+    await flushMicrotasks();
+    expect(slider.value).toBe('85');
+    expect(preview()?.style.opacity).toBe('0.85');
+
+    // External storage changes (not written by this popup) still apply.
+    await act(async () => {
+      fake.emitStorageChange({
+        [STORAGE_KEYS.POPUP_STATE]: {
+          newValue: { ...DEFAULT_POPUP_STATE, translateButtonOpacity: 60, showTranslateButton: true },
+        },
+      });
+    });
+    expect(slider.value).toBe('60');
+    expect(preview()?.style.opacity).toBe('0.6');
+  });
+
+  it('keeps the slider draggable through 0% and restores the control when dragged back up', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+    await openReadingSettings();
+
+    const slider = container.querySelector<HTMLInputElement>('#translate-button-opacity')!;
+    const preview = () =>
+      container.querySelector<HTMLElement>('[data-kites-opacity-preview="translateButton"]');
+    const switchButton = () =>
+      container.querySelector<HTMLButtonElement>('#show-translate-button')!;
+
+    await act(async () => {
+      slider.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    await setRangeValue(slider, '0');
+    expect(slider.disabled).toBe(false);
+    expect(switchButton().getAttribute('aria-checked')).toBe('false');
+    expect(preview()?.className).toContain('border-dashed');
+
+    await setRangeValue(slider, '5');
+    expect(slider.value).toBe('5');
+    expect(slider.disabled).toBe(false);
+    expect(switchButton().getAttribute('aria-checked')).toBe('true');
+    expect(preview()?.style.opacity).toBe('0.05');
+
+    // Releasing the pointer at 0% leaves the control off and the slider disabled.
+    await setRangeValue(slider, '0');
+    await act(async () => {
+      slider.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    });
+    expect(slider.disabled).toBe(true);
+    expect(switchButton().getAttribute('aria-checked')).toBe('false');
+    expect(preview()?.className).toContain('border-dashed');
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.translateButtonOpacity).toBe(0);
+    expect(persisted.showTranslateButton).toBe(false);
+  });
+
+  it('keeps the slider enabled while focused at 0% so keyboard users can raise it again', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+    await openReadingSettings();
+
+    const slider = container.querySelector<HTMLInputElement>('#translate-button-opacity')!;
+    const switchButton = () =>
+      container.querySelector<HTMLButtonElement>('#show-translate-button')!;
+
+    await act(async () => {
+      slider.focus();
+    });
+    expect(document.activeElement).toBe(slider);
+
+    await setRangeValue(slider, '0');
+    expect(slider.disabled).toBe(false);
+    expect(switchButton().getAttribute('aria-checked')).toBe('false');
+
+    await setRangeValue(slider, '5');
+    expect(slider.value).toBe('5');
+    expect(switchButton().getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => {
+      slider.blur();
+    });
+    await setRangeValue(slider, '0');
+    expect(slider.disabled).toBe(true);
   });
 });
