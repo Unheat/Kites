@@ -647,4 +647,66 @@ describe('CustomApiEngine story context and context window', () => {
     expect(((await createEngine({ ...openAiConfig, storyContextTokenBudget: 100 })) as any).storyContextTokenBudget).toBe(512);
     expect(((await createEngine({ ...openAiConfig, storyContextTokenBudget: 999_999 })) as any).storyContextTokenBudget).toBe(65536);
   });
+
+  it('overrides derived input and output budgets with explicit maxInputTokens and maxOutputTokens', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const engine = await createEngine({ ...openAiConfig, maxInputTokens: 2000, maxOutputTokens: 1024 });
+
+    expect((engine as any).maxContextWindow).toBe(8192);
+    expect((engine as any).maxInputTokens).toBe(2000);
+    expect((engine as any).completionTokenFloor).toBe(1024);
+
+    await engine.translate(['hello'], 'en', 'fr');
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.max_tokens).toBe(1024);
+  });
+
+  it('caps explicit maxOutputTokens below the per-batch estimate', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const engine = await createEngine({ ...openAiConfig, maxOutputTokens: 256 });
+
+    await engine.translate(['word '.repeat(200).trim()], 'en', 'fr');
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.max_tokens).toBe(256);
+  });
+
+  it('clamps explicit budgets against the context window', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const engine = await createEngine({
+      ...openAiConfig,
+      contextWindow: 4096,
+      maxInputTokens: 4000,
+      maxOutputTokens: 4000,
+    });
+
+    expect((engine as any).maxContextWindow).toBe(4096);
+    expect((engine as any).maxInputTokens).toBe(512);
+    expect((engine as any).completionTokenFloor).toBe(3568);
+    expect((engine as any).maxInputTokens + (engine as any).completionTokenFloor + 16).toBeLessThanOrEqual(4096);
+
+    await engine.translate(['hello'], 'en', 'fr');
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.max_tokens).toBe(3568);
+  });
+
+  it('keeps the maxAvailableOutput guard for an oversized segment with explicit maxOutputTokens', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: JSON.stringify({ b0: 'bonjour' }) },
+        finish_reason: 'stop',
+      }],
+    }));
+    const engine = await createEngine({ ...openAiConfig, contextWindow: 2048, maxOutputTokens: 4096 });
+
+    expect((engine as any).maxInputTokens).toBe(512);
+    expect((engine as any).completionTokenFloor).toBe(1520);
+
+    await engine.translate(['word '.repeat(200).trim()], 'en', 'fr');
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.max_tokens).toBeLessThan(1520);
+    expect(body.max_tokens).toBeGreaterThanOrEqual(64);
+  });
 });

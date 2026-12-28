@@ -211,9 +211,13 @@ describe('AddApiForm draft persistence', () => {
     });
     const contextWindowInput = container.querySelector('#custom-api-context-window') as HTMLInputElement;
     const storyBudgetInput = container.querySelector('#custom-api-story-budget') as HTMLInputElement;
+    const maxInputInput = container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement;
+    const maxOutputInput = container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement;
     await act(async () => {
       typeInto(contextWindowInput, '16384');
       typeInto(storyBudgetInput, '4096');
+      typeInto(maxInputInput, '2048');
+      typeInto(maxOutputInput, '1024');
     });
 
     const jsonObjectButton = findButton(container, 'JSON Object');
@@ -241,6 +245,8 @@ describe('AddApiForm draft persistence', () => {
     expect((container.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
     expect((container.querySelector('#custom-api-context-window') as HTMLInputElement).value).toBe('16384');
     expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
+    expect((container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement).value).toBe('2048');
+    expect((container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement).value).toBe('1024');
     expect(findButton(container, 'JSON Object')?.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain('Restored unsaved draft.');
   });
@@ -1357,6 +1363,8 @@ describe('AddApiForm story context controls', () => {
     expect(saved.storyContextEnabled).toBeUndefined();
     expect(saved.contextWindow).toBeUndefined();
     expect(saved.storyContextTokenBudget).toBeUndefined();
+    expect(saved.maxInputTokens).toBeUndefined();
+    expect(saved.maxOutputTokens).toBeUndefined();
   });
 
   it('saves the opt-in checkbox, context window, and story budget from the advanced section', async () => {
@@ -1533,5 +1541,193 @@ describe('AddApiForm story context controls', () => {
       contextWindow: 16384,
       storyContextTokenBudget: 4096,
     });
+  });
+});
+
+describe('AddApiForm token limit controls', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    container.remove();
+    delete (globalThis as any).chrome;
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('shows max input and max output inputs in advanced options even when story context is off', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm storyContextFeatureEnabled={false} onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+
+    const advancedToggle = findButton(container, '▸ Advanced Options');
+    await act(async () => {
+      advancedToggle?.click();
+    });
+
+    const maxInputInput = container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement;
+    const maxOutputInput = container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement;
+    expect(maxInputInput).not.toBeNull();
+    expect(maxOutputInput).not.toBeNull();
+    expect(maxInputInput.placeholder).toBe('4000');
+    expect(maxOutputInput.placeholder).toBe('4096');
+    expect(container.textContent).toContain('Max input tokens');
+    expect(container.textContent).toContain('Max output tokens');
+    expect(container.querySelector('#custom-api-context-window')).toBeNull();
+    expect(container.querySelector('#custom-api-story-budget')).toBeNull();
+  });
+
+  it('derives placeholders from the context window and the other explicit budget', async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm storyContextFeatureEnabled onSave={vi.fn()} onCancel={vi.fn()} />);
+    });
+
+    const advancedToggle = findButton(container, '▸ Advanced Options');
+    await act(async () => {
+      advancedToggle?.click();
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('#custom-api-context-window') as HTMLInputElement, '4096');
+    });
+    expect((container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement).placeholder).toBe('2032');
+    expect((container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement).placeholder).toBe('2048');
+
+    await act(async () => {
+      typeInto(container.querySelector('#custom-api-context-window') as HTMLInputElement, '');
+      typeInto(container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement, '5000');
+    });
+    expect((container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement).placeholder).toBe('3176');
+  });
+
+  it('saves explicit max input and max output tokens as numbers', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o');
+      typeInto(container.querySelector('input[type="password"]') as HTMLInputElement, 'sk-test');
+    });
+    const advancedToggle = findButton(container, '▸ Advanced Options');
+    await act(async () => {
+      advancedToggle?.click();
+    });
+    await act(async () => {
+      typeInto(container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement, '2048');
+      typeInto(container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement, '1024');
+    });
+
+    await act(async () => {
+      findButton(container, 'Save API')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-test',
+      maxInputTokens: 2048,
+      maxOutputTokens: 1024,
+    });
+  });
+
+  it.each([
+    ['max input tokens', '#custom-api-max-input-tokens', '100', 'Max input tokens must be a number between 512 and 131072.'],
+    ['max output tokens', '#custom-api-max-output-tokens', '10', 'Max output tokens must be a number between 64 and 65536.'],
+  ])('rejects an out-of-range %s before contacting the provider', async (_label, selector, value, message) => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn();
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    await act(async () => {
+      typeInto(container.querySelector('input[placeholder="e.g. gpt-4o or claude-3-5-sonnet"]') as HTMLInputElement, 'gpt-4o');
+      typeInto(container.querySelector('input[type="password"]') as HTMLInputElement, 'sk-test');
+    });
+    const advancedToggle = findButton(container, '▸ Advanced Options');
+    await act(async () => {
+      advancedToggle?.click();
+    });
+    await act(async () => {
+      typeInto(container.querySelector(selector) as HTMLInputElement, value);
+    });
+    await act(async () => {
+      findButton(container, 'Save API')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message);
+  });
+
+  it('prefills saved token limits when editing and omits them when cleared', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+    const initialApi: CustomApiConfig = {
+      id: 'api_saved',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-saved',
+      maxInputTokens: 2048,
+      maxOutputTokens: 1024,
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<AddApiForm initialApi={initialApi} onSave={onSave} onCancel={vi.fn()} />);
+    });
+
+    const maxInputInput = container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement;
+    const maxOutputInput = container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement;
+    expect(maxInputInput.value).toBe('2048');
+    expect(maxOutputInput.value).toBe('1024');
+
+    await act(async () => {
+      typeInto(maxInputInput, '');
+      typeInto(maxOutputInput, '');
+    });
+    await act(async () => {
+      findButton(container, 'Save Changes')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const saved = onSave.mock.calls[0][0] as CustomApiConfig;
+    expect(saved).toMatchObject({ id: 'api_saved', modelName: 'gpt-4o' });
+    expect(saved.maxInputTokens).toBeUndefined();
+    expect(saved.maxOutputTokens).toBeUndefined();
   });
 });

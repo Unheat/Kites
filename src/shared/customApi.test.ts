@@ -2,11 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_API_DEFAULT_CONTEXT_WINDOW,
   CUSTOM_API_MAX_CONTEXT_WINDOW,
+  CUSTOM_API_MAX_INPUT_TOKENS,
+  CUSTOM_API_MAX_OUTPUT_TOKENS,
   CUSTOM_API_MIN_CONTEXT_WINDOW,
+  CUSTOM_API_MIN_INPUT_TOKENS,
+  CUSTOM_API_MIN_OUTPUT_TOKENS,
   clampCustomApiContextWindow,
+  clampCustomApiMaxInputTokens,
+  clampCustomApiMaxOutputTokens,
   detectStructuredOutputMode,
   isStructuredOutputModeId,
   normalizeCustomApiConfig,
+  resolveCustomApiTokenBudgets,
   resolveStructuredOutputMode,
   supportsStructuredOutputSelection,
   validateCompatibleBaseUrl,
@@ -215,5 +222,133 @@ describe('story context and context window configuration', () => {
     expect(normalizeCustomApiConfig({
       id: 'api-15', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key', storyContextTokenBudget: 'lots',
     })).toEqual({ id: 'api-15', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
+  });
+});
+
+describe('max input and max output token configuration', () => {
+  it('clamps maxInputTokens to 512..131072 and maxOutputTokens to 64..65536', () => {
+    expect(CUSTOM_API_MIN_INPUT_TOKENS).toBe(512);
+    expect(CUSTOM_API_MAX_INPUT_TOKENS).toBe(131072);
+    expect(CUSTOM_API_MIN_OUTPUT_TOKENS).toBe(64);
+    expect(CUSTOM_API_MAX_OUTPUT_TOKENS).toBe(65536);
+
+    expect(clampCustomApiMaxInputTokens(100)).toBe(512);
+    expect(clampCustomApiMaxInputTokens(4096)).toBe(4096);
+    expect(clampCustomApiMaxInputTokens(999_999)).toBe(131072);
+    expect(clampCustomApiMaxInputTokens(4096.6)).toBe(4097);
+    expect(clampCustomApiMaxInputTokens(Number.NaN)).toBeUndefined();
+    expect(clampCustomApiMaxInputTokens('4096')).toBeUndefined();
+
+    expect(clampCustomApiMaxOutputTokens(10)).toBe(64);
+    expect(clampCustomApiMaxOutputTokens(1024)).toBe(1024);
+    expect(clampCustomApiMaxOutputTokens(999_999)).toBe(65536);
+    expect(clampCustomApiMaxOutputTokens(1024.4)).toBe(1024);
+    expect(clampCustomApiMaxOutputTokens(Number.POSITIVE_INFINITY)).toBeUndefined();
+    expect(clampCustomApiMaxOutputTokens(null)).toBeUndefined();
+  });
+
+  it('normalizes maxInputTokens and maxOutputTokens and drops invalid values', () => {
+    expect(normalizeCustomApiConfig({
+      id: 'api-16', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      maxInputTokens: 100, maxOutputTokens: 999_999,
+    })).toEqual({
+      id: 'api-16', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      maxInputTokens: 512, maxOutputTokens: 65536,
+    });
+    expect(normalizeCustomApiConfig({
+      id: 'api-17', provider: 'openai-compatible', modelName: 'local', apiKey: 'key',
+      baseUrl: 'http://localhost:11434/v1', maxInputTokens: 2048, maxOutputTokens: 1024,
+    })).toEqual({
+      id: 'api-17', provider: 'openai-compatible', modelName: 'local', apiKey: 'key',
+      baseUrl: 'http://localhost:11434/v1', maxInputTokens: 2048, maxOutputTokens: 1024,
+    });
+    expect(normalizeCustomApiConfig({
+      id: 'api-18', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key',
+      maxInputTokens: 'big', maxOutputTokens: null,
+    })).toEqual({ id: 'api-18', provider: 'openai', modelName: 'gpt-4o', apiKey: 'key' });
+  });
+
+  it('keeps the historical 8192/4000/4096 budgets when token fields are unset', () => {
+    expect(resolveCustomApiTokenBudgets({})).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 4000,
+      maxOutputTokens: 4096,
+    });
+  });
+
+  it.each([
+    [2048, 2048, 1008, 1024],
+    [4096, 4096, 2032, 2048],
+    [8192, 8192, 4080, 4096],
+    [32768, 32768, 28656, 4096],
+    [131072, 131072, 126960, 4096],
+    [1000, 2048, 1008, 1024],
+    [999_999, 131072, 126960, 4096],
+  ])('derives budgets from contextWindow=%s', (configured, contextWindow, maxInputTokens, maxOutputTokens) => {
+    expect(resolveCustomApiTokenBudgets({ contextWindow: configured })).toEqual({
+      contextWindow,
+      maxInputTokens,
+      maxOutputTokens,
+    });
+  });
+
+  it('overrides derived budgets with explicit maxInputTokens and maxOutputTokens', () => {
+    expect(resolveCustomApiTokenBudgets({ maxInputTokens: 2000 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 2000,
+      maxOutputTokens: 4096,
+    });
+    expect(resolveCustomApiTokenBudgets({ maxOutputTokens: 2048 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 4000,
+      maxOutputTokens: 2048,
+    });
+    expect(resolveCustomApiTokenBudgets({ contextWindow: 32768, maxInputTokens: 12000, maxOutputTokens: 2048 })).toEqual({
+      contextWindow: 32768,
+      maxInputTokens: 12000,
+      maxOutputTokens: 2048,
+    });
+  });
+
+  it('clamps explicit budgets so input + output + framing never exceeds the window', () => {
+    expect(resolveCustomApiTokenBudgets({ maxInputTokens: 8000 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 4080,
+      maxOutputTokens: 4096,
+    });
+    expect(resolveCustomApiTokenBudgets({ maxOutputTokens: 5000 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 3176,
+      maxOutputTokens: 5000,
+    });
+    expect(resolveCustomApiTokenBudgets({ maxInputTokens: 8000, maxOutputTokens: 4000 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 4176,
+      maxOutputTokens: 4000,
+    });
+    expect(resolveCustomApiTokenBudgets({ maxInputTokens: 2000, maxOutputTokens: 65536 })).toEqual({
+      contextWindow: 8192,
+      maxInputTokens: 512,
+      maxOutputTokens: 7664,
+    });
+    expect(resolveCustomApiTokenBudgets({ contextWindow: 2048, maxInputTokens: 2000, maxOutputTokens: 4000 })).toEqual({
+      contextWindow: 2048,
+      maxInputTokens: 512,
+      maxOutputTokens: 1520,
+    });
+  });
+
+  it.each([
+    [{ maxInputTokens: 8000 }],
+    [{ maxOutputTokens: 5000 }],
+    [{ maxInputTokens: 8000, maxOutputTokens: 4000 }],
+    [{ maxInputTokens: 2000, maxOutputTokens: 65536 }],
+    [{ contextWindow: 2048, maxInputTokens: 2000, maxOutputTokens: 4000 }],
+    [{ contextWindow: 131072, maxInputTokens: 131072, maxOutputTokens: 65536 }],
+  ])('keeps input + output + framing inside the window for %j', (config) => {
+    const budgets = resolveCustomApiTokenBudgets(config);
+    expect(budgets.maxInputTokens).toBeGreaterThanOrEqual(CUSTOM_API_MIN_INPUT_TOKENS);
+    expect(budgets.maxOutputTokens).toBeGreaterThanOrEqual(CUSTOM_API_MIN_OUTPUT_TOKENS);
+    expect(budgets.maxInputTokens + budgets.maxOutputTokens + 16).toBeLessThanOrEqual(budgets.contextWindow);
   });
 });

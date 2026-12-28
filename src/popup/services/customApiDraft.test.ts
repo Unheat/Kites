@@ -59,6 +59,8 @@ const BASE_DRAFT: CustomApiFormDraftInput = {
   storyContextEnabled: true,
   contextWindow: '16384',
   storyContextTokenBudget: '4096',
+  maxInputTokens: '2048',
+  maxOutputTokens: '1024',
 };
 
 describe('customApiDraft storage', () => {
@@ -163,6 +165,8 @@ describe('customApiDraft storage', () => {
     expect(drafts.new.storyContextEnabled).toBe(false);
     expect(drafts.new.contextWindow).toBe('');
     expect(drafts.new.storyContextTokenBudget).toBe('2048');
+    expect(drafts.new.maxInputTokens).toBe('');
+    expect(drafts.new.maxOutputTokens).toBe('');
     // Claude cannot carry a structured-output override, so it is dropped.
     expect(drafts.api_claude.outputModeOverride).toBeNull();
   });
@@ -201,6 +205,8 @@ describe('customApiDraft storage', () => {
       storyContextEnabled: false,
       contextWindow: '',
       storyContextTokenBudget: '',
+      maxInputTokens: '',
+      maxOutputTokens: '',
       updatedAt: 0,
     });
     expect(normalizeCustomApiDraft({ provider: 'bogus' })).toBeUndefined();
@@ -293,6 +299,8 @@ describe('customApiDraft storage', () => {
       storyContextEnabled: false,
       contextWindow: '',
       storyContextTokenBudget: '',
+      maxInputTokens: '',
+      maxOutputTokens: '',
       updatedAt: 10,
     });
   });
@@ -320,6 +328,8 @@ describe('customApiDraft helpers', () => {
       storyContextEnabled: false,
       contextWindow: '',
       storyContextTokenBudget: '',
+      maxInputTokens: '',
+      maxOutputTokens: '',
     };
     expect(isCustomApiDraftBlank(blank)).toBe(true);
     expect(isCustomApiDraftBlank({ ...blank, modelName: '   ', apiKey: '  ', baseUrl: ' ', customPrompt: '\n' })).toBe(true);
@@ -333,6 +343,8 @@ describe('customApiDraft helpers', () => {
     expect(isCustomApiDraftBlank({ ...blank, storyContextEnabled: true })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, contextWindow: '8192' })).toBe(false);
     expect(isCustomApiDraftBlank({ ...blank, storyContextTokenBudget: '2048' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, maxInputTokens: '2048' })).toBe(false);
+    expect(isCustomApiDraftBlank({ ...blank, maxOutputTokens: '1024' })).toBe(false);
   });
 
   it('round-trips the side panel deep link and ignores unrelated queries', () => {

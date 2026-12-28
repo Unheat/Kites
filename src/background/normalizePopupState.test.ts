@@ -346,6 +346,36 @@ describe('normalizePopupState', () => {
     expect(result.state.customApis[1].storyContextTokenBudget).toBe(512);
   });
 
+  it('clamps custom API max input and max output tokens at the storage boundary', () => {
+    const saved: PopupState = {
+      ...DEFAULT_POPUP_STATE,
+      customApis: [
+        {
+          id: 'api-1',
+          provider: 'openai',
+          modelName: 'gpt-4o',
+          apiKey: 'key',
+          maxInputTokens: 100,
+          maxOutputTokens: 999_999,
+        },
+        {
+          id: 'api-2',
+          provider: 'openai',
+          modelName: 'gpt-4o',
+          apiKey: 'key',
+          maxInputTokens: 2048,
+          maxOutputTokens: 1024,
+        },
+      ],
+    };
+    const result = normalizePopupState(saved);
+
+    expect(result.state.customApis[0].maxInputTokens).toBe(512);
+    expect(result.state.customApis[0].maxOutputTokens).toBe(65536);
+    expect(result.state.customApis[1].maxInputTokens).toBe(2048);
+    expect(result.state.customApis[1].maxOutputTokens).toBe(1024);
+  });
+
   it.each(['auto', 'en', 'vi', 'zh-CN', 'ja', 'ko', 'es', 'pt-BR', 'id'] as const)(
     'preserves valid uiLanguage %s without flagging changed',
     (uiLanguage) => {
