@@ -92,32 +92,6 @@ export const MAX_JOB_WAIT_MS = 15 * 60 * 1000;
 const JOB_PROGRESS_SLICE_MS = 5000;
 
 /**
- * Timestamp of the last progress event received from the offscreen document.
- *
- * Kept in memory rather than in the database: it is read on every wait slice and its only job is
- * to answer "is this document still doing something?".
- */
-let lastOffscreenActivityAt = Date.now();
-
-/**
- * Records that the offscreen document reported observable progress.
- *
- * @param at - Timestamp of the event; defaults to now.
- */
-export function noteOffscreenActivity(at: number = Date.now()): void {
-  lastOffscreenActivityAt = at;
-}
-
-/**
- * Reads when the offscreen document last reported progress.
- *
- * @returns The timestamp recorded by the most recent progress event.
- */
-export function offscreenActivityAt(): number {
-  return lastOffscreenActivityAt;
-}
-
-/**
  * Per-job progress timestamps, so one job's chatter cannot keep another job's wait alive.
  *
  * The global stamp still exists for messages that carry no job id (model downloads, popup state),
@@ -407,7 +381,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // Model download and initialization events are the only liveness signal a first-run job has:
   // they keep its wait alive instead of failing it for taking longer than a normal page.
   if (message?.source === 'offscreen') {
-    noteOffscreenActivity();
     const reportedJobId = message.payload?.jobId;
     if (Number.isInteger(reportedJobId)) noteJobActivity(reportedJobId);
   }
@@ -631,7 +604,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   
   // Pluggable OAuth Dispatcher (Google, Apple, etc.)
-  if (message.type === 'SIGN_IN_GOOGLE' || message.type === 'SIGN_IN_AUTH') {
+  if (message.type === 'SIGN_IN_GOOGLE') {
     (async () => {
       try {
         const provider = message.provider || 'google';
@@ -654,7 +627,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'SIGN_OUT_GOOGLE' || message.type === 'SIGN_OUT_AUTH') {
+  if (message.type === 'SIGN_OUT_GOOGLE') {
     (async () => {
       try {
         const currentData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
@@ -741,16 +714,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({ success: false, error: err?.message });
       }
     })();
-    return true;
-  }
-
-  if (message.type === 'ENSURE_OFFSCREEN') {
-    setupOffscreenDocument('src/offscreen/offscreen.html')
-      .then(() => sendResponse({ status: 'ready' }))
-      .catch((err) => {
-        console.error('[Background] Failed to setup offscreen document:', err);
-        sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) });
-      });
     return true;
   }
 

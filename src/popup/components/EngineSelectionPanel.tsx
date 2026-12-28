@@ -31,9 +31,6 @@ import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloud
 import { engineSupportsStoryContext, resolveTranslationEngineKind } from '../../shared/translationEngines';
 import { useI18n, t as translate, type TranslateFn } from '../../shared/i18n';
 
-export { RECOMMENDED_TRANSLATION_MODELS } from '../../shared/engineOrdering';
-
-export type BubbleModeOption = (typeof BUBBLE_MODE_CATALOG)[number];
 export const BUBBLE_MODE_OPTIONS = BUBBLE_MODE_CATALOG;
 
 /**

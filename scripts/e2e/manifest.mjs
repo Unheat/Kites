@@ -107,13 +107,3 @@ export const E2E_TESTS = [
     timeoutMs: 600_000,
   },
 ];
-
-/**
- * Find a registered test by id.
- *
- * @param id Test id.
- * @returns The entry, or undefined.
- */
-export function findTest(id) {
-  return E2E_TESTS.find((test) => test.id === id);
-}

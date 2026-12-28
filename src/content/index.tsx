@@ -18,7 +18,6 @@ import type { ChapterReaderStoryContext } from './ChapterReaderContextPanel';
 import {
   createChapterTranslationRegistry,
   createChapterExporter,
-  type ChapterTranslationRecord,
   type ChapterImageRecord,
 } from './chapterZip';
 import ChapterReaderModal, { type ChapterReaderPage } from './ChapterReaderModal';
@@ -227,8 +226,6 @@ function resolveTargetMedia(originalUrl: string): MediaTarget | null {
     : null;
 }
 
-export type TranslatedImageRecord = ChapterTranslationRecord;
-
 /** In-memory registry keeping track of translated images and their finished state, including detached pages. */
 export const translatedRegistry = createChapterTranslationRegistry({
   getSourcePage: () => window.location.href,
@@ -271,10 +268,6 @@ export function getActiveCustomSelector(): string | undefined {
 // Top-frame v1: popup explicitly targets frameId 0, so embedded readers cannot create multiple archives.
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.target !== 'content' || message?.source !== 'popup' || message?.request !== true) return;
-  if (message.type === 'GET_CHAPTER_ZIP_STATUS') {
-    sendResponse(chapterExporter.getStatus());
-    return;
-  }
   if (message.type === 'EXPORT_CHAPTER_ZIP') {
     void chapterExporter.exportChapter(message.payload?.records).then(sendResponse).catch((error) => {
       console.error('[Chapter ZIP] Message failed:', error);

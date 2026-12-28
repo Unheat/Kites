@@ -30,15 +30,6 @@ import {
 export const GOOGLE_WEB_CLIENT_ID =
   '13839997652-td8d1oi4ev72shdts4c0ua5gorkoktu2.apps.googleusercontent.com';
 
-/**
- * Google OAuth Chrome Extension Client ID.
- * Dedicated to native `chrome.identity.getAuthToken` registered in `manifest.json`.
- */
-export const GOOGLE_CHROME_EXTENSION_CLIENT_ID =
-  '13839997652-1pfe7h8arhiqlvh3dtn81tc5aibh8pnm.apps.googleusercontent.com';
-
-export const DEFAULT_GOOGLE_CLIENT_ID = GOOGLE_WEB_CLIENT_ID;
-
 export const DEFAULT_GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile',
