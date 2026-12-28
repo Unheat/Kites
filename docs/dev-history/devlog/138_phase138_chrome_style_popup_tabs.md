@@ -60,7 +60,7 @@ control.
 | `npm run e2e -- --only=settings-matrix` | PASS (38.9s) |
 | `npm run docs:check` | exit 0; undocumented symbols 852 (baseline 880, delta -28); docstring shape violations 0; legacy `param-tag-missing` 122 on 121 symbols (baseline 122, new 0, removed 1) |
 | `npm run docs:api` | exit 0; HTML generated at `./docs/api` |
-| Built `dist/` in Puppeteer at 320 px / 2× DPR | 18 PNGs in `~/.capy/artifacts/captain-kites/renders/chrome-tabs/`: home light/dark, Settings Engines/Reading/Advanced light/dark, tab hover, keyboard focus ring, OFF badge light/dark, side panel 480 px, plus a simulated PAUSED header (wraps, no horizontal overflow) |
+| Built `dist/` in Puppeteer at 320 px / 2× DPR | 18 PNGs captured and inspected: home light/dark, Settings Engines/Reading/Advanced light/dark, tab hover, keyboard focus ring, OFF badge light/dark, side panel 480 px, plus a simulated PAUSED header (wraps, no horizontal overflow) |
 
 The screenshots were inspected: the active tab covers the baseline, the concave shoulders meet the
 paper content below, the focus ring stays visible below the strip, and the OFF badge still fits on
