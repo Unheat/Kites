@@ -1,4 +1,4 @@
-import { StrictMode, useState, useEffect, useRef, useCallback } from 'react';
+import { StrictMode, useState, useEffect, useRef, useCallback, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css'; 
 
@@ -31,6 +31,16 @@ interface InitialCustomApiNav {
   draftTarget: string | null;
 }
 
+/** Top-level views reachable from the header tab strip. */
+type PopupTab = 'home' | 'batch' | 'settings';
+
+/** Header tab strip entries in keyboard order. */
+const POPUP_TABS: { id: PopupTab; title: string; icon: typeof Home }[] = [
+  { id: 'home', title: 'Home', icon: Home },
+  { id: 'batch', title: 'Chapter Page Scanner & Batch Translate', icon: Layers },
+  { id: 'settings', title: 'Settings', icon: Settings },
+];
+
 /**
  * Completes persisted popup settings and preserves nested WebGPU defaults.
  *
@@ -54,7 +64,7 @@ export function PopupApp() {
     isSidePanelView ? parseCustomApiPanelLink(window.location.search) : null
   );
   const explicitTarget = customApiLink?.target ?? null;
-  const [activeTab, setActiveTab] = useState<'home' | 'batch' | 'settings'>(() =>
+  const [activeTab, setActiveTab] = useState<PopupTab>(() =>
     explicitTarget ? 'settings' : 'home'
   );
   const [isLoaded, setIsLoaded] = useState(false);
@@ -139,6 +149,40 @@ export function PopupApp() {
   const isCurrentDomainDisabled = currentDomain
     ? isDomainDisabled(currentDomain, state.disabledDomains)
     : false;
+
+  /**
+   * Switches the active popup view and drops any deep-linked Settings navigation.
+   *
+   * @param tab - Top-level view to show.
+   * @returns Nothing.
+   */
+  const selectTab = (tab: PopupTab) => {
+    setInitialNav(null);
+    setActiveTab(tab);
+  };
+
+  /**
+   * Moves between header tabs with ArrowLeft/ArrowRight/Home/End.
+   *
+   * @param event - Keyboard event from the header tablist.
+   * @returns Nothing.
+   */
+  const handleTabListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = POPUP_TABS.findIndex((tab) => tab.id === activeTab);
+    const next =
+      event.key === 'Home'
+        ? POPUP_TABS[0]
+        : event.key === 'End'
+          ? POPUP_TABS[POPUP_TABS.length - 1]
+          : POPUP_TABS[
+              (index + (event.key === 'ArrowRight' ? 1 : -1) + POPUP_TABS.length) %
+                POPUP_TABS.length
+            ];
+    selectTab(next.id);
+    document.getElementById(`popup-tab-${next.id}`)?.focus();
+  };
 
   const handleToggleCurrentDomain = () => {
     if (!currentDomain) return;
@@ -316,7 +360,7 @@ export function PopupApp() {
     <div className="w-full min-h-full flex flex-col bg-[var(--color-paper)] text-[var(--color-ink)] font-body relative">
       
       {/* Header */}
-      <div className="flex justify-between items-center mb-2.5 p-3.5 pb-0">
+      <div className="flex flex-wrap justify-between items-center gap-y-1 mb-2.5 p-3.5 pb-0">
         <h1 className="text-xl font-bold font-display tracking-tight text-[var(--color-editorial)] flex items-center gap-2">
           Kites
           {!state.isExtensionEnabled ? (
@@ -325,7 +369,7 @@ export function PopupApp() {
             <span className="text-xs font-normal text-[var(--color-warn)] px-2 py-0.5 border border-[var(--color-warn)]/40 rounded-full">PAUSED</span>
           ) : null}
         </h1>
-        <div className="flex gap-1.5 items-center">
+        <div className="flex gap-1.5 items-center ml-auto">
           <button 
             onClick={() => updateState({ isExtensionEnabled: !state.isExtensionEnabled })}
             className={`p-1.5 rounded transition-colors hover:bg-[var(--color-vellum)] cursor-pointer`}
@@ -341,36 +385,33 @@ export function PopupApp() {
             {state.isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
           <div className="w-px h-5 bg-[var(--color-dust)] opacity-30 mx-0.5" />
-          <button 
-            onClick={() => {
-              setInitialNav(null);
-              setActiveTab('home');
-            }}
-            className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'home' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
-            title="Home"
+          <div
+            role="tablist"
+            aria-label="Popup sections"
+            className="kites-tab-strip"
+            onKeyDown={handleTabListKeyDown}
           >
-            <Home size={18} className="text-[var(--color-ink)]" />
-          </button>
-          <button 
-            onClick={() => {
-              setInitialNav(null);
-              setActiveTab('batch');
-            }}
-            className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'batch' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
-            title="Chapter Page Scanner & Batch Translate"
-          >
-            <Layers size={18} className="text-[var(--color-ink)]" />
-          </button>
-          <button 
-            onClick={() => {
-              setInitialNav(null);
-              setActiveTab('settings');
-            }}
-            className={`p-1.5 rounded transition-colors cursor-pointer ${activeTab === 'settings' ? 'bg-[var(--color-vellum)]' : 'hover:bg-[var(--color-vellum)]'}`}
-            title="Settings"
-          >
-            <Settings size={18} className="text-[var(--color-ink)]" />
-          </button>
+            {POPUP_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  id={`popup-tab-${tab.id}`}
+                  aria-selected={isActive}
+                  aria-controls="popup-panel"
+                  tabIndex={isActive ? 0 : -1}
+                  onClick={() => selectTab(tab.id)}
+                  className="kites-tab kites-tab--icon"
+                  title={tab.title}
+                >
+                  <Icon size={18} />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -401,7 +442,12 @@ export function PopupApp() {
           this wrapper: the editor is independent of the per-site content script,
           so disabling Kites must not lock the user out of it. */}
       <div className={`flex-1 flex flex-col transition-opacity duration-300 ${(!state.isExtensionEnabled || isCurrentDomainDisabled) ? 'opacity-40 pointer-events-none grayscale' : ''}`}>
-        <div className="flex-1 flex flex-col px-3.5 pb-3.5">
+        <div
+          id="popup-panel"
+          role="tabpanel"
+          aria-labelledby={`popup-tab-${activeTab}`}
+          className="flex-1 flex flex-col px-3.5 pb-3.5"
+        >
           {activeTab === 'home' ? (
             <div className="flex flex-col gap-3">
               <EngineDropdown state={state} updateState={updateState} />

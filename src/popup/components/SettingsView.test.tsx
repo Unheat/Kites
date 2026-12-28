@@ -122,8 +122,10 @@ describe('SettingsView', () => {
     expect(hoverBtn).toBeDefined();
     expect(persistentBtn).toBeDefined();
 
-    // Hover button should have active styles (bg-[var(--color-paper)])
-    expect(hoverBtn?.className).toContain('bg-[var(--color-paper)]');
+    // Hover is the pressed option in the shared tab-strip control.
+    expect(hoverBtn?.getAttribute('aria-pressed')).toBe('true');
+    expect(persistentBtn?.getAttribute('aria-pressed')).toBe('false');
+    expect(hoverBtn?.className).toContain('kites-tab');
 
     // Clicking Persistent triggers updateState
     await act(async () => {
@@ -194,6 +196,10 @@ describe('SettingsView', () => {
     expect(tab('Engines')).toBeDefined();
     expect(tab('Reading')).toBeDefined();
     expect(tab('Advanced')).toBeDefined();
+    expect(
+      container.querySelector('[role="tablist"][aria-label="Settings sections"]')?.className
+    ).toContain('kites-tab-strip');
+    expect(tab('Engines')?.className).toContain('kites-tab');
 
     const panel = (id: string) =>
       container.querySelector(`#settings-panel-${id}`) as HTMLElement;

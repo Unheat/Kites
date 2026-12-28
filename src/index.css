@@ -223,3 +223,99 @@ html.kites-extension-page, body.kites-extension-page {
 .kites-switch-sm[data-state="checked"] .kites-switch-thumb {
   @apply translate-x-3.5;
 }
+
+/* Chrome-style tab strip: rounded-top tabs on a vellum track whose active tab
+   merges into the paper content below through concave bottom shoulders. */
+.kites-tab-strip {
+  --kites-tab-radius: 10px;
+  --kites-tab-shoulder: 8px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 4px 8px 0;
+  background-color: var(--color-vellum);
+  border-radius: var(--kites-tab-radius) var(--kites-tab-radius) 0 0;
+}
+
+/* The baseline sits behind the tabs so the active tab covers it and merges
+   into the content below without a negative margin. */
+.kites-tab-strip::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background-color: var(--color-dust);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.kites-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--kites-tab-radius) var(--kites-tab-radius) 0 0;
+  background-color: transparent;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.kites-tab:hover {
+  color: var(--color-ink);
+  background-color: color-mix(in srgb, var(--color-paper) 55%, transparent);
+}
+
+.kites-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+  z-index: 1;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+}
+
+/* Concave bottom shoulders: a square of paper with a quarter-circle bite taken
+   out of its outer top corner, so the tab flares into the content below. */
+.kites-tab:is([aria-selected="true"], [aria-pressed="true"])::before,
+.kites-tab:is([aria-selected="true"], [aria-pressed="true"])::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--kites-tab-shoulder);
+  height: var(--kites-tab-shoulder);
+  pointer-events: none;
+}
+
+.kites-tab:is([aria-selected="true"], [aria-pressed="true"])::before {
+  left: calc(-1 * var(--kites-tab-shoulder));
+  background: radial-gradient(
+    circle at 0 0,
+    transparent var(--kites-tab-shoulder),
+    var(--color-paper) calc(var(--kites-tab-shoulder) + 0.5px)
+  );
+}
+
+.kites-tab:is([aria-selected="true"], [aria-pressed="true"])::after {
+  right: calc(-1 * var(--kites-tab-shoulder));
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent var(--kites-tab-shoulder),
+    var(--color-paper) calc(var(--kites-tab-shoulder) + 0.5px)
+  );
+}
+
+.kites-tab:focus-visible {
+  z-index: 2;
+}
+
+.kites-tab--icon {
+  padding: 6px;
+}
