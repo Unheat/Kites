@@ -84,13 +84,13 @@ directive so the payload is narrative only, add one-line scope labels, and keep 
 | Check | Result |
 | --- | --- |
 | RED reproducer | `6f5bcb4a` (10 tests), `3caa1d29` (Advanced placement + narrative-only), `96358b4f` (engine directive tests) failed on the pre-implementation tree |
-| `npm test` | 182 files, 3059 tests passed (after merging main) |
-| `npm run lint` | 0 errors, 87 warnings (after merging main) |
+| `npm test` | 182 files, 3805 tests passed (after merging main `442eab36` and `1d022d26`) |
+| `npm run lint` | 0 errors, 88 warnings (after merging main) |
 | `npm run build` | exit 0 |
-| `npm run e2e` | 3/3 passed after merging main (smoke-load 1.9s, gg-translate 13.9s, settings-matrix 33.4s) |
+| `npm run e2e` | 3/3 passed after merging main (smoke-load 1.8s, gg-translate 14.0s, settings-matrix 32.4s) |
 | `npm run docs:check` | exit 0; undocumented symbols 784 (baseline 880, delta -96); shape violations 0; legacy param-tag-missing 118 on 117 symbols (new 0, removed 5) |
 | `npm run docs:api` | exit 0; HTML generated |
-| `npm run gate:translation` | passed; fresh receipt recorded after merging main for fingerprint `44686758bb2f` (36 pipeline files) from a 2-repeat WebLLM matrix; all combos equal or improved vs baseline (`auto-vi-zh` 8/36 vs 2-11 band, `ja-en-ja` 6/52 vs 4-5 band, `fr-en-fr` 2/36 vs 7-8 band, `zh-en-zh` 3/36 vs 0-6 band) |
+| `npm run gate:translation` | passed; fresh receipt recorded after merging main for fingerprint `40aa418035cc` (36 pipeline files) from a 2-repeat WebLLM matrix; all combos equal or improved vs baseline (`auto-en-ja` 4/52 vs 5-7 band, `auto-vi-ja` 7/52 vs 3-6 band, `auto-vi-zh` 6/36 vs 2-11 band, `fr-en-fr` 4/36 vs 7-8 band, `ja-en-ja` 4/52 vs 4-5 band, `zh-en-zh` 7/36 vs 0-6 band; `short-*` skipped at 16 slots) |
 | Renders | 8 PNGs at 320px in `~/.capy/artifacts/captain-kites/renders/KITE-96/` (Home, Integrations list, Story context off/on × light/dark); inspected: Home shows only EngineDropdown + crop, Integrations shows scope labels, off shows toggle only, on shows compact panel with scope label and enabled editor |
 
 ## Decision

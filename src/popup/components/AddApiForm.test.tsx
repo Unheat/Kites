@@ -1089,7 +1089,7 @@ describe('AddApiForm draft persistence', () => {
       typeInto(apiKeyInput, '  sk-key  ');
     });
     await act(async () => {
-      findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)')?.click();
+      findButton(container, '▸ Advanced Options')?.click();
     });
     const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
@@ -1251,7 +1251,7 @@ describe('AddApiForm draft persistence', () => {
       root!.render(<AddApiForm onSave={vi.fn()} onCancel={vi.fn()} />);
     });
     await act(async () => {
-      findButton(container, '▸ Advanced Options (Custom Prompt, Story Context, Context Window)')?.click();
+      findButton(container, '▸ Advanced Options')?.click();
     });
     const promptArea = container.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
