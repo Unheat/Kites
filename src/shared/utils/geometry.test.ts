@@ -8,14 +8,12 @@ import {
   computeConvexHull,
   computeMinAreaRect,
   distanceToSegment,
-  getQuadrilateralFontSize,
   getQuadrilateralStructure,
   Graph,
   polygonArea,
   polygonDistance,
   polygonsIntersect,
   quadrilateralCanMergeRegion,
-  rectDistance,
   sortQuadPoints,
   splitTextRegion,
   Quadrilateral,
@@ -498,11 +496,6 @@ describe('Geometry Utilities', () => {
       expect(getQuadrilateralStructure(nonQuad)).toEqual(nonQuad);
     });
 
-    it('getQuadrilateralFontSize returns the shorter structure vector and 0 for non-quads', () => {
-      expect(getQuadrilateralFontSize([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }])).toBe(50);
-      expect(getQuadrilateralFontSize([{ x: 0, y: 0 }, { x: 1, y: 1 }])).toBe(0);
-    });
-
     it('computeMinAreaRect returns an empty list for no polygons', () => {
       expect(computeMinAreaRect([])).toEqual([]);
     });
@@ -521,23 +514,6 @@ describe('Geometry Utilities', () => {
       expect(computeMinAreaRect([rotated], 0)).toEqual([
         { x: 52, y: 66 }, { x: 148, y: 66 }, { x: 148, y: 134 }, { x: 52, y: 134 },
       ]);
-    });
-
-    it('rectDistance returns 0 for intersecting rectangles and the axis gap otherwise', () => {
-      expect(rectDistance(0, 0, 10, 10, 5, 5, 15, 15)).toBe(0);
-      expect(rectDistance(0, 0, 10, 10, 20, 0, 30, 10)).toBe(10);
-      expect(rectDistance(0, 0, 10, 10, -20, 0, -10, 10)).toBe(10);
-      expect(rectDistance(0, 0, 10, 10, 0, 20, 10, 30)).toBe(10);
-      expect(rectDistance(0, 0, 10, 10, 0, -20, 10, -10)).toBe(10);
-    });
-
-    it.each([
-      ['top-left', -30, -30, -20, -20, Math.hypot(20, 20)],
-      ['top-right', 20, -30, 30, -20, Math.hypot(10, 20)],
-      ['bottom-right', 20, 20, 30, 30, Math.hypot(10, 10)],
-      ['bottom-left', -30, 20, -20, 30, Math.hypot(20, 10)],
-    ])('rectDistance measures the %s diagonal gap', (_label, x2, y2, x2b, y2b, expected) => {
-      expect(rectDistance(0, 0, 10, 10, x2, y2, x2b, y2b)).toBeCloseTo(expected, 5);
     });
 
     it('Graph.kruskalMST returns the minimum spanning tree and defaults edge weight to 0', () => {
