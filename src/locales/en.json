@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "Resize tools panel",
+      "resizeRightAria": "Resize layers panel",
+      "resizeHint": "Drag to resize · Double-click to reset",
+      "collapseLeft": "Collapse tools panel",
+      "expandLeft": "Expand tools panel",
+      "collapsedLeft": "Tools",
+      "collapseRight": "Collapse layers panel",
+      "expandRight": "Expand layers panel",
+      "collapsedRight": "Layers"
+    },
     "app": {
       "uploadErrorFallback": "Could not upload and queue selected pages.",
       "libraryPages": "Library & Pages ({{count}})",

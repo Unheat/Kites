@@ -15,6 +15,15 @@ import type {
 } from '../types';
 import { createDefaultLayerTree } from '../layers/tree';
 import type { PageLayerTree } from '../layers/types';
+import {
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  STUDIO_PANEL_BOUNDS,
+  clampPanelWidth,
+  readStoredPanelLayout,
+  writeStoredPanelLayout,
+  type StudioPanelLayoutState,
+  type StudioPanelSide,
+} from '../layout/panelLayout';
 
 /** Minimum permitted zoom factor. */
 export const MIN_ZOOM_LEVEL = 0.05;
@@ -116,6 +125,9 @@ export interface StudioState {
   activeJobId: number | null;
   imageDimensions: { width: number; height: number };
 
+  // Resizable side panels
+  panelLayout: StudioPanelLayoutState;
+
   // Engine Tiers & Global Sync
   syncWithGlobal: boolean;
   selectedInpaintEngineId: string;
@@ -181,6 +193,8 @@ const initialState: StudioState = {
   isInfoPanelOpen: false,
   activeJobId: null,
   imageDimensions: { width: 0, height: 0 },
+
+  panelLayout: DEFAULT_STUDIO_PANEL_LAYOUT,
 
   syncWithGlobal: true,
   selectedInpaintEngineId: 'lama-manga',
@@ -325,6 +339,56 @@ class StudioStore {
       : Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, targetZoom));
     this.setState({ zoom: clamped });
   };
+
+  /**
+   * Updates one side panel's width, clamped to its bounds, and persists the layout.
+   *
+   * @param side - Panel to resize.
+   * @param width - Requested width in CSS pixels.
+   */
+  public setPanelWidth = (side: StudioPanelSide, width: number): void => {
+    const clamped = clampPanelWidth(side, width);
+    const current = this.state.panelLayout;
+    this.updatePanelLayout(
+      side === 'left' ? { ...current, leftWidth: clamped } : { ...current, rightWidth: clamped }
+    );
+  };
+
+  /**
+   * Collapses or expands one side panel and persists the layout.
+   *
+   * @param side - Panel to toggle.
+   * @param collapsed - Whether the panel is collapsed.
+   */
+  public setPanelCollapsed = (side: StudioPanelSide, collapsed: boolean): void => {
+    const current = this.state.panelLayout;
+    this.updatePanelLayout(
+      side === 'left' ? { ...current, leftCollapsed: collapsed } : { ...current, rightCollapsed: collapsed }
+    );
+  };
+
+  /**
+   * Resets one side panel to its default width and persists the layout.
+   *
+   * @param side - Panel to reset.
+   */
+  public resetPanelWidth = (side: StudioPanelSide): void => {
+    this.setPanelWidth(side, STUDIO_PANEL_BOUNDS[side].defaultWidth);
+  };
+
+  /**
+   * Restores persisted side-panel widths and collapsed state from localStorage.
+   * Leaves current state untouched when nothing valid is stored.
+   */
+  public hydratePanelLayout = (): void => {
+    const stored = readStoredPanelLayout();
+    if (stored) this.setState({ panelLayout: stored });
+  };
+
+  private updatePanelLayout(next: StudioPanelLayoutState): void {
+    this.setState({ panelLayout: next });
+    writeStoredPanelLayout(next);
+  }
 
   private storageWriteQueue: Promise<void> = Promise.resolve();
 

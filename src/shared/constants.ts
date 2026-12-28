@@ -26,6 +26,14 @@ export const STORAGE_KEYS = {
 } as const;
 
 /**
+ * localStorage key holding the Studio sidebar widths and collapsed state.
+ *
+ * Layout is a synchronous, UI-only preference local to the Studio page, so it is not part of
+ * `STORAGE_KEYS` (`chrome.storage.local`, shared with background/popup).
+ */
+export const STUDIO_PANEL_LAYOUT_STORAGE_KEY = 'kites_studio_panel_layout';
+
+/**
  * Single Source of Truth for `chrome.storage.session` keys.
  *
  * Session storage is in-memory and cleared on browser restart or extension reload. Content scripts
