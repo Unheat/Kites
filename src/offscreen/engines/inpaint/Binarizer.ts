@@ -172,7 +172,7 @@ export class Binarizer {
       for (let i = 0; i < w * h; i++) {
         const g = gray[i];
         // If background is light (white speech bubble), text is dark (<= Otsu threshold)
-        // If background is dark, text is light (>= Otsu threshold)
+        // If background is dark, text is light (> Otsu threshold)
         const isTextPixel = isBgLight ? (g <= otsuThresh) : (g > otsuThresh);
         
         const idx = i * 4;

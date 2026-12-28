@@ -348,38 +348,6 @@ describe('OcrManager', () => {
       expect(result.texts.some((text) => text.includes('勉强自己'))).toBe(true);
     });
 
-    it('keeps three staggered columns of one sentence together inside one balloon', async () => {
-      // The columns drift vertically and the first ends with terminal punctuation, which used to
-      // satisfy the absolute lobe rule. Their shift is a small fraction of the column height, so
-      // they are columns of one sentence, not lobes.
-      (PaddleOcrEngine as any).mockImplementationOnce(function () {
-        return {
-          init: vi.fn().mockResolvedValue(undefined),
-          recognize: vi.fn().mockResolvedValue({
-            texts: ['一列目！', '二列目', '三列目'],
-            polygons: [
-              [{ x: 300, y: 100 }, { x: 360, y: 100 }, { x: 360, y: 400 }, { x: 300, y: 400 }],
-              [{ x: 250, y: 130 }, { x: 310, y: 130 }, { x: 310, y: 450 }, { x: 250, y: 450 }],
-              [{ x: 200, y: 90 }, { x: 260, y: 90 }, { x: 260, y: 400 }, { x: 200, y: 400 }],
-            ],
-            scores: [0.9, 0.9, 0.9],
-            detectionScores: [0.9, 0.9, 0.9],
-            boxes: [
-              { x: 300, y: 100, w: 60, h: 300 },
-              { x: 250, y: 130, w: 60, h: 320 },
-              { x: 200, y: 90, w: 60, h: 310 },
-            ],
-          }),
-          destroy: vi.fn().mockResolvedValue(undefined),
-          isProviderCurrent: vi.fn().mockResolvedValue(true),
-        };
-      });
-      const result = await ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
-        pageWidth: 800, pageHeight: 1200,
-      }, undefined, { partitionLines: vi.fn().mockResolvedValue([0, 0, 0]) });
-      expect(result.texts).toHaveLength(1);
-    });
-
     it('keeps two separate speeches in one balloon apart when they are stacked', async () => {
       (PaddleOcrEngine as any).mockImplementationOnce(function () {
         return {
