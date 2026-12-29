@@ -1,4 +1,4 @@
-# Devlog 158: Worker body-read timeout classification, capacity refunds, generic refusals, probe budget, and error taxonomy
+# Devlog 160: Worker body-read timeout classification, capacity refunds, generic refusals, probe budget, and error taxonomy
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-131 findings F4, F6, F7, F8, F9 (lane KITE-134), starting from `e0e7ca52`.
@@ -23,7 +23,7 @@ Fix five worker adapter, circuit, probe and taxonomy defects from the KITE-131 a
 3. All adapters return the shared `TERMINAL_SAFETY_REFUSAL_MESSAGE` (`'Generation refused by safety policy'`) for terminal refusals, and `SharedPoolDO` returns that same fixed message for adapter and validation refusal paths. Route/status diagnostics stay in `attempt` and provider-health server logs.
 4. `provider-health.ts` builds a per-route probe request with `max_tokens: outputBudgetForRoute(undefined, route.thinking)`; the probe-only 512 constant is removed.
 5. `errorTaxonomy.ts` adds `per-day`, `per-min`, `per-second` matches and extracts `/retry in (\d+(?:\.\d+)?)\s*s/` (rounded up, capped at 3600 s) into optional `retryAfterSeconds`; both HTTP adapters use `parseRetryAfter(header) ?? classification.retryAfterSeconds`.
-6. Tests: `worker/test/adapter.test.ts`, `errorTaxonomy.test.ts`, `router.test.ts`, `sharedPool.test.ts`, `provider-health.test.ts`; docs: `docs/architecture/backend-worker.md`, `docs/fullplan.md` Phase 158.
+6. Tests: `worker/test/adapter.test.ts`, `errorTaxonomy.test.ts`, `router.test.ts`, `sharedPool.test.ts`, `provider-health.test.ts`; docs: `docs/architecture/backend-worker.md`, `docs/fullplan.md` Phase 160.
 
 ## Evidence
 
