@@ -1,6 +1,6 @@
 import { generateText, type ModelMessage } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createGoogle } from '@ai-sdk/google';
 import type { CustomApiConfig } from '../../../shared/types';
 import {
   clampCustomApiMaxOutputTokens,
@@ -192,7 +192,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
         return anthropic(this.config.modelName);
       }
       case 'gemini': {
-        const google = createGoogleGenerativeAI({ apiKey: this.config.apiKey });
+        const google = createGoogle({ apiKey: this.config.apiKey });
         return google(this.config.modelName);
       }
       default:
@@ -397,7 +397,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
 
     const result = await generateText({
       model,
-      system: systemMsg?.content,
+      instructions: systemMsg?.content,
       messages: formattedMessages,
       maxOutputTokens: maxTokens,
       abortSignal: signal,
