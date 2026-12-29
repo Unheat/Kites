@@ -7,8 +7,22 @@ export interface OcrModelRegistryEntry {
   isAdvanced?: boolean;
 }
 
-const MODEL_BASE_URL = 'https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main';
-const DICT_BASE_URL = 'https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main';
+/**
+ * Immutable commit of `PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models` that every OCR asset URL is
+ * pinned to. The repository's `main` branch is a moving ref; pinning keeps cached bytes and fresh
+ * downloads identical.
+ */
+export const OCR_MODEL_COMMIT = '60c7c79a407c434c4dee94221703fd3278471f57';
+
+/**
+ * Immutable snapshot of the Hugging Face mirror `snowfluke/ppu-paddle-ocr-models`, verified
+ * byte-identical to {@link OCR_MODEL_COMMIT} for every registry asset.
+ */
+export const OCR_MODEL_MIRROR_COMMIT = 'b703cc4d45acb2fd6efa0f1de1abc2c6d2938730';
+
+const MODEL_BASE_URL = `https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${OCR_MODEL_COMMIT}`;
+const DICT_BASE_URL = `https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${OCR_MODEL_COMMIT}`;
+const MIRROR_BASE_URL = `https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/${OCR_MODEL_MIRROR_COMMIT}`;
 
 export const ocrRegistry: Record<string, OcrModelRegistryEntry> = {
   'v6-small': {
@@ -92,6 +106,20 @@ export const ocrRegistry: Record<string, OcrModelRegistryEntry> = {
     isAdvanced: true
   }
 };
+
+/**
+ * Resolves the pinned Hugging Face mirror URL for an OCR registry asset URL.
+ *
+ * @param url - Primary asset URL built from the pinned GitHub base URLs.
+ * @returns Mirror URL for the same asset path, or null when `url` is not a registry asset.
+ */
+export function getOcrMirrorUrl(url: string): string | null {
+  for (const baseUrl of [MODEL_BASE_URL, DICT_BASE_URL]) {
+    const prefix = `${baseUrl}/`;
+    if (url.startsWith(prefix)) return `${MIRROR_BASE_URL}/${url.slice(prefix.length)}`;
+  }
+  return null;
+}
 
 /**
  * Resolves an OCR tier identifier to a canonical registry key.

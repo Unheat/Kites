@@ -59,6 +59,6 @@ describe('StudioEngineSelector OCR ordering', () => {
     ]);
     // Downloaded state stays visible without reordering.
     expect(dropdown!.textContent).toContain('Ready');
-    expect(dropdown!.textContent).toContain('~8 MB');
+    expect(dropdown!.textContent).toContain('~139 MB');
   });
 });

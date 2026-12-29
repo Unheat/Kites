@@ -128,6 +128,54 @@ describe('OcrCacheManager', () => {
       await expect(OcrCacheManager.getModelBuffer('https://example.com/model.onnx'))
         .rejects.toThrow('Downloaded model missing from cache');
     });
+
+    it('falls back to the pinned Hugging Face mirror when the primary URL fails', async () => {
+      const entry = ocrRegistry['v6-small'];
+      const primaryUrl = entry.detectionUrl;
+      const mirrorUrl = 'https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/b703cc4d45acb2fd6efa0f1de1abc2c6d2938730/detection/PP-OCRv6_small_det.onnx';
+      const testBuffer = new Uint8Array([5, 6, 7, 8]).buffer;
+      const stored = new Map<string, Response>();
+      mockCache.match.mockImplementation((url: string) => Promise.resolve(stored.get(url)));
+      mockCache.put.mockImplementation((url: string, response: Response) => {
+        stored.set(url, response);
+        return Promise.resolve();
+      });
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        if (url === primaryUrl) return Promise.resolve(new Response(null, { status: 403 }));
+        if (url === mirrorUrl) {
+          return Promise.resolve(new Response(testBuffer, {
+            status: 200,
+            headers: { 'content-length': '4' },
+          }));
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      });
+      globalThis.fetch = fetchMock;
+
+      const buffer = await OcrCacheManager.getModelBuffer(primaryUrl);
+
+      expect(new Uint8Array(buffer)).toEqual(new Uint8Array([5, 6, 7, 8]));
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([primaryUrl, mirrorUrl]);
+      expect(mockCache.put.mock.calls[0][0]).toBe(primaryUrl);
+    });
+
+    it('falls back to the mirror when the Cache API is unavailable', async () => {
+      vi.stubGlobal('caches', undefined);
+      const entry = ocrRegistry['v6-small'];
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        if (url === entry.detectionUrl) return Promise.resolve(new Response(null, { status: 403 }));
+        return Promise.resolve(new Response(new Uint8Array([9, 8, 7]).buffer));
+      });
+      globalThis.fetch = fetchMock;
+
+      const buffer = await OcrCacheManager.getModelBuffer(entry.detectionUrl);
+
+      expect(new Uint8Array(buffer)).toEqual(new Uint8Array([9, 8, 7]));
+      expect(fetchMock.mock.calls[0][0]).toBe(entry.detectionUrl);
+      expect(fetchMock.mock.calls[1][0]).toBe(
+        'https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/b703cc4d45acb2fd6efa0f1de1abc2c6d2938730/detection/PP-OCRv6_small_det.onnx',
+      );
+    });
   });
 
   describe('deleteModel', () => {
@@ -180,6 +228,37 @@ describe('OcrCacheManager', () => {
     it('throws for an unknown OCR model id', async () => {
       await expect(OcrCacheManager.downloadModelWithProgress('unknown-tier', () => {}))
         .rejects.toThrow('Unknown OCR model');
+    });
+
+    it('falls back to the Hugging Face mirror for every file when GitHub fails', async () => {
+      const entry = ocrRegistry['v6-small'];
+      const stored = new Map<string, Response>();
+      mockCache.match.mockImplementation((url: string) => Promise.resolve(stored.get(url)));
+      mockCache.put.mockImplementation((url: string, response: Response) => {
+        stored.set(url, response);
+        return Promise.resolve();
+      });
+      const requested: string[] = [];
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        requested.push(url);
+        if (url.includes('githubusercontent.com')) {
+          return Promise.resolve(new Response(null, { status: 403 }));
+        }
+        return Promise.resolve(new Response(new Uint8Array([1, 2, 3]).buffer, {
+          status: 200,
+          headers: { 'content-length': '3' },
+        }));
+      });
+
+      const progressValues: number[] = [];
+      await OcrCacheManager.downloadModelWithProgress('v6-small', (p) => progressValues.push(p));
+
+      const primaryUrls = [entry.detectionUrl, entry.recognitionUrl, entry.charactersDictionaryUrl];
+      expect(requested.filter((url) => url.includes('githubusercontent.com'))).toEqual(primaryUrls);
+      expect(requested.filter((url) => url.startsWith('https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/'))).toHaveLength(3);
+      expect(mockCache.put.mock.calls.map(([url]) => url)).toEqual(primaryUrls);
+      expect(progressValues[progressValues.length - 1]).toBe(1);
+      await expect(OcrCacheManager.isModelCached('v6-small')).resolves.toBe(true);
     });
   });
 });

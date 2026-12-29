@@ -62,20 +62,26 @@ function extractUrlsFromContent(content, fileName) {
   const urls = [];
 
   // 1. HuggingFace URLs (all registries except OCR)
-  const hfUrls = [...content.matchAll(/https:\/\/huggingface\.co\/[^\s'"]+/g)].map((m) => m[0]);
+  const hfUrls = [...content.matchAll(/https:\/\/huggingface\.co\/[^\s'"`]+/g)]
+    .map((m) => m[0])
+    .filter((url) => !url.includes('${'));
   urls.push(...hfUrls);
 
   // 2. Direct GitHub raw/media URLs (if any written literally)
   // EXCLUDE base URL constants (MODEL_BASE_URL, DICT_BASE_URL) which are template variables, not actual model URLs
-  const ghDirectUrls = [...content.matchAll(/https:\/\/(?:media|raw)\.githubusercontent\.com\/[^\s'"]+/g)]
+  const ghDirectUrls = [...content.matchAll(/https:\/\/(?:media|raw)\.githubusercontent\.com\/[^\s'"`]+/g)]
     .map((m) => m[0])
-    .filter((url) => !url.endsWith('/main') && !url.endsWith('/main/'));
+    .filter((url) => !url.includes('${') && !url.endsWith('/main') && !url.endsWith('/main/'));
   urls.push(...ghDirectUrls);
 
   // 3. OCR registry special handling: template literals with MODEL_BASE_URL / DICT_BASE_URL
   if (fileName.includes('ocrRegistry')) {
-    const MODEL_BASE_URL = 'https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main';
-    const DICT_BASE_URL = 'https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main';
+    const commit = content.match(/OCR_MODEL_COMMIT\s*=\s*'([0-9a-f]{40})'/)?.[1];
+    if (!commit) {
+      throw new Error(`Could not read OCR_MODEL_COMMIT from ${fileName}`);
+    }
+    const MODEL_BASE_URL = `https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`;
+    const DICT_BASE_URL = `https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`;
 
     // Extract paths from template literals like `${MODEL_BASE_URL}/detection/PP-OCRv6_small_det.onnx`
     const detectionPaths = [...content.matchAll(/detectionUrl\s*:\s*`[^`]*\$\{MODEL_BASE_URL\}([^`]+)`/g)].map((m) => m[1]);

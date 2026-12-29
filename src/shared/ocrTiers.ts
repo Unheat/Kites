@@ -33,7 +33,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v6 Small',
     tag: 'Recommended',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~31 MB',
     isAdvanced: false,
   },
   {
@@ -41,7 +41,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v6 Medium',
     tag: 'Higher Accuracy',
     isModel: true,
-    sizeEstimate: '~8 MB',
+    sizeEstimate: '~139 MB',
     isAdvanced: false,
   },
   {
@@ -49,7 +49,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v6 Tiny',
     tag: 'Ultra Fast',
     isModel: true,
-    sizeEstimate: '~2 MB',
+    sizeEstimate: '~6.3 MB',
     isAdvanced: false,
   },
   {
@@ -57,7 +57,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v5 Mobile',
     tag: 'Legacy v5',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~21 MB',
     isAdvanced: true,
   },
   {
@@ -65,7 +65,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v5 Server',
     tag: 'Server Grade',
     isModel: true,
-    sizeEstimate: '~20 MB',
+    sizeEstimate: '~172 MB',
     isAdvanced: true,
   },
   {
@@ -73,7 +73,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v5 English Mobile',
     tag: 'English Tuned',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~13 MB',
     isAdvanced: true,
   },
   {
@@ -81,7 +81,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v4 Mobile',
     tag: 'Legacy v4',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~16 MB',
     isAdvanced: true,
   },
   {
@@ -89,7 +89,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v4 Server',
     tag: 'v4 Server',
     isModel: true,
-    sizeEstimate: '~20 MB',
+    sizeEstimate: '~204 MB',
     isAdvanced: true,
   },
   {
@@ -97,7 +97,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v3 Mobile',
     tag: 'Legacy v3',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~15 MB',
     isAdvanced: true,
   },
   {
@@ -105,7 +105,7 @@ const OCR_TIER_DEFINITIONS = [
     name: 'PaddleOCR v3 Japanese Mobile',
     tag: 'Japanese Tuned',
     isModel: true,
-    sizeEstimate: '~4 MB',
+    sizeEstimate: '~15 MB',
     isAdvanced: true,
   },
 ] as const satisfies readonly OcrTierDefinition[];

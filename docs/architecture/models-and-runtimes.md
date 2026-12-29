@@ -55,14 +55,22 @@ Kites employs an optimized TypeScript port of Baidu's **PaddleOCR (PP-OCR)** pip
 
 ### 3. OCR Registry Tiers (`ocrRegistry.ts`)
 
+Detection paths are relative to `detection/` and recognition paths to `recognition/`.
+
 | Tier ID | Model Name | Role & Trade-offs | Detection ONNX | Recognition ONNX |
 | :--- | :--- | :--- | :--- | :--- |
 | `v6-small` *(Default)* | PP-OCRv6 Small | Fastest, balanced accuracy; optimal for most manga | `PP-OCRv6_small_det.onnx` | `PP-OCRv6_small_rec.onnx` |
 | `v6-medium` | PP-OCRv6 Medium | Higher capacity for stylized fonts and dense pages | `PP-OCRv6_medium_det.onnx` | `PP-OCRv6_medium_rec.onnx` |
 | `v6-tiny` | PP-OCRv6 Tiny | Ultra-lightweight for memory-constrained environments | `PP-OCRv6_tiny_det.onnx` | `PP-OCRv6_tiny_rec.onnx` |
+| `v5-mobile` | PP-OCRv5 Mobile | General multilingual v5 mobile model | `PP-OCRv5_mobile_det_infer.onnx` | `PP-OCRv5_mobile_rec_infer.onnx` |
 | `v5-server` | PP-OCRv5 Server | High-precision server weights from v5 series | `PP-OCRv5_server_det_infer.onnx` | `PP-OCRv5_server_rec_infer.onnx` |
-| `v5-en-mobile` | PP-OCRv5 English | Specialized for Latin/English comics | `PP-OCRv5_mobile_det_infer.onnx` | `en_PP-OCRv5_mobile_rec_infer.onnx` |
-| `v3-multilingual` | PP-OCRv3 Multi | Cotrans v3 legacy multilingual & Japanese dictionary | `PP-OCRv3_mobile_det.onnx` | `japan_rec.onnx` |
+| `v5-en-mobile` | PP-OCRv5 English | Specialized for Latin/English comics | `PP-OCRv5_mobile_det_infer.onnx` | `multi/en/v5/en_PP-OCRv5_mobile_rec_infer.onnx` |
+| `v4-mobile` | PP-OCRv4 Mobile | Legacy v4 lightweight mobile model | `PP-OCRv4_mobile_det_infer.onnx` | `PP-OCRv4_mobile_rec_infer.onnx` |
+| `v4-server` | PP-OCRv4 Server | Legacy v4 high-accuracy server model | `PP-OCRv4_server_det_infer.onnx` | `PP-OCRv4_server_rec_infer.onnx` |
+| `v3-mobile` | PP-OCRv3 Mobile | Legacy v3 mobile recognition paired with v5 mobile detection | `PP-OCRv5_mobile_det_infer.onnx` | `PP-OCRv3_mobile_rec_infer.onnx` |
+| `v3-japanese-mobile` | PP-OCRv3 Japanese Mobile | Legacy v3 Japanese recognition paired with v5 mobile detection | `PP-OCRv5_mobile_det_infer.onnx` | `multi/japan/v3/japan_PP-OCRv3_mobile_rec_infer.onnx` |
+
+All registry URLs are pinned to commit `60c7c79a407c434c4dee94221703fd3278471f57` of `PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models` instead of the moving `main` branch. Each tier also downloads its character dictionary from `recognition/` (`ppocrv6_dict.txt`, `ppocrv6_tiny_dict.txt`, `ppocrv5_dict.txt`, `multi/en/v5/ppocrv5_en_dict.txt`, `ppocrv4_dict.txt`, `ppocrv3_dict.txt`, `multi/japan/v3/japan_dict.txt`). `OcrCacheManager` downloads from the pinned GitHub URL first and falls back to the pinned Hugging Face mirror (`snowfluke/ppu-paddle-ocr-models`, snapshot `b703cc4d45acb2fd6efa0f1de1abc2c6d2938730`, byte-identical for every asset) when GitHub fails; the Cache API entry is always keyed by the primary registry URL.
 
 ---
 
@@ -210,10 +218,10 @@ The previous 640px detector-v4 model and separate `neural-mask` choice are histo
 ## Model Caching, Lifecycle Management & Tensor Disposal
 
 1. **Persistent Browser Cache API (one cache per model family):**
-   - `kites-ocr-models-v1`, `kites-inpaint-models-v1`, `kites-bubble-models-v1` and `kites-color-models-v1` are opened by the matching `*CacheManager`. The cache name is a versioned constant in each manager; bumping it invalidates previous downloads.
+   - `kites-ocr-models-v2`, `kites-inpaint-models-v1`, `kites-bubble-models-v1` and `kites-color-models-v1` are opened by the matching `*CacheManager`. The cache name is a versioned constant in each manager; bumping it invalidates previous downloads.
    - ONNX model buffers (`.onnx`), external tensor blobs (`.data`), and character dictionaries (`.txt`) are cached on first download.
    - Subsequent extension launches load models from the local disk cache with zero network requests.
-2. **ONNX Download Integrity and Retry:** `OnnxModelCache` checks `Response.ok`, consumes the full body before committing, compares received bytes with `Content-Length` when available, and retries failed fetch/body attempts up to three times with bounded delay. Cached ONNX responses are checked against retained length metadata when present; truncated responses are evicted. A failed attempt is reported to the UI, and a later extension/browser startup requests the model again.
+2. **ONNX Download Integrity and Retry:** `OnnxModelCache` checks `Response.ok`, consumes the full body before committing, compares received bytes with `Content-Length` when available, and retries failed fetch/body attempts up to three times with bounded delay. OCR downloads pass the pinned Hugging Face mirror as a fallback URL; when the primary URL fails after its retries, the mirror is tried and the bytes are cached under the primary URL key. Cached ONNX responses are checked against retained length metadata when present; truncated responses are evicted. A failed attempt is reported to the UI, and a later extension/browser startup requests the model again.
 4. **Multi-Stage Cold-Start Lifecycle Feedback:**
    - Cold model initialization across `ocr`, `inpaint`, `translation`, and `bubble` managers triggers `ModelInitializationMessage` events.
    - UI status indicators display informative badges (e.g. `"Preparing OCR (v6-medium)…"`) with a snappy 150ms debounce, giving instant feedback when switching tiers.
