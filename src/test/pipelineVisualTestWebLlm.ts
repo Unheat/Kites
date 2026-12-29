@@ -12,6 +12,8 @@ const TEST_IMAGE_DIR = path.resolve(__dirname, 'test-img');
 const RESULT_DIR = path.resolve(process.cwd(), 'result/pipeline_webllm');
 const WEBLLM_MODEL_ID = process.env.WEBLLM_MODEL_ID || 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
 const WEBLLM_NO_FEWSHOT = process.env.WEBLLM_NO_FEWSHOT === '1';
+/** Headless by default; Puppeteer's `headless: true` launches full Chrome in new headless mode, which loads extensions. Set `KITES_E2E_HEADED=1` to watch a run. */
+const HEADLESS = process.env.KITES_E2E_HEADED !== '1';
 const TRANSLATE_TIMEOUT_MS = 15 * 60 * 1000;
 const TARGET_TIMEOUT_MS = 30_000;
 const TEST_FILES = ['image1.jpg', 'image2.jpg', 'image3.jpg', 'image4.jpg', 'image5.png', 'image6.jpg', 'image7.jpg'];
@@ -173,7 +175,7 @@ async function main(): Promise<void> {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP port.');
     browser = await puppeteer.launch({
-      headless: false,
+      headless: HEADLESS,
       userDataDir: USER_DATA_DIR,
       protocolTimeout: 300_000,
       args: [

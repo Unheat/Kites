@@ -80,7 +80,11 @@ npm run e2e:check    # enforce the convention (also runs in CI and pre-push)
 The core suite launches headless Chromium (new headless mode, no visible window) with `dist/`
 loaded, waits for the content-script overlay, scrolls a real image into view, hovers it with a real
 pointer, clicks the translate control, and waits for the baked `blob:` image. Set
-`KITES_E2E_HEADED=1` to watch a run in a visible window. It then asserts the selected engine ran the
+`KITES_E2E_HEADED=1` to watch a run in a visible window. The matrix and diagnostic scripts
+(`scripts/webllm-matrix.mjs`, `scripts/llm-language-stress.mjs`, `scripts/webllm-local-run.mjs`,
+`scripts/ocr-resolution-matrix.mjs`, `scripts/chromeBubbleProbe.mjs`,
+`src/test/pipelineVisualTestWebLlm.ts`) are headless by default too; set `KITES_E2E_HEADED=1` to
+watch them. It then asserts the selected engine ran the
 job (`[GoogleTranslateEngine] Translating N text blocks`, `[BaseLlmTranslationEngine] Translating`,
 plus the WebLLM model-init line), so an engine fallback cannot pass as success. The settings matrix
 repeats the flow for bubble `off`/`heuristic`/`neural` and two inpaint tiers.
@@ -112,8 +116,9 @@ npm run test:webllm:local -- --pages '[["こんにちは","猫が好き"]]' --la
 npm run test:webllm:local:analyze -- ja-smoke
 ```
 
-- Loads the built extension into a Chromium that can load unpacked extensions, writes the popup
-  state directly, and calls the real `TranslationManager` in the offscreen page. Console output
+- Loads the built extension into a Chromium that can load unpacked extensions (headless by default;
+  `KITES_E2E_HEADED=1` to watch), writes the popup state directly, and calls the real
+  `TranslationManager` in the offscreen page. Console output
   from the extension is captured, so engine warnings (`Model echoed 5/6 slots back unchanged`,
   `interrupting a stuck generation`) show up next to the translations.
 - Writes `kites-<label>-result.json` and `kites-<label>-console.log` to `/tmp` (`--out-dir` to change).
@@ -169,7 +174,7 @@ npm run test:visual:custom-api
 # Native reference runner; hardcoded transcription, not the production orchestrator
 npm run test:visual:koharu
 
-# Real-browser diagnostic scripts; build first
+# Real-browser diagnostic scripts; build first (headless by default, KITES_E2E_HEADED=1 to watch)
 npm run build
 node scripts/chromeBubbleProbe.mjs --bubbles-only
 node scripts/e2eChromeBakeVisualTest.mjs

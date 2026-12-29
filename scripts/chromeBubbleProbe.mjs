@@ -8,11 +8,13 @@
  * off) so Chrome-WebGPU output can be diffed against Chrome-WASM and Node.
  *
  * Usage: node scripts/chromeBubbleProbe.mjs [--wasm] [imagePath]
+ * Runs headless by default; set `KITES_E2E_HEADED=1` to watch it in a real window.
  */
 import puppeteer from 'puppeteer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HEADLESS } from './e2e/harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const forceWasm = process.argv.includes('--wasm');
@@ -34,7 +36,9 @@ console.log(`  Image: ${imagePath} (${imageBuffer.length} bytes)`);
 console.log('================================================================');
 
 const browser = await puppeteer.launch({
-  headless: false, // extensions require the full browser
+  // Puppeteer's `headless: true` launches the full Chrome binary in new headless mode, which
+  // loads unpacked extensions since Chrome 112; KITES_E2E_HEADED=1 opts into a visible window.
+  headless: HEADLESS,
   args: [
     `--disable-extensions-except=${distDir}`,
     `--load-extension=${distDir}`,

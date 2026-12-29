@@ -18,6 +18,8 @@
  *   node scripts/webllm-local-run.mjs --pages @pages.json --source auto --target en
  *   node scripts/webllm-local-analyze.mjs ja-smoke
  *
+ * Runs headless by default; set `KITES_E2E_HEADED=1` to watch it in a real window.
+ *
  * Env overrides (flags win): KITES_CHROME, KITES_PROFILE, KITES_MODEL, KITES_SRC, KITES_TGT,
  * KITES_LABEL, KITES_PAGES, KITES_OUT_DIR.
  */
@@ -27,6 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HEADLESS } from './e2e/harness.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_MODEL = 'Qwen3.5-0.8B-q4f16_1-MLC';
@@ -281,7 +284,9 @@ if (!existsSync(join(EXTENSION_DIST, 'manifest.json'))) {
 mkdirSync(profile, { recursive: true });
 
 const context = await chromium.launchPersistentContext(profile, {
-  headless: false,
+  headless: HEADLESS,
+  // Playwright's default headless build (chrome-headless-shell) cannot load extensions; the
+  // explicit full-Chrome executablePath keeps new headless mode extension-capable.
   executablePath: resolveChrome(),
   // The extension is the system under test: load it unpacked and enable WebGPU without a flag UI.
   args: [`--disable-extensions-except=${EXTENSION_DIST}`, `--load-extension=${EXTENSION_DIST}`, '--enable-unsafe-webgpu'],
