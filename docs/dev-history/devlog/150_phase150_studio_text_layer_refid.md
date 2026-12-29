@@ -1,4 +1,4 @@
-# Devlog 149: Studio text layer refId survives save/reload
+# Devlog 150: Studio text layer refId survives save/reload
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-117 (KITE-114 audit finding 1) on base `bbba17263`; PR against `main`.
