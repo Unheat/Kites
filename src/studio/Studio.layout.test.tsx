@@ -252,7 +252,7 @@ describe('Studio resizable side panels', () => {
     expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
   });
 
-  it('collapses a panel when dragged below its min width and reopens at the pre-drag width', () => {
+  it('collapses a panel when dragged past its min width by the overshoot distance and reopens at the pre-drag width', () => {
     act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
 
     dragHandle('left', 352, 400);
@@ -261,7 +261,7 @@ describe('Studio resizable side panels', () => {
     expect(panel('left').style.width).toBe('240px');
     expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).toBeNull();
 
-    dragHandle('left', 240, 239);
+    dragHandle('left', 240, 156);
     expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).not.toBeNull();
     expect(container.querySelector('[data-studio-resize-handle="left"]')).toBeNull();
     expect(buttonByLabel('Expand tools panel')).not.toBeNull();
@@ -278,7 +278,7 @@ describe('Studio resizable side panels', () => {
     expect(panel('left').style.width).toBe('400px');
   });
 
-  it('collapses the right panel when dragged below its min width and restores the previous width', () => {
+  it('collapses the right panel when dragged past its min width by the overshoot distance and restores the previous width', () => {
     act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
 
     dragHandle('right', 1000, 920);
@@ -287,7 +287,7 @@ describe('Studio resizable side panels', () => {
     expect(panel('right').style.width).toBe('200px');
     expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
 
-    dragHandle('right', 1000, 1001);
+    dragHandle('right', 1000, 1070);
     expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).not.toBeNull();
     expect(container.querySelector('[data-studio-resize-handle="right"]')).toBeNull();
     act(() => buttonByLabel('Expand layers panel').click());
@@ -295,10 +295,83 @@ describe('Studio resizable side panels', () => {
 
     dragHandle('right', 1000, 864);
     expect(panel('right').style.width).toBe('336px');
-    dragHandle('right', 1000, 1137);
+    dragHandle('right', 1000, 1250);
     expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).not.toBeNull();
     act(() => buttonByLabel('Expand layers panel').click());
     expect(panel('right').style.width).toBe('336px');
+  });
+
+  it('pins the left panel at its min width until the pointer overshoots by the collapse distance', () => {
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
+
+    const leftHandle = handle('left');
+    act(() => leftHandle.dispatchEvent(pointerEvent('pointerdown', 352)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 239)));
+    expect(panel('left').style.width).toBe('240px');
+    expect(handle('left').getAttribute('data-dragging')).toBe('true');
+    expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).toBeNull();
+
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 300)));
+    expect(panel('left').style.width).toBe('300px');
+
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 157)));
+    expect(panel('left').style.width).toBe('240px');
+    expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).toBeNull();
+
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 156)));
+    expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-studio-resize-handle="left"]')).toBeNull();
+    act(() => buttonByLabel('Expand tools panel').click());
+    expect(panel('left').style.width).toBe('352px');
+  });
+
+  it('pins the right panel at its min width until the pointer overshoots by the collapse distance', () => {
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
+
+    const rightHandle = handle('right');
+    act(() => rightHandle.dispatchEvent(pointerEvent('pointerdown', 1000)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 900)));
+    expect(panel('right').style.width).toBe('356px');
+    act(() => window.dispatchEvent(pointerEvent('pointerup', 900)));
+
+    const resizedHandle = handle('right');
+    act(() => resizedHandle.dispatchEvent(pointerEvent('pointerdown', 1000)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 1157)));
+    expect(panel('right').style.width).toBe('200px');
+    expect(handle('right').getAttribute('data-dragging')).toBe('true');
+    expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
+
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 1225)));
+    expect(panel('right').style.width).toBe('200px');
+    expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
+
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 1226)));
+    expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-studio-resize-handle="right"]')).toBeNull();
+    act(() => buttonByLabel('Expand layers panel').click());
+    expect(panel('right').style.width).toBe('356px');
+  });
+
+  it('keeps a pinned panel at its min width when the pointer is released', () => {
+    act(() => root.render(<Studio originalImage={null} cleanedImage={null} />));
+
+    const leftHandle = handle('left');
+    act(() => leftHandle.dispatchEvent(pointerEvent('pointerdown', 352)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 200)));
+    expect(panel('left').style.width).toBe('240px');
+    act(() => window.dispatchEvent(pointerEvent('pointerup', 200)));
+    expect(panel('left').style.width).toBe('240px');
+    expect(container.querySelector('[data-studio-panel="left"][data-collapsed="true"]')).toBeNull();
+    expect(handle('left')).not.toBeNull();
+
+    const rightHandle = handle('right');
+    act(() => rightHandle.dispatchEvent(pointerEvent('pointerdown', 1000)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 1100)));
+    expect(panel('right').style.width).toBe('200px');
+    act(() => window.dispatchEvent(pointerEvent('pointerup', 1100)));
+    expect(panel('right').style.width).toBe('200px');
+    expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
+    expect(handle('right')).not.toBeNull();
   });
 
   it('collapses and reopens each panel with its header button at the previous width', () => {

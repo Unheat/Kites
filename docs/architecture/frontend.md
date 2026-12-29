@@ -142,8 +142,11 @@ extension, not by per-symbol docs.
 - **Entry point**: `Studio.tsx` → `canvas/StudioCanvas.tsx`; text painting in `canvas/TextRenderer.ts`.
 - **Side panels**: the left tools panel and right Layers panel are resizable and collapsible
   (`src/studio/layout/`). Each panel has a vertical `role="separator"` handle on its canvas-facing
-  edge (left: 240–560px, default 352px; right: 200–480px, default 256px): drag resizes, dragging
-  below the minimum collapses, double-click or Home/End resets, and ArrowLeft/ArrowRight step 16px.
+  edge (left: 240–560px, default 352px; right: 200–480px, default 256px): drag resizes; dragging
+  below the minimum pins the panel at its minimum width, and dragging further past it by
+  `collapseOvershootDistance(side)` (35% of the minimum: 84px left, 70px right) collapses it.
+  Releasing the pointer while pinned keeps the minimum width; double-click or Home/End resets, and
+  ArrowLeft/ArrowRight step 16px (clamped at the bounds, never collapsing).
   Header close buttons collapse a panel to a slim reopen strip that restores its previous width.
   Widths and collapsed state live in `studioStore.panelLayout` and persist to localStorage
   (`STUDIO_PANEL_LAYOUT_STORAGE_KEY`); the canvas (`<main class="flex-1 min-w-0">`) fills the

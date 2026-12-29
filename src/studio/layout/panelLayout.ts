@@ -22,6 +22,28 @@ export const STUDIO_PANEL_BOUNDS: Record<StudioPanelSide, StudioPanelBounds> = {
   right: { defaultWidth: 256, minWidth: 200, maxWidth: 480 },
 };
 
+/**
+ * Fraction of a panel's minimum width the pointer must overshoot before a drag collapses it.
+ *
+ * Expressed as a ratio of `minWidth` rather than absolute pixels so the hysteresis stays
+ * proportional across screen sizes and zoom levels: 0.35 gives 84px for the left panel
+ * (240px minimum) and 70px for the right panel (200px minimum).
+ */
+export const STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO = 0.35;
+
+/**
+ * Computes how far a drag must overshoot a panel's minimum width to commit a collapse.
+ *
+ * The panel stays pinned at its minimum width while the pointer is below it by less than
+ * this distance; the collapse branch runs only once `minWidth - rawWidth >= distance`.
+ *
+ * @param side - Panel being resized.
+ * @returns Overshoot distance in whole CSS pixels, proportional to the panel's minimum width.
+ */
+export function collapseOvershootDistance(side: StudioPanelSide): number {
+  return Math.round(STUDIO_PANEL_BOUNDS[side].minWidth * STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO);
+}
+
 /** Keyboard resize increment for the panel separator, in CSS pixels. */
 export const STUDIO_PANEL_KEYBOARD_STEP = 16;
 

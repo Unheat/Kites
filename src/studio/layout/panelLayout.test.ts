@@ -3,7 +3,9 @@ import { STUDIO_PANEL_LAYOUT_STORAGE_KEY } from '../../shared/constants';
 import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   STUDIO_PANEL_BOUNDS,
+  STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO,
   clampPanelWidth,
+  collapseOvershootDistance,
   readStoredPanelLayout,
   writeStoredPanelLayout,
 } from './panelLayout';
@@ -54,6 +56,20 @@ describe('Studio panel layout helpers', () => {
     ['right', Number.POSITIVE_INFINITY, 256],
   ])('clamps %s width %s to %s', (side, width, expected) => {
     expect(clampPanelWidth(side as 'left' | 'right', width as number)).toBe(expected);
+  });
+
+  it('derives the collapse overshoot distance from each panel min width and the shared ratio', () => {
+    expect(STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO).toBe(0.35);
+    expect(collapseOvershootDistance('left')).toBe(84);
+    expect(collapseOvershootDistance('right')).toBe(70);
+    expect(collapseOvershootDistance('left') / STUDIO_PANEL_BOUNDS.left.minWidth).toBeCloseTo(
+      STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO,
+      10
+    );
+    expect(collapseOvershootDistance('right') / STUDIO_PANEL_BOUNDS.right.minWidth).toBeCloseTo(
+      STUDIO_PANEL_COLLAPSE_OVERSHOOT_RATIO,
+      10
+    );
   });
 
   it('round-trips a layout through storage', () => {
