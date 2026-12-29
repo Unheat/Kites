@@ -52,7 +52,7 @@ describe('control placement math', () => {
   it('places the control with a composited transform', () => {
     const control = document.createElement('div');
     placeControl(control, { ...rect(100, 500, 200), width: 300, height: 400 } as DOMRect);
-    expect(control.style.transform).toBe('translate3d(208px, 108px, 0)');
+    expect(control.style.transform).toBe('translate3d(208px, 108px, 0px)');
   });
 
   it.each([

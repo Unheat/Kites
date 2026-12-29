@@ -52,7 +52,7 @@ function createMockEngine(width: number, height: number) {
     };
   });
   engine.runPatch = runPatch;
-  const createCanvasSpy = vi.spyOn(engine, 'createCanvas');
+  const createCanvasSpy = vi.spyOn(engine, 'createCanvas').mockImplementation((...args: unknown[]) => createCanvas(args[0] as number, args[1] as number));
   let outputCanvas: any;
   engine.canvasToArrayBuffer = vi.fn(async (canvas: any) => {
     outputCanvas = canvas;
