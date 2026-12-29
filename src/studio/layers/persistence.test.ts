@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto';
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, deleteJobs, type ImageRecord, type TextBlock } from '../../db';
-import type { TextObject } from '../types';
+import { restoreTextObject } from '../state/persistedTextObjects';
+import type { ImageLayer, TextObject } from '../types';
 import {
   decodeImageLayerBitmaps,
   deletePageLayerTree,
@@ -16,7 +17,20 @@ import {
   withHydratedImageLayers,
 } from './persistence';
 import { migratePageToLayerTree } from './migrate';
-import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, imageLayerId, textLayerId } from './tree';
+import { reconcileLayerTree } from './scene';
+import {
+  BACKGROUND_LAYER_ID,
+  RASTER_LAYER_ID,
+  createDefaultLayerTree,
+  findLayer,
+  imageLayerId,
+  moveLayer,
+  renameLayer,
+  setLayerLocked,
+  setLayerOpacity,
+  setLayerVisible,
+  textLayerId,
+} from './tree';
 import type { PageLayerTree } from './types';
 
 async function clearDatabase(): Promise<void> {
@@ -59,6 +73,23 @@ function treeWithSticker(stickerId: string, blob: Blob, textId: string): PageLay
       },
       { id: textLayerId(textId), kind: 'text', name: 'Hello', refId: textId, visible: true, locked: false, opacity: 1, blendMode: 'normal' },
     ],
+  };
+}
+
+function stickerLayer(id = 'sticker-1'): ImageLayer {
+  return {
+    id,
+    name: 'Star',
+    src: `blob:${id}`,
+    blob: new NodeBlob(['sticker'], { type: 'image/png' }) as unknown as Blob,
+    x: 4,
+    y: 5,
+    width: 6,
+    height: 7,
+    rotation: 0,
+    opacity: 0.9,
+    flipH: false,
+    flipV: false,
   };
 }
 
@@ -112,6 +143,143 @@ describe('page layer persistence', () => {
     });
     expect(hydrated[0].blob?.size).toBe(11);
     expect(hydrated[0].imageBitmap).toMatchObject({ width: 30, height: 40 });
+  });
+
+  it('keeps text layer customizations across save and reload', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
+    const image = await addPage(jobId);
+    await db.textBlocks.bulkAdd([
+      {
+        imageId: image.id!,
+        originalText: 'a',
+        translatedText: 'First line',
+        lines: ['First line'],
+        posX: 1,
+        posY: 2,
+        width: 30,
+        height: 40,
+        fontSize: 14,
+        fontFamily: 'Arial',
+        color: '#000',
+      },
+      {
+        imageId: image.id!,
+        originalText: 'b',
+        translatedText: 'Second line',
+        lines: ['Second line'],
+        posX: 50,
+        posY: 60,
+        width: 30,
+        height: 40,
+        fontSize: 14,
+        fontFamily: 'Arial',
+        color: '#000',
+      },
+    ]);
+    const stored = await db.textBlocks.where({ imageId: image.id }).toArray();
+    const textObjects = stored.map((block) => restoreTextObject(block));
+    expect(textObjects.map((obj) => obj.id)).toEqual(stored.map((block) => String(block.id)));
+
+    const sticker = stickerLayer();
+    const firstTextLayerId = textLayerId(textObjects[0].id);
+    let tree = createDefaultLayerTree({ textObjects, imageLayers: [sticker] });
+    tree = moveLayer(tree, firstTextLayerId, 2);
+    tree = renameLayer(tree, firstTextLayerId, 'Custom Name');
+    tree = setLayerOpacity(tree, firstTextLayerId, 0.5);
+    tree = setLayerVisible(tree, firstTextLayerId, false);
+    tree = setLayerLocked(tree, firstTextLayerId, true);
+
+    await savePageRecords(image.id!, new Blob(['clean-v2'], { type: 'image/png' }), textObjects, tree);
+
+    const reloadedBlocks = await db.textBlocks.where({ imageId: image.id }).toArray();
+    const reloadedObjects = reloadedBlocks.map((block) => restoreTextObject(block));
+    expect(reloadedObjects.map((obj) => obj.id)).toEqual(textObjects.map((obj) => obj.id));
+
+    const loadedTree = await loadOrMigratePageLayerTree(image, reloadedBlocks);
+    const reconciled = reconcileLayerTree(loadedTree, { textObjects: reloadedObjects, imageLayers: [sticker] });
+    expect(reconciled.layers.map((layer) => layer.id)).toEqual(tree.layers.map((layer) => layer.id));
+    expect(findLayer(reconciled, firstTextLayerId)).toMatchObject({
+      name: 'Custom Name',
+      opacity: 0.5,
+      visible: false,
+      locked: true,
+    });
+  });
+
+  it('keeps text layer customizations for non-numeric Studio ids across save and reload', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
+    const image = await addPage(jobId);
+    const textObjects = [
+      textObject('bubble-1700000000001', { text: 'Added box', lines: ['Added box'] }),
+      textObject('ocr-1700000000000-0', { text: 'Retranslated', lines: ['Retranslated'] }),
+    ];
+    const sticker = stickerLayer();
+    const firstTextLayerId = textLayerId(textObjects[0].id);
+    let tree = createDefaultLayerTree({ textObjects, imageLayers: [sticker] });
+    tree = moveLayer(tree, firstTextLayerId, 2);
+    tree = renameLayer(tree, firstTextLayerId, 'Added box layer');
+    tree = setLayerOpacity(tree, firstTextLayerId, 0.4);
+
+    await savePageRecords(image.id!, new Blob(['clean-v2'], { type: 'image/png' }), textObjects, tree);
+
+    const reloadedBlocks = await db.textBlocks.where({ imageId: image.id }).toArray();
+    const reloadedObjects = reloadedBlocks.map((block) => restoreTextObject(block));
+    expect(reloadedObjects.map((obj) => obj.id)).toEqual(['bubble-1700000000001', 'ocr-1700000000000-0']);
+
+    const loadedTree = await loadOrMigratePageLayerTree(image, reloadedBlocks);
+    const reconciled = reconcileLayerTree(loadedTree, { textObjects: reloadedObjects, imageLayers: [sticker] });
+    expect(reconciled.layers.map((layer) => layer.id)).toEqual(tree.layers.map((layer) => layer.id));
+    expect(findLayer(reconciled, firstTextLayerId)).toMatchObject({ name: 'Added box layer', opacity: 0.4 });
+  });
+
+  it('keeps retranslated text layer customizations across the retranslate persistence path', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
+    const image = await addPage(jobId);
+    await db.textBlocks.bulkAdd([
+      {
+        imageId: image.id!,
+        originalText: 'a',
+        translatedText: 'Old line',
+        lines: ['Old line'],
+        posX: 1,
+        posY: 2,
+        width: 30,
+        height: 40,
+        fontSize: 14,
+        fontFamily: 'Arial',
+        color: '#000',
+      },
+    ]);
+    const oldObjects = (await db.textBlocks.where({ imageId: image.id }).toArray()).map((block) =>
+      restoreTextObject(block)
+    );
+    const sticker = stickerLayer();
+    let tree = createDefaultLayerTree({ textObjects: oldObjects, imageLayers: [sticker] });
+    tree = renameLayer(tree, imageLayerId(sticker.id), 'Star sticker');
+    tree = setLayerOpacity(tree, imageLayerId(sticker.id), 0.8);
+
+    const retranslated = [textObject('ocr-1700000000100-0', { text: 'Fresh line', lines: ['Fresh line'] })];
+    let retranslateTree = reconcileLayerTree(tree, { textObjects: retranslated, imageLayers: [sticker] });
+    const retranslatedLayerId = textLayerId(retranslated[0].id);
+    retranslateTree = renameLayer(retranslateTree, retranslatedLayerId, 'Retranslated bubble');
+    retranslateTree = setLayerOpacity(retranslateTree, retranslatedLayerId, 0.6);
+
+    await db.textBlocks.where({ imageId: image.id }).delete();
+    await db.textBlocks.bulkAdd(retranslated.map((obj) => textObjectToTextBlock(image.id!, obj)));
+    await db.pageLayers.put({ imageId: image.id!, tree: retranslateTree, updatedAt: Date.now() });
+
+    const reloadedBlocks = await db.textBlocks.where({ imageId: image.id }).toArray();
+    const reloadedObjects = reloadedBlocks.map((block) => restoreTextObject(block));
+    expect(reloadedObjects.map((obj) => obj.id)).toEqual(['ocr-1700000000100-0']);
+
+    const loadedTree = await loadOrMigratePageLayerTree(image, reloadedBlocks);
+    const reconciled = reconcileLayerTree(loadedTree, { textObjects: reloadedObjects, imageLayers: [sticker] });
+    expect(reconciled.layers.map((layer) => layer.id)).toEqual(retranslateTree.layers.map((layer) => layer.id));
+    expect(findLayer(reconciled, retranslatedLayerId)).toMatchObject({
+      name: 'Retranslated bubble',
+      opacity: 0.6,
+    });
+    expect(findLayer(reconciled, imageLayerId(sticker.id))).toMatchObject({ name: 'Star sticker', opacity: 0.8 });
   });
 
   it('keeps stickers scoped to their own page across page switches', async () => {
@@ -255,6 +423,7 @@ describe('page layer persistence', () => {
     }));
     expect(block).toMatchObject({
       imageId: 5,
+      textObjectId: 't-1',
       originalText: 'Original',
       translatedText: 'Translated',
       posX: 10,

@@ -198,4 +198,15 @@ describe('persisted renderer layout restoration', () => {
   it('passes an empty targetLang through unchanged', () => {
     expect(restoreTextObject({ ...block, lines: ['Hello'] }, '').targetLang).toBe('');
   });
+
+  it('prefers the persisted stable text object id over the row id', () => {
+    const restored = restoreTextObject({
+      ...block,
+      id: 7,
+      textObjectId: 'ocr-1700000000000-0',
+      lines: ['translated'],
+    });
+    expect(restored.id).toBe('ocr-1700000000000-0');
+    expect(restoreTextObject({ ...block, id: 7, lines: ['translated'] }).id).toBe('7');
+  });
 });
