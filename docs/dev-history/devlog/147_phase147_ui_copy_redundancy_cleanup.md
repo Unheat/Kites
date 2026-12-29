@@ -1,7 +1,7 @@
-# Devlog 146: UI copy redundancy cleanup — one label per meaning
+# Devlog 147: UI copy redundancy cleanup — one label per meaning
 
 - **Date:** 2026-12-28
-- **Feature/Task:** KITE-102 on base `4773f5b1` (PR against `main`).
+- **Feature/Task:** KITE-102 on base `38166879` (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -56,32 +56,32 @@ composite label must not say the same thing twice ("Free · no quota" → "no qu
    zh-CN `合并`); `studio.tools.pageInfo.boldEnabled` → `Bold`, `regularUnbold` → `Regular`,
    `labels.inpaintOff` → `Off` (vi/zh-CN updated).
 10. **Catalogs** — all eight catalogs `src/locales/{en,vi,zh-CN,ja,ko,es,pt-BR,id}.json`
-    keep exact key parity at 1319 leaf keys (was 1323 on main after KITE-101; five unused keys
-    removed, one added). The five KITE-101 catalogs received the same label changes after the
-    branch was rebased onto `4773f5b1`.
-11. **Tests** — RED commit `3d421a73` updated `EngineSelectionPanel.test.tsx`,
+    keep exact key parity at 1324 leaf keys (was 1328 on main after KITE-101 and the custom API
+    token limits; five unused keys removed, one added). The five KITE-101 catalogs received the
+    same label changes after the branch was rebased onto `4773f5b1` and again onto `38166879`.
+11. **Tests** — RED commit `d99961b1` updated `EngineSelectionPanel.test.tsx`,
     `SettingsView.test.tsx`, `StoryContextPanel.test.tsx`, `PageInfoSettings.test.tsx` and
     added `ExportTranscriptModal.test.tsx`; the new assertions require the new copy and the
     absence of the old redundant copy.
-12. **Docs** — `docs/architecture/i18n.md` (1319 leaf keys), `docs/architecture/frontend.md`
+12. **Docs** — `docs/architecture/i18n.md` (1324 leaf keys), `docs/architecture/frontend.md`
     (Selection toggle wording), `docs/architecture/overview.md` and `docs/fullplan.md`
-    (`Max Capacity` wording, Phase 146).
+    (`Max Capacity` wording, Phase 147).
 
 ## Evidence
 
-- RED baseline `3d421a73`: `npx vitest run src/popup/components/EngineSelectionPanel.test.tsx
+- RED baseline `d99961b1`: `npx vitest run src/popup/components/EngineSelectionPanel.test.tsx
   src/popup/components/SettingsView.test.tsx src/popup/components/StoryContextPanel.test.tsx
   src/studio/modals/ExportTranscriptModal.test.tsx src/studio/tools/PageInfoSettings.test.tsx`
   → 26 failed / 74 passed.
-- GREEN targeted (rebased onto `4773f5b1`): the 5 UI files plus `i18nCatalogs.test.ts`,
+- GREEN targeted (rebased onto `38166879`): the 5 UI files plus `i18nCatalogs.test.ts`,
   `i18n.test.ts`, `i18nSurfaces.test.tsx` and `uiLanguages.test.ts` → 9 files, 218 tests passed.
-- `npm test`: 183 files, 4317 tests passed.
+- `npm test`: 183 files, 4346 tests passed.
 - `npm run lint`: 0 errors, 93 warnings.
 - `npm run build`: exit 0.
 - `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0;
   legacy param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0; HTML generated.
-- `npm run e2e`: 3/3 passed (smoke-load 1.8s, gg-translate 13.9s, settings-matrix 34.6s).
+- `npm run e2e`: 3/3 passed (smoke-load 1.8s, gg-translate 14.3s, settings-matrix 36.9s).
 - Renders: 10 PNGs at 320px × 2x (engines, engines-open, reading, advanced, story-context ×
   light/dark) in `~/.capy/artifacts/captain-kites/renders/KITE-102/`; all inspected. The
   Language section shows only the heading and select, the engine list shows `no quota` and
@@ -97,6 +97,11 @@ dropping the overriding `aria-label` and removing `settings.queue.maxCapacityAri
 Round 2 rejected a stale 1311 leaf count in this devlog (fixed). After KITE-101 merged
 (`4773f5b1`) the branch was rebased onto main, the devlog was renumbered from 145 to 146
 (145 is UI languages), and the same label changes were applied to the five new catalogs.
+Round 4 verified the rebased worktree but rejected because the published PR was still the
+old head with a stale body; the rebased head was force-pushed and the PR body updated. Then
+#160 merged (`38166879`) adding devlog/Phase 146 (custom API token limits) and five catalog
+keys; the branch was rebased again, the devlog renumbered to 147, the fullplan entry to
+Phase 147, and the catalogs now hold 1324 leaf keys.
 
 ## Decision
 
