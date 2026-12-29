@@ -42,6 +42,13 @@ describe('outputBudgetForRoute', () => {
     expect(outputBudgetForRoute(-5, false)).toBe(0);
     expect(outputBudgetForRoute(-5, true)).toBe(REASONING_OUTPUT_HEADROOM);
   });
+
+  it('falls back to the default answer budget for a non-finite answer budget', () => {
+    expect(outputBudgetForRoute(Number.NaN, false)).toBe(MAX_POOL_ANSWER_TOKENS);
+    expect(outputBudgetForRoute(Number.NaN, true)).toBe(MAX_POOL_OUTPUT_TOKENS);
+    expect(outputBudgetForRoute(Number.POSITIVE_INFINITY, false)).toBe(MAX_POOL_ANSWER_TOKENS);
+    expect(outputBudgetForRoute(Number.NEGATIVE_INFINITY, false)).toBe(MAX_POOL_ANSWER_TOKENS);
+  });
 });
 
 describe('resolveWaterfallBudgetMs', () => {
