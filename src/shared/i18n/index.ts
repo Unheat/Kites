@@ -11,6 +11,11 @@ import { initReactI18next, useTranslation } from 'react-i18next';
 import en from '../../locales/en.json';
 import vi from '../../locales/vi.json';
 import zhCN from '../../locales/zh-CN.json';
+import ja from '../../locales/ja.json';
+import ko from '../../locales/ko.json';
+import es from '../../locales/es.json';
+import ptBR from '../../locales/pt-BR.json';
+import id from '../../locales/id.json';
 import {
   FALLBACK_UI_LANGUAGE,
   resolveUiLanguage,
@@ -26,6 +31,11 @@ const RESOURCES = {
   en: { translation: en },
   vi: { translation: vi },
   'zh-CN': { translation: zhCN },
+  ja: { translation: ja },
+  ko: { translation: ko },
+  es: { translation: es },
+  'pt-BR': { translation: ptBR },
+  id: { translation: id },
 } as const;
 
 /** Shared i18next instance used by every extension surface. */

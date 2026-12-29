@@ -1,0 +1,20 @@
+{
+  "ext_name": {
+    "message": "Kites: 로컬 우선 만화 번역기"
+  },
+  "ext_description": {
+    "message": "공간 인식으로 만화와 이미지를 무료로 번역"
+  },
+  "cmd_translate_hovered_image": {
+    "message": "포인터 아래 이미지 번역"
+  },
+  "cmd_start_screen_crop": {
+    "message": "번역할 화면 영역 선택"
+  },
+  "cmd_repeat_screen_crop": {
+    "message": "이전 화면 캡처 번역 반복"
+  },
+  "cmd_open_chapter_reader": {
+    "message": "방해 없는 챕터 리더 열기"
+  }
+}

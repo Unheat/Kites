@@ -606,6 +606,11 @@ describe('SettingsView', () => {
       ['en', 'English'],
       ['vi', 'Tiếng Việt'],
       ['zh-CN', '简体中文'],
+      ['ja', '日本語'],
+      ['ko', '한국어'],
+      ['es', 'Español'],
+      ['pt-BR', 'Português (Brasil)'],
+      ['id', 'Bahasa Indonesia'],
     ]);
     expect(container.querySelector('#ui-language-detected')?.textContent).toBe('Detected: English');
     expect(select.getAttribute('aria-describedby')).toBe('ui-language-detected');
@@ -652,6 +657,22 @@ describe('SettingsView', () => {
     expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('界面语言');
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       '自动（跟随浏览器）'
+    );
+
+    await act(async () => {
+      applyUiLanguageSetting('ja');
+    });
+    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('インターフェース言語');
+    expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
+      '自動（ブラウザに従う）'
+    );
+
+    await act(async () => {
+      applyUiLanguageSetting('pt-BR');
+    });
+    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('Idioma da interface');
+    expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
+      'Automático (seguir navegador)'
     );
 
     await act(async () => {

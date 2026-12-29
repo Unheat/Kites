@@ -10,6 +10,11 @@ import { STORAGE_KEYS } from '../constants';
 import enCatalog from '../../locales/en.json';
 import viCatalog from '../../locales/vi.json';
 import zhCatalog from '../../locales/zh-CN.json';
+import jaCatalog from '../../locales/ja.json';
+import koCatalog from '../../locales/ko.json';
+import esCatalog from '../../locales/es.json';
+import ptBrCatalog from '../../locales/pt-BR.json';
+import idCatalog from '../../locales/id.json';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -69,6 +74,26 @@ describe('UI language surfaces', () => {
     });
     expect(container.textContent).toContain(zhCatalog.content.pill.open);
     expect(container.querySelector('button')?.getAttribute('title')).toBe(zhCatalog.content.pill.openTitle);
+  });
+
+  it.each([
+    ['ja', jaCatalog],
+    ['ko', koCatalog],
+    ['es', esCatalog],
+    ['pt-BR', ptBrCatalog],
+    ['id', idCatalog],
+  ] as const)('renders Studio shortcuts and the reader pill in %s', async (language, catalog) => {
+    applyUiLanguageSetting(language);
+    await act(async () => root.render(<ShortcutsModal onClose={() => {}} />));
+    expect(container.textContent).toContain(catalog.studio.modals.shortcuts.title);
+    expect(container.textContent).toContain(catalog.studio.modals.shortcuts.keys.topNubDrag);
+    expect(container.textContent).toContain(catalog.studio.modals.shortcuts.items.rotate);
+
+    await act(async () => root.render(
+      <ChapterReaderFloatingPill pageCount={3} opacity={100} onOpen={() => {}} onDismiss={() => {}} />
+    ));
+    expect(container.textContent).toContain(catalog.content.pill.open);
+    expect(container.querySelector('button')?.getAttribute('title')).toBe(catalog.content.pill.openTitle);
   });
 
   it('applies the stored UI language setting and mirrors documentElement.lang', async () => {

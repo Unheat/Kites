@@ -1139,6 +1139,30 @@ describe('PopupApp UI language', () => {
     expect(document.documentElement.lang).toBe('zh-CN');
   });
 
+  it('maps new browser locales to their UI catalogs while the setting is auto', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, uiLanguage: 'auto', customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    (globalThis as any).chrome.i18n = { getUILanguage: () => 'pt-PT' };
+    root = await renderPopup(container);
+
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('Início');
+    expect(container.querySelector('#popup-tab-settings')?.getAttribute('title')).toBe('Configurações');
+    expect(document.documentElement.lang).toBe('pt-BR');
+
+    await act(async () => {
+      root!.unmount();
+    });
+    container.innerHTML = '';
+    (globalThis as any).chrome.i18n = { getUILanguage: () => 'es-MX' };
+    root = await renderPopup(container);
+
+    expect(container.querySelector('#popup-tab-home')?.getAttribute('title')).toBe('Inicio');
+    expect(container.querySelector('#popup-tab-settings')?.getAttribute('title')).toBe('Configuración');
+    expect(document.documentElement.lang).toBe('es');
+  });
+
   it('switches language when another surface updates the stored setting', async () => {
     const fake = installFakeChrome(
       { ...DEFAULT_POPUP_STATE, uiLanguage: 'en', customApis: [] },

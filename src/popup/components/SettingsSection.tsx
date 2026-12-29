@@ -39,13 +39,14 @@ export interface SettingsRowProps {
 }
 
 /**
- * A label/hint pair aligned with one control on the same 32px row.
+ * A label/hint pair aligned with one control on the same 32px row. Wraps the control onto the next
+ * line when the label and control cannot fit side by side at the 320px popup width.
  * @param props - Row label, optional `for` id, optional hint and the control.
  * @returns The rendered row.
  */
 export function SettingsRow({ label, htmlFor, hint, control }: SettingsRowProps) {
   return (
-    <div className="flex min-h-8 items-center justify-between gap-3">
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-1.5">
         <label htmlFor={htmlFor} className="text-sm font-medium">
           {label}

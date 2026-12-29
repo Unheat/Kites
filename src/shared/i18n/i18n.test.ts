@@ -20,6 +20,26 @@ describe('shared i18n runtime', () => {
     expect(applyUiLanguageSetting('zh-CN')).toBe('zh-CN');
     expect(getActiveUiLanguage()).toBe('zh-CN');
     expect(t('common.save')).toBe('保存');
+
+    expect(applyUiLanguageSetting('ja')).toBe('ja');
+    expect(getActiveUiLanguage()).toBe('ja');
+    expect(t('common.save')).toBe('保存');
+
+    expect(applyUiLanguageSetting('ko')).toBe('ko');
+    expect(getActiveUiLanguage()).toBe('ko');
+    expect(t('common.save')).toBe('저장');
+
+    expect(applyUiLanguageSetting('es')).toBe('es');
+    expect(getActiveUiLanguage()).toBe('es');
+    expect(t('common.save')).toBe('Guardar');
+
+    expect(applyUiLanguageSetting('pt-BR')).toBe('pt-BR');
+    expect(getActiveUiLanguage()).toBe('pt-BR');
+    expect(t('common.save')).toBe('Salvar');
+
+    expect(applyUiLanguageSetting('id')).toBe('id');
+    expect(getActiveUiLanguage()).toBe('id');
+    expect(t('common.save')).toBe('Simpan');
   });
 
   it('resolves auto from the browser locale without changing the stored setting', () => {
@@ -28,6 +48,21 @@ describe('shared i18n runtime', () => {
 
     expect(applyUiLanguageSetting('auto', 'zh-TW')).toBe('zh-CN');
     expect(t('common.cancel')).toBe('取消');
+
+    expect(applyUiLanguageSetting('auto', 'ja-JP')).toBe('ja');
+    expect(t('common.cancel')).toBe('キャンセル');
+
+    expect(applyUiLanguageSetting('auto', 'ko-KR')).toBe('ko');
+    expect(t('common.cancel')).toBe('취소');
+
+    expect(applyUiLanguageSetting('auto', 'es-MX')).toBe('es');
+    expect(t('common.cancel')).toBe('Cancelar');
+
+    expect(applyUiLanguageSetting('auto', 'pt-PT')).toBe('pt-BR');
+    expect(t('common.cancel')).toBe('Cancelar');
+
+    expect(applyUiLanguageSetting('auto', 'in-ID')).toBe('id');
+    expect(t('common.cancel')).toBe('Batal');
 
     expect(applyUiLanguageSetting('auto', 'fr-FR')).toBe('en');
     expect(t('common.cancel')).toBe('Cancel');
@@ -69,5 +104,25 @@ describe('shared i18n runtime', () => {
     applyUiLanguageSetting('vi');
     expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('bỏ qua 1 mục trùng');
     expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('bỏ qua 3 mục trùng');
+
+    applyUiLanguageSetting('es');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('1 duplicado omitido');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('3 duplicados omitidos');
+
+    applyUiLanguageSetting('pt-BR');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('1 duplicata ignorada');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('3 duplicatas ignoradas');
+
+    applyUiLanguageSetting('ja');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('重複 1 件をスキップ');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('重複 3 件をスキップ');
+
+    applyUiLanguageSetting('ko');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('중복 1개 건너뜀');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('중복 3개 건너뜀');
+
+    applyUiLanguageSetting('id');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 1 })).toBe('1 duplikat dilewati');
+    expect(t('settings.glossary.importSummary.duplicates', { count: 3 })).toBe('3 duplikat dilewati');
   });
 });

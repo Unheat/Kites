@@ -5,11 +5,22 @@
  * manifest locale files derive their supported language set from this module.
  */
 
-/** Supported UI languages shipped with the extension, in dropdown order. */
+/**
+ * Supported UI languages shipped with the extension, in dropdown order.
+ *
+ * English comes first as the fallback catalog, followed by the original Vietnamese and
+ * Simplified Chinese catalogs in their existing order, then the later additions (Japanese,
+ * Korean, Spanish, Brazilian Portuguese, Indonesian) in the order they were introduced.
+ */
 export const UI_LANGUAGES = [
   { id: 'en', label: 'English' },
   { id: 'vi', label: 'Tiếng Việt' },
   { id: 'zh-CN', label: '简体中文' },
+  { id: 'ja', label: '日本語' },
+  { id: 'ko', label: '한국어' },
+  { id: 'es', label: 'Español' },
+  { id: 'pt-BR', label: 'Português (Brasil)' },
+  { id: 'id', label: 'Bahasa Indonesia' },
 ] as const;
 
 /** Supported UI language code derived from {@link UI_LANGUAGES}. */
@@ -46,10 +57,13 @@ export function isUiLanguageSetting(value: unknown): value is UiLanguageSetting 
  * Vietnamese locales map to `vi`. Every Chinese locale maps to `zh-CN`: Simplified variants
  * (`zh-CN`, `zh-Hans`, `zh-SG`) directly, and Traditional variants (`zh-TW`, `zh-HK`, `zh-MO`,
  * `zh-Hant`) because Simplified Chinese is the only Chinese catalog shipped and is closer to
- * Traditional readers than the English fallback. English locales map to `en`; every other
- * locale falls back to English.
+ * Traditional readers than the English fallback. Japanese (`ja*`), Korean (`ko*`), Spanish
+ * (`es*`) and Indonesian (`id*`, plus the legacy `in` code) locales map to their single
+ * catalogs. Every Portuguese locale (`pt`, `pt-BR`, `pt-PT`, `pt-*`) maps to `pt-BR` because
+ * Brazilian Portuguese is the only Portuguese catalog shipped. English locales map to `en`;
+ * every other locale falls back to English.
  *
- * @param raw - Raw locale tag such as `vi-VN`, `zh_CN`, `zh-Hant-TW` or `en-US`.
+ * @param raw - Raw locale tag such as `vi-VN`, `zh_CN`, `zh-Hant-TW`, `pt-PT`, `in-ID` or `en-US`.
  * @returns Supported UI language code.
  */
 export function normalizeUiLanguage(raw: string | null | undefined): UiLanguage {
@@ -58,6 +72,11 @@ export function normalizeUiLanguage(raw: string | null | undefined): UiLanguage 
   if (!tag) return FALLBACK_UI_LANGUAGE;
   if (tag === 'vi' || tag.startsWith('vi-')) return 'vi';
   if (tag === 'zh' || tag.startsWith('zh-')) return 'zh-CN';
+  if (tag === 'ja' || tag.startsWith('ja-')) return 'ja';
+  if (tag === 'ko' || tag.startsWith('ko-')) return 'ko';
+  if (tag === 'es' || tag.startsWith('es-')) return 'es';
+  if (tag === 'pt' || tag.startsWith('pt-')) return 'pt-BR';
+  if (tag === 'id' || tag.startsWith('id-') || tag === 'in' || tag.startsWith('in-')) return 'id';
   if (tag === 'en' || tag.startsWith('en-')) return 'en';
   return FALLBACK_UI_LANGUAGE;
 }
@@ -91,7 +110,7 @@ export function detectBrowserLanguage(): string {
  * browser locale through {@link normalizeUiLanguage}; the stored setting itself stays `auto`
  * so later Chrome language changes are picked up.
  *
- * @param setting - Stored `uiLanguage` value (`auto`, `en`, `vi`, `zh-CN` or an invalid value).
+ * @param setting - Stored `uiLanguage` value (`auto`, a supported UI language code or an invalid value).
  * @param browserLanguage - Optional locale tag overriding browser detection (used by tests).
  * @returns Supported UI language code to render.
  */
@@ -104,7 +123,7 @@ export function resolveUiLanguage(setting: unknown, browserLanguage?: string | n
  * Returns the endonym label for a supported UI language.
  *
  * @param language - Supported UI language code.
- * @returns Endonym label such as `English`, `Tiếng Việt` or `简体中文`.
+ * @returns Endonym label such as `English`, `Tiếng Việt`, `简体中文` or `Português (Brasil)`.
  */
 export function getUiLanguageLabel(language: UiLanguage): string {
   return UI_LANGUAGES.find((entry) => entry.id === language)?.label ?? language;

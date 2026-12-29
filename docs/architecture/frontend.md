@@ -13,7 +13,8 @@ extension, not by per-symbol docs.
 - **Entry point**: `App.tsx` → `SettingsView` panels; engine/model catalogs come from `src/shared/`
   registries, never from hardcoded lists in components.
 - **UI language**: the popup, Studio, content script/reader and shared UI ship in English,
-  Vietnamese and Simplified Chinese through the shared i18next runtime in `src/shared/i18n/` and
+  Vietnamese, Simplified Chinese, Japanese, Korean, Spanish, Brazilian Portuguese and Indonesian
+  through the shared i18next runtime in `src/shared/i18n/` and
   `src/locales/*.json`. Settings → Engines opens
   with a Language section (`#ui-language`, Auto plus endonyms, `#ui-language-detected` while auto);
   `PopupState.uiLanguage` defaults to `auto` and follows Chrome's UI language. Manifest strings use
