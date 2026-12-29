@@ -29,10 +29,15 @@ extension, not by per-symbol docs.
   is a segmented toggle (`role="group"`, `aria-pressed`), not a tab, and keeps its pill styling.
 - **Custom APIs**: `ApiManagerPanel` lists saved entries and supports add, edit and delete. Editing
   reuses `AddApiForm` with the saved configuration, keeps its `id`, and shows only a blank key
-  replacement field (blank means keep the stored key). Advanced options always expose **Max input
-  tokens** and **Max output tokens** (optional, clamped `512..131072` and `64..65536`); blank fields
-  keep the context-window-derived defaults, placeholders show the effective values, and out-of-range
-  entries fail validation before the provider is contacted.
+  replacement field (blank means keep the stored key). Advanced options always expose **Context
+  window (tokens)** (optional, clamped `2048..131072`), **Max input tokens** and **Max output
+  tokens** (optional, clamped `512..131072` and `64..65536`); blank fields keep the
+  context-window-derived defaults, placeholders show the effective values, and out-of-range entries
+  fail validation before the provider is contacted. The context window stays visible when the Story
+  context feature toggle is off; only the story-context checkbox and story budget are gated.
+- **Batch panel**: `BatchScanPanel` scans the active tab with `SCAN_CHAPTER_PAGES`; when the content
+  script is unreachable the catch sets `popup.batch.status.scanFailed` instead of silently showing
+  only the empty state.
 - **Cloud Pass quota**: the Kites Cloud Pass card and its daily quota are scoped to the
   `cloudflare-translate` (Cloud Shared Pool) engine. The Engines tab shows the full account card
   only while Cloud Shared Pool is selected and collapses it to a one-line summary otherwise; the
@@ -126,7 +131,7 @@ extension, not by per-symbol docs.
 - **Data flow**: receives runtime messages → validates the route (`target`, `source`, `request`) →
   forwards to offscreen → relays completion back to the tab.
 - **Entry point**: `index.ts`; message contracts in `src/shared/types.ts`.
-- **Story context**: gated by `PopupState.storyContextFeatureEnabled` (default off); while off handlers reject story-context messages, selection append returns false, the context menu omits `add-to-story-context`, and `queueTranslation` omits `chapterScopeKey`/`chapterPageIndex`. `storyContextHandlers.ts` routes `GET_STORY_CONTEXT`, `SET_STORY_CONTEXT`, `CLEAR_STORY_CONTEXT_SESSION`, `GET_STORY_CONTEXT_PROJECTS`, `SET_CHAPTER_PROJECT`, `CREATE_PROJECT_FROM_CHAPTER`, and `STORY_CONTEXT_CHAPTER_ACTIVE`; `storyContextSession.ts` owns the `chrome.storage.session` map; `storyContextScope.ts` resolves chapter keys and page indexes; `storyContextLiveResolver.ts` merges the chapter note/window with an explicitly linked Studio project; `storyContextPromote.ts` creates a project and adopts chapter jobs; the `add-to-story-context` context-menu item appends selected text to the chapter note. Queue-time capture writes `chapterScopeKey`/`chapterPageIndex` onto `TranslationJob`.
+- **Story context**: gated by `PopupState.storyContextFeatureEnabled` (default off); while off handlers reject story-context messages, selection append returns false, the context menu omits `add-to-story-context`, and `queueTranslation` omits `chapterScopeKey`/`chapterPageIndex`. `storyContextHandlers.ts` routes `GET_STORY_CONTEXT`, `SET_STORY_CONTEXT`, `CLEAR_STORY_CONTEXT_SESSION`, `GET_STORY_CONTEXT_PROJECTS`, `SET_CHAPTER_PROJECT`, `CREATE_PROJECT_FROM_CHAPTER`, and `STORY_CONTEXT_CHAPTER_ACTIVE`; `storyContextSession.ts` owns the `chrome.storage.session` map; `storyContextScope.ts` resolves chapter keys and page indexes and clears the per-tab chapter-like flag on `chrome.tabs.onRemoved`; `storyContextLiveResolver.ts` merges the chapter note/window with an explicitly linked Studio project; `storyContextPromote.ts` creates a project and adopts chapter jobs; the `add-to-story-context` context-menu item appends selected text to the chapter note. Queue-time capture writes `chapterScopeKey`/`chapterPageIndex` onto `TranslationJob`.
 
 ## Studio (`src/studio/`)
 
