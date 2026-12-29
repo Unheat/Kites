@@ -316,6 +316,32 @@ describe('projectStore database operations', () => {
     expect(project?.coverJobId).toBe(j2);
   });
 
+  it('preserves existing members when adding jobs to a project with an empty customOrder', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j3 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+    await reorderProjectPages(projectId, []);
+
+    await addJobsToProject(projectId, [j3]);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([j1, j2, j3]);
+    expect(project?.coverJobId).toBe(j1);
+  });
+
+  it('does not duplicate an existing member when adding it again', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+
+    await addJobsToProject(projectId, [j1]);
+
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([j1, j2]);
+  });
+
   it('ignores removeJobsFromProject with an empty job list', async () => {
     const before = getProjectLibraryRevision();
     await removeJobsFromProject([]);
