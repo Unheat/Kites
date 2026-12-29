@@ -77,6 +77,12 @@ export async function handleHttpRequest(
     );
   } catch (err: unknown) {
     const sanitized = sanitizeClientError(err);
+    console.error(JSON.stringify({
+      event: 'internal_error',
+      requestId: serverRequestId,
+      code: sanitized.body.error.code,
+      error: err instanceof Error ? err.message : String(err),
+    }));
     return jsonResponse(sanitized.body, sanitized.status, {
       ...cors,
       'X-Request-Id': serverRequestId,

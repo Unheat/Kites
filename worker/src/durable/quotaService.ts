@@ -6,11 +6,15 @@
  * and 100,000 Durable Object RPCs per day are shared with quota polls and health probes, so 99,000
  * admissions leaves roughly 1,000 for them. Writes track successes rather than admissions: a committed
  * success writes one row (user quota plus its attempt snapshot), the global attempt counter is flushed
- * once per 256 admissions, and per-user attempts are flushed every 24 or on commit. Even at 99,000
- * admissions the all-success case stays under the 100,000 daily row-write allowance; any failure or
- * index row only adds headroom, and a rows-written error means the cap must come down.
+ * once per 256 admissions, and per-user failed attempts are flushed every 24 attempts. Both counter
+ * tables are WITHOUT ROWID, so the primary key is the table B-tree and there is no autoindex row to
+ * bill on insert or update; at 99,000 admissions the all-success case is 99,000 user rows + 386 global
+ * flushes + 1 initial global insert = 99,387 rows written, leaving 613 under the 100,000 daily
+ * row-write allowance. Failed attempts add one row per 24 attempts, and a rows-written error means the
+ * cap must come down.
  * Duration cannot bind for a single object: 24 h × 128 MB = 11,059 GB-s < 13,000 GB-s.
- * Uses storage.transactionSync for atomic commits, UUID token identity, and rollback-safe cache cloning.
+ * Uses storage.transactionSync for the multi-row admission flush and schema migration, UUID token
+ * identity, and rollback-safe cache cloning.
  */
 
 import { TranslationQuotaInfo, UserQuotaRecord } from '../types';
@@ -64,7 +68,7 @@ export class QuotaAccountingService {
 
   /** Initializes database tables and schema migrations. */
   initSchema(store: DurableSqlStore): void {
-    initQuotaDatabase(store.sql);
+    initQuotaDatabase(store.sql, (callback) => store.transactionSync(callback));
   }
 
   /**
@@ -101,7 +105,7 @@ export class QuotaAccountingService {
   }
 
   private setCachedRecord(userHash: string, record: UserQuotaRecord): void {
-    if (this.userQuotaCache.size >= MAX_CACHE_ENTRIES) {
+    if (!this.userQuotaCache.has(userHash) && this.userQuotaCache.size >= MAX_CACHE_ENTRIES) {
       // Prefer evicting a user with nothing pending, so an eviction cannot silently drop attempts.
       let victim: string | undefined;
       for (const key of this.userQuotaCache.keys()) {
@@ -259,20 +263,25 @@ export class QuotaAccountingService {
   /**
    * Commits a successful translation: one row write settles both the success count and the user's
    * pending attempt count. A stale token from an older window settles against the current record.
+   * If the cache evicted a first-time user's in-memory record before commit, the record is
+   * reconstructed from the token and the pending attempt count instead of failing the request.
    *
    * @param token - Reservation returned by {@link reserveQuota}.
    * @param store - Durable SQL store.
+   * @param now - Clock used to clamp a reset timestamp when the window expired during inference.
    * @returns Updated quota snapshot.
    */
-  commitSuccess(token: ReservationToken, store: DurableSqlStore): TranslationQuotaInfo {
+  commitSuccess(token: ReservationToken, store: DurableSqlStore, now = Date.now()): TranslationQuotaInfo {
     if (!this.activeReservations.has(token.id)) {
       throw new Error('Reservation token already settled or invalid');
     }
 
-    const currentRecord = this.getUserRecord(token.userHash, store);
-    if (!currentRecord) {
-      throw new Error('User quota record not found for active reservation');
-    }
+    const pendingAttempts = this.pendingUserAttempts.get(token.userHash) ?? 0;
+    const currentRecord = this.getUserRecord(token.userHash, store) ?? {
+      windowStart: token.windowStart,
+      usedCount: 0,
+      attemptCount: Math.max(1, pendingAttempts),
+    };
 
     const isSameWindow = currentRecord.windowStart === token.windowStart;
     const nextUsedCount = isSameWindow ? currentRecord.usedCount + 1 : currentRecord.usedCount;
@@ -282,7 +291,7 @@ export class QuotaAccountingService {
       usedCount: nextUsedCount,
     };
 
-    store.transactionSync(() => persistUserQuota(store.sql, token.userHash, clonedRecord));
+    persistUserQuota(store.sql, token.userHash, clonedRecord);
 
     // Settle memory state
     this.pendingUserAttempts.delete(token.userHash);
@@ -292,12 +301,13 @@ export class QuotaAccountingService {
     this.setCachedRecord(token.userHash, clonedRecord);
 
     const remainingReservations = this.userReservationCounts.get(token.userHash) || 0;
+    const windowResetAt = currentRecord.windowStart + USER_WINDOW_DURATION_MS;
     return {
       remaining: Math.max(0, MAX_USER_QUOTA - nextUsedCount - remainingReservations),
       limit: MAX_USER_QUOTA,
-      // If another reservation rolled the window while this inference was in flight, report the
-      // current window's reset rather than a timestamp in the past. Accounting is unchanged.
-      resetsAt: currentRecord.windowStart + USER_WINDOW_DURATION_MS,
+      // If the window expired during inference (with or without a newer reservation), report a
+      // reset one window from now rather than a timestamp in the past. Accounting is unchanged.
+      resetsAt: now >= windowResetAt ? now + USER_WINDOW_DURATION_MS : windowResetAt,
     };
   }
 

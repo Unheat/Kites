@@ -13,22 +13,44 @@ export interface DurableSqlStore {
 }
 
 /**
- * Initializes and migrates SQLite tables using PRAGMA inspection to prevent query failures.
+ * Reports whether a table's `sqlite_master` definition already declares `WITHOUT ROWID`.
  *
  * @param sql - Cloudflare DO SQL handle.
+ * @param tableName - Table to inspect.
+ * @returns True when the table is a WITHOUT ROWID table.
  */
-export function initQuotaDatabase(sql: any): void {
+function tableUsesWithoutRowid(sql: any, tableName: string): boolean {
+  const rows = sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, tableName);
+  for (const row of rows) {
+    return /\bWITHOUT\s+ROWID\b/i.test(String(row.sql ?? ''));
+  }
+  return false;
+}
+
+/**
+ * Initializes and migrates SQLite tables using PRAGMA and sqlite_master inspection.
+ * Counter tables are WITHOUT ROWID, and legacy rowid tables are rebuilt inside `transactionSync`
+ * so the primary key is the table B-tree with no autoindex row to bill on writes.
+ *
+ * @param sql - Cloudflare DO SQL handle.
+ * @param transactionSync - Runs the copy/drop/rename migration atomically.
+ */
+export function initQuotaDatabase(
+  sql: any,
+  transactionSync: <T>(cb: () => T) => T
+): void {
   sql.exec(`
     CREATE TABLE IF NOT EXISTS user_quotas (
       user_hash TEXT PRIMARY KEY,
       window_start INTEGER NOT NULL,
-      used_count INTEGER NOT NULL
-    );
+      used_count INTEGER NOT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS global_daily_counts (
       day_key TEXT PRIMARY KEY,
       attempt_count INTEGER NOT NULL DEFAULT 0,
       success_count INTEGER NOT NULL DEFAULT 0
-    );
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS provider_metrics (
       route_id TEXT PRIMARY KEY,
       ema_ms_per_token REAL NOT NULL,
@@ -63,6 +85,43 @@ export function initQuotaDatabase(sql: any): void {
   if (!hasGlobalAttempt) {
     sql.exec(`ALTER TABLE global_daily_counts ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0;`);
   }
+
+  // Rebuild legacy rowid counter tables as WITHOUT ROWID. A TEXT PRIMARY KEY on a rowid table
+  // creates a sqlite_autoindex that Cloudflare bills as an extra row written; WITHOUT ROWID makes
+  // the primary key the table B-tree so each insert/update bills one row.
+  if (!tableUsesWithoutRowid(sql, 'user_quotas')) {
+    transactionSync(() => {
+      sql.exec(`
+        DROP TABLE IF EXISTS user_quotas_without_rowid;
+        CREATE TABLE user_quotas_without_rowid (
+          user_hash TEXT PRIMARY KEY,
+          window_start INTEGER NOT NULL,
+          used_count INTEGER NOT NULL,
+          attempt_count INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        INSERT INTO user_quotas_without_rowid (user_hash, window_start, used_count, attempt_count)
+          SELECT user_hash, window_start, used_count, attempt_count FROM user_quotas;
+        DROP TABLE user_quotas;
+        ALTER TABLE user_quotas_without_rowid RENAME TO user_quotas;
+      `);
+    });
+  }
+  if (!tableUsesWithoutRowid(sql, 'global_daily_counts')) {
+    transactionSync(() => {
+      sql.exec(`
+        DROP TABLE IF EXISTS global_daily_counts_without_rowid;
+        CREATE TABLE global_daily_counts_without_rowid (
+          day_key TEXT PRIMARY KEY,
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          success_count INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        INSERT INTO global_daily_counts_without_rowid (day_key, attempt_count, success_count)
+          SELECT day_key, attempt_count, success_count FROM global_daily_counts;
+        DROP TABLE global_daily_counts;
+        ALTER TABLE global_daily_counts_without_rowid RENAME TO global_daily_counts;
+      `);
+    });
+  }
 }
 
 /**
@@ -94,7 +153,8 @@ export function queryUserRecord(sql: any, userHash: string): UserQuotaRecord | n
 /**
  * Persists one user's quota record: success count plus the current attempt snapshot.
  *
- * Exactly one row is written per call. The window guard stops a commit that settles an older
+ * Exactly one row is written per call; the WITHOUT ROWID primary key means no secondary index
+ * row is billed on insert or update. The window guard stops a commit that settles an older
  * reservation from rolling a newer window (or its counters) backwards.
  */
 export function persistUserQuota(

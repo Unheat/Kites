@@ -61,7 +61,13 @@ export async function handleQuota(
       'X-RateLimit-Reset': String(quota.resetsAt),
     };
     return jsonResponse(quota, 200, headers);
-  } catch {
+  } catch (err: unknown) {
+    console.error(JSON.stringify({
+      event: 'internal_error',
+      requestId,
+      code: 'quota_query_failed',
+      error: err instanceof Error ? err.message : String(err),
+    }));
     return errorResponse(
       'Failed querying quota from translation pool',
       500,
@@ -121,7 +127,13 @@ export async function handleCompletions(
     );
     const headers = buildMetadataHeaders(result, requestId, cors);
     return jsonResponse(result.body, result.status, headers);
-  } catch {
+  } catch (err: unknown) {
+    console.error(JSON.stringify({
+      event: 'internal_error',
+      requestId,
+      code: 'internal_error',
+      error: err instanceof Error ? err.message : String(err),
+    }));
     return errorResponse(
       'Internal translation pool error occurred',
       500,
