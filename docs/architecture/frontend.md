@@ -25,11 +25,14 @@ extension, not by per-symbol docs.
   baseline, and flares into the content below through concave bottom shoulders. The Settings tablist
   keeps `role="tablist"`/`tab`/`tabpanel`, `aria-selected`, `aria-controls`,
   `settings-tab-*`/`settings-panel-*` ids and Arrow/Home/End navigation; the header tablist uses
-  `popup-tab-*`/`popup-panel` with the same key model. The Manual Selection Method Hover /
-  Persistent control is a segmented toggle, not a tab, and keeps its pill styling.
+  `popup-tab-*`/`popup-panel` with the same key model. The Hover / Persistent selection control
+  is a segmented toggle (`role="group"`, `aria-pressed`), not a tab, and keeps its pill styling.
 - **Custom APIs**: `ApiManagerPanel` lists saved entries and supports add, edit and delete. Editing
   reuses `AddApiForm` with the saved configuration, keeps its `id`, and shows only a blank key
-  replacement field (blank means keep the stored key).
+  replacement field (blank means keep the stored key). Advanced options always expose **Max input
+  tokens** and **Max output tokens** (optional, clamped `512..131072` and `64..65536`); blank fields
+  keep the context-window-derived defaults, placeholders show the effective values, and out-of-range
+  entries fail validation before the provider is contacted.
 - **Cloud Pass quota**: the Kites Cloud Pass card and its daily quota are scoped to the
   `cloudflare-translate` (Cloud Shared Pool) engine. The Engines tab shows the full account card
   only while Cloud Shared Pool is selected and collapses it to a one-line summary otherwise; the
@@ -47,8 +50,9 @@ extension, not by per-symbol docs.
 - **Custom API drafts**: Chrome closes the popup on focus loss, so `AddApiForm` autosaves an
   in-progress draft (debounced 250 ms, flushed on `pagehide`/unmount) to `chrome.storage.local`
   under `STORAGE_KEYS.CUSTOM_API_DRAFT`, keyed by target (`new` or the edited API id) so new and
-  edit drafts never clobber each other. Save and Cancel clear only their own target; editing never
-  writes the saved API key into a draft, only a typed replacement key. On popup reopen,
+  edit drafts never clobber each other. The draft includes the advanced token limits alongside the
+  prompt, story-context fields, and output-mode override. Save and Cancel clear only their own
+  target; editing never writes the saved API key into a draft, only a typed replacement key. On popup reopen,
   `src/popup/index.tsx` opens Settings → Advanced → Manage Custom APIs → the form for the newest
   valid draft. **Open in sidebar** preconfigures
   `sidepanel.html?panel=custom-api&draft=<target>` through `chrome.sidePanel.setOptions`, flushes

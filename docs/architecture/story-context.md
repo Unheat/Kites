@@ -118,24 +118,34 @@ per-API opt-in check as defense in depth.
 
 ## Custom API configuration
 
-`CustomApiConfig` gains:
+`CustomApiConfig` carries:
 
 - `storyContextEnabled?: boolean` — default off; `normalizeCustomApiConfig` keeps it only when `true`.
 - `contextWindow?: number` — clamped `2048..131072`; absent keeps the default 8192 window.
+- `maxInputTokens?: number` — clamped `512..131072`; absent keeps the derived input budget.
+- `maxOutputTokens?: number` — clamped `64..65536`; absent keeps the derived completion floor.
 - `storyContextTokenBudget?: number` — clamped `512..65536`; absent keeps 8192.
 
-`CustomApiEngine` derives `maxContextWindow`, `maxInputTokens` and the completion floor from an
-explicit `contextWindow`: `reserve = min(4096, floor(window / 2))`,
-`maxInputTokens = max(512, window - reserve - CHATML_FRAMING_TOKENS)`, floor `max(512, reserve)`.
-The floor is capped by the request's remaining output space (`LlmRequestHints.maxAvailableOutput`)
-so an oversized single segment cannot push input + output past the window. When `contextWindow` is
-unset the historical 8192 / 4000 / 4096 defaults are preserved.
+`resolveCustomApiTokenBudgets` (`src/shared/customApi.ts`) is the single source of truth for the
+effective window and budgets. With `contextWindow` unset it returns the historical 8192 / 4000 /
+4096 defaults. With an explicit window it derives `reserve = min(4096, floor(window / 2))`,
+`maxInputTokens = max(512, window - reserve - CHATML_FRAMING_TOKENS)` and
+`maxOutputTokens = max(512, reserve)`. Explicit `maxInputTokens` or `maxOutputTokens` override those
+derived defaults, then both are clamped so `maxInputTokens + maxOutputTokens + CHATML_FRAMING_TOKENS`
+never exceeds the window (output keeps its cap first, input shrinks to the remaining space).
+`CustomApiEngine` uses the resolved budgets for `maxContextWindow`, `maxInputTokens` and
+`completionTokenFloor`; an explicit `maxOutputTokens` replaces the derived completion floor and caps
+the request's `max_tokens` at that ceiling (so a per-batch estimate cannot exceed it), and the
+request's remaining output space (`LlmRequestHints.maxAvailableOutput`) still caps the floor so an
+oversized single segment cannot push input + output past the window.
 
 When the global feature toggle is on, the popup exposes the opt-in checkbox, context window and
-story budget in `AddApiForm`'s advanced section; `ApiManagerPanel` shows a "Story context" badge for
-opted-in APIs; `EngineSelectionPanel` shows a `[Story context]` hint derived from the capability
-catalog. When the toggle is off those controls and badges are hidden, and saving an API preserves
-its stored story-context fields.
+story budget in `AddApiForm`'s advanced section; the Max input tokens and Max output tokens inputs
+are always visible in that section, with placeholders from `resolveCustomApiTokenBudgets` and range
+validation. `ApiManagerPanel` shows a "Story context" badge for opted-in APIs;
+`EngineSelectionPanel` shows a `[Story context]` hint derived from the capability catalog. When the
+toggle is off the story-context controls and badges are hidden, and saving an API preserves its
+stored story-context fields.
 
 ## Studio project context flow
 

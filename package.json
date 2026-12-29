@@ -55,7 +55,7 @@
     "@ai-sdk/anthropic": "^3.0.150",
     "@ai-sdk/google": "^3.0.156",
     "@mlc-ai/web-llm": "0.2.89",
-    "ag-psd": "^34.2.9",
+    "ag-psd": "^34.2.10",
     "ai": "^6.0.280",
     "clipper-lib": "^6.4.2",
     "dexie": "^4.4.7",

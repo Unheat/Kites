@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "Konteks cerita",
-      "featureLabel": "Aktifkan Konteks cerita",
+      "featureLabel": "Aktifkan",
+      "featureToggleAria": "Aktifkan Konteks cerita",
       "help": "Konteks bab langsung: catatan «Sejauh ini» Anda plus halaman terjemahan sebelumnya, dikirim hanya ke API kustom yang mengaktifkannya. Glosarium menang jika terjadi konflik.",
       "unavailable": "Konteks bab langsung tidak tersedia di browser ini.",
       "notChapterPage": "Bukan halaman bab",
@@ -196,13 +197,11 @@
     "backToAdvanced": "Lanjutan",
     "language": {
       "section": "Bahasa",
-      "label": "Bahasa Antarmuka",
       "auto": "Otomatis (ikuti browser)",
       "detected": "Terdeteksi: {{language}}"
     },
     "selection": {
       "title": "Pemilihan",
-      "manualMethod": "Metode Pemilihan Manual",
       "hover": "Arahkan kursor",
       "persistent": "Persisten",
       "hoverHint": "tombol terjemahkan muncul saat mengarahkan kursor ke gambar",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "Riwayat",
-      "autoDelete": "Hapus Otomatis Riwayat",
+      "autoDelete": "Hapus Otomatis",
       "hintNever": "Hapus otomatis dinonaktifkan. Riwayat disimpan sampai Anda menghapusnya secara manual.",
       "hintWindow": "Menghapus catatan pekerjaan tidak aktif beserta gambar dan teks yang di-cache lebih lama dari jendela yang dipilih. Pekerjaan dalam antrean, mengunduh, dan memproses tetap disimpan.",
       "oneDay": "1 hari",
@@ -225,11 +224,9 @@
       "never": "Tidak pernah"
     },
     "sound": {
-      "title": "Suara",
-      "sfx": "Efek Suara"
+      "title": "Suara"
     },
     "shortcuts": {
-      "title": "Pintasan",
       "heading": "Pintasan Keyboard",
       "translateLabel": "Terjemahkan atau alihkan asli",
       "translateNote": "Menerjemahkan gambar yang diarahkan kursor, atau mengalihkan antara asli/terjemahan jika sudah diterjemahkan.",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "Antrean",
-      "maxCapacity": "Kapasitas Antrean Maksimum",
+      "maxCapacity": "Kapasitas Maksimum",
       "maxCapacityHint": "Jumlah maksimum gambar yang diizinkan dalam antrean terjemahan. Diproses berurutan untuk stabilitas GPU.",
-      "maxCapacityAria": "Kapasitas antrean maksimum",
       "valueOfMax": "{{value}} dari 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[Konteks cerita]",
       "signInRequired": "[Perlu Masuk]",
       "gpuOffSuffix": " · GPU NONAKTIF",
-      "freeNoQuota": "Gratis · tanpa kuota",
-      "freeNoQuotaSuffix": " · Gratis · tanpa kuota",
+      "freeNoQuota": "tanpa kuota",
+      "freeNoQuotaSuffix": " · tanpa kuota",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "Lokal",
       "noModels": "Tidak ada model ditemukan",
@@ -401,7 +397,10 @@
         "sendStoryContextHint": "Mengirim catatan «Sejauh ini» dan dialog terjemahan halaman sebelumnya hanya ke API ini. Nonaktif secara bawaan.",
         "contextWindow": "Jendela konteks (token)",
         "storyBudget": "Anggaran konteks cerita (token)",
+        "maxInputTokens": "Token input maksimum",
+        "maxOutputTokens": "Token output maksimum",
         "defaultsHint": "Biarkan kosong untuk nilai bawaan: jendela konteks 8192 token dan anggaran konteks cerita 8192 token (dibatasi oleh ruang input model).",
+        "tokenDefaultsHint": "Biarkan kosong untuk nilai bawaan yang diturunkan dari jendela konteks; input dan output dibatasi agar muat di jendela.",
         "testing": "Menguji API...",
         "saveChanges": "Simpan Perubahan",
         "saveApi": "Simpan API",
@@ -409,6 +408,8 @@
         "modelAndKeyRequired": "Nama model dan kunci API wajib diisi.",
         "contextWindowRange": "Jendela konteks harus berupa angka antara {{min}} dan {{max}}.",
         "storyBudgetRange": "Anggaran konteks cerita harus berupa angka antara {{min}} dan {{max}}.",
+        "maxInputTokensRange": "Token input maksimum harus berupa angka antara {{min}} dan {{max}}.",
+        "maxOutputTokensRange": "Token output maksimum harus berupa angka antara {{min}} dan {{max}}.",
         "noValidatorResponse": "Tidak ada respons dari validator latar belakang.",
         "connectFailed": "Gagal terhubung ke API dengan kredensial yang diberikan.",
         "validateError": "Galat saat memvalidasi API kustom.",
@@ -920,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "Ekspor Transkrip Dialog",
-        "combined": "Gabungan (Keduanya)",
+        "combined": "Gabungan",
         "translatedOnly": "Hanya Terjemahan",
         "originalOnly": "Hanya Asli",
         "separate": "Bagian Terpisah",
@@ -1285,8 +1286,8 @@
         "renderTypography": "Tipografi Render",
         "fontPreset": "Preset Font",
         "defaultWeight": "Bobot Bawaan",
-        "boldEnabled": "Tebal (Aktif)",
-        "regularUnbold": "Biasa (Tidak Tebal)",
+        "boldEnabled": "Tebal",
+        "regularUnbold": "Biasa",
         "pageContent": "Konten Halaman",
         "dimensions": "Dimensi",
         "dialogueBubbles": "Balon Dialog",
@@ -1302,7 +1303,7 @@
           "inpaintLamaBase": "Inpaint LaMa Base",
           "inpaintAotgan": "Inpaint Dinamis AOT-GAN",
           "inpaintSimple": "Inpaint Sederhana (Isi Warna)",
-          "inpaintOff": "Nonaktif (Tanpa Inpaint)",
+          "inpaintOff": "Nonaktif",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

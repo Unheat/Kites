@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "Story context",
-      "featureLabel": "Enable Story context",
+      "featureLabel": "Enable",
+      "featureToggleAria": "Enable Story context",
       "help": "Live chapter context: your Story so far note plus previous translated pages, sent only to Custom APIs that opted in. Glossary wins on conflicts.",
       "unavailable": "Live chapter context is unavailable in this browser.",
       "notChapterPage": "Not a chapter page",
@@ -196,13 +197,11 @@
     "backToAdvanced": "Advanced",
     "language": {
       "section": "Language",
-      "label": "Interface Language",
       "auto": "Auto (follow browser)",
       "detected": "Detected: {{language}}"
     },
     "selection": {
       "title": "Selection",
-      "manualMethod": "Manual Selection Method",
       "hover": "Hover",
       "persistent": "Persistent",
       "hoverHint": "translate button appears when hovering over images",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "History",
-      "autoDelete": "Auto-delete History",
+      "autoDelete": "Auto-delete",
       "hintNever": "Auto-delete is disabled. History is kept until you delete it manually.",
       "hintWindow": "Deletes inactive job records and their cached images and text older than the selected window. Queued, downloading, and processing jobs are kept.",
       "oneDay": "1 day",
@@ -225,11 +224,9 @@
       "never": "Never"
     },
     "sound": {
-      "title": "Sound",
-      "sfx": "Sound Effects"
+      "title": "Sound"
     },
     "shortcuts": {
-      "title": "Shortcuts",
       "heading": "Keyboard Shortcuts",
       "translateLabel": "Translate or toggle original",
       "translateNote": "Translates hovered image, or toggles between original/translation if already translated.",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "Queue",
-      "maxCapacity": "Max Queue Capacity",
+      "maxCapacity": "Max Capacity",
       "maxCapacityHint": "Maximum images allowed in translation queue. Processed sequentially for GPU stability.",
-      "maxCapacityAria": "Max queue capacity",
       "valueOfMax": "{{value}} of 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[Story context]",
       "signInRequired": "[Sign In Required]",
       "gpuOffSuffix": " · GPU OFF",
-      "freeNoQuota": "Free · no quota",
-      "freeNoQuotaSuffix": " · Free · no quota",
+      "freeNoQuota": "no quota",
+      "freeNoQuotaSuffix": " · no quota",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "Local",
       "noModels": "No models found",
@@ -401,7 +397,10 @@
         "sendStoryContextHint": "Sends your Story so far note and previous pages' translated dialogue to this API only. Off by default.",
         "contextWindow": "Context window (tokens)",
         "storyBudget": "Story context budget (tokens)",
+        "maxInputTokens": "Max input tokens",
+        "maxOutputTokens": "Max output tokens",
         "defaultsHint": "Leave blank for defaults: 8192-token context window and 8192-token story context budget (bounded by the model's input headroom).",
+        "tokenDefaultsHint": "Leave blank for defaults derived from the context window; input and output are capped to fit the window.",
         "testing": "Testing API...",
         "saveChanges": "Save Changes",
         "saveApi": "Save API",
@@ -409,6 +408,8 @@
         "modelAndKeyRequired": "Model name and API key are required.",
         "contextWindowRange": "Context window must be a number between {{min}} and {{max}}.",
         "storyBudgetRange": "Story context budget must be a number between {{min}} and {{max}}.",
+        "maxInputTokensRange": "Max input tokens must be a number between {{min}} and {{max}}.",
+        "maxOutputTokensRange": "Max output tokens must be a number between {{min}} and {{max}}.",
         "noValidatorResponse": "No response from background validator.",
         "connectFailed": "Failed to connect to API with provided credentials.",
         "validateError": "Error validating custom API.",
@@ -920,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "Export Dialogue Transcript",
-        "combined": "Combined (Both)",
+        "combined": "Combined",
         "translatedOnly": "Translated Only",
         "originalOnly": "Original Only",
         "separate": "Separate Sections",
@@ -1285,8 +1286,8 @@
         "renderTypography": "Render Typography",
         "fontPreset": "Font Preset",
         "defaultWeight": "Default Weight",
-        "boldEnabled": "Bold (Enabled)",
-        "regularUnbold": "Regular (Unbold)",
+        "boldEnabled": "Bold",
+        "regularUnbold": "Regular",
         "pageContent": "Page Content",
         "dimensions": "Dimensions",
         "dialogueBubbles": "Dialogue Bubbles",
@@ -1302,7 +1303,7 @@
           "inpaintLamaBase": "LaMa Base Inpaint",
           "inpaintAotgan": "AOT-GAN Dynamic Inpaint",
           "inpaintSimple": "Simple Inpaint (Color Fill)",
-          "inpaintOff": "Off (No Inpaint)",
+          "inpaintOff": "Off",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

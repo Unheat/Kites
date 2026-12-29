@@ -214,28 +214,23 @@ export default function SettingsView({
         className="flex flex-col gap-3.5"
       >
           <SettingsSection title={t('settings.language.section')}>
-            <SettingsRow
-              label={t('settings.language.label')}
-              htmlFor="ui-language"
-              control={
-                <select
-                  id="ui-language"
-                  aria-describedby={isUiLanguageAuto ? 'ui-language-detected' : undefined}
-                  value={uiLanguageSetting}
-                  onChange={(e) =>
-                    updateState({ uiLanguage: e.target.value as UiLanguageSetting })
-                  }
-                  className={SETTINGS_SELECT_CLASS}
-                >
-                  <option value="auto">{t('settings.language.auto')}</option>
-                  {UI_LANGUAGES.map((language) => (
-                    <option key={language.id} value={language.id}>
-                      {language.label}
-                    </option>
-                  ))}
-                </select>
+            <select
+              id="ui-language"
+              aria-label={t('settings.language.section')}
+              aria-describedby={isUiLanguageAuto ? 'ui-language-detected' : undefined}
+              value={uiLanguageSetting}
+              onChange={(e) =>
+                updateState({ uiLanguage: e.target.value as UiLanguageSetting })
               }
-            />
+              className={SETTINGS_SELECT_CLASS}
+            >
+              <option value="auto">{t('settings.language.auto')}</option>
+              {UI_LANGUAGES.map((language) => (
+                <option key={language.id} value={language.id}>
+                  {language.label}
+                </option>
+              ))}
+            </select>
             {isUiLanguageAuto ? (
               <p id="ui-language-detected" className="text-[11px] text-[var(--color-muted)] px-0.5">
                 {t('settings.language.detected', { language: detectedUiLanguageLabel })}
@@ -273,9 +268,13 @@ export default function SettingsView({
       >
           <SettingsSection title={t('settings.selection.title')}>
             <div className="flex flex-col gap-2">
-              <span className="font-medium block text-sm px-0.5">{t('settings.selection.manualMethod')}</span>
-              <div className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md">
+              <div
+                role="group"
+                aria-label={t('settings.selection.title')}
+                className="flex p-1 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md"
+              >
                 <button
+                  aria-pressed={state.manualMode === 'hover'}
                   onClick={() => updateState({ manualMode: 'hover' })}
                   className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
                     state.manualMode === 'hover'
@@ -286,6 +285,7 @@ export default function SettingsView({
                   {t('settings.selection.hover')}
                 </button>
                 <button
+                  aria-pressed={state.manualMode === 'persistent'}
                   onClick={() => updateState({ manualMode: 'persistent' })}
                   className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors cursor-pointer ${
                     state.manualMode === 'persistent'
@@ -337,37 +337,32 @@ export default function SettingsView({
           </SettingsSection>
 
           <SettingsSection title={t('settings.sound.title')}>
-            <SettingsRow
-              label={t('settings.sound.sfx')}
-              htmlFor="sfx-policy"
-              hint={
-                <FieldHint id="sfx-policy-description">
-                  {activeSfxPolicy
-                    ? t(`catalog.sfx.${activeSfxPolicy.id}.description`, {
-                        defaultValue: activeSfxPolicy.description,
-                      })
-                    : undefined}
-                </FieldHint>
-              }
-              control={
-                <select
-                  id="sfx-policy"
-                  aria-describedby="sfx-policy-description"
-                  value={state.sfxPolicy ?? DEFAULT_SFX_POLICY}
-                  onChange={(e) => updateState({ sfxPolicy: e.target.value as SfxPolicyId })}
-                  className={SETTINGS_SELECT_CLASS}
-                >
-                  {SFX_POLICIES.map((policy) => (
-                    <option key={policy.id} value={policy.id}>
-                      {t(`catalog.sfx.${policy.id}.label`, { defaultValue: policy.label })}
-                    </option>
-                  ))}
-                </select>
-              }
-            />
+            <div className="flex min-h-8 items-center gap-1.5">
+              <select
+                id="sfx-policy"
+                aria-label={t('settings.sound.title')}
+                aria-describedby="sfx-policy-description"
+                value={state.sfxPolicy ?? DEFAULT_SFX_POLICY}
+                onChange={(e) => updateState({ sfxPolicy: e.target.value as SfxPolicyId })}
+                className={SETTINGS_SELECT_CLASS}
+              >
+                {SFX_POLICIES.map((policy) => (
+                  <option key={policy.id} value={policy.id}>
+                    {t(`catalog.sfx.${policy.id}.label`, { defaultValue: policy.label })}
+                  </option>
+                ))}
+              </select>
+              <FieldHint id="sfx-policy-description">
+                {activeSfxPolicy
+                  ? t(`catalog.sfx.${activeSfxPolicy.id}.description`, {
+                      defaultValue: activeSfxPolicy.description,
+                    })
+                  : undefined}
+              </FieldHint>
+            </div>
           </SettingsSection>
 
-          <SettingsSection title={t('settings.shortcuts.title')}>
+          <SettingsSection>
             <ReadingShortcutsHelp />
           </SettingsSection>
       </div>
@@ -530,7 +525,6 @@ export default function SettingsView({
                   <input
                     id="max-queue-capacity"
                     type="range"
-                    aria-label={t('settings.queue.maxCapacityAria')}
                     aria-valuetext={t('settings.queue.valueOfMax', { value: concurrency })}
                     min="1"
                     max="5"

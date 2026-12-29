@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "Contexto da história",
-      "featureLabel": "Ativar contexto da história",
+      "featureLabel": "Ativar",
+      "featureToggleAria": "Ativar contexto da história",
       "help": "Contexto de capítulo ao vivo: sua nota «Até agora» mais as páginas traduzidas anteriores, enviados apenas às APIs personalizadas que ativaram o recurso. O glossário tem prioridade em caso de conflito.",
       "unavailable": "O contexto de capítulo ao vivo não está disponível neste navegador.",
       "notChapterPage": "Não é uma página de capítulo",
@@ -196,13 +197,11 @@
     "backToAdvanced": "Avançado",
     "language": {
       "section": "Idioma",
-      "label": "Idioma da interface",
       "auto": "Automático (seguir navegador)",
       "detected": "Detectado: {{language}}"
     },
     "selection": {
       "title": "Seleção",
-      "manualMethod": "Método de seleção manual",
       "hover": "Ao passar o mouse",
       "persistent": "Persistente",
       "hoverHint": "o botão de traduzir aparece ao passar o mouse sobre as imagens",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "Histórico",
-      "autoDelete": "Exclusão automática do histórico",
+      "autoDelete": "Exclusão automática",
       "hintNever": "A exclusão automática está desativada. O histórico é mantido até você excluí-lo manualmente.",
       "hintWindow": "Exclui registros de trabalhos inativos e suas imagens e textos em cache mais antigos que o período selecionado. Trabalhos na fila, baixando ou processando são mantidos.",
       "oneDay": "1 dia",
@@ -225,11 +224,9 @@
       "never": "Nunca"
     },
     "sound": {
-      "title": "Som",
-      "sfx": "Efeitos sonoros"
+      "title": "Som"
     },
     "shortcuts": {
-      "title": "Atalhos",
       "heading": "Atalhos de teclado",
       "translateLabel": "Traduzir ou alternar original",
       "translateNote": "Traduz a imagem sob o cursor ou alterna entre original e tradução se já estiver traduzida.",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "Fila",
-      "maxCapacity": "Capacidade máxima da fila",
+      "maxCapacity": "Capacidade máxima",
       "maxCapacityHint": "Número máximo de imagens permitidas na fila de tradução. Processadas sequencialmente para estabilidade da GPU.",
-      "maxCapacityAria": "Capacidade máxima da fila",
       "valueOfMax": "{{value}} de 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[Contexto da história]",
       "signInRequired": "[Login necessário]",
       "gpuOffSuffix": " · GPU DESATIVADA",
-      "freeNoQuota": "Grátis · sem cota",
-      "freeNoQuotaSuffix": " · Grátis · sem cota",
+      "freeNoQuota": "sem cota",
+      "freeNoQuotaSuffix": " · sem cota",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "Local",
       "noModels": "Nenhum modelo encontrado",
@@ -401,7 +397,10 @@
         "sendStoryContextHint": "Envia sua nota «Até agora» e o diálogo traduzido das páginas anteriores apenas para esta API. Desativado por padrão.",
         "contextWindow": "Janela de contexto (tokens)",
         "storyBudget": "Orçamento do contexto da história (tokens)",
+        "maxInputTokens": "Tokens máximos de entrada",
+        "maxOutputTokens": "Tokens máximos de saída",
         "defaultsHint": "Deixe em branco para os padrões: janela de contexto de 8192 tokens e orçamento de contexto da história de 8192 tokens (limitado pela margem de entrada do modelo).",
+        "tokenDefaultsHint": "Deixe em branco para usar os padrões derivados da janela de contexto; a entrada e a saída são limitadas para caber na janela.",
         "testing": "Testando API...",
         "saveChanges": "Salvar alterações",
         "saveApi": "Salvar API",
@@ -409,6 +408,8 @@
         "modelAndKeyRequired": "O nome do modelo e a chave de API são obrigatórios.",
         "contextWindowRange": "A janela de contexto deve ser um número entre {{min}} e {{max}}.",
         "storyBudgetRange": "O orçamento do contexto da história deve ser um número entre {{min}} e {{max}}.",
+        "maxInputTokensRange": "Os tokens máximos de entrada devem ser um número entre {{min}} e {{max}}.",
+        "maxOutputTokensRange": "Os tokens máximos de saída devem ser um número entre {{min}} e {{max}}.",
         "noValidatorResponse": "Sem resposta do validador em segundo plano.",
         "connectFailed": "Falha ao conectar à API com as credenciais fornecidas.",
         "validateError": "Erro ao validar a API personalizada.",
@@ -920,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "Exportar transcrição do diálogo",
-        "combined": "Combinado (ambos)",
+        "combined": "Combinado",
         "translatedOnly": "Apenas traduzido",
         "originalOnly": "Apenas original",
         "separate": "Seções separadas",
@@ -1285,8 +1286,8 @@
         "renderTypography": "Tipografia de renderização",
         "fontPreset": "Predefinição de fonte",
         "defaultWeight": "Peso padrão",
-        "boldEnabled": "Negrito (ativado)",
-        "regularUnbold": "Regular (sem negrito)",
+        "boldEnabled": "Negrito",
+        "regularUnbold": "Regular",
         "pageContent": "Conteúdo da página",
         "dimensions": "Dimensões",
         "dialogueBubbles": "Balões de diálogo",
@@ -1302,7 +1303,7 @@
           "inpaintLamaBase": "Inpainting LaMa Base",
           "inpaintAotgan": "Inpainting dinâmico AOT-GAN",
           "inpaintSimple": "Inpainting simples (preenchimento de cor)",
-          "inpaintOff": "Desativado (sem inpainting)",
+          "inpaintOff": "Desativado",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

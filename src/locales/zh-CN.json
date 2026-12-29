@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "故事背景",
-      "featureLabel": "启用故事背景",
+      "featureLabel": "启用",
+      "featureToggleAria": "启用故事背景",
       "help": "实时章节背景：你的“目前剧情”笔记加上之前已翻译的页面，仅发送给已选择启用的自定义 API。发生冲突时以术语表为准。",
       "unavailable": "此浏览器不支持实时章节背景。",
       "notChapterPage": "不是章节页面",
@@ -196,13 +197,11 @@
     "backToAdvanced": "高级",
     "language": {
       "section": "语言",
-      "label": "界面语言",
       "auto": "自动（跟随浏览器）",
       "detected": "已检测到：{{language}}"
     },
     "selection": {
       "title": "选择",
-      "manualMethod": "手动选择方式",
       "hover": "悬停",
       "persistent": "常驻",
       "hoverHint": "鼠标悬停在图片上时显示翻译按钮",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "历史记录",
-      "autoDelete": "自动删除历史记录",
+      "autoDelete": "自动删除",
       "hintNever": "自动删除已禁用。历史记录会一直保留，直到你手动删除。",
       "hintWindow": "删除早于所选时间范围的非活动任务记录及其缓存的图片和文本。排队中、下载中和处理中的任务会保留。",
       "oneDay": "1 天",
@@ -225,11 +224,9 @@
       "never": "从不"
     },
     "sound": {
-      "title": "声音",
-      "sfx": "音效"
+      "title": "声音"
     },
     "shortcuts": {
-      "title": "快捷键",
       "heading": "键盘快捷键",
       "translateLabel": "翻译或切换原文",
       "translateNote": "翻译鼠标悬停的图片，如果已翻译则在原文/译文之间切换。",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "队列",
-      "maxCapacity": "最大队列容量",
+      "maxCapacity": "最大容量",
       "maxCapacityHint": "翻译队列中允许的最大图片数。按顺序处理以保证 GPU 稳定。",
-      "maxCapacityAria": "最大队列容量",
       "valueOfMax": "{{value}} / 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[故事背景]",
       "signInRequired": "[需要登录]",
       "gpuOffSuffix": " · GPU 已关闭",
-      "freeNoQuota": "免费 · 不占配额",
-      "freeNoQuotaSuffix": " · 免费 · 不占配额",
+      "freeNoQuota": "不占配额",
+      "freeNoQuotaSuffix": " · 不占配额",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "本地",
       "noModels": "未找到模型",
@@ -401,7 +397,10 @@
         "sendStoryContextHint": "仅将你的“目前剧情”笔记和之前页面的已翻译对话发送到此 API。默认关闭。",
         "contextWindow": "上下文窗口（token）",
         "storyBudget": "故事背景预算（token）",
+        "maxInputTokens": "最大输入 token",
+        "maxOutputTokens": "最大输出 token",
         "defaultsHint": "留空使用默认值：8192 token 上下文窗口和 8192 token 故事背景预算（受模型输入余量限制）。",
+        "tokenDefaultsHint": "留空使用根据上下文窗口推导的默认值；输入和输出会被限制以适配窗口。",
         "testing": "正在测试 API...",
         "saveChanges": "保存更改",
         "saveApi": "保存 API",
@@ -409,6 +408,8 @@
         "modelAndKeyRequired": "必须填写模型名称和 API 密钥。",
         "contextWindowRange": "上下文窗口必须是 {{min}} 到 {{max}} 之间的数字。",
         "storyBudgetRange": "故事背景预算必须是 {{min}} 到 {{max}} 之间的数字。",
+        "maxInputTokensRange": "最大输入 token 必须是 {{min}} 到 {{max}} 之间的数字。",
+        "maxOutputTokensRange": "最大输出 token 必须是 {{min}} 到 {{max}} 之间的数字。",
         "noValidatorResponse": "后台验证器没有响应。",
         "connectFailed": "无法使用提供的凭据连接到 API。",
         "validateError": "验证自定义 API 时出错。",
@@ -920,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "导出对话记录",
-        "combined": "合并（两者）",
+        "combined": "合并",
         "translatedOnly": "仅译文",
         "originalOnly": "仅原文",
         "separate": "分节显示",
@@ -1285,8 +1286,8 @@
         "renderTypography": "渲染排版",
         "fontPreset": "字体预设",
         "defaultWeight": "默认字重",
-        "boldEnabled": "粗体（已启用）",
-        "regularUnbold": "常规（非粗体）",
+        "boldEnabled": "粗体",
+        "regularUnbold": "常规",
         "pageContent": "页面内容",
         "dimensions": "尺寸",
         "dialogueBubbles": "对话气泡",
@@ -1302,7 +1303,7 @@
           "inpaintLamaBase": "LaMa Base Inpaint",
           "inpaintAotgan": "AOT-GAN Dynamic Inpaint",
           "inpaintSimple": "简单修复（颜色填充）",
-          "inpaintOff": "关闭（不修复）",
+          "inpaintOff": "关闭",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

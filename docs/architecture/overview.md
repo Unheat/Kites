@@ -106,7 +106,7 @@ graph TB
 
 ### 2. Background Service Worker (`src/background/`)
 - **Ephemeral Event Hub:** Mediates all messaging between content scripts, the popup UI, and the offscreen document.
-- **Job Deduplication & Serialized Queue:** Manages translation tasks and deduplicates redundant requests on the same image. Exactly one image pipeline runs in the offscreen document at a time — WebGPU and ONNX Runtime Web JSEP reject recursive kernel invocation — so the `concurrency` setting (1–5 in the popup, labelled _Max Queue Capacity_) is a **queue-capacity** limit, not a parallelism limit. Batch scanning uses a fixed capacity of 100.
+- **Job Deduplication & Serialized Queue:** Manages translation tasks and deduplicates redundant requests on the same image. Exactly one image pipeline runs in the offscreen document at a time — WebGPU and ONNX Runtime Web JSEP reject recursive kernel invocation — so the `concurrency` setting (1–5 in the popup, labelled _Max Capacity_) is a **queue-capacity** limit, not a parallelism limit. Batch scanning uses a fixed capacity of 100.
 - **Explicit RPC Routing Contract:** Chromium broadcasts extension messages to all active contexts. To prevent cross-talk and ghost execution, every message carries explicit routing markers:
   - `target: 'background' | 'offscreen'`
   - `source: 'popup' | 'content' | 'background' | 'offscreen'`

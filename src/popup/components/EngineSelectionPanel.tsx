@@ -20,11 +20,12 @@ import { normalizeRenderFontPresetId, CUSTOM_FONT_PREFIX } from '../../shared/re
 import { FontPickerDropdown, type FontSelection } from '../../shared/ui/FontPickerDropdown';
 import { INPAINT_TIER_CATALOG } from '../../shared/inpaintTiers';
 import { COLOR_TIER_CATALOG } from '../../shared/colorTiers';
-import { DEFAULT_OCR_TIER_ID, OCR_TIER_CATALOG } from '../../shared/ocrTiers';
+import { DEFAULT_OCR_TIER_ID, OCR_TIER_CATALOG, OCR_TIER_ORDER } from '../../shared/ocrTiers';
 import {
   RECOMMENDED_TRANSLATION_MODELS,
   defaultGroupFor,
   orderEngines,
+  orderEnginesByCatalog,
 } from '../../shared/engineOrdering';
 import HelpTooltip from './HelpTooltip';
 import { CLOUD_SHARED_POOL_ENGINE_ID, formatCloudQuota } from '../services/cloudPass';
@@ -80,11 +81,23 @@ export interface Engine {
  * 3. Not installed: alphabetical, with the curated best-per-size translation
  *    models pinned first. The 70B model is super-big and is not pinned.
  *
+ * When `catalogOrder` is given, the dropdown follows that explicit catalog order
+ * instead (defaults first, then catalog rank, then unknown engines
+ * alphabetically), so install state never scrambles the version order.
+ *
  * @param engines - Models to order after a download or custom API addition.
  * @param defaultId - The dropdown's default engine id.
+ * @param catalogOrder - Optional canonical id order for catalog-driven dropdowns.
  * @returns The ordered model list.
  */
-export function orderChangedCatalog(engines: readonly Engine[], defaultId: string): Engine[] {
+export function orderChangedCatalog(
+  engines: readonly Engine[],
+  defaultId: string,
+  catalogOrder?: readonly string[],
+): Engine[] {
+  if (catalogOrder) {
+    return orderEnginesByCatalog(engines, defaultGroupFor(defaultId), catalogOrder);
+  }
   return orderEngines(
     engines,
     defaultGroupFor(defaultId),
@@ -333,7 +346,8 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
           setOcrBaseEngines(prev => prev.some(engine => engine.id === message.payload.modelId)
             ? orderChangedCatalog(
               prev.map(engine => engine.id === message.payload.modelId ? { ...engine, isDownloaded: true } : engine),
-              DEFAULT_OCR_TIER_ID
+              DEFAULT_OCR_TIER_ID,
+              OCR_TIER_ORDER
             )
             : prev
           );
@@ -399,6 +413,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         isDownloaded: false,
       })),
       DEFAULT_OCR_TIER_ID,
+      OCR_TIER_ORDER,
     ),
   );
 
@@ -450,7 +465,7 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
         const hydratedTranslation = orderChangedCatalog(hydrate(engines), 'gg-translate');
         const hydratedInpaint = orderChangedCatalog(hydrate(inpaintBaseEnginesRef.current), 'simple');
         const hydratedColor = orderChangedCatalog(hydrate(colorBaseEnginesRef.current), 'none');
-        const hydratedOcr = orderChangedCatalog(hydrate(ocrBaseEnginesRef.current), DEFAULT_OCR_TIER_ID);
+        const hydratedOcr = orderChangedCatalog(hydrate(ocrBaseEnginesRef.current), DEFAULT_OCR_TIER_ID, OCR_TIER_ORDER);
         setBaseEngines(hydratedTranslation);
         setInpaintBaseEngines(hydratedInpaint);
         setColorBaseEngines(hydratedColor);

@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "ストーリーコンテキスト",
-      "featureLabel": "ストーリーコンテキストを有効化",
+      "featureLabel": "有効化",
+      "featureToggleAria": "ストーリーコンテキストを有効化",
       "help": "ライブチャプターコンテキスト：これまでのあらすじメモと過去の翻訳済みページを、オプトインしたカスタム API にのみ送信します。競合時は用語集が優先されます。",
       "unavailable": "このブラウザではライブチャプターコンテキストを利用できません。",
       "notChapterPage": "チャプターページではありません",
@@ -196,13 +197,11 @@
     "backToAdvanced": "詳細",
     "language": {
       "section": "言語",
-      "label": "インターフェース言語",
       "auto": "自動（ブラウザに従う）",
       "detected": "検出された言語：{{language}}"
     },
     "selection": {
       "title": "選択",
-      "manualMethod": "手動選択方法",
       "hover": "ホバー",
       "persistent": "常時表示",
       "hoverHint": "画像にホバーすると翻訳ボタンが表示されます",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "履歴",
-      "autoDelete": "履歴の自動削除",
+      "autoDelete": "自動削除",
       "hintNever": "自動削除は無効です。手動で削除するまで履歴は保持されます。",
       "hintWindow": "選択した期間より古い非アクティブなジョブレコードとそのキャッシュ画像・テキストを削除します。待機中、ダウンロード中、処理中のジョブは保持されます。",
       "oneDay": "1 日",
@@ -225,11 +224,9 @@
       "never": "なし"
     },
     "sound": {
-      "title": "サウンド",
-      "sfx": "効果音"
+      "title": "サウンド"
     },
     "shortcuts": {
-      "title": "ショートカット",
       "heading": "キーボードショートカット",
       "translateLabel": "翻訳または原文の切り替え",
       "translateNote": "ホバーした画像を翻訳します。すでに翻訳済みの場合は原文と翻訳を切り替えます。",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "キュー",
-      "maxCapacity": "キューの最大容量",
+      "maxCapacity": "最大容量",
       "maxCapacityHint": "翻訳キューに許可される最大画像数。GPU の安定性のため順次処理されます。",
-      "maxCapacityAria": "キューの最大容量",
       "valueOfMax": "{{value}} / 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[ストーリーコンテキスト]",
       "signInRequired": "[サインインが必要]",
       "gpuOffSuffix": " · GPU オフ",
-      "freeNoQuota": "無料 · クォータなし",
-      "freeNoQuotaSuffix": " · 無料 · クォータなし",
+      "freeNoQuota": "クォータなし",
+      "freeNoQuotaSuffix": " · クォータなし",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "ローカル",
       "noModels": "モデルが見つかりません",
@@ -401,7 +397,10 @@
         "sendStoryContextHint": "これまでのあらすじメモと過去ページの翻訳済みセリフをこの API にのみ送信します。デフォルトはオフです。",
         "contextWindow": "コンテキストウィンドウ（トークン）",
         "storyBudget": "ストーリーコンテキスト予算（トークン）",
+        "maxInputTokens": "最大入力トークン",
+        "maxOutputTokens": "最大出力トークン",
         "defaultsHint": "空白の場合はデフォルト値：8192 トークンのコンテキストウィンドウと 8192 トークンのストーリーコンテキスト予算（モデルの入力余裕に制限されます）。",
+        "tokenDefaultsHint": "空白の場合はコンテキストウィンドウから算出されたデフォルト値を使用します。入力と出力はウィンドウに収まるよう制限されます。",
         "testing": "API をテスト中...",
         "saveChanges": "変更を保存",
         "saveApi": "API を保存",
@@ -409,6 +408,8 @@
         "modelAndKeyRequired": "モデル名と API キーは必須です。",
         "contextWindowRange": "コンテキストウィンドウは {{min}} から {{max}} の数値である必要があります。",
         "storyBudgetRange": "ストーリーコンテキスト予算は {{min}} から {{max}} の数値である必要があります。",
+        "maxInputTokensRange": "最大入力トークンは {{min}} から {{max}} の数値である必要があります。",
+        "maxOutputTokensRange": "最大出力トークンは {{min}} から {{max}} の数値である必要があります。",
         "noValidatorResponse": "バックグラウンドバリデーターから応答がありません。",
         "connectFailed": "指定された認証情報で API に接続できませんでした。",
         "validateError": "カスタム API の検証中にエラーが発生しました。",
@@ -920,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "セリフ書き起こしをエクスポート",
-        "combined": "結合（両方）",
+        "combined": "結合",
         "translatedOnly": "翻訳のみ",
         "originalOnly": "原文のみ",
         "separate": "セクションを分ける",
@@ -1285,8 +1286,8 @@
         "renderTypography": "描画タイポグラフィ",
         "fontPreset": "フォントプリセット",
         "defaultWeight": "デフォルトの太さ",
-        "boldEnabled": "太字（有効）",
-        "regularUnbold": "通常（非太字）",
+        "boldEnabled": "太字",
+        "regularUnbold": "通常",
         "pageContent": "ページ内容",
         "dimensions": "寸法",
         "dialogueBubbles": "セリフ吹き出し",
@@ -1302,7 +1303,7 @@
           "inpaintLamaBase": "LaMa Base インペイント",
           "inpaintAotgan": "AOT-GAN ダイナミックインペイント",
           "inpaintSimple": "シンプルインペイント（カラー塗りつぶし）",
-          "inpaintOff": "オフ（インペイントなし）",
+          "inpaintOff": "オフ",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

@@ -119,7 +119,8 @@ export type OcrTierId = (typeof OCR_TIER_DEFINITIONS)[number]['id'];
 /** Tier applied when storage or a caller names nothing usable. */
 export const DEFAULT_OCR_TIER_ID: OcrTierId = 'v6-small';
 
+/** Every catalogued OCR tier id in display order, for dropdown ordering. */
+export const OCR_TIER_ORDER: readonly string[] = OCR_TIER_CATALOG.map((tier) => tier.id);
+
 /** Every catalogued OCR tier id, for validation and status checks. */
-export const OCR_TIER_IDS: ReadonlySet<string> = new Set(
-  OCR_TIER_CATALOG.map((tier) => tier.id),
-);
+export const OCR_TIER_IDS: ReadonlySet<string> = new Set(OCR_TIER_ORDER);

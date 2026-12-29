@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import 'fake-indexeddb/auto';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
 import { t as translate } from '../../shared/i18n';
+import { db } from '../../db';
 import {
+  PageInfoSettings,
   resolveBubbleLabel,
   resolveColorLabel,
   resolveFontLabel,
@@ -60,7 +65,7 @@ describe('PageInfoSettings Inpaint Label Resolution', () => {
     ['aotgan', 'AOT-GAN Dynamic Inpaint'],
     ['aot', 'AOT-GAN Dynamic Inpaint'],
     ['simple', 'Simple Inpaint (Color Fill)'],
-    ['none', 'Off (No Inpaint)'],
+    ['none', 'Off'],
     ['custom-inpaint', 'custom-inpaint'],
     [undefined, 'LaMa Manga'],
     ['', 'LaMa Manga'],
@@ -87,5 +92,40 @@ describe('PageInfoSettings Font Label Resolution', () => {
     expect(resolveFontLabel('standard', translate)).toBe('Standard');
     expect(resolveFontLabel('missing-preset', translate)).toBe('CC Wild Words (Comic)');
     expect(resolveFontLabel(undefined, translate)).toBe('CC Wild Words (Comic)');
+  });
+});
+
+describe('PageInfoSettings Default Weight labels', () => {
+  afterEach(async () => {
+    await db.translationJobs.clear();
+  });
+
+  it.each([
+    [true, 'Bold'],
+    [false, 'Regular'],
+  ])('renders renderFontBold=%s as %s without a redundant parenthetical', async (bold, label) => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const jobId = await db.translationJobs.add({
+      timestamp: 1700000000000,
+      status: 'completed',
+      srcUrl: 'https://example.com/page.jpg',
+      renderFontBold: bold,
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<PageInfoSettings jobId={jobId} />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(container.textContent).toContain(label);
+    expect(container.textContent).not.toContain('Bold (Enabled)');
+    expect(container.textContent).not.toContain('Regular (Unbold)');
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
   });
 });
