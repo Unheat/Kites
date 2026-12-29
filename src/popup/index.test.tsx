@@ -1289,3 +1289,164 @@ describe('PopupApp Story context placement and feature gate', () => {
     expect(persisted.storyContextFeatureEnabled).toBe(true);
   });
 });
+
+describe('PopupApp footer sidebar button', () => {
+  let container: HTMLDivElement;
+  let root: Root | undefined;
+  let closeSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    container.id = 'root';
+    document.body.appendChild(container);
+    closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+    }
+    closeSpy.mockRestore();
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    document.documentElement.style.cssText = '';
+    document.body.style.cssText = '';
+  });
+
+  it('opens the popup in the side panel from the footer and closes the popup', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    const sidebarButton = container.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"]');
+    expect(sidebarButton).not.toBeNull();
+    expect(sidebarButton?.getAttribute('title')).toBe(
+      'Open Kites in the browser side panel so it stays open while you browse'
+    );
+    const studioButton = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Open Edit Studio')
+    );
+    expect(sidebarButton?.parentElement).toBe(studioButton?.parentElement);
+
+    await act(async () => {
+      sidebarButton!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fake.sidePanel.setOptions).toHaveBeenCalledWith({ path: 'sidepanel.html', enabled: true });
+    expect(fake.sidePanel.open).toHaveBeenCalledWith({ windowId: 42 });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sidebar button in the shared footer on the Batch and Settings tabs', async () => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    await act(async () => {
+      (container.querySelector('#popup-tab-batch') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('button[aria-label="Open in sidebar"]')).not.toBeNull();
+
+    await act(async () => {
+      (container.querySelector('#popup-tab-settings') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('button[aria-label="Open in sidebar"]')).not.toBeNull();
+  });
+
+  it('hides the sidebar button when the popup is already rendered in the side panel', async () => {
+    window.history.replaceState({}, '', '/sidepanel.html');
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    root = await renderPopup(container);
+
+    expect(container.querySelector('button[aria-label="Open in sidebar"]')).toBeNull();
+  });
+
+  it.each([
+    { label: 'sidePanel is missing', remove: () => delete (globalThis as any).chrome.sidePanel },
+    { label: 'sidePanel.open is missing', remove: () => delete (globalThis as any).chrome.sidePanel.open },
+  ])('hides the sidebar button when $label', async ({ remove }) => {
+    installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    remove();
+    root = await renderPopup(container);
+
+    expect(container.querySelector('button[aria-label="Open in sidebar"]')).toBeNull();
+  });
+
+  it('keeps the popup open and logs when opening the side panel rejects', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fake.sidePanel.open.mockRejectedValueOnce(new Error('no user gesture'));
+    root = await renderPopup(container);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith('[Popup] Failed to open side panel:', expect.any(Error));
+    expect(closeSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('still opens the side panel when configuring its path rejects', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fake.sidePanel.setOptions.mockRejectedValueOnce(new Error('setOptions failed'));
+    root = await renderPopup(container);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith('[Popup] Failed to configure side panel:', expect.any(Error));
+    expect(fake.sidePanel.open).toHaveBeenCalledWith({ windowId: 42 });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
+  it('queries the active tab for a window id when the mount query returned none', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, customApis: [] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    const query = vi.fn()
+      .mockImplementationOnce((_query: unknown, callback: (tabs: unknown[]) => void) => callback([{}]))
+      .mockImplementationOnce((_query: unknown, callback: (tabs: unknown[]) => void) => callback([{ windowId: 77 }]));
+    (globalThis as any).chrome.tabs.query = query;
+    root = await renderPopup(container);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(fake.sidePanel.open).toHaveBeenCalledWith({ windowId: 77 });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+});
