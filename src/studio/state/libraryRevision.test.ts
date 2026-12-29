@@ -377,7 +377,13 @@ describe('project library revision', () => {
 
     expect(error).toBeInstanceOf(BatchUploadError);
     expect(error.queuedJobIds).toHaveLength(1);
-    expect(error.message).toBe('Failed to queue "page2.png": worker offline. (1/2 pages queued)');
+    expect(error.code).toBe('queue-failed');
+    expect(error.params).toEqual({
+      fileName: 'page2.png',
+      reason: 'worker offline',
+      queuedCount: 1,
+      totalCount: 2,
+    });
     expect(getProjectLibraryRevision()).toBeGreaterThan(before);
     const jobs = await db.translationJobs.where('folderId').equals(projectId).toArray();
     expect(jobs.map((job) => job.status).sort()).toEqual(['error', 'queued']);

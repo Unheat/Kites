@@ -143,36 +143,40 @@ describe('reader progress storage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('saves an entry keyed by scope id and merges it with existing chapters', async () => {
-    stored[STORAGE_KEYS.READER_PROGRESS] = {
-      'https://example.com/ch1/': entry('https://example.com/ch1/', 1000, 1),
-    };
+  it('saves an entry under its own scope key and merges it with existing chapters', async () => {
+    const ch1 = 'https://example.com/ch1/';
+    const ch2 = 'https://example.com/ch2/';
+    stored[`${STORAGE_KEYS.READER_PROGRESS}:${ch1}`] = entry(ch1, 1000, 1);
 
-    await saveReaderProgress('https://example.com/ch2/', 3, 5000);
+    await saveReaderProgress(ch2, 3, 5000);
 
-    expect(stored[STORAGE_KEYS.READER_PROGRESS]).toEqual({
-      'https://example.com/ch1/': entry('https://example.com/ch1/', 1000, 1),
-      'https://example.com/ch2/': entry('https://example.com/ch2/', 5000, 3),
+    expect(stored[`${STORAGE_KEYS.READER_PROGRESS}:${ch2}`]).toEqual(entry(ch2, 5000, 3));
+    await expect(loadReaderProgress()).resolves.toEqual({
+      [ch1]: entry(ch1, 1000, 1),
+      [ch2]: entry(ch2, 5000, 3),
     });
   });
 
   it('prunes stale entries and caps stored chapters when saving', async () => {
     const now = 100 * READER_PROGRESS_MAX_AGE_MS;
-    const existing: ReaderProgressMap = {
-      stale: entry('stale', now - READER_PROGRESS_MAX_AGE_MS - 1, 1),
-    };
     for (let i = 0; i < READER_PROGRESS_MAX_ENTRIES; i += 1) {
-      existing[`scope-${i}`] = entry(`scope-${i}`, now - 10 - i, 0);
+      stored[`${STORAGE_KEYS.READER_PROGRESS}:scope-${i}`] = entry(`scope-${i}`, now - 10 - i, 0);
     }
-    stored[STORAGE_KEYS.READER_PROGRESS] = existing;
+    stored[`${STORAGE_KEYS.READER_PROGRESS}:stale`] = entry(
+      'stale',
+      now - READER_PROGRESS_MAX_AGE_MS - 1,
+      1,
+    );
 
     await saveReaderProgress('new-scope', 2, now);
 
-    const saved = stored[STORAGE_KEYS.READER_PROGRESS] as ReaderProgressMap;
+    const saved = await loadReaderProgress();
     expect(saved.stale).toBeUndefined();
     expect(saved['new-scope']).toEqual(entry('new-scope', now, 2));
     expect(Object.keys(saved)).toHaveLength(READER_PROGRESS_MAX_ENTRIES);
     expect(saved[`scope-${READER_PROGRESS_MAX_ENTRIES - 1}`]).toBeUndefined();
+    expect(stored[`${STORAGE_KEYS.READER_PROGRESS}:stale`]).toBeUndefined();
+    expect(stored[`${STORAGE_KEYS.READER_PROGRESS}:scope-${READER_PROGRESS_MAX_ENTRIES - 1}`]).toBeUndefined();
   });
 
   it('keeps concurrent saves from different tabs without losing either chapter', async () => {

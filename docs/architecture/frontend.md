@@ -145,6 +145,8 @@ extension, not by per-symbol docs.
   SVG/GIF/empty files are skipped), sorts by `webkitRelativePath` in natural order (`page2` before
   `page10`), and passes the ordered list to `uploadStudioPagesBatch` (`src/shared/studioUpload.ts`),
   which persists and queues pages sequentially with per-page progress and partial-failure errors.
+  Validation and queue failures carry machine-readable codes (`StudioUploadError` /
+  `BatchUploadError`) formatted through `formatStudioUploadError` at the App boundary.
   The relative path is stored in `TranslationJob.srcUrl` so page labels and order match the folder;
   `projectOrder` follows the sorted order. Multi-file selection keeps its original selection order.
 - **Project story context**: `ProjectDetailsPane`'s Story context section renders only while the

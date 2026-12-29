@@ -1239,6 +1239,8 @@ function GlobalOverlay() {
   const [pendingImages, setPendingImages] = useState<Map<string, OverlayImage>>(() => new Map());
   const [isSnipping, setIsSnipping] = useState<boolean>(false);
   const [crops, setCrops] = useState<CropOverlayItem[]>([]);
+  const cropsRef = useRef<CropOverlayItem[]>([]);
+  cropsRef.current = crops;
   const [isReaderOpen, setIsReaderOpen] = useState<boolean>(false);
   const [isPillDismissed, setIsPillDismissed] = useState<boolean>(false);
   const [chapterPages, setChapterPages] = useState<ChapterReaderPage[]>([]);
@@ -1783,7 +1785,7 @@ function GlobalOverlay() {
         return {
           enabled: isEnabled,
           busy: isSnipping || translatingUrlsRef.current.size > 0 ||
-            crops.some((crop) => crop.status === 'capturing' || crop.status === 'translating'),
+            cropsRef.current.some((crop) => crop.status === 'capturing' || crop.status === 'translating'),
           target,
         };
       },
@@ -1858,7 +1860,7 @@ function GlobalOverlay() {
       document.removeEventListener('keyup', onKeyup);
       chrome.runtime.onMessage.removeListener(onCommand);
     };
-  }, [isEnabled, isSnipping, crops, refreshChapterPages]);
+  }, [isEnabled, isSnipping, refreshChapterPages]);
 
   // Load user settings and react to popup updates.
   useEffect(() => {

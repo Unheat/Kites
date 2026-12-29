@@ -727,6 +727,14 @@
       "viewProjects": "Ver proyectos",
       "uploadMangaPages": "Subir páginas de manga"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "Elige un archivo de imagen no vacío para subir.",
+        "unsupportedFormat": "Formato de imagen no compatible para \"{{fileName}}\". Solo se admiten PNG, JPEG, WebP y AVIF.",
+        "queueRejected": "El proceso en segundo plano no aceptó la página subida.",
+        "queueFailed": "No se pudo poner en cola \"{{fileName}}\": {{reason}}. ({{queued}}/{{total}} páginas en cola)"
+      }
+    },
     "common": {
       "noSupportedImages": "No se encontraron imágenes compatibles en la carpeta seleccionada.",
       "queueingProgress": "Añadiendo a la cola {{current}}/{{total}}…",

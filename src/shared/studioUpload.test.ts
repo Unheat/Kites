@@ -110,7 +110,10 @@ describe('uploadStudioPage', () => {
 
   it('surfaces rejected runtime messages and keeps failed upload retryable', async () => {
     sendMessage.mockRejectedValueOnce(new Error('Message port closed'));
-    await expect(uploadStudioPage(new File(['pixels'], 'page.png', { type: 'image/png' }))).rejects.toThrow('Message port closed');
+    const error = await uploadStudioPage(new File(['pixels'], 'page.png', { type: 'image/png' })).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('queue-rejected');
+    expect(error.params).toEqual({ reason: 'Message port closed' });
     expect((await db.translationJobs.toArray())[0].status).toBe('error');
     expect(await db.images.count()).toBe(1);
   });

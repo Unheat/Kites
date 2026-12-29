@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layers,
   FolderOpen,
@@ -27,6 +27,7 @@ import {
   clampStoryContextLinesPerPage,
   clampStoryContextMaxPages,
   isStoryContextFeatureEnabled,
+  normalizeStoryContextNote,
   type StoryContextPageDialogue,
 } from '../../shared/storyContext';
 import {
@@ -58,6 +59,12 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const [maxPagesDraft, setMaxPagesDraft] = useState(PREVIOUS_PAGES_WINDOW_MAX);
   const [linesPerPageDraft, setLinesPerPageDraft] = useState(PREVIOUS_PAGES_LINES_PER_PAGE);
   const [storyContextSaved, setStoryContextSaved] = useState(false);
+  const savedStoryContextRef = useRef<{
+    projectId: number | undefined;
+    storyContext: string;
+    maxPages: number;
+    linesPerPage: number;
+  } | null>(null);
   const [isSavingStoryContext, setIsSavingStoryContext] = useState(false);
   const [storyContextFeatureEnabled, setStoryContextFeatureEnabled] = useState(false);
   const [storyContextEngines, setStoryContextEngines] = useState<string[]>([]);
@@ -72,9 +79,26 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const libraryRevision = useProjectLibraryRevision();
 
   useEffect(() => {
-    setStoryContextDraft(project?.storyContext ?? '');
-    setMaxPagesDraft(clampStoryContextMaxPages(project?.storyContextMaxPages));
-    setLinesPerPageDraft(clampStoryContextLinesPerPage(project?.storyContextLinesPerPage));
+    const incoming = {
+      projectId: project?.id,
+      storyContext: project?.storyContext ?? '',
+      maxPages: clampStoryContextMaxPages(project?.storyContextMaxPages),
+      linesPerPage: clampStoryContextLinesPerPage(project?.storyContextLinesPerPage),
+    };
+    const saved = savedStoryContextRef.current;
+    if (
+      saved &&
+      saved.projectId === incoming.projectId &&
+      saved.storyContext === incoming.storyContext &&
+      saved.maxPages === incoming.maxPages &&
+      saved.linesPerPage === incoming.linesPerPage
+    ) {
+      return;
+    }
+    savedStoryContextRef.current = null;
+    setStoryContextDraft(incoming.storyContext);
+    setMaxPagesDraft(incoming.maxPages);
+    setLinesPerPageDraft(incoming.linesPerPage);
     setStoryContextSaved(false);
   }, [
     project?.id,
@@ -179,10 +203,22 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     if (!project?.id || isSavingStoryContext) return;
     setIsSavingStoryContext(true);
     try {
+      const normalizedStoryContext = normalizeStoryContextNote(storyContextDraft);
+      const normalizedMaxPages = clampStoryContextMaxPages(maxPagesDraft);
+      const normalizedLinesPerPage = clampStoryContextLinesPerPage(linesPerPageDraft);
       await updateProjectStoryContext(project.id, storyContextDraft, {
         maxPages: maxPagesDraft,
         linesPerPage: linesPerPageDraft,
       });
+      savedStoryContextRef.current = {
+        projectId: project.id,
+        storyContext: normalizedStoryContext,
+        maxPages: normalizedMaxPages,
+        linesPerPage: normalizedLinesPerPage,
+      };
+      setStoryContextDraft(normalizedStoryContext);
+      setMaxPagesDraft(normalizedMaxPages);
+      setLinesPerPageDraft(normalizedLinesPerPage);
       setStoryContextSaved(true);
     } finally {
       setIsSavingStoryContext(false);

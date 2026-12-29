@@ -727,6 +727,14 @@
       "viewProjects": "プロジェクトを表示",
       "uploadMangaPages": "漫画ページをアップロード"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "アップロードする空でない画像ファイルを選択してください。",
+        "unsupportedFormat": "「{{fileName}}」の画像形式はサポートされていません。PNG、JPEG、WebP、AVIF のみサポートされています。",
+        "queueRejected": "バックグラウンドがアップロードされたページを受け入れませんでした。",
+        "queueFailed": "「{{fileName}}」をキューに追加できませんでした: {{reason}}。（{{queued}}/{{total}} ページをキューに追加済み）"
+      }
+    },
     "common": {
       "noSupportedImages": "選択したフォルダーに対応する画像が見つかりませんでした。",
       "queueingProgress": "キューに追加中 {{current}}/{{total}}…",

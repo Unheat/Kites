@@ -727,6 +727,14 @@
       "viewProjects": "Xem dự án",
       "uploadMangaPages": "Tải trang manga lên"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "Hãy chọn một tệp ảnh không rỗng để tải lên.",
+        "unsupportedFormat": "Định dạng ảnh không được hỗ trợ cho \"{{fileName}}\". Chỉ hỗ trợ PNG, JPEG, WebP và AVIF.",
+        "queueRejected": "Tiến trình nền không chấp nhận trang đã tải lên.",
+        "queueFailed": "Không thể xếp hàng \"{{fileName}}\": {{reason}}. (Đã xếp hàng {{queued}}/{{total}} trang)"
+      }
+    },
     "common": {
       "noSupportedImages": "Không tìm thấy ảnh được hỗ trợ trong thư mục đã chọn.",
       "queueingProgress": "Đang xếp hàng {{current}}/{{total}}…",

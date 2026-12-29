@@ -245,6 +245,8 @@ describe('real content reading shortcut wiring', () => {
     await act(async () => translateButton.click());
     const overlay = document.querySelector<HTMLElement>('.kites-crop-overlay')!;
     expect(overlay).not.toBeNull();
+    overlay.setPointerCapture = vi.fn();
+    overlay.releasePointerCapture = vi.fn();
 
     const addListenerSpy = vi.spyOn(document, 'addEventListener');
     const removeListenerSpy = vi.spyOn(document, 'removeEventListener');
