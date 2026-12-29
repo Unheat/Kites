@@ -177,7 +177,36 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'documented',
   },
 
-  // 4. OpenTyphoon Typhoon 2.5 30B A3B (Thai-first free tier; documented limit 5 req/s, 200 req/m)
+  // 4. 100milionseek DeepSeek V4.1 Flash (Priority+ sponsorship through 2027-03-28: 300M tokens/day,
+  // 15 RPM, 10 concurrent; docs list 198K context, 64K max output, streaming + tool calls, and no
+  // response_format field).
+  // Live probe 2026-12-28: HTTP 200 authenticated; 3/3 rounds returned shape-valid keyed JSON with
+  // graded English translations (こんにちは。/ 谢谢你！ -> {"b0":"Hello.","b1":"Thank you!"}); latencies
+  // 3.3–7.2 s (one 25.4 s cold prompt-mode). Enforcement probe: json-schema IS enforced (a
+  // contradictory alpha/beta schema returned {"alpha":"ZZZ-ONLY","beta":"TEST"}) and json-object IS
+  // enforced too ({"answer":"hello world"} for a prose prompt), so this route declares json-schema.
+  // Latency caveat: the provider status page reports a median full answer of 16.9 s (free) / 19.5 s
+  // (paid) against the 12 s per-route ceiling (MAX_TIMEOUT_MS); long batches may time out. Do not
+  // silently raise MAX_TIMEOUT_MS to hide that.
+  {
+    id: 'hms-deepseek-v4.1-flash',
+    name: '100milionseek DeepSeek V4.1 Flash',
+    enabled: true,
+    priority: 4,
+    qualityTier: 'high',
+    type: 'openai-compatible',
+    baseUrl: 'https://100milionseek.top/v1',
+    modelName: 'deepseek-v4.1-flash-free',
+    apiKeyEnvVar: 'HMS_API_KEY',
+    rpmLimit: 15,
+    tpdLimit: 300_000_000,
+    maxInflight: 10,
+    defaultTimeoutMs: 12000,
+    outputCapability: 'json-schema',
+    verificationEvidence: 'probed',
+  },
+
+  // 5. OpenTyphoon Typhoon 2.5 30B A3B (Thai-first free tier; documented limit 5 req/s, 200 req/m)
   // Live probe 2026-11: the endpoint ACCEPTS `response_format` but does not enforce it. A
   // deliberately contradictory strict schema (keys alpha/beta, enum ["ZZZ-ONLY"]), a nested
   // array-of-object schema, and even a malformed schema all returned the prompt-driven
@@ -190,7 +219,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     id: 'typhoon-30b-a3b',
     name: 'Typhoon 2.5 30B A3B',
     enabled: true,
-    priority: 4,
+    priority: 5,
     qualityTier: 'medium',
     type: 'openai-compatible',
     baseUrl: 'https://api.opentyphoon.ai/v1',
@@ -206,12 +235,12 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'probed',
   },
 
-  // 5. Google AI Studio Gemma 4 26B (14.4k RPD guard, 30 RPM guard, Structured JSON Schema)
+  // 6. Google AI Studio Gemma 4 26B (14.4k RPD guard, 30 RPM guard, Structured JSON Schema)
   {
     id: 'gemma-4-26b',
     name: 'Google Gemma 4 26B',
     enabled: true,
-    priority: 5,
+    priority: 6,
     qualityTier: 'high',
     type: 'gemini',
     modelName: 'gemma-4-26b-a4b-it',
@@ -226,12 +255,12 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'documented',
   },
 
-  // 6. Google AI Studio Gemma 4 31B (14.4k RPD guard, 30 RPM guard, Structured JSON Schema)
+  // 7. Google AI Studio Gemma 4 31B (14.4k RPD guard, 30 RPM guard, Structured JSON Schema)
   {
     id: 'gemma-4-31b',
     name: 'Google Gemma 4 31B',
     enabled: true,
-    priority: 6,
+    priority: 7,
     qualityTier: 'high',
     type: 'gemini',
     modelName: 'gemma-4-31b-it',
@@ -246,7 +275,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'documented',
   },
 
-  // 7. OpenRouter Free Tier (20 RPM, 1,000 RPD; strict schema + require_parameters verified live.
+  // 8. OpenRouter Free Tier (20 RPM, 1,000 RPD; strict schema + require_parameters verified live.
   // The router picks a backend per request, and a reasoning-heavy free backend can spend the whole
   // completion budget thinking and answer `content:"null"` with finish_reason=length — which the
   // probe correctly reports as invalid_output rather than a dead key.)
@@ -254,7 +283,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     id: 'openrouter-free',
     name: 'OpenRouter Free Model',
     enabled: true,
-    priority: 7,
+    priority: 8,
     qualityTier: 'medium',
     type: 'openai-compatible',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -276,7 +305,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     verificationEvidence: 'probed',
   },
 
-  // 8. Cloudflare Native Workers AI (Emergency last fallback, lowest token cost against 10k daily neurons guard)
+  // 9. Cloudflare Native Workers AI (Emergency last fallback, lowest token cost against 10k daily neurons guard)
   // The original emergency model `@cf/meta/llama-3.2-1b-instruct` was retired by Cloudflare on
   // 2026-11-20 (changelog "Planned model deprecations"; retired models answer 410/5028). Granite
   // 4.0 Micro is the cheapest surviving catalog model ($0.017/$0.11 per M tokens in/out vs the 1B
@@ -294,7 +323,7 @@ export const PROVIDER_ROUTES: ProviderRouteConfig[] = [
     id: 'cf-granite-4-micro',
     name: 'Cloudflare Granite 4.0 Micro',
     enabled: true,
-    priority: 8,
+    priority: 9,
     qualityTier: 'emergency',
     type: 'workers-ai',
     modelName: '@cf/ibm-granite/granite-4.0-h-micro',
