@@ -76,6 +76,50 @@ function mockCanvasToBlob(blob: Blob | null): void {
   });
 }
 
+function deferCanvasToBlob(): {
+  waitForPending: () => Promise<void>;
+  resolve: (blob: Blob | null) => void;
+} {
+  let pending: BlobCallback | null = null;
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback) => {
+    pending = callback;
+  });
+  return {
+    waitForPending: async () => {
+      await act(async () => {
+        await vi.waitFor(() => {
+          expect(pending).not.toBeNull();
+        });
+      });
+    },
+    resolve: (blob) => {
+      if (!pending) throw new Error('toBlob callback was not registered');
+      pending(blob);
+    },
+  };
+}
+
+function failNextTransaction(message = 'quota exceeded'): void {
+  const proto = Object.getPrototypeOf(db) as { transaction: typeof db.transaction };
+  vi.spyOn(proto, 'transaction').mockRejectedValueOnce(new Error(message));
+}
+
+function pageElement(
+  jobId: number,
+  onTranslatedImageBlobUpdated: (jobId: number | undefined, blob: Blob) => void
+) {
+  return (
+    <Studio
+      jobId={jobId}
+      originalImage={document.createElement('img')}
+      cleanedImage={document.createElement('img')}
+      initialTextObjects={[]}
+      initialLayerTree={createDefaultLayerTree()}
+      onTranslatedImageBlobUpdated={onTranslatedImageBlobUpdated}
+    />
+  );
+}
+
 async function clearDatabase(): Promise<void> {
   await db.transaction('rw', db.tables, async () => {
     await Promise.all(db.tables.map((table) => table.clear()));
@@ -174,7 +218,7 @@ describe('Studio raster persistence', () => {
 
     const storedBlocks = await db.textBlocks.where({ imageId }).toArray();
     expect(storedBlocks.map((block) => block.translatedText)).toEqual(['Fresh translation']);
-    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(retranslatedBlob);
+    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(jobId, retranslatedBlob);
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(jobId);
   });
 
@@ -214,8 +258,198 @@ describe('Studio raster persistence', () => {
 
     const job = await db.translationJobs.get(jobId);
     expect(job?.colorTier).toBe('manga-colorization-v2');
-    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(colorizedBlob);
+    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(jobId, colorizedBlob);
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(jobId);
+  });
+
+  it('reports colorize failure without touching the raster when encoding fails', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'none' });
+    const onTranslatedImageBlobUpdated = vi.fn();
+    stubCanvasContext();
+    mockCanvasToBlob(null);
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(pageElement(jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Colorization failed');
+      });
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Page colorized');
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+  });
+
+  it('reports colorize failure without touching the raster when the transaction fails', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'none' });
+    const onTranslatedImageBlobUpdated = vi.fn();
+    const colorizedBlob = new NodeBlob(['colorized-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubCanvasContext();
+    mockCanvasToBlob(colorizedBlob);
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(pageElement(jobId, onTranslatedImageBlobUpdated));
+    });
+    failNextTransaction();
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        const toast = container.querySelector('[role="status"]')?.textContent ?? '';
+        expect(toast).toContain('Colorization failed');
+        expect(toast).toContain('quota exceeded');
+      });
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Page colorized');
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+  });
+
+  it('reports retranslate failure without touching the raster when encoding fails', async () => {
+    const { jobId, imageId } = await seedPage();
+    const onTranslatedImageBlobUpdated = vi.fn();
+    stubCanvasContext();
+    mockCanvasToBlob(null);
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      root.render(pageElement(jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Retranslate failed');
+      });
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Page retranslated');
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect(await db.textBlocks.where({ imageId }).count()).toBe(0);
+  });
+
+  it('reports retranslate failure without touching the raster when the transaction fails', async () => {
+    const { jobId, imageId } = await seedPage();
+    const onTranslatedImageBlobUpdated = vi.fn();
+    const retranslatedBlob = new NodeBlob(['retranslated-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubCanvasContext();
+    mockCanvasToBlob(retranslatedBlob);
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      root.render(pageElement(jobId, onTranslatedImageBlobUpdated));
+    });
+    failNextTransaction();
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        const toast = container.querySelector('[role="status"]')?.textContent ?? '';
+        expect(toast).toContain('Retranslate failed');
+        expect(toast).toContain('quota exceeded');
+      });
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Page retranslated');
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect(await db.textBlocks.where({ imageId }).count()).toBe(0);
+    expect((await db.translationJobs.get(jobId))?.durationMs).toBeUndefined();
+  });
+
+  it('discards colorize persistence when the page switches during encoding', async () => {
+    const pageA = await seedPage({ colorTier: 'none' });
+    const pageB = await seedPage({ colorTier: 'none' });
+    const onTranslatedImageBlobUpdated = vi.fn();
+    stubCanvasContext();
+    const deferred = deferCanvasToBlob();
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(pageElement(pageA.jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await deferred.waitForPending();
+
+    await act(async () => {
+      root.render(pageElement(pageB.jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      deferred.resolve(new NodeBlob(['stale-colorized'], { type: 'image/png' }) as unknown as Blob);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(await (await db.images.get(pageA.imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect(await (await db.images.get(pageB.imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect((await db.translationJobs.get(pageA.jobId))?.colorTier).toBe('none');
+    expect((await db.translationJobs.get(pageB.jobId))?.colorTier).toBe('none');
+  });
+
+  it('discards retranslate persistence when the page switches during encoding', async () => {
+    const pageA = await seedPage();
+    const pageB = await seedPage();
+    const onTranslatedImageBlobUpdated = vi.fn();
+    stubCanvasContext();
+    const deferred = deferCanvasToBlob();
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      root.render(pageElement(pageA.jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await deferred.waitForPending();
+
+    await act(async () => {
+      root.render(pageElement(pageB.jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      deferred.resolve(new NodeBlob(['stale-retranslated'], { type: 'image/png' }) as unknown as Blob);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(onTranslatedImageBlobUpdated).not.toHaveBeenCalled();
+    expect(thumbnailHarness.invalidateJobThumbnail).not.toHaveBeenCalled();
+    expect(await (await db.images.get(pageA.imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect(await (await db.images.get(pageB.imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+    expect(await db.textBlocks.where({ imageId: pageA.imageId }).count()).toBe(0);
+    expect(await db.textBlocks.where({ imageId: pageB.imageId }).count()).toBe(0);
+    expect((await db.translationJobs.get(pageA.jobId))?.durationMs).toBeUndefined();
   });
 });
 
@@ -278,6 +512,51 @@ describe('Studio save failure reporting', () => {
         expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
       });
     });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(buttonByText('Save to DB').disabled).toBe(false);
+  });
+
+  it('discards Save when the page switches during encoding', async () => {
+    const pageA = await seedPage();
+    const pageB = await seedPage();
+    const onSave = vi.fn(async () => {});
+    stubCanvasContext();
+    const deferred = deferCanvasToBlob();
+
+    await act(async () => {
+      root.render(
+        <Studio
+          jobId={pageA.jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onSave={onSave}
+        />
+      );
+    });
+    await act(async () => {
+      buttonByText('Save to DB').click();
+    });
+    await deferred.waitForPending();
+
+    await act(async () => {
+      root.render(
+        <Studio
+          jobId={pageB.jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onSave={onSave}
+        />
+      );
+    });
+    await act(async () => {
+      deferred.resolve(new NodeBlob(['stale-save'], { type: 'image/png' }) as unknown as Blob);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
     expect(onSave).not.toHaveBeenCalled();
     expect(buttonByText('Save to DB').disabled).toBe(false);
   });

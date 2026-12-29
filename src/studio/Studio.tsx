@@ -76,8 +76,8 @@ export interface StudioProps {
   initialLayerTree?: PageLayerTree | null;
   jobTitle?: string;
   onSave?: (savedImageBlob: Blob, textObjects: TextObject[], layerTree?: PageLayerTree) => Promise<void>;
-  /** Reports a raster blob persisted outside the Save button (retranslate/colorize). */
-  onTranslatedImageBlobUpdated?: (blob: Blob) => void;
+  /** Reports a raster blob persisted outside the Save button with its owning job. */
+  onTranslatedImageBlobUpdated?: (jobId: number | undefined, blob: Blob) => void;
   onBack?: () => void;
   /** Queues one or more uploaded pages through App's persisted full translation pipeline. */
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -624,6 +624,10 @@ export const Studio: React.FC<StudioProps> = ({
       // ADR-005 Clean Plate: Save the clean raster artwork without baked typography.
       // Text objects are persisted separately as structured records in db.textBlocks.
       const blob = await canvasToPngBlob(bgCanvas);
+      if (jobIdRef.current !== jobId) {
+        console.log('[Studio] Page switched during save; discarding stale save.');
+        return;
+      }
       await onSave(blob, liveTextObjects, savedTree);
       if (jobId) {
         try {
@@ -634,6 +638,10 @@ export const Studio: React.FC<StudioProps> = ({
         } catch (err) {
           console.warn('[Studio] Failed to update colorTier on save:', err);
         }
+      }
+      if (jobIdRef.current !== jobId) {
+        console.log('[Studio] Page switched during save; discarding stale save feedback.');
+        return;
       }
       // The saved raster is what the rail and dashboard preview composite from.
       refreshPagePreview(jobId);
@@ -717,24 +725,29 @@ export const Studio: React.FC<StudioProps> = ({
       // Persist the colorized raster and color tier together so reload never reports
       // a colorized page whose stored raster is still the old uncolorized image.
       if (jobId) {
-        try {
-          const colorizedBlob = await canvasToPngBlob(bgCanvas);
-          const persisted = await db.transaction(
-            'rw',
-            db.translationJobs,
-            db.images,
-            async () => {
-              const imageRecord = await db.images.where({ jobId }).first();
-              if (!imageRecord?.id) return false;
-              await db.images.update(imageRecord.id, { translatedImageBlob: colorizedBlob });
-              await db.translationJobs.update(jobId, { colorTier: selectedColorId });
-              return true;
-            }
-          );
-          if (persisted) onTranslatedImageBlobUpdated?.(colorizedBlob);
-        } catch (dbErr) {
-          console.warn('[Studio] Failed to sync colorize into IndexedDB:', dbErr);
+        const colorizedBlob = await canvasToPngBlob(bgCanvas);
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during colorization; discarding stale raster.');
+          return;
         }
+        const persisted = await db.transaction(
+          'rw',
+          db.translationJobs,
+          db.images,
+          async () => {
+            const imageRecord = await db.images.where({ jobId }).first();
+            if (!imageRecord?.id) return false;
+            await db.images.update(imageRecord.id, { translatedImageBlob: colorizedBlob });
+            await db.translationJobs.update(jobId, { colorTier: selectedColorId });
+            return true;
+          }
+        );
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during colorization; discarding stale persistence feedback.');
+          return;
+        }
+        if (!persisted) throw new Error('Page image record not found');
+        onTranslatedImageBlobUpdated?.(jobId, colorizedBlob);
       }
 
       // The persisted raster is what the rail and dashboard preview composite from.
@@ -837,49 +850,54 @@ export const Studio: React.FC<StudioProps> = ({
 
       // Synchronize retranslation metadata, raster, and updated text blocks directly into IndexedDB
       if (jobId) {
-        try {
-          const retranslateDuration = Math.round(performance.now() - retranslateStart);
-          const retranslatedBlob =
-            bgCanvas && result.inpaintedImage ? await canvasToPngBlob(bgCanvas) : null;
-
-          const persisted = await db.transaction(
-            'rw',
-            db.translationJobs,
-            db.images,
-            db.textBlocks,
-            db.pageLayers,
-            async () => {
-              await db.translationJobs.update(jobId, {
-                status: 'completed',
-                completedAt: Date.now(),
-                durationMs: retranslateDuration,
-                ocrEngineId: operationOverrides.ocrEngineId,
-                inpaintTier: operationOverrides.inpaintEngineId,
-                translationEngineId: operationOverrides.translationEngineId,
-              });
-
-              const imageRecord = await db.images.where({ jobId }).first();
-              if (!imageRecord?.id) return false;
-              if (retranslatedBlob) {
-                await db.images.update(imageRecord.id, { translatedImageBlob: retranslatedBlob });
-              }
-              await db.textBlocks.where({ imageId: imageRecord.id }).delete();
-              const blocksToSave = result.textObjects.map((obj) =>
-                textObjectToTextBlock(imageRecord.id!, obj)
-              );
-              if (blocksToSave.length > 0) await db.textBlocks.bulkAdd(blocksToSave);
-              await db.pageLayers.put({
-                imageId: imageRecord.id,
-                tree: retranslateTree,
-                updatedAt: Date.now(),
-              });
-              return true;
-            }
-          );
-          if (persisted && retranslatedBlob) onTranslatedImageBlobUpdated?.(retranslatedBlob);
-        } catch (dbErr) {
-          console.warn('[Studio] Failed to sync retranslate into IndexedDB:', dbErr);
+        const retranslateDuration = Math.round(performance.now() - retranslateStart);
+        const retranslatedBlob =
+          bgCanvas && result.inpaintedImage ? await canvasToPngBlob(bgCanvas) : null;
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during retranslation; discarding stale raster.');
+          return;
         }
+
+        const persisted = await db.transaction(
+          'rw',
+          db.translationJobs,
+          db.images,
+          db.textBlocks,
+          db.pageLayers,
+          async () => {
+            await db.translationJobs.update(jobId, {
+              status: 'completed',
+              completedAt: Date.now(),
+              durationMs: retranslateDuration,
+              ocrEngineId: operationOverrides.ocrEngineId,
+              inpaintTier: operationOverrides.inpaintEngineId,
+              translationEngineId: operationOverrides.translationEngineId,
+            });
+
+            const imageRecord = await db.images.where({ jobId }).first();
+            if (!imageRecord?.id) return false;
+            if (retranslatedBlob) {
+              await db.images.update(imageRecord.id, { translatedImageBlob: retranslatedBlob });
+            }
+            await db.textBlocks.where({ imageId: imageRecord.id }).delete();
+            const blocksToSave = result.textObjects.map((obj) =>
+              textObjectToTextBlock(imageRecord.id!, obj)
+            );
+            if (blocksToSave.length > 0) await db.textBlocks.bulkAdd(blocksToSave);
+            await db.pageLayers.put({
+              imageId: imageRecord.id,
+              tree: retranslateTree,
+              updatedAt: Date.now(),
+            });
+            return true;
+          }
+        );
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during retranslation; discarding stale persistence feedback.');
+          return;
+        }
+        if (!persisted) throw new Error('Page image record not found');
+        if (retranslatedBlob) onTranslatedImageBlobUpdated?.(jobId, retranslatedBlob);
       }
 
       // Re-typeset blocks are persisted above, so the cached preview is stale.
