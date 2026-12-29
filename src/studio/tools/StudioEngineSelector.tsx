@@ -13,8 +13,8 @@ import {
 import { studioStore, useStudioStore } from '../state/studioStore';
 import { INPAINT_TIER_CATALOG } from '../../shared/inpaintTiers';
 import { COLOR_TIER_CATALOG } from '../../shared/colorTiers';
-import { DEFAULT_OCR_TIER_ID, OCR_TIER_CATALOG } from '../../shared/ocrTiers';
-import { defaultGroupFor, orderEngines } from '../../shared/engineOrdering';
+import { DEFAULT_OCR_TIER_ID, OCR_TIER_CATALOG, OCR_TIER_ORDER } from '../../shared/ocrTiers';
+import { defaultGroupFor, orderEngines, orderEnginesByCatalog } from '../../shared/engineOrdering';
 
 export interface EngineOption {
   id: string;
@@ -93,18 +93,17 @@ export const StudioEngineSelector: React.FC<StudioEngineSelectorProps> = ({ cate
   const defaultId =
     category === 'inpaint' ? 'simple' : category === 'color' ? 'none' : DEFAULT_OCR_TIER_ID;
 
-  // Same three-layer order as the popup dropdowns: default -> installed -> not installed.
-  const orderedOptions = useMemo(
-    () =>
-      orderEngines(
-        options.map((option) => ({
-          ...option,
-          isDownloaded: !option.isModel || downloadedIds.includes(option.id),
-        })),
-        defaultGroupFor(defaultId),
-      ),
-    [options, downloadedIds, defaultId],
-  );
+  // Same order as the popup dropdowns: OCR follows the catalog's newest-first order,
+  // while inpaint and color keep the default -> installed -> not installed layers.
+  const orderedOptions = useMemo(() => {
+    const engines = options.map((option) => ({
+      ...option,
+      isDownloaded: !option.isModel || downloadedIds.includes(option.id),
+    }));
+    return category === 'ocr'
+      ? orderEnginesByCatalog(engines, defaultGroupFor(defaultId), OCR_TIER_ORDER)
+      : orderEngines(engines, defaultGroupFor(defaultId));
+  }, [options, downloadedIds, defaultId, category]);
 
   // Hydrate initial download statuses from background
   useEffect(() => {
