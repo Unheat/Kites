@@ -269,17 +269,14 @@ export async function runStudioOcr(
   if (payload.inpaint !== false) {
     // OcrManager supplies surviving unmerged lines for precise masks. Never forward DBNet maskRawCanvas.
     // If blank regions were removed here, only mask retained renderable polygons.
-    // Preserved artwork keeps its original ink, so exclude it from the erase mask the same way the
-    // page pipeline does. The artwork gate above already decided which indices are preserved.
+    // OcrManager already excludes preserved artwork lines from rawPolygons, so those polygons are
+    // used as-is; merged-region artwork indices only align with the region-polygon fallback.
     const useRawPolygons = regions.length === result.texts.length && Boolean(result.rawPolygons?.length);
-    const maskCandidates = useRawPolygons
+    const maskPolygons = useRawPolygons
       ? result.rawPolygons!
-      : regions.map(region => region.polygon);
-    const maskPolygons = maskCandidates.filter((_, i) => {
-      if (useRawPolygons) return !artworkIndices.has(i);
-      const region = regions[i];
-      return region ? !artworkIndices.has(region.index) : true;
-    });
+      : regions
+          .filter((region) => !artworkIndices.has(region.index))
+          .map((region) => region.polygon);
     if (!maskPolygons.every(isValidPolygon)) throw new Error('Studio OCR returned invalid inpaint polygons.');
     const backgroundBuffer = payload.backgroundPatchBase64 && payload.backgroundPatchBase64 !== payload.imagePatchBase64
       ? await readPatch(payload.backgroundPatchBase64)
