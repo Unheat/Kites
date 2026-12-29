@@ -27,6 +27,11 @@ vi.mock('./tools/ColorSettings', () => ({
     </button>
   ),
 }));
+const thumbnailHarness = vi.hoisted(() => ({ invalidateJobThumbnail: vi.fn() }));
+vi.mock('./canvas/thumbnailRenderer', () => ({
+  invalidateJobThumbnail: thumbnailHarness.invalidateJobThumbnail,
+  getTranslatedPageThumbnailUrl: vi.fn(),
+}));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -100,6 +105,7 @@ beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   await clearDatabase();
   studioUndoStack.clear();
+  thumbnailHarness.invalidateJobThumbnail.mockClear();
   studioStore.setState({
     textObjects: [],
     imageLayers: [],
@@ -169,6 +175,7 @@ describe('Studio raster persistence', () => {
     const storedBlocks = await db.textBlocks.where({ imageId }).toArray();
     expect(storedBlocks.map((block) => block.translatedText)).toEqual(['Fresh translation']);
     expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(retranslatedBlob);
+    expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(jobId);
   });
 
   it('persists the colorized raster and color tier together', async () => {
@@ -208,6 +215,7 @@ describe('Studio raster persistence', () => {
     const job = await db.translationJobs.get(jobId);
     expect(job?.colorTier).toBe('manga-colorization-v2');
     expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(colorizedBlob);
+    expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(jobId);
   });
 });
 

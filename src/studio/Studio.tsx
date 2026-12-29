@@ -737,6 +737,9 @@ export const Studio: React.FC<StudioProps> = ({
         }
       }
 
+      // The persisted raster is what the rail and dashboard preview composite from.
+      refreshPagePreview(jobId);
+
       const colorizedToast = t('studio.shell.toast.colorized');
       setToastMessage(colorizedToast);
       setTimeout(() => {

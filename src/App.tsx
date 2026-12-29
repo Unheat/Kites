@@ -35,7 +35,8 @@ import { useI18n } from './shared/i18n';
 import { useStoredUiLanguage } from './shared/i18n/useStoredUiLanguage';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
-import { loadOrMigratePageLayerTree, savePageRecords } from './studio/layers/persistence';
+import { loadOrMigratePageLayerTree } from './studio/layers/persistence';
+import { saveStudioPageToDb } from './studio/layers/saveStudioPage';
 import type { PageLayerTree } from './studio/layers/types';
 
 export type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -387,24 +388,37 @@ export default function App() {
     }
   };
 
+  /**
+   * Replaces the in-memory record and rendered clean-plate image after a raster is
+   * persisted by Save, Retranslate or Colorize.
+   *
+   * @param blob - Newly persisted clean-plate raster.
+   * @returns Nothing.
+   */
+  const handleTranslatedImageBlobUpdated = useCallback((blob: Blob): void => {
+    setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: blob } : prev));
+    const loadVersion = jobLoadVersionRef.current;
+    const cleanUrl = URL.createObjectURL(blob);
+    activeBlobUrlsRef.current.push(cleanUrl);
+    const cleanImg = new Image();
+    cleanImg.onload = () => {
+      if (loadVersion === jobLoadVersionRef.current) setCleanedImageEl(cleanImg);
+    };
+    cleanImg.src = cleanUrl;
+  }, []);
+
   const handleSaveToDb = async (
     savedImageBlob: Blob,
     updatedObjects: TextObject[],
     savedLayerTree?: PageLayerTree
   ) => {
-    if (!activeJobId || !imageRecord?.id) {
-      throw new Error('No active page record to save');
-    }
-
-    try {
-      await savePageRecords(imageRecord.id, savedImageBlob, updatedObjects, savedLayerTree);
-
-      // Synchronize in-memory record without triggering loadJobDetails unmount/flicker
-      setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: savedImageBlob } : prev));
-    } catch (err) {
-      console.error('[Studio] Failed saving to database:', err);
-      throw err;
-    }
+    await saveStudioPageToDb(
+      activeJobId && imageRecord?.id ? imageRecord.id : undefined,
+      savedImageBlob,
+      updatedObjects,
+      savedLayerTree
+    );
+    handleTranslatedImageBlobUpdated(savedImageBlob);
   };
 
   return (
@@ -579,9 +593,7 @@ export default function App() {
                 }}
                 onBack={() => setIsLeftDrawerOpen(true)}
                 onSave={async (blob, objs, tree) => handleSaveToDb(blob, objs, tree)}
-                onTranslatedImageBlobUpdated={(blob) =>
-                  setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: blob } : prev))
-                }
+                onTranslatedImageBlobUpdated={handleTranslatedImageBlobUpdated}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">

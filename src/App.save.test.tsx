@@ -6,16 +6,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { db } from './db';
 import { savePageRecords } from './studio/layers/persistence';
+import { saveStudioPageToDb } from './studio/layers/saveStudioPage';
 
 const harness = vi.hoisted(() => ({
   onSave: undefined as
     | ((blob: Blob, objects: unknown[], tree?: unknown) => Promise<void>)
     | undefined,
+  cleanedImage: null as HTMLImageElement | null,
+  onTranslatedImageBlobUpdated: undefined as ((blob: Blob) => void) | undefined,
 }));
 
 vi.mock('./studio/Studio', () => ({
-  Studio: (props: { onSave?: typeof harness.onSave }) => {
+  Studio: (props: {
+    onSave?: typeof harness.onSave;
+    cleanedImage?: HTMLImageElement | null;
+    onTranslatedImageBlobUpdated?: (blob: Blob) => void;
+  }) => {
     harness.onSave = props.onSave;
+    harness.cleanedImage = props.cleanedImage ?? null;
+    harness.onTranslatedImageBlobUpdated = props.onTranslatedImageBlobUpdated;
     return null;
   },
 }));
@@ -76,6 +85,8 @@ beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   await clearDatabase();
   harness.onSave = undefined;
+  harness.cleanedImage = null;
+  harness.onTranslatedImageBlobUpdated = undefined;
   vi.mocked(savePageRecords).mockReset();
   (globalThis as any).Image = FakeImage;
   (globalThis as any).chrome = {
@@ -102,6 +113,7 @@ afterEach(async () => {
   act(() => root.unmount());
   container.remove();
   globalThis.Image = originalImage;
+  vi.restoreAllMocks();
   await clearDatabase();
 });
 
@@ -129,12 +141,48 @@ describe('App Studio save bridge', () => {
     });
     await waitForOnSave();
 
+    const initialCleanedImage = harness.cleanedImage;
+    expect(initialCleanedImage).not.toBeNull();
+
     const blob = new NodeBlob(['saved'], { type: 'image/png' }) as unknown as Blob;
     vi.mocked(savePageRecords).mockResolvedValueOnce(undefined);
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL');
 
     await act(async () => {
       await expect(harness.onSave!(blob, [], undefined)).resolves.toBeUndefined();
     });
     expect(savePageRecords).toHaveBeenCalledWith(imageId, blob, [], undefined);
+    expect(createObjectUrlSpy).toHaveBeenCalledWith(blob);
+    expect(harness.cleanedImage).not.toBeNull();
+    expect(harness.cleanedImage).not.toBe(initialCleanedImage);
+  });
+
+  it('refreshes the rendered clean plate when Studio reports a persisted raster', async () => {
+    await seedPage();
+    await act(async () => {
+      root.render(<App />);
+    });
+    await waitForOnSave();
+    expect(harness.onTranslatedImageBlobUpdated).toBeDefined();
+    const initialCleanedImage = harness.cleanedImage;
+    expect(initialCleanedImage).not.toBeNull();
+
+    const blob = new NodeBlob(['colorized'], { type: 'image/png' }) as unknown as Blob;
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL');
+
+    await act(async () => {
+      harness.onTranslatedImageBlobUpdated!(blob);
+    });
+    expect(createObjectUrlSpy).toHaveBeenCalledWith(blob);
+    expect(harness.cleanedImage).not.toBeNull();
+    expect(harness.cleanedImage).not.toBe(initialCleanedImage);
+  });
+
+  it('rejects a save when no page record is active', async () => {
+    const blob = new NodeBlob(['saved'], { type: 'image/png' }) as unknown as Blob;
+    await expect(saveStudioPageToDb(undefined, blob, [], undefined)).rejects.toThrow(
+      'No active page record to save'
+    );
+    expect(savePageRecords).not.toHaveBeenCalled();
   });
 });
