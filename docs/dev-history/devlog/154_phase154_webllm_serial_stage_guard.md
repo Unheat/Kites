@@ -1,4 +1,4 @@
-# Devlog 150: WebLLM serial-stage guard resolves the engine kind instead of the literal `'webllm'`
+# Devlog 154: WebLLM serial-stage guard resolves the engine kind instead of the literal `'webllm'`
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-118 (KITE-116 audit finding 1) on base `a8cab618` (PR against `main`).
