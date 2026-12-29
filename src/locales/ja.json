@@ -834,6 +834,7 @@
         "copiedImage": "画像全体をクリップボードにコピーしました！",
         "copyImageFailed": "画像をクリップボードにコピーできませんでした",
         "savedChanges": "変更をライブラリに保存しました！",
+        "saveFailed": "変更の保存に失敗しました",
         "workingCanvasNotFound": "作業用キャンバスが見つかりません",
         "colorizing": "AI で漫画ページをカラー化中…",
         "colorized": "ページをカラー化しました · Ctrl+Z で元に戻す",

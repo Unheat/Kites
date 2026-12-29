@@ -834,6 +834,7 @@
         "copiedImage": "Đã sao chép toàn bộ ảnh vào bảng nhớ tạm!",
         "copyImageFailed": "Không thể sao chép ảnh vào bảng nhớ tạm",
         "savedChanges": "Đã lưu thay đổi vào thư viện!",
+        "saveFailed": "Lưu thay đổi thất bại",
         "workingCanvasNotFound": "Không tìm thấy canvas đang làm việc",
         "colorizing": "Đang tô màu trang manga bằng AI…",
         "colorized": "Đã tô màu trang · Nhấn Ctrl+Z để hoàn tác",

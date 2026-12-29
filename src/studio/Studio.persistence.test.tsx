@@ -60,8 +60,8 @@ function stubCanvasContext(): void {
     getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
     putImageData: vi.fn(),
   };
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-    context as unknown as CanvasRenderingContext2D
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    (() => context) as unknown as HTMLCanvasElement['getContext']
   );
 }
 
@@ -158,10 +158,12 @@ describe('Studio raster persistence', () => {
       buttonByText('Retranslate').click();
     });
 
-    await vi.waitFor(async () => {
-      const stored = await db.images.get(imageId);
-      expect(stored?.translatedImageBlob).not.toBe(oldBlob);
-      expect(await stored?.translatedImageBlob?.text()).toBe('retranslated-raster');
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(stored?.translatedImageBlob).not.toBe(oldBlob);
+        expect(await stored?.translatedImageBlob?.text()).toBe('retranslated-raster');
+      });
     });
 
     const storedBlocks = await db.textBlocks.where({ imageId }).toArray();
@@ -195,10 +197,12 @@ describe('Studio raster persistence', () => {
       buttonByText('Colorize test').click();
     });
 
-    await vi.waitFor(async () => {
-      const stored = await db.images.get(imageId);
-      expect(stored?.translatedImageBlob).not.toBe(oldBlob);
-      expect(await stored?.translatedImageBlob?.text()).toBe('colorized-raster');
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(stored?.translatedImageBlob).not.toBe(oldBlob);
+        expect(await stored?.translatedImageBlob?.text()).toBe('colorized-raster');
+      });
     });
 
     const job = await db.translationJobs.get(jobId);
@@ -231,8 +235,10 @@ describe('Studio save failure reporting', () => {
       buttonByText('Save to DB').click();
     });
 
-    await vi.waitFor(() => {
-      expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+      });
     });
     expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Saved changes to library!');
     expect(buttonByText('Save to DB').disabled).toBe(false);
@@ -259,8 +265,10 @@ describe('Studio save failure reporting', () => {
       buttonByText('Save to DB').click();
     });
 
-    await vi.waitFor(() => {
-      expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+      });
     });
     expect(onSave).not.toHaveBeenCalled();
     expect(buttonByText('Save to DB').disabled).toBe(false);

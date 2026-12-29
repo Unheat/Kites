@@ -53,6 +53,15 @@ async function clearDatabase(): Promise<void> {
   });
 }
 
+async function waitForOnSave(): Promise<void> {
+  for (let attempt = 0; attempt < 50 && !harness.onSave; attempt += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  expect(harness.onSave).toBeDefined();
+}
+
 async function seedPage(): Promise<{ jobId: number; imageId: number }> {
   const jobId = (await db.translationJobs.add({ timestamp: Date.now(), status: 'completed' }))!;
   const imageId = (await db.images.add({
@@ -102,14 +111,14 @@ describe('App Studio save bridge', () => {
     await act(async () => {
       root.render(<App />);
     });
-    await vi.waitFor(() => {
-      expect(harness.onSave).toBeDefined();
-    });
+    await waitForOnSave();
 
     const blob = new NodeBlob(['saved'], { type: 'image/png' }) as unknown as Blob;
     vi.mocked(savePageRecords).mockRejectedValueOnce(new Error('disk full'));
 
-    await expect(harness.onSave!(blob, [], undefined)).rejects.toThrow('disk full');
+    await act(async () => {
+      await expect(harness.onSave!(blob, [], undefined)).rejects.toThrow('disk full');
+    });
     expect(savePageRecords).toHaveBeenCalledWith(imageId, blob, [], undefined);
   });
 
@@ -118,14 +127,14 @@ describe('App Studio save bridge', () => {
     await act(async () => {
       root.render(<App />);
     });
-    await vi.waitFor(() => {
-      expect(harness.onSave).toBeDefined();
-    });
+    await waitForOnSave();
 
     const blob = new NodeBlob(['saved'], { type: 'image/png' }) as unknown as Blob;
     vi.mocked(savePageRecords).mockResolvedValueOnce(undefined);
 
-    await expect(harness.onSave!(blob, [], undefined)).resolves.toBeUndefined();
+    await act(async () => {
+      await expect(harness.onSave!(blob, [], undefined)).resolves.toBeUndefined();
+    });
     expect(savePageRecords).toHaveBeenCalledWith(imageId, blob, [], undefined);
   });
 });

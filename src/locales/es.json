@@ -834,6 +834,7 @@
         "copiedImage": "¡Imagen completa copiada al portapapeles!",
         "copyImageFailed": "No se pudo copiar la imagen al portapapeles",
         "savedChanges": "¡Cambios guardados en la biblioteca!",
+        "saveFailed": "Error al guardar los cambios",
         "workingCanvasNotFound": "No se encontró el lienzo de trabajo",
         "colorizing": "Colorizando página de manga con IA…",
         "colorized": "Página colorizada · Pulsa Ctrl+Z para deshacer",

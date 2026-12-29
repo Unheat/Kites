@@ -834,6 +834,7 @@
         "copiedImage": "Full image copied to clipboard!",
         "copyImageFailed": "Could not copy image to clipboard",
         "savedChanges": "Saved changes to library!",
+        "saveFailed": "Failed to save changes",
         "workingCanvasNotFound": "Working canvas not found",
         "colorizing": "Colorizing manga page with AI…",
         "colorized": "Page colorized · Press Ctrl+Z to undo",

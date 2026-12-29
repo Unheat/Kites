@@ -85,6 +85,9 @@ Kites adopts a **Clean Plate Architecture**:
    Because text is rendered dynamically over the clean background, users can change fonts, resize speech bubbles, adjust colors, or retranslate text without degrading the underlying artwork.
 3. **Stored Current Layout (Not Complete Detection History):**
    `PipelineOrchestrator` prefers actual rendered destination geometry, then an accepted `typesetBox`, then the OCR box when saving `posX, posY, width, height`. Lines, font size and optional positioned placements are saved separately. This improves initial layout continuity but does not guarantee pixel parity or preserve complete original detection history; see the lifecycle limitations below.
+4. **Studio Raster Persistence & Save Reporting:**
+   - Full-page Retranslate persists the new clean plate (`translatedImageBlob`) in the same Dexie transaction as its job metadata, text blocks and page layer tree; Colorize persists the colorized raster and `colorTier` together. Both notify the host (`onTranslatedImageBlobUpdated`) so the in-memory `ImageRecord` matches the stored blob.
+   - The Save button awaits PNG encoding and the host save callback. `handleSaveToDb` rejects when no page record is active and rethrows `savePageRecords` failures, so Studio shows the save-failed toast and always resets its saving state instead of reporting success.
 
 ---
 

@@ -392,7 +392,9 @@ export default function App() {
     updatedObjects: TextObject[],
     savedLayerTree?: PageLayerTree
   ) => {
-    if (!activeJobId || !imageRecord?.id) return;
+    if (!activeJobId || !imageRecord?.id) {
+      throw new Error('No active page record to save');
+    }
 
     try {
       await savePageRecords(imageRecord.id, savedImageBlob, updatedObjects, savedLayerTree);
@@ -401,6 +403,7 @@ export default function App() {
       setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: savedImageBlob } : prev));
     } catch (err) {
       console.error('[Studio] Failed saving to database:', err);
+      throw err;
     }
   };
 
@@ -576,6 +579,9 @@ export default function App() {
                 }}
                 onBack={() => setIsLeftDrawerOpen(true)}
                 onSave={async (blob, objs, tree) => handleSaveToDb(blob, objs, tree)}
+                onTranslatedImageBlobUpdated={(blob) =>
+                  setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: blob } : prev))
+                }
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
