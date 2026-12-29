@@ -192,7 +192,10 @@ export async function addJobsToProject(projectId: number, jobIds: number[]): Pro
       });
     }
 
-    const newOrder = [...(project.customOrder || currentMembers.map((m) => m.id!)), ...jobIds];
+    const baseOrder = project.customOrder?.length
+      ? project.customOrder
+      : currentMembers.map((m) => m.id!).filter((id): id is number => id !== undefined);
+    const newOrder = [...baseOrder, ...jobIds.filter((id) => !baseOrder.includes(id))];
     await db.projectFolders.update(projectId, {
       customOrder: newOrder,
       updatedAt: Date.now(),

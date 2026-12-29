@@ -18,7 +18,6 @@
       "src/offscreen/engines/inpaint/TeleaInpaintEngine.ts:TeleaInpaintEngine.inpaintPoint",
       "src/offscreen/engines/ocr/DetectionResize.ts:calculateDetectionResize",
       "src/offscreen/engines/ocr/DetectionResize.ts:lanczos3",
-      "src/offscreen/engines/ocr/extractPolygons.ts:extractRawMaskCanvas",
       "src/offscreen/engines/translation/BaseEngine.ts:ITranslationEngine.init",
       "src/offscreen/engines/translation/BaseLlmTranslationEngine.ts:BaseLlmTranslationEngine.init",
       "src/offscreen/engines/translation/BaseLlmTranslationEngine.ts:BaseLlmTranslationEngine.parseDelimitedOutput",
@@ -29,7 +28,6 @@
       "src/offscreen/index.ts:createProgressCallback",
       "src/offscreen/index.ts:executeDownload",
       "src/offscreen/index.ts:handleStudioInpaint",
-      "src/offscreen/index.ts:runTranslationPipeline",
       "src/offscreen/services/BubbleLayoutService.ts:significantOverlap",
       "src/offscreen/services/BubbleManager.ts:BubbleManager.serializeLifecycle",
       "src/offscreen/services/ColorManager.ts:ColorManager.acquireEngine",
@@ -71,7 +69,6 @@
       "src/offscreen/utils/hyphenation/hypherCompat.ts:getHypherHyphenationCharacter",
       "src/offscreen/utils/hyphenation/hypherCompat.ts:hasHypherSupport",
       "src/offscreen/utils/hyphenation/hypherCompat.ts:hyphenation_lang_from_tag",
-      "src/offscreen/utils/hyphenation/hypherCompat.ts:hypherKeyToKoharuDictName",
       "src/offscreen/utils/inpaintCanvasUtils.ts:createInpaintCanvas",
       "src/offscreen/utils/maskContourExtractor.ts:perpendicularDistance",
       "src/offscreen/utils/maskContourExtractor.ts:simplifyClosedContour",
@@ -90,13 +87,11 @@
       "src/shared/utils/geometry.ts:computeConvexHull",
       "src/shared/utils/geometry.ts:computeMinAreaRect",
       "src/shared/utils/geometry.ts:distanceToSegment",
-      "src/shared/utils/geometry.ts:getQuadrilateralFontSize",
       "src/shared/utils/geometry.ts:getQuadrilateralStructure",
       "src/shared/utils/geometry.ts:pointInPolygon",
       "src/shared/utils/geometry.ts:polygonArea",
       "src/shared/utils/geometry.ts:polygonDistance",
       "src/shared/utils/geometry.ts:polygonsIntersect",
-      "src/shared/utils/geometry.ts:rectDistance",
       "src/shared/utils/geometry.ts:segmentsIntersect",
       "src/shared/utils/textCleaning.ts:compactSpecialSymbols",
       "src/shared/utils/textCleaning.ts:hasNativeScriptForLang",
@@ -125,5 +120,5 @@
       "src/shared/utils/textColor.ts:representativeInkColor"
     ]
   },
-  "recordedAt": "2026-12-26T04:07:28.904Z"
+  "recordedAt": "2026-12-29T07:13:39.720Z"
 }

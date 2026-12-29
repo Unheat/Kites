@@ -45,7 +45,6 @@ The permissions, disclaimers, and copyright notices of all upstream authors are 
     - `quadrilateralCanMergeRegion`: Geometric mergeability criteria including aspect ratios, character gap tolerances, and collinearity (`generic.py`).
     - `splitTextRegion`: Kruskal Minimum Spanning Tree (MST) clustering with adaptive threshold splitting (`manga_translator/textline_merge/__init__.py`).
     - `computeMinAreaRect`: Coordinate un-rotation minimum area rectangle calculation (`manga_translator/utils/textblock.py`).
-    - `rectDistance`: Pairwise rotated-rectangle distance metric (`generic2.py`).
   - `src/offscreen/services/OcrManager.ts`:
     - Linguistic filtering: `isValuableChar` and `isValuableText` non-linguistic noise suppression (`generic2.py`).
     - `_generate_text_direction`: Horizontal vs. vertical text flow classifier (`manga_translator/ocr/common.py`).
