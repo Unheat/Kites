@@ -103,7 +103,7 @@ describe('UI translation catalogs', () => {
     const coreKeys = [
       'common.save',
       'common.cancel',
-      'settings.language.label',
+      'settings.language.section',
       'settings.language.auto',
       'popup.tabs.home',
       'popup.tabs.settings',

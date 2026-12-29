@@ -95,7 +95,7 @@ describe('SettingsView', () => {
     container.remove();
   });
 
-  it('renders Manual Selection Method regardless of isAuto and handles mode changes', async () => {
+  it('renders the Selection toggle regardless of isAuto and handles mode changes', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -114,10 +114,9 @@ describe('SettingsView', () => {
 
     await openSettingsTab(container, 'Reading');
 
-    const manualMethodHeader = Array.from(container.querySelectorAll('span')).find(
-      (span) => span.textContent === 'Manual Selection Method'
-    );
-    expect(manualMethodHeader).toBeDefined();
+    const selectionGroup = container.querySelector('[role="group"][aria-label="Selection"]');
+    expect(selectionGroup).not.toBeNull();
+    expect(container.textContent).not.toContain('Manual Selection Method');
 
     // Find the Hover and Persistent buttons
     const buttons = Array.from(container.querySelectorAll('button'));
@@ -126,6 +125,8 @@ describe('SettingsView', () => {
 
     expect(hoverBtn).toBeDefined();
     expect(persistentBtn).toBeDefined();
+    expect(hoverBtn?.getAttribute('aria-pressed')).toBe('true');
+    expect(persistentBtn?.getAttribute('aria-pressed')).toBe('false');
 
     // Hover button should have active styles (bg-[var(--color-paper)])
     expect(hoverBtn?.className).toContain('bg-[var(--color-paper)]');
@@ -211,7 +212,7 @@ describe('SettingsView', () => {
     });
 
     expect(tab('Reading')?.getAttribute('aria-selected')).toBe('true');
-    expect(container.textContent).toContain('Manual Selection Method');
+    expect(container.querySelector('[role="group"][aria-label="Selection"]')).not.toBeNull();
 
     await act(async () => {
       engines?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
@@ -243,7 +244,10 @@ describe('SettingsView', () => {
     const slider = container.querySelector<HTMLInputElement>(
       '#settings-panel-advanced input[type="range"]'
     );
-    expect(slider?.getAttribute('aria-label')).toBe('Max queue capacity');
+    const label = container.querySelector('label[for="max-queue-capacity"]');
+    expect(slider?.id).toBe('max-queue-capacity');
+    expect(label?.textContent).toBe('Max Capacity');
+    expect(slider?.getAttribute('aria-label')).toBeNull();
     expect(slider?.getAttribute('aria-valuetext')).toBe(
       `${DEFAULT_POPUP_STATE.concurrency} of 5`
     );
@@ -600,6 +604,8 @@ describe('SettingsView', () => {
 
     const select = container.querySelector('#ui-language') as HTMLSelectElement;
     expect(select).not.toBeNull();
+    expect(select.getAttribute('aria-label')).toBe('Language');
+    expect(container.textContent).not.toContain('Interface Language');
     expect(select.value).toBe('auto');
     expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
       ['auto', 'Auto (follow browser)'],
@@ -646,7 +652,8 @@ describe('SettingsView', () => {
     await act(async () => {
       applyUiLanguageSetting('vi');
     });
-    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('Ngôn ngữ giao diện');
+    expect(select.getAttribute('aria-label')).toBe('Ngôn ngữ');
+    expect(container.querySelector('#settings-panel-engines')?.textContent).not.toContain('Ngôn ngữ giao diện');
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       'Tự động (theo trình duyệt)'
     );
@@ -654,7 +661,8 @@ describe('SettingsView', () => {
     await act(async () => {
       applyUiLanguageSetting('zh-CN');
     });
-    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('界面语言');
+    expect(select.getAttribute('aria-label')).toBe('语言');
+    expect(container.querySelector('#settings-panel-engines')?.textContent).not.toContain('界面语言');
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       '自动（跟随浏览器）'
     );
@@ -662,7 +670,8 @@ describe('SettingsView', () => {
     await act(async () => {
       applyUiLanguageSetting('ja');
     });
-    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('インターフェース言語');
+    expect(select.getAttribute('aria-label')).toBe('言語');
+    expect(container.querySelector('#settings-panel-engines')?.textContent).not.toContain('インターフェース言語');
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       '自動（ブラウザに従う）'
     );
@@ -670,7 +679,8 @@ describe('SettingsView', () => {
     await act(async () => {
       applyUiLanguageSetting('pt-BR');
     });
-    expect(container.querySelector('#settings-panel-engines')?.textContent).toContain('Idioma da interface');
+    expect(select.getAttribute('aria-label')).toBe('Idioma');
+    expect(container.querySelector('#settings-panel-engines')?.textContent).not.toContain('Idioma da interface');
     expect(container.querySelector('#ui-language option[value="auto"]')?.textContent).toBe(
       'Automático (seguir navegador)'
     );
@@ -841,6 +851,52 @@ describe('SettingsView', () => {
     });
     container.remove();
   });
+
+  it('uses one label per meaning in the Reading sections', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+    await openSettingsTab(container, 'Reading');
+
+    const reading = container.querySelector('#settings-panel-reading') as HTMLElement;
+    const headings = Array.from(reading.querySelectorAll('h3')).map((heading) => heading.textContent);
+    expect(headings).toEqual(['Selection', 'Floating Controls', 'History', 'Sound']);
+    expect(reading.textContent).not.toContain('Manual Selection Method');
+    expect(reading.querySelector('label[for="history-retention"]')?.textContent).toBe('Auto-delete');
+    expect(reading.textContent).not.toContain('Auto-delete History');
+    expect(reading.textContent).not.toContain('Sound Effects');
+    expect(reading.querySelector('#sfx-policy')?.getAttribute('aria-label')).toBe('Sound');
+    expect(reading.textContent).toContain('Keyboard Shortcuts');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('uses one label per meaning in the Advanced pane', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SettingsView state={DEFAULT_POPUP_STATE} updateState={vi.fn()} />);
+    });
+    await openSettingsTab(container, 'Advanced');
+
+    const advanced = container.querySelector('#settings-panel-advanced') as HTMLElement;
+    expect(advanced.querySelector('label[for="max-queue-capacity"]')?.textContent).toBe('Max Capacity');
+    expect(advanced.textContent).not.toContain('Max Queue Capacity');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });
 
 describe('SettingsView Story context placement', () => {
@@ -872,6 +928,8 @@ describe('SettingsView Story context placement', () => {
     const toggle = advanced.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
     expect(toggle).not.toBeNull();
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    expect(advanced.querySelector('#story-context-feature-label')?.textContent).toBe('Enable');
+    expect(advanced.textContent).not.toContain('Enable Story context');
     expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
 
     await act(async () => {

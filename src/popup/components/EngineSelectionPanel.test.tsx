@@ -545,7 +545,7 @@ describe('Cloud Pass quota scope', () => {
     return { container, root, trigger, options };
   }
 
-  it('shows the Cloud Pass quota inline on the Cloud Shared Pool option and free labels on no-quota engines', async () => {
+  it('shows the Cloud Pass quota inline on the Cloud Shared Pool option and "no quota" on free engines', async () => {
     const state: PopupState = {
       ...DEFAULT_POPUP_STATE,
       activeEngineId: 'gg-translate',
@@ -558,11 +558,13 @@ describe('Cloud Pass quota scope', () => {
     expect(cloudOption?.textContent).toContain('73 / 100 translations left · Kites Cloud Pass');
 
     const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
-    expect(googleOption?.textContent).toContain('Free · no quota');
+    expect(googleOption?.textContent).toContain('no quota');
+    expect(googleOption?.textContent).not.toContain('Free');
 
     const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
     expect(webgpuOption).toBeDefined();
-    expect(webgpuOption?.textContent).toContain('Free · no quota');
+    expect(webgpuOption?.textContent).toContain('· no quota');
+    expect(webgpuOption?.textContent).not.toContain('Free');
 
     await act(async () => {
       root.unmount();
@@ -643,10 +645,12 @@ describe('Cloud Pass quota scope', () => {
     expect(cloudOption?.textContent).not.toContain('translations left');
 
     const googleOption = options.find((option) => option.textContent?.includes('Google Translate'));
-    expect(googleOption?.textContent).toContain('Free · no quota');
+    expect(googleOption?.textContent).toContain('no quota');
+    expect(googleOption?.textContent).not.toContain('Free');
 
     const webgpuOption = options.find((option) => option.textContent?.includes('WebGPU'));
-    expect(webgpuOption?.textContent).toContain('Free · no quota');
+    expect(webgpuOption?.textContent).toContain('· no quota');
+    expect(webgpuOption?.textContent).not.toContain('Free');
 
     await act(async () => {
       root.unmount();

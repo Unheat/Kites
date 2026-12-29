@@ -25,8 +25,8 @@ extension, not by per-symbol docs.
   baseline, and flares into the content below through concave bottom shoulders. The Settings tablist
   keeps `role="tablist"`/`tab`/`tabpanel`, `aria-selected`, `aria-controls`,
   `settings-tab-*`/`settings-panel-*` ids and Arrow/Home/End navigation; the header tablist uses
-  `popup-tab-*`/`popup-panel` with the same key model. The Manual Selection Method Hover /
-  Persistent control is a segmented toggle, not a tab, and keeps its pill styling.
+  `popup-tab-*`/`popup-panel` with the same key model. The Hover / Persistent selection control
+  is a segmented toggle (`role="group"`, `aria-pressed`), not a tab, and keeps its pill styling.
 - **Custom APIs**: `ApiManagerPanel` lists saved entries and supports add, edit and delete. Editing
   reuses `AddApiForm` with the saved configuration, keeps its `id`, and shows only a blank key
   replacement field (blank means keep the stored key). Advanced options always expose **Max input
