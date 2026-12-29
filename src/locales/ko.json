@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "도구 패널 크기 조정",
+      "resizeRightAria": "레이어 패널 크기 조정",
+      "resizeHint": "드래그하여 크기 조정 · 두 번 클릭하여 초기화",
+      "collapseLeft": "도구 패널 접기",
+      "expandLeft": "도구 패널 펼치기",
+      "collapsedLeft": "도구",
+      "collapseRight": "레이어 패널 접기",
+      "expandRight": "레이어 패널 펼치기",
+      "collapsedRight": "레이어"
+    },
     "app": {
       "uploadErrorFallback": "선택한 페이지를 업로드하고 대기열에 추가하지 못했습니다.",
       "libraryPages": "라이브러리 및 페이지({{count}})",

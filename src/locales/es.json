@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "Cambiar el tamaño del panel de herramientas",
+      "resizeRightAria": "Cambiar el tamaño del panel de capas",
+      "resizeHint": "Arrastra para cambiar el tamaño · Haz doble clic para restablecer",
+      "collapseLeft": "Contraer el panel de herramientas",
+      "expandLeft": "Expandir el panel de herramientas",
+      "collapsedLeft": "Herramientas",
+      "collapseRight": "Contraer el panel de capas",
+      "expandRight": "Expandir el panel de capas",
+      "collapsedRight": "Capas"
+    },
     "app": {
       "uploadErrorFallback": "No se pudieron subir y poner en cola las páginas seleccionadas.",
       "libraryPages": "Biblioteca y páginas ({{count}})",

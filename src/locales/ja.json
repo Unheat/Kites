@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "ツールパネルのサイズを変更",
+      "resizeRightAria": "レイヤーパネルのサイズを変更",
+      "resizeHint": "ドラッグでサイズ変更 · ダブルクリックでリセット",
+      "collapseLeft": "ツールパネルを折りたたむ",
+      "expandLeft": "ツールパネルを展開",
+      "collapsedLeft": "ツール",
+      "collapseRight": "レイヤーパネルを折りたたむ",
+      "expandRight": "レイヤーパネルを展開",
+      "collapsedRight": "レイヤー"
+    },
     "app": {
       "uploadErrorFallback": "選択したページをアップロードしてキューに追加できませんでした。",
       "libraryPages": "ライブラリとページ（{{count}}）",

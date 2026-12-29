@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "Redimensionar o painel de ferramentas",
+      "resizeRightAria": "Redimensionar o painel de camadas",
+      "resizeHint": "Arraste para redimensionar · Clique duas vezes para redefinir",
+      "collapseLeft": "Recolher o painel de ferramentas",
+      "expandLeft": "Expandir o painel de ferramentas",
+      "collapsedLeft": "Ferramentas",
+      "collapseRight": "Recolher o painel de camadas",
+      "expandRight": "Expandir o painel de camadas",
+      "collapsedRight": "Camadas"
+    },
     "app": {
       "uploadErrorFallback": "Não foi possível enviar e enfileirar as páginas selecionadas.",
       "libraryPages": "Biblioteca e páginas ({{count}})",

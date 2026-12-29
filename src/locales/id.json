@@ -702,6 +702,17 @@
     "sizeLicense": "{{size}} KB · {{license}}"
   },
   "studio": {
+    "layout": {
+      "resizeLeftAria": "Ubah ukuran panel alat",
+      "resizeRightAria": "Ubah ukuran panel lapisan",
+      "resizeHint": "Seret untuk mengubah ukuran · Klik dua kali untuk mengatur ulang",
+      "collapseLeft": "Ciutkan panel alat",
+      "expandLeft": "Perluas panel alat",
+      "collapsedLeft": "Alat",
+      "collapseRight": "Ciutkan panel lapisan",
+      "expandRight": "Perluas panel lapisan",
+      "collapsedRight": "Lapisan"
+    },
     "app": {
       "uploadErrorFallback": "Tidak dapat mengunggah dan memasukkan halaman terpilih ke antrean.",
       "libraryPages": "Pustaka & Halaman ({{count}})",
