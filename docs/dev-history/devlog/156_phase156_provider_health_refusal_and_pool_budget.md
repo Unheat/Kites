@@ -1,4 +1,4 @@
-# Devlog 150: Classify provider safety refusals and guard non-finite pool output budgets
+# Devlog 156: Classify provider safety refusals and guard non-finite pool output budgets
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-116 finding 7 and KITE-115 finding 5 (lane KITE-127) on base `a8cab618`.
