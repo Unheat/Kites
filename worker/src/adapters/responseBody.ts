@@ -2,6 +2,19 @@
 export const MAX_UPSTREAM_RESPONSE_BYTES = 64 * 1024;
 
 /**
+ * Typed size-limit failure for an upstream response body.
+ *
+ * Distinct from transport aborts: adapters map this to the 502 body-guard result, while an
+ * `AbortError` or an aborted fetch signal is the request timeout and must stay a 408.
+ */
+export class UpstreamBodyTooLargeError extends Error {
+  constructor() {
+    super('Upstream response body limit exceeded');
+    this.name = 'UpstreamBodyTooLargeError';
+  }
+}
+
+/**
  * Error bodies only need enough text to match an allowlisted signal; never buffer a whole HTML
  * error page just to discard it.
  */
@@ -25,7 +38,7 @@ export async function readUpstreamBody(response: Response, maxBytes = MAX_UPSTRE
       size += chunk.value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
-        throw new Error('Upstream response body limit exceeded');
+        throw new UpstreamBodyTooLargeError();
       }
       chunks.push(chunk.value);
     }

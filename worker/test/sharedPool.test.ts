@@ -210,7 +210,7 @@ describe('SharedPoolDO all-down behavior', () => {
       expect(first.status).toBe(502);
       expect(second.status).toBe(502);
       for (const result of [first, second]) {
-        const cfAttempt = result.providerMetadata?.attempts.find(
+        const cfAttempt = result.providerMetadata?.attempts?.find(
           (attempt) => attempt.routeId === 'cf-granite-4-micro'
         );
         expect(cfAttempt?.errorType).toBe('capacity_reject');

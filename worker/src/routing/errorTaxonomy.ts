@@ -43,21 +43,21 @@ export const UPSTREAM_ERROR_SIGNALS: readonly UpstreamErrorSignal[] = [
   {
     id: 'burst_limit',
     errorClass: 'burst',
-    matches: ['per second', 'concurrency limit', 'too many concurrent'],
+    matches: ['per second', 'per-second', 'concurrency limit', 'too many concurrent'],
   },
 
   // A daily request/token budget. Do not hammer the route every minute for the rest of the day.
   {
     id: 'daily_limit',
     errorClass: 'daily',
-    matches: ['per day', 'daily limit', 'daily request limit', 'daily token limit', 'daily quota'],
+    matches: ['per day', 'per-day', 'daily limit', 'daily request limit', 'daily token limit', 'daily quota'],
   },
 
   // A minute request/token budget (also the safe default for a generic 429).
   {
     id: 'minute_limit',
     errorClass: 'minute',
-    matches: ['per minute'],
+    matches: ['per minute', 'per-min'],
   },
 ];
 
@@ -84,31 +84,52 @@ export const MAX_RETRY_AFTER_MS = 60 * 60_000;
 /** Escalating 5xx/network backoff steps. */
 export const BACKOFF_5XX_STEPS_MS = [10_000, 30_000, 120_000, 300_000] as const;
 
+/** Relative retry hint carried by provider 429 bodies such as Google's `Please retry in 42.7s`. */
+const RETRY_IN_SECONDS_PATTERN = /retry in (\d+(?:\.\d+)?)\s*s/;
+
 /** Classification result for one bounded upstream error body. */
 export interface UpstreamErrorClassification {
   /** Coarse cooldown scope. */
   errorClass: UpstreamErrorClass;
   /** Allowlisted signal id, or `unknown`. */
   signal: string;
+  /** Bounded retry hint extracted from the body, when present. */
+  retryAfterSeconds?: number;
+}
+
+/**
+ * Extracts a whole-second retry hint from a lowercased bounded error body.
+ *
+ * @param lower - Lowercased error body text.
+ * @returns Seconds to wait, rounded up and capped at one hour, or undefined when absent/invalid.
+ */
+function extractRetryInSeconds(lower: string): number | undefined {
+  const match = RETRY_IN_SECONDS_PATTERN.exec(lower);
+  if (!match) return undefined;
+  const seconds = Math.ceil(Number(match[1]));
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return Math.min(seconds, MAX_RETRY_AFTER_MS / 1000);
 }
 
 /**
  * Classifies a bounded upstream error body without retaining the provider text.
  *
  * @param raw - Bounded error body text. Missing/empty input classifies as `unknown`.
- * @returns The first matching allowlisted scope, or `unknown`.
+ * @returns The first matching allowlisted scope, or `unknown`, plus a bounded body retry hint.
  */
 export function classifyUpstreamError(raw: string): UpstreamErrorClassification {
   if (typeof raw !== 'string' || raw.length === 0) {
     return { errorClass: 'unknown', signal: 'unknown' };
   }
   const lower = raw.toLowerCase();
+  const retryAfterSeconds = extractRetryInSeconds(lower);
+  const hint = retryAfterSeconds === undefined ? {} : { retryAfterSeconds };
   for (const signal of UPSTREAM_ERROR_SIGNALS) {
     if (signal.matches.some((match) => lower.includes(match))) {
-      return { errorClass: signal.errorClass, signal: signal.id };
+      return { errorClass: signal.errorClass, signal: signal.id, ...hint };
     }
   }
-  return { errorClass: 'unknown', signal: 'unknown' };
+  return { errorClass: 'unknown', signal: 'unknown', ...hint };
 }
 
 /**

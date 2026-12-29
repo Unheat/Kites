@@ -310,6 +310,18 @@ describe('OpenAI-Compatible Adapter Unit Tests', () => {
     expect(res.statusCode).toBe(408);
     expect(res.error).toBe('Timeout after 20ms');
   });
+
+  it('enforces 64KB response body guard', async () => {
+    const hugePayload = JSON.stringify({
+      choices: [{ index: 0, message: { role: 'assistant', content: 'A'.repeat(70_000) }, finish_reason: 'stop' }],
+    });
+    globalThis.fetch = vi.fn().mockImplementation(async () => new Response(hugePayload, { status: 200 }));
+
+    const res = await executeOpenAICompatible(groqRoute, sampleRequest, 'secret', 2000);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(502);
+    expect(res.error).toContain('maximum body guard');
+  });
 });
 
 describe('Workers AI Adapter Concurrency and Lease Tests', () => {

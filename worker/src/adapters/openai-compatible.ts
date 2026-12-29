@@ -10,7 +10,12 @@ import { ProviderRouteConfig } from '../config/providers';
 import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
 import { createJsonSchemaResponseFormat, MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
 import { resolveOutputPlan } from './outputMode';
-import { readUpstreamBody, readUpstreamErrorBody, MAX_UPSTREAM_RESPONSE_BYTES } from './responseBody';
+import {
+  readUpstreamBody,
+  readUpstreamErrorBody,
+  MAX_UPSTREAM_RESPONSE_BYTES,
+  UpstreamBodyTooLargeError,
+} from './responseBody';
 import { classifyUpstreamError, type UpstreamErrorClass } from '../routing/errorTaxonomy';
 
 const MAX_RESPONSE_BYTES = MAX_UPSTREAM_RESPONSE_BYTES; // 64 KB response body guard
@@ -127,25 +132,35 @@ export async function executeOpenAICompatible(
     if (!response.ok) {
       const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'));
       // Read a bounded body only to classify the failure; the provider text is discarded here.
-      const { errorClass } = classifyUpstreamError(await readUpstreamErrorBody(response));
+      const classification = classifyUpstreamError(await readUpstreamErrorBody(response));
       return {
         success: false,
         statusCode: response.status,
         error: `Provider ${route.name} returned HTTP status ${response.status}`,
-        errorClass,
-        retryAfterSeconds,
+        errorClass: classification.errorClass,
+        retryAfterSeconds: retryAfterSeconds ?? classification.retryAfterSeconds,
       };
     }
 
     let responseText: string;
     try {
       responseText = await readUpstreamBody(response, MAX_RESPONSE_BYTES);
-    } catch {
-      return {
-        success: false,
-        statusCode: 502,
-        error: `Response from ${route.name} exceeded maximum body guard (${MAX_RESPONSE_BYTES} bytes)`,
-      };
+    } catch (err) {
+      if (err instanceof UpstreamBodyTooLargeError) {
+        return {
+          success: false,
+          statusCode: 502,
+          error: `Response from ${route.name} exceeded maximum body guard (${MAX_RESPONSE_BYTES} bytes)`,
+        };
+      }
+      if (controller.signal.aborted || (err as { name?: string } | null)?.name === 'AbortError') {
+        return {
+          success: false,
+          statusCode: 408,
+          error: `Timeout after ${timeoutMs}ms`,
+        };
+      }
+      throw err;
     }
 
     let data: OpenAIChatResponse;
@@ -168,7 +183,7 @@ export async function executeOpenAICompatible(
         success: false,
         statusCode: 400,
         isTerminalRefusal: true,
-        error: refusal || `Generation refused by ${route.name} safety policy (content_filter)`,
+        error: 'Generation refused by safety policy',
       };
     }
 
@@ -178,7 +193,7 @@ export async function executeOpenAICompatible(
       data,
     };
   } catch (err: any) {
-    const isTimeout = err?.name === 'AbortError';
+    const isTimeout = err?.name === 'AbortError' || controller.signal.aborted;
     return {
       success: false,
       statusCode: isTimeout ? 408 : 500,
