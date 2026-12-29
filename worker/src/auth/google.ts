@@ -23,6 +23,19 @@ export { decodeJwtPayloadUnsafe } from './jwt-utils';
 
 const CLOCK_SKEW_SEC = 60; // 60 seconds tolerance
 
+const textEncoder = new TextEncoder();
+
+let acceptedClientIdsCache: {
+  googleClientId: string;
+  extensionClientId: string;
+  accepted: string[];
+} | null = null;
+
+let hmacKeyCache: {
+  salt: string;
+  key: Promise<CryptoKey>;
+} | null = null;
+
 /**
  * Resolves the set of Google OAuth client IDs this gateway accepts tokens for.
  *
@@ -34,14 +47,28 @@ const CLOCK_SKEW_SEC = 60; // 60 seconds tolerance
  *   expires. Tokens minted there carry the extension client as their audience,
  *   so omitting this binding makes every post-expiry refresh fail as 401.
  *
+ * The normalized list is memoized for the last configured ID pair.
+ *
  * @param env - Worker environment bindings.
  * @returns Accepted client IDs in priority order (primary first), empty when unconfigured.
+ *   The returned array is shared cached state and must not be mutated.
  */
 export function getAcceptedClientIds(env: Env): string[] {
-  return normalizeAcceptedClientIds([
-    typeof env.GOOGLE_CLIENT_ID === 'string' ? env.GOOGLE_CLIENT_ID : '',
-    typeof env.GOOGLE_EXTENSION_CLIENT_ID === 'string' ? env.GOOGLE_EXTENSION_CLIENT_ID : '',
-  ]);
+  const googleClientId = typeof env.GOOGLE_CLIENT_ID === 'string' ? env.GOOGLE_CLIENT_ID : '';
+  const extensionClientId =
+    typeof env.GOOGLE_EXTENSION_CLIENT_ID === 'string' ? env.GOOGLE_EXTENSION_CLIENT_ID : '';
+
+  if (
+    acceptedClientIdsCache &&
+    acceptedClientIdsCache.googleClientId === googleClientId &&
+    acceptedClientIdsCache.extensionClientId === extensionClientId
+  ) {
+    return acceptedClientIdsCache.accepted;
+  }
+
+  const accepted = normalizeAcceptedClientIds([googleClientId, extensionClientId]);
+  acceptedClientIdsCache = { googleClientId, extensionClientId, accepted };
+  return accepted;
 }
 
 /**
@@ -281,6 +308,37 @@ export class GoogleAuthVerifier implements IAuthProviderVerifier {
 }
 
 /**
+ * Import the HMAC-SHA256 signing key for a deployment salt, reusing the cached
+ * import while the salt is unchanged.
+ *
+ * A failed import is evicted so the next call retries instead of caching a
+ * rejected promise; concurrent callers for the same salt share one import.
+ *
+ * @param salt - Non-empty JWT_SALT deployment secret.
+ * @returns Promise resolving to the HMAC-SHA256 signing key.
+ */
+function getHmacKey(salt: string): Promise<CryptoKey> {
+  if (hmacKeyCache && hmacKeyCache.salt === salt) {
+    return hmacKeyCache.key;
+  }
+
+  const key = crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(salt),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  hmacKeyCache = { salt, key };
+  void key.catch(() => {
+    if (hmacKeyCache?.key === key) {
+      hmacKeyCache = null;
+    }
+  });
+  return key;
+}
+
+/**
  * Generate a privacy-preserving HMAC-SHA256 pseudonym hash for a user subject.
  *
  * @param sub - The user identifier (typically `${provider}:${subject}`).
@@ -293,14 +351,8 @@ export async function hashUserSubject(sub: string, salt: string): Promise<string
     throw new Error('JWT_SALT is required and cannot be empty');
   }
 
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(salt),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(sub));
+  const key = await getHmacKey(salt);
+  const signature = await crypto.subtle.sign('HMAC', key, textEncoder.encode(sub));
   return Array.from(new Uint8Array(signature))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');

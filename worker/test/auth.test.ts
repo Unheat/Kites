@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   hashUserSubject,
+  getAcceptedClientIds,
   normalizeAndMatchAudience,
   GoogleAuthVerifier,
   verifyGoogleIdToken,
@@ -44,6 +45,39 @@ describe('Worker Google Auth & Cryptographic Boundaries', () => {
     it('fails closed when salt is empty or whitespace', async () => {
       await expect(hashUserSubject('sub-1', '')).rejects.toThrow('JWT_SALT is required');
       await expect(hashUserSubject('sub-1', '   ')).rejects.toThrow('JWT_SALT is required');
+    });
+
+    it('imports the HMAC key once per salt and reuses it across calls', async () => {
+      const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+      const salt = 'cache-reuse-salt';
+
+      const first = await hashUserSubject('google:user-a', salt);
+      const second = await hashUserSubject('google:user-b', salt);
+      const third = await hashUserSubject('google:user-a', salt);
+
+      expect(importSpy).toHaveBeenCalledTimes(1);
+      expect(third).toBe(first);
+      expect(second).not.toBe(first);
+
+      // Salt separation still holds: a different salt imports its own key.
+      const otherSalt = await hashUserSubject('google:user-a', 'cache-reuse-salt-2');
+      expect(importSpy).toHaveBeenCalledTimes(2);
+      expect(otherSalt).not.toBe(first);
+    });
+
+    it('does not cache a failed key import', async () => {
+      const realImportKey = crypto.subtle.importKey.bind(crypto.subtle);
+      const importSpy = vi.spyOn(crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new Error('transient import failure'))
+        .mockImplementation(realImportKey);
+
+      await expect(hashUserSubject('google:user-a', 'retry-salt')).rejects.toThrow(
+        'transient import failure'
+      );
+
+      const hash = await hashUserSubject('google:user-a', 'retry-salt');
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(importSpy).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -180,6 +214,22 @@ describe('Worker Google Auth & Cryptographic Boundaries', () => {
       await expect(verifier.verify('ya29.test-token', badEnv)).rejects.toThrow(
         'Server authentication configuration missing: GOOGLE_CLIENT_ID is required'
       );
+    });
+
+    it('reuses the normalized accepted client list while env values are unchanged', () => {
+      const first = getAcceptedClientIds(mockEnv);
+      const second = getAcceptedClientIds(mockEnv);
+
+      expect(first).toEqual([mockEnv.GOOGLE_CLIENT_ID]);
+      expect(second).toBe(first);
+
+      const extensionClientId = 'extension-client-id.apps.googleusercontent.com';
+      const withExtension = getAcceptedClientIds({
+        ...mockEnv,
+        GOOGLE_EXTENSION_CLIENT_ID: extensionClientId,
+      });
+      expect(withExtension).toEqual([mockEnv.GOOGLE_CLIENT_ID, extensionClientId]);
+      expect(withExtension).not.toBe(first);
     });
 
     describe('Chrome Extension OAuth Access Token (ya29.) Verification', () => {
