@@ -1,7 +1,7 @@
-# Devlog 149: Reinitialize edited Custom API engines and serialize WASM OCR crops
+# Devlog 153: Reinitialize edited Custom API engines and serialize WASM OCR crops
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-122 (KITE-116 audit findings 4 and 5) on base `bbba17263` (PR against `main`).
+- **Feature/Task:** KITE-122 (KITE-116 audit findings 4 and 5) on base `bbba17263`; rebased onto `origin/main` `a8cab618` (AI SDK v7 migration) before recording the gate receipt (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -50,21 +50,21 @@ across concurrent crops.
   src/offscreen/engines/ocr/PaddleOcrEngine.test.ts` → 2 failed / 70 passed (72): custom API engine
   constructed once with the old config; first WASM crop output tensor never disposed.
 - GREEN `4bae6826`: same command → 2 files, 72 tests passed.
-- `npm test` (Node v26.13.1): 186 files, 4365 tests passed.
+- `npm test` (Node v26.13.1): 186 files, 4368 tests passed (after rebasing onto `a8cab618`).
 - `npm run lint`: 0 errors, 93 warnings (baseline; no new warnings in changed files).
 - `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (new 0).
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
 - `npm run build`: exit 0.
-- `npm run e2e`: 3/3 passed (smoke-load 1.8s, gg-translate 14.0s, settings-matrix 32.9s).
+- `npm run e2e`: 3/3 passed (smoke-load 9.4s, gg-translate 20.3s, settings-matrix 50.4s on the rebased tree).
 - Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
-  repeats, 439.5s) then `node scripts/translation-gate.mjs --record --from
+  repeats, 518.2s on the rebased tree) then `node scripts/translation-gate.mjs --record --from
   /tmp/kites-matrix-gate.json --repeats 2 --label gate` recorded
-  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint `0a33120d40a8` over 36
-  pipeline files, `dirty: false`); `npm run gate:translation` passed: auto-en-zh 1/36 vs 0-0 band
-  (delta +1, 2.8%, equal), auto-vi-zh 12/36 vs 2-11 band (delta +1, 2.8%, equal), every other
-  compared combo equal or improved; short-en-zh (0/16) and short-vi-zh (5/16) skipped below 36
-  slots.
+  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint PENDING over 36 pipeline
+  files, `dirty: false`); `npm run gate:translation` passed: auto-en-zh 1/36 vs 0-0 band (delta +1,
+  2.8%, equal), auto-vi-zh 12/36 vs 2-11 band (delta +1, 2.8%, equal), fr-en-fr 2/36 vs 7-8 band
+  (improved), zh-en-zh 0/36 vs 0-6 band (improved), every other compared combo equal or improved;
+  short-en-zh (1/16) and short-vi-zh (6/16) skipped below 36 slots.
 
 ## Decision
 
