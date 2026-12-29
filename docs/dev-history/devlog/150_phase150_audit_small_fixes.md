@@ -1,7 +1,7 @@
-# Devlog 149: Audit small fixes — batch scan failure, context window visibility, font face removal, tab cleanup
+# Devlog 150: Audit small fixes — batch scan failure, context window visibility, font face removal, tab cleanup
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-120 on base `bbba17263` (PR against `main`).
+- **Feature/Task:** KITE-120 on base `bbba17263` plus merged `a8cab618` (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -52,7 +52,7 @@ background per-tab chapter-like flag when a tab closes.
 5. **Docs** — updated `docs/architecture/story-context.md` (context window always visible; only
    checkbox/story budget gated), `docs/architecture/font-library.md` (`deleteFont` unregisters the
    face), `docs/architecture/frontend.md` (Custom APIs, Batch panel, background tab cleanup),
-   `docs/architecture/i18n.md` (1325 leaf keys), and `docs/fullplan.md` (Phase 149). Devlog 143 is
+   `docs/architecture/i18n.md` (1325 leaf keys), and `docs/fullplan.md` (Phase 150). Devlog 143 is
    append-only per `docs/doc_guide.md`, so its superseded "hides context window" rationale is
    replaced by this entry and the updated architecture doc rather than edited in place.
 
