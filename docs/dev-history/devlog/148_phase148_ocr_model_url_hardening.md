@@ -66,12 +66,12 @@ make the architecture table and tier size estimates match the registry.
 
 ## Evidence
 
-- URL verification (2026-12-29, HEAD requests): all 30 unique assets (17 ONNX + 7 dictionaries)
-  return HTTP 200 on `gh-main`, `gh-pin` (`60c7c79a...`), `hf-main`, and `hf-pin` (`b703cc4d...`);
-  ONNX sizes match across all four; all 17 ONNX SHA-256 etags match between pinned GitHub and pinned
-  HF; all 7 dictionaries are byte-identical SHA-256 across all four (GitHub raw HEAD
-  `content-length` is gzip-compressed; decoded sizes match). HF CORS echoes the extension `Origin`
-  on 302/307 and CDN 200 (`access-control-allow-origin: *`).
+- URL verification (2026-12-29, HEAD requests): all 30 registry URLs (24 unique assets: 17 ONNX +
+  7 dictionaries) return HTTP 200 on `gh-main`, `gh-pin` (`60c7c79a...`), `hf-main`, and `hf-pin`
+  (`b703cc4d...`); ONNX sizes match across all four; all 17 ONNX SHA-256 etags match between pinned
+  GitHub and pinned HF; all 7 dictionaries are byte-identical SHA-256 across all four (GitHub raw
+  HEAD `content-length` is gzip-compressed; decoded sizes match). HF CORS echoes the extension
+  `Origin` on 302/307 and CDN 200 (`access-control-allow-origin: *`).
 - RED `12821dd7`: `npx vitest run src/offscreen/engines/ocr/ocrRegistry.test.ts
   src/offscreen/services/OnnxModelCache.test.ts src/offscreen/services/OcrCacheManager.test.ts` →
   3 files failed, 10 tests failed / 32 passed.
