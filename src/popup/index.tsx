@@ -8,7 +8,7 @@ import BatchScanPanel from './components/BatchScanPanel';
 import { PopupStateContext } from './services/PopupStateContext';
 import { PopupStateWriteTracker } from './services/popupStateWriteTracker';
 
-import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon } from 'lucide-react';
+import { Settings, Home, Power, Crop, Globe, Layers, Sun, Moon, PanelRight } from 'lucide-react';
 
 import type { PopupState } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
@@ -18,6 +18,7 @@ import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
 import {
   NEW_CUSTOM_API_DRAFT_TARGET,
   OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
+  SIDE_PANEL_DOCUMENT,
   findLatestCustomApiDraft,
   isSidePanelPath,
   parseCustomApiPanelLink,
@@ -81,6 +82,7 @@ export function PopupApp() {
   const explicitNavRef = useRef(false);
   const storageWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const stateRef = useRef<PopupState>(DEFAULT_POPUP_STATE);
+  const windowIdRef = useRef<number | undefined>(undefined);
   const [selfWrites] = useState(() => new PopupStateWriteTracker());
 
   /**
@@ -132,6 +134,7 @@ export function PopupApp() {
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
       chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+        if (tab?.windowId !== undefined) windowIdRef.current = tab.windowId;
         if (tab?.id !== undefined) setActiveTabId(tab.id);
         if (tab?.title) setActiveTabTitle(tab.title);
         if (tab?.url) {
@@ -150,6 +153,7 @@ export function PopupApp() {
   const isCurrentDomainDisabled = currentDomain
     ? isDomainDisabled(currentDomain, state.disabledDomains)
     : false;
+  const canOpenSidePanel = typeof chrome !== 'undefined' && typeof chrome.sidePanel?.open === 'function';
 
   /**
    * Switches the active popup view and drops any deep-linked Settings navigation.
@@ -364,6 +368,54 @@ export function PopupApp() {
     return writeDone;
   };
 
+  /**
+   * Opens the popup UI in the browser side panel so it stays open while the user browses.
+   *
+   * @returns Nothing; configures the side panel path, opens the panel, and closes the popup.
+   */
+  const handleOpenInSidebar = () => {
+    const sidePanel = typeof chrome !== 'undefined' ? chrome.sidePanel : undefined;
+    if (!sidePanel || typeof sidePanel.open !== 'function') return;
+    if (typeof sidePanel.setOptions === 'function') {
+      try {
+        const result = sidePanel.setOptions({ path: SIDE_PANEL_DOCUMENT, enabled: true });
+        if (result && typeof result.catch === 'function') {
+          void result.catch((error) => {
+            console.error('[Popup] Failed to configure side panel:', error);
+          });
+        }
+      } catch (error) {
+        console.error('[Popup] Failed to configure side panel:', error);
+      }
+    }
+    const openPanel = (windowId: number) => {
+      try {
+        const result = sidePanel.open({ windowId });
+        if (result && typeof result.then === 'function') {
+          void result.then(
+            () => window.close(),
+            (error) => {
+              console.error('[Popup] Failed to open side panel:', error);
+            }
+          );
+          return;
+        }
+      } catch (error) {
+        console.error('[Popup] Failed to open side panel:', error);
+        return;
+      }
+      window.close();
+    };
+    const windowId = windowIdRef.current;
+    if (windowId !== undefined) {
+      openPanel(windowId);
+    } else if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+      chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+        if (tab?.windowId !== undefined) openPanel(tab.windowId);
+      });
+    }
+  };
+
   if (!isLoaded) return null;
 
   return (
@@ -503,17 +555,28 @@ export function PopupApp() {
         </div>
       </div>
 
-      {/* Footer Action: ONLY Open Edit Studio lives through all panels */}
-      <div className="px-3.5 pb-3.5 flex flex-col gap-2">
+      {/* Footer actions: Open Edit Studio and Open in sidebar stay available across all panels */}
+      <div className="px-3.5 pb-3.5 flex items-stretch gap-2">
         <button
           onClick={() => {
             chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
           }}
-          className="w-full py-2.5 bg-[var(--color-ink)] text-[var(--color-paper)] font-bold rounded hover:bg-[var(--color-accent-fill)] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          className="flex-1 py-2.5 bg-[var(--color-ink)] text-[var(--color-paper)] font-bold rounded hover:bg-[var(--color-accent-fill)] transition-colors flex items-center justify-center gap-2 cursor-pointer"
           title={t('popup.home.openStudioTitle')}
         >
           {t('popup.home.openStudio')} <span className="opacity-70">↗</span>
         </button>
+        {!isSidePanelView && canOpenSidePanel && (
+          <button
+            type="button"
+            onClick={handleOpenInSidebar}
+            className="px-3 bg-[var(--color-vellum)] text-[var(--color-ink)] border border-[var(--color-dust)] border-opacity-30 rounded hover:border-[var(--color-editorial)] hover:text-[var(--color-editorial)] transition-colors flex items-center justify-center cursor-pointer shrink-0"
+            title={t('popup.home.openInSidebarTitle')}
+            aria-label={t('popup.home.openInSidebar')}
+          >
+            <PanelRight size={18} />
+          </button>
+        )}
       </div>
     </div>
   );

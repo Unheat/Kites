@@ -36,7 +36,9 @@
       "cropTitle": "Arrastra un rectángulo sobre cualquier panel de manga, lienzo o video en pantalla para traducirlo",
       "cropLabel": "Recortar y traducir área",
       "openStudio": "Abrir Studio de edición",
-      "openStudioTitle": "Abrir el estudio de edición de manga en una nueva pestaña"
+      "openStudioTitle": "Abrir el estudio de edición de manga en una nueva pestaña",
+      "openInSidebar": "Abrir en la barra lateral",
+      "openInSidebarTitle": "Abre Kites en el panel lateral del navegador para que permanezca abierto mientras navegas"
     },
     "engineDropdown": {
       "gpuOffTitle": "La aceleración por GPU está desactivada para el modelo activo",

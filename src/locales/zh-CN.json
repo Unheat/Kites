@@ -36,7 +36,9 @@
       "cropTitle": "在屏幕上的任意漫画分镜、画布或视频上拖拽矩形以进行翻译",
       "cropLabel": "裁剪并翻译区域",
       "openStudio": "打开 Edit Studio",
-      "openStudioTitle": "在新标签页中打开漫画编辑工作室"
+      "openStudioTitle": "在新标签页中打开漫画编辑工作室",
+      "openInSidebar": "在侧边栏中打开",
+      "openInSidebarTitle": "在浏览器侧边栏中打开 Kites，使其在您浏览网页时保持打开"
     },
     "engineDropdown": {
       "gpuOffTitle": "当前模型的 GPU 加速已关闭",
