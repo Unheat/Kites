@@ -4,6 +4,7 @@ import {
   STUDIO_PANEL_BOUNDS,
   STUDIO_PANEL_KEYBOARD_STEP,
   clampPanelWidth,
+  collapseOvershootDistance,
   type StudioPanelSide,
 } from './panelLayout';
 
@@ -17,7 +18,7 @@ export interface StudioPanelResizeHandleProps {
   controlsId: string;
   /** Called with a clamped width while dragging or using the keyboard. */
   onWidthChange: (width: number) => void;
-  /** Called when a drag passes below the panel minimum width. */
+  /** Called when a drag overshoots the panel minimum width by the collapse distance. */
   onCollapse: () => void;
   /** Called on double-click or Home/End to restore the default width. */
   onReset: () => void;
@@ -32,7 +33,8 @@ interface DragState {
 /**
  * Vertical separator on a Studio side panel's canvas-facing edge.
  *
- * Pointer drag resizes the panel and collapses it when dragged below the minimum width;
+ * Pointer drag resizes the panel, pins it at the minimum width while dragged below it, and
+ * collapses it only once the pointer overshoots the minimum by `collapseOvershootDistance(side)`;
  * ArrowLeft/ArrowRight step the width, Home/End and double-click reset it. Pointer capture and
  * window listeners keep the drag alive outside the handle, and body text selection is suppressed
  * for the duration of the gesture.
@@ -76,7 +78,7 @@ export const StudioPanelResizeHandle: React.FC<StudioPanelResizeHandleProps> = (
       }
       const deltaX = event.clientX - drag.startX;
       const rawWidth = side === 'left' ? drag.startWidth + deltaX : drag.startWidth - deltaX;
-      if (rawWidth < bounds.minWidth) {
+      if (bounds.minWidth - rawWidth >= collapseOvershootDistance(side)) {
         dragRef.current = null;
         setIsDragging(false);
         restoreBodyStyles();
