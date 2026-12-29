@@ -82,6 +82,10 @@ make the architecture table and tier size estimates match the registry.
   param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
 - `npm run build`: exit 0.
+- `npm run e2e` (core browser suite): 3/3 passed (smoke-load 3.0s, gg-translate 16.9s,
+  settings-matrix 37.3s); the real browser OCR path initialized `v6-small`, extracted 30 text
+  polygons and translated 16 text blocks with no download errors.
+- `npm run docs:test`: 5 passed; `npm run release:test`: 14 passed.
 - `node scripts/validate-model-urls.mjs`: 29 checked, 29 passed, 0 failed (24 unique OCR URLs).
 - Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
   repeats, 376.6s) then `node scripts/translation-gate.mjs --record --from
