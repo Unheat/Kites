@@ -60,7 +60,7 @@ across concurrent crops.
 - Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
   repeats, 268.1s headless on the rebased tree) then `node scripts/translation-gate.mjs --record --from
   /tmp/kites-matrix-gate.json --repeats 2 --label gate` recorded
-  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint PENDING over 36 pipeline
+  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint `f53c47b0f549` over 36 pipeline
   files, `dirty: false`); `npm run gate:translation` passed: auto-en-zh 1/36 vs 0-0 band (delta +1,
   2.8%, equal), auto-vi-zh 7/36 vs 2-11 band (improved), fr-en-fr 5/36 vs 7-8 band (improved),
   zh-en-zh 0/36 vs 0-6 band (improved), every other compared combo equal or improved;
