@@ -46,8 +46,9 @@ vi.stubGlobal('FontFace', class {
 // document.fonts.load stands in for the browser's explicit face requests;
 // preloadFontFamilies must call it per family because canvas text never triggers loads.
 const fontAddMock = vi.fn();
+const fontDeleteMock = vi.fn();
 const fontLoadMock = vi.fn(async (_spec: string = '') => [] as unknown[]);
-const documentStub = { fonts: { add: fontAddMock, load: fontLoadMock, ready: Promise.resolve() } };
+const documentStub = { fonts: { add: fontAddMock, delete: fontDeleteMock, load: fontLoadMock, ready: Promise.resolve() } };
 vi.stubGlobal('document', documentStub);
 
 const fixtureBytes = new TextEncoder().encode('kites');
@@ -69,6 +70,7 @@ describe('fontLibrary', () => {
     toArrayMock.mockReset();
     toArrayMock.mockResolvedValue([]);
     fontAddMock.mockClear();
+    fontDeleteMock.mockClear();
     fontLoadMock.mockClear();
   });
 
@@ -154,22 +156,39 @@ describe('fontLibrary', () => {
   });
 
   describe('deleteFont', () => {
-    it('deletes the record and clears the registered family so it can register again', async () => {
+    it('deletes the record, unregisters its FontFace, and clears the family so it can register again', async () => {
       await registerFontFace('Delete Font', fixtureBytes.buffer as ArrayBuffer);
       expect(fontAddMock).toHaveBeenCalledTimes(1);
+      const firstFace = fontAddMock.mock.calls[0][0];
 
       getMock.mockResolvedValue({ id: 'delete-id', family: 'Delete Font' });
       await deleteFont('delete-id');
       expect(deleteMock).toHaveBeenCalledWith('delete-id');
+      expect(fontDeleteMock).toHaveBeenCalledTimes(1);
+      expect(fontDeleteMock).toHaveBeenCalledWith(firstFace);
 
       await registerFontFace('Delete Font', fixtureBytes.buffer as ArrayBuffer);
       expect(fontAddMock).toHaveBeenCalledTimes(2);
+      const secondFace = fontAddMock.mock.calls[1][0];
+      expect(secondFace).not.toBe(firstFace);
+
+      getMock.mockResolvedValue({ id: 'delete-id-2', family: 'Delete Font' });
+      await deleteFont('delete-id-2');
+      expect(fontDeleteMock).toHaveBeenLastCalledWith(secondFace);
     });
 
-    it('deletes a missing record without throwing', async () => {
+    it('deletes a missing record without throwing or touching document.fonts', async () => {
       getMock.mockResolvedValue(undefined);
       await expect(deleteFont('missing')).resolves.toBeUndefined();
       expect(deleteMock).toHaveBeenCalledWith('missing');
+      expect(fontDeleteMock).not.toHaveBeenCalled();
+    });
+
+    it('deletes a record whose face was never registered in this document', async () => {
+      getMock.mockResolvedValue({ id: 'unregistered-id', family: 'Never Registered' });
+      await expect(deleteFont('unregistered-id')).resolves.toBeUndefined();
+      expect(deleteMock).toHaveBeenCalledWith('unregistered-id');
+      expect(fontDeleteMock).not.toHaveBeenCalled();
     });
   });
 

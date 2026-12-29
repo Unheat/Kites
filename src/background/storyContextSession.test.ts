@@ -19,6 +19,7 @@ import {
   getChapterLikeForTab,
   normalizeChapterPageIndex,
   parseStoryContextKey,
+  registerChapterLikeTabCleanup,
   resolveChapterScopeKey,
   setChapterLikeForTab,
 } from './storyContextScope';
@@ -270,5 +271,25 @@ describe('chapterLikeByTab', () => {
     expect(getChapterLikeForTab(2)).toBe(false);
     clearChapterLikeForTab(1);
     expect(getChapterLikeForTab(1)).toBeUndefined();
+  });
+});
+
+describe('registerChapterLikeTabCleanup', () => {
+  it('clears the chapter-like flag when its tab is removed', () => {
+    const addListener = vi.fn();
+    expect(registerChapterLikeTabCleanup({ tabs: { onRemoved: { addListener } } })).toBe(true);
+    expect(addListener).toHaveBeenCalledTimes(1);
+    const listener = addListener.mock.calls[0][0] as (tabId: number) => void;
+
+    setChapterLikeForTab(1, true);
+    setChapterLikeForTab(2, false);
+    listener(1);
+    expect(getChapterLikeForTab(1)).toBeUndefined();
+    expect(getChapterLikeForTab(2)).toBe(false);
+  });
+
+  it('returns false when tabs.onRemoved is unavailable', () => {
+    expect(registerChapterLikeTabCleanup({})).toBe(false);
+    expect(registerChapterLikeTabCleanup({ tabs: {} })).toBe(false);
   });
 });
