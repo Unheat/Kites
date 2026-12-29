@@ -1,7 +1,7 @@
 # Devlog 156: Classify provider safety refusals and guard non-finite pool output budgets
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-116 finding 7 and KITE-115 finding 5 (lane KITE-127), rebased onto `1307aefe` (#172) after starting from `a8cab618`.
+- **Feature/Task:** KITE-116 finding 7 and KITE-115 finding 5 (lane KITE-127), rebased onto `8b00ad71` (#177) after #172 changed `PipelineStages.ts`, starting from `a8cab618`.
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -43,10 +43,10 @@ propagating `NaN`.
 
 ## Evidence
 
-- RED `66358129`: `npm --prefix worker test -- test/provider-health.test.ts` → 1 failed | 14 passed
+- RED `ec727f57`: `npm --prefix worker test -- test/provider-health.test.ts` → 1 failed | 14 passed
   (`expected 'request_rejected' to be 'invalid_output'`); `npx vitest run
   src/shared/translation/poolContract.test.ts` → 1 failed | 8 passed (`expected NaN to be 1024`).
-- GREEN `eb2f1f8a`: same commands → worker 15/15 passed; root 9/9 passed.
+- GREEN `b727735e`: same commands → worker 15/15 passed; root 9/9 passed.
 - `npm run worker:test` (Node v22.23.5, rebased tree): 14 files, 203 tests passed.
 - `npm test` (Node v22.23.5, run alone on the rebased tree): 187 files, 4405 tests passed. An
   earlier parallel run alongside `worker:test`, lint and docs:check hit three 15 s timeouts in
@@ -64,7 +64,7 @@ propagating `NaN`.
   --profile /tmp/kite127-webllm-profile` (11 combos, 2 repeats) then `node
   scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate.json --repeats 2 --label
   gate` recorded `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint
-  `43861b948c99` over 36 pipeline files, `dirty: false`, commit `1412411d`); `npm run
+  `43861b948c99` over 36 pipeline files, `dirty: false`, commit `9af0f412`); `npm run
   gate:translation` passed: auto-en-ja 5/52 improved (-3.8%), auto-en-zh 3/36 vs 0-0 band (+3,
   8.3%, equal within the 25% rate floor), auto-en-zh-real 2/40 improved, auto-vi-ja 4/52 equal,
   auto-vi-zh 2/36 improved (-25.0%), fr-en-fr 6/36 improved, ja-en-ja 6/52 vs 4-5 band (+1, 1.9%,
@@ -86,4 +86,5 @@ documented defaults rather than propagating `NaN`.
   alter the budget for any finite caller.
 - Rebase onto `1307aefe` (#172) changed `PipelineStages.ts`; the earlier receipt
   `b387dfb3696b` was stale, so the matrix was re-run on the rebased tree and the fresh receipt
-  recorded at `1412411d`.
+  recorded at `9af0f412`. A later rebase onto `8b00ad71` (#177) was docs-only for the pipeline and
+  kept both Phase 156 and Phase 157 in the `docs/fullplan.md` conflict.
