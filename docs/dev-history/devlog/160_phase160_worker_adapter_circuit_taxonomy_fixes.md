@@ -1,7 +1,7 @@
 # Devlog 160: Worker body-read timeout classification, capacity refunds, generic refusals, probe budget, and error taxonomy
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-131 findings F4, F6, F7, F8, F9 (lane KITE-134), starting from `e0e7ca52`.
+- **Feature/Task:** KITE-131 findings F4, F6, F7, F8, F9 (lane KITE-134), starting from `e0e7ca52` (rebased onto `c65b3e9c`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -27,9 +27,9 @@ Fix five worker adapter, circuit, probe and taxonomy defects from the KITE-131 a
 
 ## Evidence
 
-- RED `ac91d12c`: `npm run worker:test` (Node v22.23.5) -> 5 failed | 9 passed files, 12 failed | 200 passed tests: body-read abort returned 502 instead of 408 (both adapters), refusal errors carried provider/enum text, `service.refundAttempt is not a function`, capacity reject left `attempts` without the cf route, probe sent 512 instead of 1024, hyphen body classified `unknown`, Google retry-in returned no hint.
-- GREEN `a42c88dd`: `npm run worker:test` -> 14 files / 213 tests passed; `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` -> exit 0.
-- Refactor `2826e32b`: centralized `TERMINAL_SAFETY_REFUSAL_MESSAGE` across all three adapters and `SharedPoolDO`; `npm run worker:test` -> 14 files / 213 tests passed, worker tsc -> exit 0.
+- RED `f6df63fdb`: `npm run worker:test` (Node v22.23.5) -> 5 failed | 9 passed files, 12 failed | 200 passed tests: body-read abort returned 502 instead of 408 (both adapters), refusal errors carried provider/enum text, `service.refundAttempt is not a function`, capacity reject left `attempts` without the cf route, probe sent 512 instead of 1024, hyphen body classified `unknown`, Google retry-in returned no hint.
+- GREEN `c1a8ddc00`: `npm run worker:test` -> 14 files / 213 tests passed; `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` -> exit 0.
+- Refactor `b0abab174`: centralized `TERMINAL_SAFETY_REFUSAL_MESSAGE` across all three adapters and `SharedPoolDO`; `npm run worker:test` -> 14 files / 213 tests passed, worker tsc -> exit 0.
 - Root checks on the fix commit: `npm run docs:check` -> undocumented 798 (baseline 880, delta -82), shape violations 0, legacy param-tag-missing 118/117 (new 0, removed 0); `npm run docs:api` -> exit 0; `npm run lint` -> 0 errors, 93 warnings (baseline); `npm run build` -> exit 0; `npm test` -> 191 files / 4438 tests passed.
 - Judge gates (manual mode, read-only subagent on shared machine): judge-plan accepted 4/4 before implementation.
 
