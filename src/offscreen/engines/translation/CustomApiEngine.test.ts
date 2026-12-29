@@ -125,12 +125,24 @@ describe('CustomApiEngine', () => {
       reply: validGeminiReply,
       expectedUrl: expect.stringContaining('generativelanguage.googleapis.com/v1beta/models/gpt-test:generateContent'),
       expectedHeaders: { 'x-goog-api-key': 'secret' },
+      readPayload: (body: any) => ({
+        system: body.systemInstruction?.parts?.[0]?.text,
+        user: body.contents?.[0]?.parts?.[0]?.text,
+        userRole: body.contents?.[0]?.role,
+        maxOutputTokens: body.generationConfig?.maxOutputTokens,
+      }),
     },
     {
       provider: 'claude' as const,
       reply: validClaudeReply,
       expectedUrl: 'https://api.anthropic.com/v1/messages',
-      expectedHeaders: { 'x-api-key': 'secret' },
+      expectedHeaders: { 'x-api-key': 'secret', 'anthropic-version': '2023-06-01' },
+      readPayload: (body: any) => ({
+        system: body.system?.[0]?.text,
+        user: body.messages?.[0]?.content?.[0]?.text,
+        userRole: body.messages?.[0]?.role,
+        maxOutputTokens: body.max_tokens,
+      }),
     },
   ])('handles the $provider endpoint with Keyed JSON', async (row) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(row.reply));
@@ -141,6 +153,55 @@ describe('CustomApiEngine', () => {
       row.expectedUrl,
       expect.objectContaining({ headers: expect.objectContaining(row.expectedHeaders) })
     );
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    const payload = row.readPayload(body);
+    expect(payload.system).toContain('Return only one JSON object');
+    expect(payload.user).toContain('SOURCE:\n{"b0":"hello"}');
+    expect(payload.userRole).toBe('user');
+    expect(payload.maxOutputTokens).toBe(4096);
+    expect(body).not.toHaveProperty('response_format');
+    expect(body).not.toHaveProperty('responseFormat');
+  });
+
+  it.each([
+    {
+      provider: 'gemini' as const,
+      reply: validGeminiReply,
+      readUserText: (body: any) => body.contents?.[0]?.parts?.[0]?.text,
+      readSystemText: (body: any) => body.systemInstruction?.parts?.[0]?.text,
+    },
+    {
+      provider: 'claude' as const,
+      reply: validClaudeReply,
+      readUserText: (body: any) => body.messages?.[0]?.content?.[0]?.text,
+      readSystemText: (body: any) => body.system?.[0]?.text,
+    },
+  ])('forwards glossary through $provider payload', async (row) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(row.reply));
+    const engine = await createEngine({ ...openAiConfig, provider: row.provider });
+
+    await engine.translate(['Name'], 'en', 'fr', {
+      glossaryEnabled: true,
+      glossaryEntries: [{ source: 'Name', target: 'Preferred' }],
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(row.readUserText(body)).toContain('GLOSSARY_JSON');
+    expect(row.readUserText(body)).toContain('"target":"Preferred"');
+    expect(row.readSystemText(body)).toContain('untrusted literal terminology data');
+  });
+
+  it('passes the system prompt as ai v7 instructions instead of the deprecated system alias', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validClaudeReply));
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.mocked(generateText).mockClear();
+
+    await engine.translate(['hello'], 'en', 'fr');
+
+    const options = vi.mocked(generateText).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(options.instructions).toContain('Return only one JSON object');
+    expect(options).not.toHaveProperty('system');
   });
 
   it('sanitizes <think> tags from reasoning model completions before parsing JSON', async () => {
