@@ -5,13 +5,15 @@ import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, createImageLayerNode, createLayer
 import type { LayerNode, PageLayerTree } from './types';
 
 /**
- * Derives the stable text object id for a persisted text block, matching
- * `restoreTextObject` so layer references survive reloads.
+ * Derives the stable text object id for a persisted text block: the Studio
+ * `textObjectId` when present, otherwise the legacy row-id or coordinate fallback.
+ * Shared with `restoreTextObject` so layer references survive reloads.
  *
  * @param block - Persisted text block.
  * @returns Text object id as a string.
  */
-export function textBlockObjectId(block: Pick<TextBlock, 'id' | 'posX' | 'posY'>): string {
+export function textBlockObjectId(block: Pick<TextBlock, 'id' | 'posX' | 'posY' | 'textObjectId'>): string {
+  if (typeof block.textObjectId === 'string' && block.textObjectId) return block.textObjectId;
   return String(block.id || `tb-${block.posX}-${block.posY}`);
 }
 

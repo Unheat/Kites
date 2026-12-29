@@ -176,10 +176,13 @@ extension, not by per-symbol docs.
   `App.loadJobDetails` loads the tree or migrates one from the page's text blocks
   (`migratePageToLayerTree`: locked `Original Scan` → `Cleaned Background` → sticker image layers →
   text layers). `savePageRecords` writes the clean plate, text blocks and reconciled tree in one
-  transaction; `deleteJobs`/`cleanupOldJobs` cascade `pageLayers`. Sticker bytes live on image
-  nodes; Studio builds runtime `ImageLayer`s synchronously from the tree on page load
-  (`imageLayersFromTree`) and decodes bitmaps asynchronously (`decodeImageLayerBitmaps`), so
-  stickers survive reload and stay scoped to their page.
+  transaction; `deleteJobs`/`cleanupOldJobs` cascade `pageLayers`. Text blocks persist the runtime
+  `TextObject.id` in `TextBlock.textObjectId` (`textObjectToTextBlock`, shared by Studio save and
+  retranslate); `restoreTextObject` and `textBlockObjectId` prefer it and fall back to the legacy
+  row id, so text layer `refId`s survive reload even though `savePageRecords` replaces rows.
+  Sticker bytes live on image nodes; Studio builds runtime `ImageLayer`s synchronously from the tree
+  on page load (`imageLayersFromTree`) and decodes bitmaps asynchronously (`decodeImageLayerBitmaps`),
+  so stickers survive reload and stay scoped to their page.
 - **Shared renderer**: `resolveLayerRenderPlan` + `renderLayers`
   (`src/studio/layers/renderLayers.ts`) resolve the tree against the live scene and paint visible
   layers in tree order with per-layer opacity/blend. `StudioCanvas` (overlay layers),
