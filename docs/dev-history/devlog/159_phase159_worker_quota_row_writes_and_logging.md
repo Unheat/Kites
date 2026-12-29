@@ -1,4 +1,4 @@
-# Devlog 158: Worker quota row-write safety (WITHOUT ROWID), cache/commit fixes, and internal error logging
+# Devlog 159: Worker quota row-write safety (WITHOUT ROWID), cache/commit fixes, and internal error logging
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-133 (KITE-131 findings F1, F2, F3, F5, F10, F11) on base `e0e7ca52`.
@@ -57,7 +57,7 @@ from the HTTP handlers and router.
    `worker/src/http/router.ts` log `JSON.stringify({ event: 'internal_error', requestId, code, error })`
    before the generic response; no request body, prompt, or OCR text is logged.
 8. **Docs** — `docs/architecture/backend-worker.md` documents the WITHOUT ROWID accounting, reset clamp,
-   and internal error log shape; `docs/fullplan.md` records Phase 158.
+   and internal error log shape; `docs/fullplan.md` records Phase 159.
 
 ## Evidence
 
