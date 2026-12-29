@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POPUP_STATE, type PopupState, type UserAccountInfo } from '../../shared/types';
-import { DEFAULT_OCR_TIER_ID } from '../../shared/ocrTiers';
+import { DEFAULT_OCR_TIER_ID, OCR_TIER_ORDER } from '../../shared/ocrTiers';
 import EngineSelectionPanel, { BUBBLE_MODE_OPTIONS, orderChangedCatalog, type Engine } from './EngineSelectionPanel';
 
 const WEB_LLM_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
@@ -121,6 +121,24 @@ describe('orderChangedCatalog', () => {
       'none',
       'telea',
       'aotgan',
+    ]);
+  });
+
+  it('orders OCR tiers newest-first by catalog order regardless of install state', () => {
+    const engines: Engine[] = [
+      { id: 'v3-mobile', name: 'PaddleOCR v3 Mobile', type: 'local', isDownloaded: true },
+      { id: 'v6-tiny', name: 'PaddleOCR v6 Tiny', type: 'local', isDownloaded: false },
+      { id: 'v6-small', name: 'PaddleOCR v6 Small', type: 'local', isDownloaded: true },
+      { id: 'v5-mobile', name: 'PaddleOCR v5 Mobile', type: 'local', isDownloaded: true },
+      { id: 'v6-medium', name: 'PaddleOCR v6 Medium', type: 'local', isDownloaded: false },
+    ];
+
+    expect(orderChangedCatalog(engines, DEFAULT_OCR_TIER_ID, OCR_TIER_ORDER).map((engine) => engine.id)).toEqual([
+      'v6-small',
+      'v6-medium',
+      'v6-tiny',
+      'v5-mobile',
+      'v3-mobile',
     ]);
   });
 
@@ -749,6 +767,54 @@ describe('Engine selection and rendering options', () => {
 
     expect(updateState).toHaveBeenCalledWith({ activeColorId: 'manga-colorization-v2' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('lists OCR tiers newest-first in catalog order even when older tiers are installed', async () => {
+    (chrome.runtime.sendMessage as any).mockImplementation((message: any, callback?: (response: any) => void) => {
+      if (message.type === 'GET_ACTIVE_DOWNLOADS') {
+        callback?.({ status: 'success', downloads: {} });
+        return undefined;
+      }
+      if (message.type === 'GET_MODEL_STATUSES') {
+        callback?.({
+          status: 'success',
+          statuses: { 'v6-small': true, 'v5-mobile': true, 'v3-mobile': true },
+          downloads: {},
+        });
+        return undefined;
+      }
+      return undefined;
+    });
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="OCR engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const optionNames = Array.from(
+      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div[role="button"]')
+    ).map((option) => option.querySelector('span')?.textContent?.trim());
+
+    expect(optionNames).toEqual([
+      'PaddleOCR v6 Small',
+      'PaddleOCR v6 Medium',
+      'PaddleOCR v6 Tiny',
+      'PaddleOCR v5 Mobile',
+      'PaddleOCR v5 Server',
+      'PaddleOCR v5 English Mobile',
+      'PaddleOCR v4 Mobile',
+      'PaddleOCR v4 Server',
+      'PaddleOCR v3 Mobile',
+      'PaddleOCR v3 Japanese Mobile',
+    ]);
+    // Installed state stays visible without reordering: older installed tiers keep their delete control.
+    expect(container.querySelector('[aria-label="Delete PaddleOCR v3 Mobile"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Download PaddleOCR v6 Medium"]')).not.toBeNull();
 
     await act(async () => {
       root.unmount();

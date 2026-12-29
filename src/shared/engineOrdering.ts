@@ -6,6 +6,10 @@
  * 2. Installed - anything downloaded (or added as a custom API), alphabetical.
  * 3. Not installed - alphabetical, except the translation dropdown, where the
  *    recommended models for each size tier are pinned above the rest.
+ *
+ * Catalog-driven dropdowns (OCR) use `orderEnginesByCatalog` instead: defaults
+ * stay pinned first, then every engine follows the catalog's display order
+ * regardless of install state, so a download never scrambles version order.
  */
 
 /** Minimum shape needed to group an engine inside a dropdown. */
@@ -173,6 +177,46 @@ export function orderEngines<T extends OrderableEngine>(
         if (rightRecommended === undefined) return -1;
         return leftRecommended - rightRecommended;
       }
+    }
+
+    return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
+  });
+}
+
+/**
+ * Orders a dropdown by an explicit catalog order without mutating the source list.
+ * Default ids stay pinned first; every other engine follows the catalog's display
+ * order regardless of whether it is installed. Engines missing from the catalog
+ * fall back to alphabetical order after the catalogued ones.
+ *
+ * @param engines - Engines to order.
+ * @param defaultIds - Always-ready ids pinned at the top, in the given order.
+ * @param catalogIds - Canonical display order for the remaining engine ids.
+ * @returns A new array ordered defaults -> catalog order -> unknown alphabetical.
+ */
+export function orderEnginesByCatalog<T extends OrderableEngine>(
+  engines: readonly T[],
+  defaultIds: readonly string[],
+  catalogIds: readonly string[],
+): T[] {
+  const defaultRank = new Map(defaultIds.map((id, index) => [id, index]));
+  const catalogRank = new Map(catalogIds.map((id, index) => [id, index]));
+
+  return [...engines].sort((left, right) => {
+    const leftDefault = defaultRank.get(left.id);
+    const rightDefault = defaultRank.get(right.id);
+    if (leftDefault !== undefined || rightDefault !== undefined) {
+      if (leftDefault === undefined) return 1;
+      if (rightDefault === undefined) return -1;
+      return leftDefault - rightDefault;
+    }
+
+    const leftCatalog = catalogRank.get(left.id);
+    const rightCatalog = catalogRank.get(right.id);
+    if (leftCatalog !== undefined || rightCatalog !== undefined) {
+      if (leftCatalog === undefined) return 1;
+      if (rightCatalog === undefined) return -1;
+      return leftCatalog - rightCatalog;
     }
 
     return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
