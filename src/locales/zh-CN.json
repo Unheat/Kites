@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "高级",
     "language": {
-      "section": "语言",
+      "section": "界面语言",
       "auto": "自动（跟随浏览器）",
       "detected": "已检测到：{{language}}"
     },

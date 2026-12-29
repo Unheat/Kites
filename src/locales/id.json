@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "Lanjutan",
     "language": {
-      "section": "Bahasa",
+      "section": "Bahasa antarmuka",
       "auto": "Otomatis (ikuti browser)",
       "detected": "Terdeteksi: {{language}}"
     },

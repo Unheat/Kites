@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "Advanced",
     "language": {
-      "section": "Language",
+      "section": "Interface language",
       "auto": "Auto (follow browser)",
       "detected": "Detected: {{language}}"
     },
