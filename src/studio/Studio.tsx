@@ -332,7 +332,7 @@ export const Studio: React.FC<StudioProps> = ({
   // Multi-second AI operations must re-check this before touching the canvas,
   // the store, or the database so a page switch discards the stale result.
   const jobIdRef = useRef<number | undefined>(jobId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     jobIdRef.current = jobId;
   }, [jobId]);
 
@@ -639,18 +639,20 @@ export const Studio: React.FC<StudioProps> = ({
           console.warn('[Studio] Failed to update colorTier on save:', err);
         }
       }
+      // The saved raster is what the rail and dashboard preview composite from.
+      refreshPagePreview(jobId);
       if (jobIdRef.current !== jobId) {
         console.log('[Studio] Page switched during save; discarding stale save feedback.');
         return;
       }
-      // The saved raster is what the rail and dashboard preview composite from.
-      refreshPagePreview(jobId);
       setToastMessage(t('studio.shell.toast.savedChanges'));
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
       console.error('[Studio] Save failed:', err);
-      setToastMessage(t('studio.shell.toast.saveFailed'));
-      setTimeout(() => setToastMessage(null), 3000);
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.saveFailed'));
+        setTimeout(() => setToastMessage(null), 3000);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -730,23 +732,22 @@ export const Studio: React.FC<StudioProps> = ({
           console.log('[Studio] Page switched during colorization; discarding stale raster.');
           return;
         }
-        const persisted = await db.transaction(
+        await db.transaction(
           'rw',
           db.translationJobs,
           db.images,
           async () => {
             const imageRecord = await db.images.where({ jobId }).first();
-            if (!imageRecord?.id) return false;
+            if (!imageRecord?.id) throw new Error('Page image record not found');
             await db.images.update(imageRecord.id, { translatedImageBlob: colorizedBlob });
             await db.translationJobs.update(jobId, { colorTier: selectedColorId });
-            return true;
           }
         );
         if (jobIdRef.current !== jobId) {
-          console.log('[Studio] Page switched during colorization; discarding stale persistence feedback.');
+          console.log('[Studio] Page switched during colorization; refreshing stale page preview.');
+          refreshPagePreview(jobId);
           return;
         }
-        if (!persisted) throw new Error('Page image record not found');
         onTranslatedImageBlobUpdated?.(jobId, colorizedBlob);
       }
 
@@ -760,9 +761,11 @@ export const Studio: React.FC<StudioProps> = ({
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Colorization failed:', err);
-      setToastMessage(t('studio.shell.toast.colorizeFailed', {
-        message: err?.message || t('studio.shell.toast.inferenceError'),
-      }));
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.colorizeFailed', {
+          message: err?.message || t('studio.shell.toast.inferenceError'),
+        }));
+      }
     } finally {
       setIsColorizing(false);
     }
@@ -858,13 +861,15 @@ export const Studio: React.FC<StudioProps> = ({
           return;
         }
 
-        const persisted = await db.transaction(
+        await db.transaction(
           'rw',
           db.translationJobs,
           db.images,
           db.textBlocks,
           db.pageLayers,
           async () => {
+            const imageRecord = await db.images.where({ jobId }).first();
+            if (!imageRecord?.id) throw new Error('Page image record not found');
             await db.translationJobs.update(jobId, {
               status: 'completed',
               completedAt: Date.now(),
@@ -873,9 +878,6 @@ export const Studio: React.FC<StudioProps> = ({
               inpaintTier: operationOverrides.inpaintEngineId,
               translationEngineId: operationOverrides.translationEngineId,
             });
-
-            const imageRecord = await db.images.where({ jobId }).first();
-            if (!imageRecord?.id) return false;
             if (retranslatedBlob) {
               await db.images.update(imageRecord.id, { translatedImageBlob: retranslatedBlob });
             }
@@ -889,14 +891,13 @@ export const Studio: React.FC<StudioProps> = ({
               tree: retranslateTree,
               updatedAt: Date.now(),
             });
-            return true;
           }
         );
         if (jobIdRef.current !== jobId) {
-          console.log('[Studio] Page switched during retranslation; discarding stale persistence feedback.');
+          console.log('[Studio] Page switched during retranslation; refreshing stale page preview.');
+          refreshPagePreview(jobId);
           return;
         }
-        if (!persisted) throw new Error('Page image record not found');
         if (retranslatedBlob) onTranslatedImageBlobUpdated?.(jobId, retranslatedBlob);
       }
 
@@ -910,10 +911,12 @@ export const Studio: React.FC<StudioProps> = ({
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Retranslate failed:', err);
-      setToastMessage(t('studio.shell.toast.retranslateFailed', {
-        message: err?.message || t('studio.shell.toast.pipelineError'),
-      }));
-      setTimeout(() => setToastMessage(null), 4500);
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.retranslateFailed', {
+          message: err?.message || t('studio.shell.toast.pipelineError'),
+        }));
+        setTimeout(() => setToastMessage(null), 4500);
+      }
     } finally {
       setIsRetranslating(false);
     }
