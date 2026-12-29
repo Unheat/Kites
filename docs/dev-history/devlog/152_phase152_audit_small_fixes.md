@@ -1,7 +1,7 @@
-# Devlog 150: Audit small fixes — batch scan failure, context window visibility, font face removal, tab cleanup
+# Devlog 152: Audit small fixes — batch scan failure, context window visibility, font face removal, tab cleanup
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-120 on base `bbba17263` plus merged `a8cab618` (PR against `main`).
+- **Feature/Task:** KITE-120 on base `a8cab618` (rebased from `bbba17263`; PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -52,19 +52,19 @@ background per-tab chapter-like flag when a tab closes.
 5. **Docs** — updated `docs/architecture/story-context.md` (context window always visible; only
    checkbox/story budget gated), `docs/architecture/font-library.md` (`deleteFont` unregisters the
    face), `docs/architecture/frontend.md` (Custom APIs, Batch panel, background tab cleanup),
-   `docs/architecture/i18n.md` (1325 leaf keys), and `docs/fullplan.md` (Phase 150). Devlog 143 is
+   `docs/architecture/i18n.md` (1325 leaf keys), and `docs/fullplan.md` (Phase 152). Devlog 143 is
    append-only per `docs/doc_guide.md`, so its superseded "hides context window" rationale is
    replaced by this entry and the updated architecture doc rather than edited in place.
 
 ## Evidence
 
-- RED baseline `dcbedd53`: targeted run on untouched code
+- RED baseline `602bb9d8`: targeted run on untouched code
   `npx vitest run src/popup/components/BatchScanPanel.test.tsx src/popup/components/AddApiForm.test.tsx src/shared/fontLibrary.test.ts src/background/storyContextSession.test.ts`
   → 4 files failed, 7 tests failed / 100 passed (scan-failed message absent; context window null with
   toggle off in 3 tests; `document.fonts.delete` not called; `registerChapterLikeTabCleanup` missing
   in 2 tests).
-- GREEN targeted: the 4 files plus `src/locales/i18nCatalogs.test.ts` → 5 files, 117 tests passed.
-- `npm test`: 186 files, 4368 tests passed.
+- GREEN targeted: the 4 files plus `src/locales/i18nCatalogs.test.ts` and `src/offscreen/engines/translation/CustomApiEngine.test.ts` → 6 files, 179 tests passed.
+- `npm test` (rebased onto `a8cab618` with AI SDK v7 deps): 186 files, 4371 tests passed.
 - `npm run lint`: 0 errors, 93 warnings.
 - `npm run docs:check`: exit 0 (undocumented symbols 794 vs baseline 880; docstring shape violations
   0; legacy param-tag-missing 118 occurrences on 117 symbols, new 0).
@@ -72,3 +72,5 @@ background per-tab chapter-like flag when a tab closes.
 - `npm run docs:api`: exit 0, zero warnings.
 - Manual browser/Studio click-through was not run in this lane; unit tests cover the changed UI and
   the PR checklist marks manual testing as not run.
+- Rebased onto `a8cab618` after PR #164 merged devlog 149; renumbered from 149 to 152 (KITE-117 takes
+  150, KITE-119 takes 151).
