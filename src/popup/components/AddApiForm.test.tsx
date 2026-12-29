@@ -1477,7 +1477,7 @@ describe('AddApiForm story context controls', () => {
     expect((container.querySelector('#custom-api-story-budget') as HTMLInputElement).value).toBe('4096');
   });
 
-  it('hides the per-API story context controls when the feature toggle is off', async () => {
+  it('keeps the context window visible and hides story-context controls when the feature toggle is off', async () => {
     (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() } };
 
     root = createRoot(container);
@@ -1493,7 +1493,7 @@ describe('AddApiForm story context controls', () => {
     });
 
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(container.querySelector('#custom-api-context-window')).toBeNull();
+    expect(container.querySelector('#custom-api-context-window')).not.toBeNull();
     expect(container.querySelector('#custom-api-story-budget')).toBeNull();
   });
 
@@ -1586,7 +1586,7 @@ describe('AddApiForm token limit controls', () => {
     expect(maxOutputInput.placeholder).toBe('4096');
     expect(container.textContent).toContain('Max input tokens');
     expect(container.textContent).toContain('Max output tokens');
-    expect(container.querySelector('#custom-api-context-window')).toBeNull();
+    expect(container.querySelector('#custom-api-context-window')).not.toBeNull();
     expect(container.querySelector('#custom-api-story-budget')).toBeNull();
   });
 
@@ -1729,5 +1729,72 @@ describe('AddApiForm token limit controls', () => {
     expect(saved).toMatchObject({ id: 'api_saved', modelName: 'gpt-4o' });
     expect(saved.maxInputTokens).toBeUndefined();
     expect(saved.maxOutputTokens).toBeUndefined();
+  });
+
+  it('edits and validates the context window while the feature toggle is off', async () => {
+    const onSave = vi.fn();
+    const sendMessage = vi.fn((_message: any, callback: (response: unknown) => void) => {
+      callback({ status: 'success' });
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+    const initialApi: CustomApiConfig = {
+      id: 'api_saved',
+      provider: 'openai',
+      modelName: 'gpt-4o',
+      apiKey: 'sk-saved',
+      storyContextEnabled: true,
+      contextWindow: 16384,
+      storyContextTokenBudget: 4096,
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <AddApiForm
+          initialApi={initialApi}
+          storyContextFeatureEnabled={false}
+          onSave={onSave}
+          onCancel={vi.fn()}
+        />,
+      );
+    });
+
+    const contextWindowInput = container.querySelector('#custom-api-context-window') as HTMLInputElement;
+    expect(contextWindowInput).not.toBeNull();
+    expect(contextWindowInput.value).toBe('16384');
+    expect(container.querySelector('#custom-api-story-budget')).toBeNull();
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+
+    await act(async () => {
+      typeInto(contextWindowInput, '1024');
+    });
+    await act(async () => {
+      findButton(container, 'Save Changes')!.click();
+      await Promise.resolve();
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Context window must be a number between 2048 and 131072.',
+    );
+
+    await act(async () => {
+      typeInto(contextWindowInput, '32768');
+    });
+    expect((container.querySelector('#custom-api-max-input-tokens') as HTMLInputElement).placeholder).toBe('28656');
+    expect((container.querySelector('#custom-api-max-output-tokens') as HTMLInputElement).placeholder).toBe('4096');
+    await act(async () => {
+      findButton(container, 'Save Changes')!.click();
+      await Promise.resolve();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      id: 'api_saved',
+      modelName: 'gpt-4o',
+      contextWindow: 32768,
+      storyContextEnabled: true,
+      storyContextTokenBudget: 4096,
+    });
   });
 });

@@ -30,7 +30,7 @@ Dexie schema version 6 adds `fonts: 'id, family'` without deleting existing stor
 
 `importFontFile()` derives a family from the filename and requires `new FontFace(family, data).load()` to succeed before persistence. This is browser font-decoding validation, not a full font-security audit or a guarantee that all scripts fit. Filename-derived family collisions remain possible.
 
-Registration is document-local. `registerFontFace()` loads the face, adds it to `document.fonts`, and remembers the family in a per-document set. Re-registering the same family is skipped. `ensureFontsRegistered()` reads stored fonts once through a cached promise; subsequent calls do not automatically rescan new records. Existing open documents are not guaranteed to see a font imported by another document until registration/reload occurs. The offscreen bake document calls `ensureFontsRegistered()` at boot (`src/offscreen/index.ts`).
+Registration is document-local. `registerFontFace()` loads the face, adds it to `document.fonts`, and remembers the family and `FontFace` in per-document collections. Re-registering the same family is skipped. `deleteFont()` removes the persisted record, calls `document.fonts.delete(face)` for the registered face, and clears both collections so the family can register again. `ensureFontsRegistered()` reads stored fonts once through a cached promise; subsequent calls do not automatically rescan new records. Existing open documents are not guaranteed to see a font imported by another document until registration/reload occurs. The offscreen bake document calls `ensureFontsRegistered()` at boot (`src/offscreen/index.ts`).
 
 ## 4. Shared picker
 

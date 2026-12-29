@@ -167,9 +167,9 @@ export default function AddApiForm({
   const effectiveOutputMode = outputModeOverride ?? detectedOutputMode;
   const effectiveOutputModeEntry = STRUCTURED_OUTPUT_MODES.find((mode) => mode.id === effectiveOutputMode)
     ?? STRUCTURED_OUTPUT_MODES[0];
-  const effectiveContextWindow = storyContextFeatureEnabled
-    ? clampCustomApiContextWindow(contextWindow.trim() ? Number(contextWindow.trim()) : undefined)
-    : clampCustomApiContextWindow(initialApi?.contextWindow);
+  const effectiveContextWindow = clampCustomApiContextWindow(
+    contextWindow.trim() ? Number(contextWindow.trim()) : undefined,
+  );
   const parsedMaxInputPreview = maxInputTokens.trim() ? Number(maxInputTokens.trim()) : undefined;
   const parsedMaxOutputPreview = maxOutputTokens.trim() ? Number(maxOutputTokens.trim()) : undefined;
   const maxInputPlaceholder = resolveCustomApiTokenBudgets({
@@ -210,9 +210,7 @@ export default function AddApiForm({
     }
 
     const trimmedCustomPrompt = customPrompt.trim().slice(0, 4000);
-    const parsedContextWindow = storyContextFeatureEnabled && contextWindow.trim()
-      ? Number(contextWindow.trim())
-      : undefined;
+    const parsedContextWindow = contextWindow.trim() ? Number(contextWindow.trim()) : undefined;
     if (
       parsedContextWindow !== undefined
       && (!Number.isFinite(parsedContextWindow)
@@ -274,19 +272,22 @@ export default function AddApiForm({
       );
       return;
     }
-    const storyContextFields: Partial<CustomApiConfig> = storyContextFeatureEnabled
-      ? {
-          ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
-          ...(parsedContextWindow !== undefined ? { contextWindow: Math.round(parsedContextWindow) } : {}),
-          ...(parsedStoryBudget !== undefined ? { storyContextTokenBudget: Math.round(parsedStoryBudget) } : {}),
-        }
-      : {
-          ...(initialApi?.storyContextEnabled === true ? { storyContextEnabled: true } : {}),
-          ...(initialApi?.contextWindow !== undefined ? { contextWindow: initialApi.contextWindow } : {}),
-          ...(initialApi?.storyContextTokenBudget !== undefined
-            ? { storyContextTokenBudget: initialApi.storyContextTokenBudget }
-            : {}),
-        };
+    const optionalFields: Partial<CustomApiConfig> = {
+      ...(storyContextFeatureEnabled
+        ? {
+            ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
+            ...(parsedStoryBudget !== undefined
+              ? { storyContextTokenBudget: Math.round(parsedStoryBudget) }
+              : {}),
+          }
+        : {
+            ...(initialApi?.storyContextEnabled === true ? { storyContextEnabled: true } : {}),
+            ...(initialApi?.storyContextTokenBudget !== undefined
+              ? { storyContextTokenBudget: initialApi.storyContextTokenBudget }
+              : {}),
+          }),
+      ...(parsedContextWindow !== undefined ? { contextWindow: Math.round(parsedContextWindow) } : {}),
+    };
     const newApi: CustomApiConfig = {
       id: initialApi?.id ?? `api_${crypto.randomUUID()}`,
       provider,
@@ -295,7 +296,7 @@ export default function AddApiForm({
       ...(compatibleBaseUrl?.normalized ? { baseUrl: compatibleBaseUrl.normalized } : {}),
       ...(trimmedCustomPrompt ? { customPrompt: trimmedCustomPrompt } : {}),
       ...(showOutputModeControl ? { outputMode: effectiveOutputMode } : {}),
-      ...storyContextFields,
+      ...optionalFields,
       ...(parsedMaxInputTokens !== undefined ? { maxInputTokens: Math.round(parsedMaxInputTokens) } : {}),
       ...(parsedMaxOutputTokens !== undefined ? { maxOutputTokens: Math.round(parsedMaxOutputTokens) } : {}),
     };
@@ -648,6 +649,31 @@ export default function AddApiForm({
               {t('settings.api.form.tokenDefaultsHint')}
             </p>
 
+            <div className="mt-2">
+              <label
+                htmlFor="custom-api-context-window"
+                className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+              >
+                {t('settings.api.form.contextWindow')}
+              </label>
+              <input
+                id="custom-api-context-window"
+                type="number"
+                min={CUSTOM_API_MIN_CONTEXT_WINDOW}
+                max={CUSTOM_API_MAX_CONTEXT_WINDOW}
+                step={256}
+                placeholder="8192"
+                value={contextWindow}
+                onChange={(e) => {
+                  markDirty();
+                  setContextWindow(e.target.value);
+                  setValidationError('');
+                }}
+                disabled={isValidating}
+                className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+              />
+            </div>
+
             {storyContextFeatureEnabled && (
             <div className="mt-2 flex flex-col gap-2 border-t border-[var(--color-dust)] pt-2">
               <label className="flex items-start gap-2 text-xs text-[var(--color-ink)] cursor-pointer">
@@ -670,53 +696,28 @@ export default function AddApiForm({
                 </span>
               </label>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="custom-api-context-window"
-                    className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
-                  >
-                    {t('settings.api.form.contextWindow')}
-                  </label>
-                  <input
-                    id="custom-api-context-window"
-                    type="number"
-                    min={CUSTOM_API_MIN_CONTEXT_WINDOW}
-                    max={CUSTOM_API_MAX_CONTEXT_WINDOW}
-                    step={256}
-                    placeholder="8192"
-                    value={contextWindow}
-                    onChange={(e) => {
-                      markDirty();
-                      setContextWindow(e.target.value);
-                    }}
-                    disabled={isValidating}
-                    className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="custom-api-story-budget"
-                    className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
-                  >
-                    {t('settings.api.form.storyBudget')}
-                  </label>
-                  <input
-                    id="custom-api-story-budget"
-                    type="number"
-                    min={STORY_CONTEXT_MIN_TOKEN_BUDGET}
-                    max={STORY_CONTEXT_MAX_TOKEN_BUDGET}
-                    step={256}
-                    placeholder="8192"
-                    value={storyContextTokenBudget}
-                    onChange={(e) => {
-                      markDirty();
-                      setStoryContextTokenBudget(e.target.value);
-                    }}
-                    disabled={isValidating}
-                    className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="custom-api-story-budget"
+                  className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+                >
+                  {t('settings.api.form.storyBudget')}
+                </label>
+                <input
+                  id="custom-api-story-budget"
+                  type="number"
+                  min={STORY_CONTEXT_MIN_TOKEN_BUDGET}
+                  max={STORY_CONTEXT_MAX_TOKEN_BUDGET}
+                  step={256}
+                  placeholder="8192"
+                  value={storyContextTokenBudget}
+                  onChange={(e) => {
+                    markDirty();
+                    setStoryContextTokenBudget(e.target.value);
+                  }}
+                  disabled={isValidating}
+                  className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+                />
               </div>
               <p className="text-[11px] text-[var(--color-muted)] leading-tight">
                 {t('settings.api.form.defaultsHint')}

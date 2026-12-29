@@ -388,6 +388,44 @@ describe('BatchScanPanel UI & Controls', () => {
     warnSpy.mockRestore();
   });
 
+  it('shows a scan-failed message when the chapter scan cannot reach the page', async () => {
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('Could not scan this page. Reload the tab and try again.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    warnSpy.mockRestore();
+  });
+
   it('shows the empty state when no pages are detected', async () => {
     const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
       const msg = maybeMsg || tabIdOrMsg;
@@ -418,6 +456,7 @@ describe('BatchScanPanel UI & Controls', () => {
 
     expect(container.textContent).toContain('No Comic Panels Detected');
     expect(container.textContent).toContain('Try running Fast Scan');
+    expect(container.textContent).not.toContain('Could not scan this page');
 
     await act(async () => {
       root.unmount();

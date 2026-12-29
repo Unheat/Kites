@@ -32,9 +32,10 @@ import { resolveStoryContextForJob, resolveStoryContextForStudioOcr } from './st
 import { isStoryContextFeatureEnabled, type StoryContextPayload } from '../shared/storyContext';
 import { resolveTranslationEngineKind } from '../shared/translationEngines';
 import { handleAddSelectionToStoryContext, handleStoryContextMessage } from './storyContextHandlers';
-import { buildBatchPageIndexMap, normalizeChapterPageIndex, resolveChapterScopeKey } from './storyContextScope';
+import { buildBatchPageIndexMap, normalizeChapterPageIndex, registerChapterLikeTabCleanup, resolveChapterScopeKey } from './storyContextScope';
 
 registerReadingCommands();
+registerChapterLikeTabCleanup();
 
 // Magic Number: Limit concurrency to avoid network/CPU throttling
 // We now dynamically load this from user's PopupState (fallback to 3)

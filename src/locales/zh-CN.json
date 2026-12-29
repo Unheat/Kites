@@ -175,6 +175,7 @@
         "autoScrolling": "正在自动滚动页面以加载懒加载漫画分镜...",
         "discovered": "共发现 {{count}} 个分镜。",
         "fastScanError": "快速扫描遇到错误。",
+        "scanFailed": "无法扫描此页面。请重新加载标签页后再试。",
         "queueing": "正在将页面加入翻译队列...",
         "queuedPartial": "已排队 {{accepted}} / {{total}} 页。{{rejected}} 页无法加入队列{{reason}}",
         "queuedAll": "已排队 {{count}} 页。开始顺序翻译。",

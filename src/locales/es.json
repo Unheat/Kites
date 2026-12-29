@@ -175,6 +175,7 @@
         "autoScrolling": "Desplazando automáticamente la página para montar los paneles de cómic de carga diferida...",
         "discovered": "Se descubrieron {{count}} paneles en total.",
         "fastScanError": "El escaneo rápido encontró un error.",
+        "scanFailed": "No se pudo escanear esta página. Recarga la pestaña e inténtalo de nuevo.",
         "queueing": "Añadiendo páginas a la cola para traducir...",
         "queuedPartial": "Se añadieron {{accepted}} de {{total}} páginas a la cola. {{rejected}} no se pudieron añadir{{reason}}",
         "queuedAll": "Se añadieron {{count}} páginas a la cola. Iniciando traducción secuencial.",

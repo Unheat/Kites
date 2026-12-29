@@ -26,8 +26,9 @@ for an explicit `true`. When the toggle is off the feature behaves as if it did 
 - The content script skips chapter-like reporting, story-context fetches, and reader Context props.
 - The Studio `ProjectDetailsPane` section and the popup panel/editor do not render; per-API
   `storyContextEnabled` controls and badges are hidden in `AddApiForm`, `ApiManagerPanel`, and
-  `EngineSelectionPanel` (saving an API while the toggle is off preserves its stored story-context
-  fields).
+  `EngineSelectionPanel` (saving an API while the toggle is off preserves its stored
+  `storyContextEnabled`/`storyContextTokenBudget` fields). The `contextWindow` input stays visible
+  in `AddApiForm`'s advanced section because it bounds every Custom API request's token budgets.
 
 When the toggle is on, the per-API `storyContextEnabled` opt-in still decides which Custom API
 receives story context.
@@ -139,13 +140,13 @@ the request's `max_tokens` at that ceiling (so a per-batch estimate cannot excee
 request's remaining output space (`LlmRequestHints.maxAvailableOutput`) still caps the floor so an
 oversized single segment cannot push input + output past the window.
 
-When the global feature toggle is on, the popup exposes the opt-in checkbox, context window and
-story budget in `AddApiForm`'s advanced section; the Max input tokens and Max output tokens inputs
-are always visible in that section, with placeholders from `resolveCustomApiTokenBudgets` and range
-validation. `ApiManagerPanel` shows a "Story context" badge for opted-in APIs;
-`EngineSelectionPanel` shows a `[Story context]` hint derived from the capability catalog. When the
-toggle is off the story-context controls and badges are hidden, and saving an API preserves its
-stored story-context fields.
+`AddApiForm`'s advanced section always exposes the context window, Max input tokens and Max output
+tokens inputs, with placeholders from `resolveCustomApiTokenBudgets` and range validation. When the
+global feature toggle is on, the popup also exposes the opt-in checkbox and story budget in that
+section. `ApiManagerPanel` shows a "Story context" badge for opted-in APIs; `EngineSelectionPanel`
+shows a `[Story context]` hint derived from the capability catalog. When the toggle is off the
+story-context checkbox, story budget and badges are hidden, and saving an API preserves its stored
+`storyContextEnabled`/`storyContextTokenBudget` fields while the context window remains editable.
 
 ## Studio project context flow
 
