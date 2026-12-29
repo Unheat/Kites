@@ -6,15 +6,21 @@ const RETRY_DELAY_MS = 500;
 /**
  * Downloads an ONNX asset into its family Cache API store, retrying transient failures.
  *
+ * The primary URL is tried first; when it fails after its retries, each fallback URL is tried in
+ * order. Downloaded bytes are always cached under the primary `url` key, so cache lookups and
+ * deletions stay keyed by the registry URL regardless of which host served the bytes.
+ *
  * @param cacheName - Versioned Cache API store name.
  * @param url - Exact model asset URL used as the cache key.
  * @param progressCallback - Receives monotonic download progress from 0 to 1.
+ * @param fallbackUrls - Alternate URLs tried in order when the primary URL fails.
  * @returns Nothing; resolves only after the complete response is committed to cache.
  */
 export async function downloadOnnxAsset(
   cacheName: string,
   url: string,
   progressCallback: (progress: number) => void,
+  fallbackUrls: readonly string[] = [],
 ): Promise<void> {
   if (typeof caches === 'undefined') throw new Error('Cache API is unavailable');
   const cache = await caches.open(cacheName);
@@ -23,82 +29,90 @@ export async function downloadOnnxAsset(
     return;
   }
 
+  let reportedProgress = 0;
+  const reportProgress = (value: number): void => {
+    reportedProgress = Math.max(reportedProgress, value);
+    progressCallback(reportedProgress);
+  };
+
   let lastError: unknown;
-  for (let attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        await response.body?.cancel();
-        const error = new Error(`HTTP ${response.status} downloading ${url}`);
-        if (response.status >= 400 && response.status < 500) throw Object.assign(error, { nonRetryable: true });
-        throw error;
-      }
+  for (const candidateUrl of [url, ...fallbackUrls]) {
+    for (let attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt += 1) {
+      try {
+        const response = await fetch(candidateUrl);
+        if (!response.ok) {
+          await response.body?.cancel();
+          const error = new Error(`HTTP ${response.status} downloading ${candidateUrl}`);
+          if (response.status >= 400 && response.status < 500) throw Object.assign(error, { nonRetryable: true });
+          throw error;
+        }
 
-      const contentLengthHeader = response.headers.get('content-length');
-      const declaredBytes = contentLengthHeader ? Number(contentLengthHeader) : null;
-      // WORKAROUND: GitHub and other CDNs serve text assets gzip-compressed; Content-Length is
-      // the compressed size while the stream reader yields decoded bytes, so equality can only
-      // be enforced when the response carries no content-encoding. See devlog 123.
-      const isCompressed = Boolean(response.headers.get('content-encoding'));
-      const expectedBytes = !isCompressed && declaredBytes !== null && Number.isSafeInteger(declaredBytes) && declaredBytes > 0
-        ? declaredBytes
-        : null;
-      if (contentLengthHeader && !isCompressed && expectedBytes === null) {
-        throw new Error(`Invalid Content-Length for ${url}`);
-      }
-      if (expectedBytes === null) {
-        const bytes = new Uint8Array(await response.arrayBuffer());
+        const contentLengthHeader = response.headers.get('content-length');
+        const declaredBytes = contentLengthHeader ? Number(contentLengthHeader) : null;
+        // WORKAROUND: GitHub and other CDNs serve text assets gzip-compressed; Content-Length is
+        // the compressed size while the stream reader yields decoded bytes, so equality can only
+        // be enforced when the response carries no content-encoding. See devlog 123.
+        const isCompressed = Boolean(response.headers.get('content-encoding'));
+        const expectedBytes = !isCompressed && declaredBytes !== null && Number.isSafeInteger(declaredBytes) && declaredBytes > 0
+          ? declaredBytes
+          : null;
+        if (contentLengthHeader && !isCompressed && expectedBytes === null) {
+          throw new Error(`Invalid Content-Length for ${candidateUrl}`);
+        }
+        if (expectedBytes === null) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          await cache.put(url, new Response(bytes, {
+            headers: normalizedHeaders(response.headers, bytes.byteLength),
+            status: response.status,
+            statusText: response.statusText,
+          }));
+          reportProgress(1);
+          return;
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          assertComplete(candidateUrl, expectedBytes, bytes.byteLength);
+          await cache.put(url, new Response(bytes, {
+            headers: normalizedHeaders(response.headers, bytes.byteLength),
+            status: response.status,
+            statusText: response.statusText,
+          }));
+          reportProgress(1);
+          return;
+        }
+
+        const chunks: Uint8Array[] = [];
+        let receivedBytes = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          receivedBytes += value.byteLength;
+          reportProgress(Math.max(0, Math.min(receivedBytes / expectedBytes, 0.99)));
+        }
+        assertComplete(candidateUrl, expectedBytes, receivedBytes);
+
+        const bytes = new Uint8Array(receivedBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
         await cache.put(url, new Response(bytes, {
           headers: normalizedHeaders(response.headers, bytes.byteLength),
           status: response.status,
           statusText: response.statusText,
         }));
-        progressCallback(1);
+        reportProgress(1);
         return;
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) {
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        assertComplete(url, expectedBytes, bytes.byteLength);
-        await cache.put(url, new Response(bytes, {
-          headers: normalizedHeaders(response.headers, bytes.byteLength),
-          status: response.status,
-          statusText: response.statusText,
-        }));
-        progressCallback(1);
-        return;
-      }
-
-      const chunks: Uint8Array[] = [];
-      let receivedBytes = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        receivedBytes += value.byteLength;
-        progressCallback(Math.max(0, Math.min(receivedBytes / expectedBytes, 0.99)));
-      }
-      assertComplete(url, expectedBytes, receivedBytes);
-
-      const bytes = new Uint8Array(receivedBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      await cache.put(url, new Response(bytes, {
-        headers: normalizedHeaders(response.headers, bytes.byteLength),
-        status: response.status,
-        statusText: response.statusText,
-      }));
-      progressCallback(1);
-      return;
-    } catch (error) {
-      lastError = error;
-      if ((error as { nonRetryable?: boolean })?.nonRetryable) break;
-      if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+      } catch (error) {
+        lastError = error;
+        if ((error as { nonRetryable?: boolean })?.nonRetryable) break;
+        if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+        }
       }
     }
   }

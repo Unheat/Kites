@@ -1,13 +1,13 @@
-import { ocrRegistry, resolveOcrTier } from '../engines/ocr/ocrRegistry';
+import { getOcrMirrorUrl, ocrRegistry, resolveOcrTier } from '../engines/ocr/ocrRegistry';
 import { deleteCachedOnnxAsset, downloadOnnxAsset, readCachedOnnxAsset } from './OnnxModelCache';
 
 /**
  * Cache and download manager for OCR models and character dictionaries.
- * Stores weights in Cache API under 'kites-ocr-models-v1' to ensure 100% offline
+ * Stores weights in Cache API under 'kites-ocr-models-v2' to ensure 100% offline
  * loading and zero network latency during active translation jobs.
  */
 export class OcrCacheManager {
-  private static CACHE_NAME = 'kites-ocr-models-v1';
+  private static CACHE_NAME = 'kites-ocr-models-v2';
 
   /**
    * Checks if an exact URL is cached in the Cache API.
@@ -49,23 +49,58 @@ export class OcrCacheManager {
 
   /**
    * Retrieves an ArrayBuffer for a given model URL, serving from cache when available
-   * or downloading and caching automatically.
+   * or downloading and caching automatically. Registry URLs fall back to the pinned
+   * Hugging Face mirror when the primary host fails; the cache entry stays keyed by
+   * the requested URL.
    *
    * @param url - The absolute URL of the asset.
    * @returns ArrayBuffer of the requested asset.
    */
   static async getModelBuffer(url: string): Promise<ArrayBuffer> {
+    const fallbackUrls = this.fallbackUrls(url);
     if (typeof caches === 'undefined') {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
+      const response = await this.fetchWithFallback(url, fallbackUrls);
       return await response.arrayBuffer();
     }
     const cached = await readCachedOnnxAsset(this.CACHE_NAME, url);
     if (cached) return cached;
-    await downloadOnnxAsset(this.CACHE_NAME, url, () => {});
+    await downloadOnnxAsset(this.CACHE_NAME, url, () => {}, fallbackUrls);
     const downloaded = await readCachedOnnxAsset(this.CACHE_NAME, url);
     if (!downloaded) throw new Error(`Downloaded model missing from cache: ${url}`);
     return downloaded;
+  }
+
+  /**
+   * Resolves the mirror URLs to try when a primary OCR asset URL fails.
+   *
+   * @param url - Primary asset URL from the OCR registry.
+   * @returns Ordered fallback URLs; empty when the URL has no mirror mapping.
+   */
+  private static fallbackUrls(url: string): string[] {
+    const mirrorUrl = getOcrMirrorUrl(url);
+    return mirrorUrl ? [mirrorUrl] : [];
+  }
+
+  /**
+   * Fetches an OCR asset from the primary URL, falling back to the mirror when it fails.
+   *
+   * @param url - Primary asset URL.
+   * @param fallbackUrls - Ordered fallback URLs.
+   * @returns The first successful response.
+   */
+  private static async fetchWithFallback(url: string, fallbackUrls: readonly string[]): Promise<Response> {
+    let lastError: unknown;
+    for (const candidateUrl of [url, ...fallbackUrls]) {
+      try {
+        const response = await fetch(candidateUrl);
+        if (response.ok) return response;
+        await response.body?.cancel();
+        lastError = new Error(`Failed to fetch ${candidateUrl}: ${response.statusText}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
   /**
@@ -82,7 +117,7 @@ export class OcrCacheManager {
       progressCallback(1);
       return;
     }
-    await downloadOnnxAsset(this.CACHE_NAME, url, progressCallback);
+    await downloadOnnxAsset(this.CACHE_NAME, url, progressCallback, this.fallbackUrls(url));
   }
 
   /**
@@ -113,7 +148,8 @@ export class OcrCacheManager {
 
   /**
    * Downloads the detection model, recognition model, and character dictionary
-   * sequentially with monotonic progress reporting (0 to 1).
+   * sequentially with monotonic progress reporting (0 to 1). Each asset falls back
+   * to the pinned Hugging Face mirror when its primary URL fails.
    *
    * @param modelId - OCR tier ID to download.
    * @param progressCallback - Callback receiving progress number (0 to 1).
