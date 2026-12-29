@@ -49,7 +49,9 @@ references to symbols and assets deleted in #140–#149.
    `node scripts/check-docstrings.mjs --update` to prune 5 stale baseline symbols (the 4 removed
    symbols plus `runTranslationPipeline`, now documented with `@param`); removed the `rectDistance`
    line from `THIRD_PARTY_NOTICES.md`; changed `comic-dialogue.ttf` to `comic-dialogue.woff` in
-   `docs/architecture/font-library.md`.
+   `docs/architecture/font-library.md`; updated the `docs/doc_guide.md` comment-shape backlog counts
+   to 117 symbols / 118 occurrences (baseline recorded 2026-12-29) and noted that `--update` also
+   prunes removed or fixed symbols.
 
 ## Evidence
 

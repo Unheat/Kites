@@ -127,13 +127,13 @@ coverage baseline (`node scripts/check-docs.mjs --update`) only when the backlog
 say why in the commit message. (`npm run docs:check -- --update` passes `--update` only to the last
 script in the chain, so use the script paths directly.)
 
-The comment-shape gate also carries one legacy backlog: 122 documented symbols have a summary but no
-`@param` tags (123 comment occurrences; baseline recorded 2026-12-26). A new documented function
+The comment-shape gate also carries one legacy backlog: 117 documented symbols have a summary but no
+`@param` tags (118 comment occurrences; baseline recorded 2026-12-29). A new documented function
 with parameters must add `@param` for every parameter; the baseline tracks symbol identities, so
 fixing an old symbol never makes room for a new one. All other shape rules fail at
-any violation count. Run `node scripts/check-docstrings.mjs --update` only to record a genuinely
-grown legacy set; do not use it to hide new code. `npm run docs:test` covers the gate's baseline
-behaviour.
+any violation count. Run `node scripts/check-docstrings.mjs --update` to record a genuinely grown
+legacy set or to prune entries for removed or fixed symbols; do not use it to hide new code.
+`npm run docs:test` covers the gate's baseline behaviour.
 
 ## Session checklist
 
