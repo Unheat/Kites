@@ -4,6 +4,7 @@ import {
   SUPPORTED_STUDIO_FILE_EXTENSIONS,
   SUPPORTED_STUDIO_MIME_TYPES,
 } from './constants';
+import type { TranslateFn } from './i18n';
 
 export interface BatchUploadProgress {
   current: number;
@@ -11,18 +12,96 @@ export interface BatchUploadProgress {
   currentFileName: string;
 }
 
+/** Machine-readable error codes for Studio upload validation and queue failures. */
+export type StudioUploadErrorCode =
+  | 'empty-selection'
+  | 'invalid-file'
+  | 'unsupported-format'
+  | 'queue-rejected'
+  | 'queue-failed';
+
+/** Interpolation values carried by a Studio upload error for UI translation. */
+export interface StudioUploadErrorParams {
+  /** Display name of the file that failed, when applicable. */
+  fileName?: string;
+  /** Background or runtime failure reason, when available. */
+  reason?: string;
+  /** Number of pages already queued before the failure. */
+  queuedCount?: number;
+  /** Total number of pages in the batch. */
+  totalCount?: number;
+}
+
+/**
+ * Error thrown when Studio upload validation or queueing fails.
+ * Carries a machine-readable code and interpolation params so the UI can translate it.
+ */
+export class StudioUploadError extends Error {
+  readonly code: StudioUploadErrorCode;
+  readonly params: StudioUploadErrorParams;
+
+  /**
+   * @param code - Machine-readable failure code.
+   * @param params - Optional interpolation values for the translated message.
+   */
+  constructor(code: StudioUploadErrorCode, params: StudioUploadErrorParams = {}) {
+    super(code);
+    this.name = 'StudioUploadError';
+    this.code = code;
+    this.params = params;
+  }
+}
+
 /**
  * Custom error thrown during batch upload when one page fails after earlier pages succeeded.
  * Keeps track of already-persisted and queued job IDs so the caller can refresh the library and navigate.
  */
-export class BatchUploadError extends Error {
+export class BatchUploadError extends StudioUploadError {
   readonly queuedJobIds: number[];
 
-  constructor(message: string, queuedJobIds: number[]) {
-    super(message);
+  /**
+   * @param params - File name, failure reason, and batch progress counts.
+   * @param queuedJobIds - Job IDs already queued before the failure.
+   */
+  constructor(params: StudioUploadErrorParams, queuedJobIds: number[]) {
+    super('queue-failed', params);
     this.name = 'BatchUploadError';
     this.queuedJobIds = queuedJobIds;
   }
+}
+
+/**
+ * Formats a Studio upload error for display using the active UI translator.
+ *
+ * @param error - Thrown error from a Studio upload path.
+ * @param t - Active UI translator.
+ * @returns Localized message, background reason verbatim, or generic fallback.
+ */
+export function formatStudioUploadError(error: unknown, t: TranslateFn): string {
+  if (error instanceof StudioUploadError) {
+    switch (error.code) {
+      case 'empty-selection':
+      case 'invalid-file':
+        return t('studio.upload.errors.invalidFile');
+      case 'unsupported-format':
+        return t('studio.upload.errors.unsupportedFormat', {
+          fileName: error.params.fileName ?? '',
+        });
+      case 'queue-rejected':
+        return error.params.reason ?? t('studio.upload.errors.queueRejected');
+      case 'queue-failed': {
+        const reason = error.params.reason || t('studio.upload.errors.queueRejected');
+        if ((error.params.queuedCount ?? 0) === 0) return reason;
+        return t('studio.upload.errors.queueFailed', {
+          fileName: error.params.fileName ?? '',
+          reason,
+          queued: error.params.queuedCount ?? 0,
+          total: error.params.totalCount ?? 0,
+        });
+      }
+    }
+  }
+  return error instanceof Error ? error.message : t('studio.app.uploadErrorFallback');
 }
 
 /**
@@ -169,10 +248,9 @@ async function uploadSinglePage(
       payload: { jobId },
     });
     if (response?.status !== 'queued') {
-      throw new Error(
-        typeof response?.error === 'string'
-          ? response.error
-          : 'Background did not accept the uploaded page.'
+      throw new StudioUploadError(
+        'queue-rejected',
+        typeof response?.error === 'string' ? { reason: response.error } : {}
       );
     }
     console.log('[Studio] Uploaded page queued:', jobId);
@@ -184,7 +262,10 @@ async function uploadSinglePage(
     } catch (persistError) {
       console.error('[Studio] Failed to mark uploaded page as errored:', jobId, persistError);
     }
-    throw error;
+    if (error instanceof StudioUploadError) throw error;
+    throw new StudioUploadError('queue-rejected', {
+      reason: error instanceof Error ? error.message : String(error),
+    });
   } finally {
     // The row and its final queue status are both persisted now, so project views re-read once:
     // a page that failed to queue must appear with its error badge, not a stale "queued" one.
@@ -208,17 +289,15 @@ export async function uploadStudioPagesBatch(
   options?: UploadBatchOptions
 ): Promise<number[]> {
   if (!files || files.length === 0) {
-    throw new Error('Choose a non-empty image file to upload.');
+    throw new StudioUploadError('empty-selection');
   }
 
   for (const file of files) {
     if (!file || file.size === 0 || (!file.type.startsWith('image/') && !isSupportedStudioImage(file))) {
-      throw new Error('Choose a non-empty image file to upload.');
+      throw new StudioUploadError('invalid-file');
     }
     if (!isSupportedStudioImage(file)) {
-      throw new Error(
-        `Unsupported image format for "${getUploadDisplayName(file)}". Only PNG, JPEG, WebP, and AVIF are supported.`
-      );
+      throw new StudioUploadError('unsupported-format', { fileName: getUploadDisplayName(file) });
     }
   }
 
@@ -244,12 +323,24 @@ export async function uploadStudioPagesBatch(
       });
       queuedJobIds.push(jobId);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const contextualMsg =
-        files.length > 1 && queuedJobIds.length > 0
-          ? `Failed to queue "${getUploadDisplayName(file)}": ${message}. (${queuedJobIds.length}/${files.length} pages queued)`
-          : message;
-      throw new BatchUploadError(contextualMsg, queuedJobIds);
+      if (files.length > 1 && queuedJobIds.length > 0) {
+        const reason =
+          error instanceof StudioUploadError && error.code === 'queue-rejected'
+            ? (error.params.reason ?? '')
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        throw new BatchUploadError(
+          {
+            fileName: getUploadDisplayName(file),
+            reason,
+            queuedCount: queuedJobIds.length,
+            totalCount: files.length,
+          },
+          queuedJobIds
+        );
+      }
+      throw error;
     }
   }
 

@@ -729,6 +729,14 @@
       "viewProjects": "Lihat Proyek",
       "uploadMangaPages": "Unggah Halaman Manga"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "Pilih file gambar yang tidak kosong untuk diunggah.",
+        "unsupportedFormat": "Format gambar tidak didukung untuk \"{{fileName}}\". Hanya PNG, JPEG, WebP, dan AVIF yang didukung.",
+        "queueRejected": "Proses latar belakang tidak menerima halaman yang diunggah.",
+        "queueFailed": "Gagal memasukkan \"{{fileName}}\" ke antrean: {{reason}}. ({{queued}}/{{total}} halaman dalam antrean)"
+      }
+    },
     "common": {
       "noSupportedImages": "Tidak ada gambar yang didukung ditemukan di folder yang dipilih.",
       "queueingProgress": "Memasukkan ke antrean {{current}}/{{total}}…",

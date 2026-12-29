@@ -729,6 +729,14 @@
       "viewProjects": "프로젝트 보기",
       "uploadMangaPages": "만화 페이지 업로드"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "업로드할 비어 있지 않은 이미지 파일을 선택하세요.",
+        "unsupportedFormat": "\"{{fileName}}\"의 이미지 형식은 지원되지 않습니다. PNG, JPEG, WebP, AVIF만 지원됩니다.",
+        "queueRejected": "백그라운드가 업로드된 페이지를 수락하지 않았습니다.",
+        "queueFailed": "\"{{fileName}}\"을(를) 대기열에 추가하지 못했습니다: {{reason}}. ({{queued}}/{{total}}페이지 대기열에 추가됨)"
+      }
+    },
     "common": {
       "noSupportedImages": "선택한 폴더에서 지원되는 이미지를 찾을 수 없습니다.",
       "queueingProgress": "대기열에 추가 중 {{current}}/{{total}}…",

@@ -25,6 +25,7 @@ import type { ProjectFolder } from './db';
 import {
   BatchUploadError,
   collectFolderUploadFiles,
+  formatStudioUploadError,
   getUploadDisplayName,
   uploadStudioPagesBatch,
   type BatchUploadProgress,
@@ -334,9 +335,7 @@ export default function App() {
       if (err instanceof BatchUploadError && err.queuedJobIds.length > 0) {
         firstQueuedId = err.queuedJobIds[0];
       }
-      setUploadError(
-        err instanceof Error ? err.message : t('studio.app.uploadErrorFallback')
-      );
+      setUploadError(formatStudioUploadError(err, t));
       await loadJobs();
       if (firstQueuedId !== null) {
         setActiveJobId(firstQueuedId);

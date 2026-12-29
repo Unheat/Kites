@@ -729,6 +729,14 @@
       "viewProjects": "Ver projetos",
       "uploadMangaPages": "Enviar páginas de mangá"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "Escolha um arquivo de imagem não vazio para enviar.",
+        "unsupportedFormat": "Formato de imagem não suportado para \"{{fileName}}\". Apenas PNG, JPEG, WebP e AVIF são suportados.",
+        "queueRejected": "O processo em segundo plano não aceitou a página enviada.",
+        "queueFailed": "Falha ao enfileirar \"{{fileName}}\": {{reason}}. ({{queued}}/{{total}} páginas na fila)"
+      }
+    },
     "common": {
       "noSupportedImages": "Nenhuma imagem compatível encontrada na pasta selecionada.",
       "queueingProgress": "Enfileirando {{current}}/{{total}}…",

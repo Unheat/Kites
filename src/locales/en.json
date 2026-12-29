@@ -729,6 +729,14 @@
       "viewProjects": "View Projects",
       "uploadMangaPages": "Upload Manga Pages"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "Choose a non-empty image file to upload.",
+        "unsupportedFormat": "Unsupported image format for \"{{fileName}}\". Only PNG, JPEG, WebP, and AVIF are supported.",
+        "queueRejected": "Background did not accept the uploaded page.",
+        "queueFailed": "Failed to queue \"{{fileName}}\": {{reason}}. ({{queued}}/{{total}} pages queued)"
+      }
+    },
     "common": {
       "noSupportedImages": "No supported images found in the selected folder.",
       "queueingProgress": "Queueing {{current}}/{{total}}…",

@@ -230,6 +230,41 @@ describe('real content reading shortcut wiring', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it('does not re-register document shortcut listeners while dragging a crop', async () => {
+    const target = image('https://example.com/page.png');
+    media.targets = [target];
+    media.underPointer = target;
+    await mount();
+    move();
+    await deliver({ type: 'START_AREA_SELECTION' });
+    const backdrop = document.querySelector('.kites-snipper-backdrop')!;
+    await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 50 })); });
+    await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 250, clientY: 250 })); });
+    await act(async () => { backdrop.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 250, clientY: 250 })); });
+    const translateButton = document.querySelector<HTMLButtonElement>('[title="Translate area"]')!;
+    await act(async () => translateButton.click());
+    const overlay = document.querySelector<HTMLElement>('.kites-crop-overlay')!;
+    expect(overlay).not.toBeNull();
+    overlay.setPointerCapture = vi.fn();
+    overlay.releasePointerCapture = vi.fn();
+
+    const addListenerSpy = vi.spyOn(document, 'addEventListener');
+    const removeListenerSpy = vi.spyOn(document, 'removeEventListener');
+    await act(async () => {
+      overlay.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+    });
+    await act(async () => {
+      overlay.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 140, clientY: 130 }));
+      overlay.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 180, clientY: 160 }));
+    });
+    await act(async () => {
+      overlay.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 180, clientY: 160 }));
+    });
+
+    expect(addListenerSpy).not.toHaveBeenCalled();
+    expect(removeListenerSpy).not.toHaveBeenCalled();
+  });
+
   it('synchronizes finished control labels after keyboard toggle', async () => {
     const target = image('https://example.com/page.png');
     media.targets = [target];

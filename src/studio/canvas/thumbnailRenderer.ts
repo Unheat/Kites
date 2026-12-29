@@ -140,7 +140,11 @@ export async function getTranslatedPageThumbnailUrl(
       canvas.width = thumbW;
       canvas.height = thumbH;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return URL.createObjectURL(baseBlob);
+      if (!ctx) {
+        const fallback = URL.createObjectURL(baseBlob);
+        compositedThumbnailCache.set(jobId, fallback);
+        return fallback;
+      }
 
       const plan = resolveLayerRenderPlan(
         tree,

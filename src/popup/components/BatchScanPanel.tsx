@@ -38,6 +38,20 @@ interface QueueJobStatus {
 }
 
 /**
+ * Revokes object URLs created for history thumbnails, ignoring already-revoked URLs.
+ *
+ * @param urls - Object URLs to revoke.
+ * @returns Nothing.
+ */
+function revokeObjectUrls(urls: readonly string[]): void {
+  for (const url of urls) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
+  }
+}
+
+/**
  * XianScan-inspired Batch Chapter Page Scanner, History Gallery, and Queue Manager.
  * Discovers comic strip images on the active reading tab or loads from saved history,
  * displays a unified thumbnail gallery with source provenance, and lets users select
@@ -58,7 +72,7 @@ export default function BatchScanPanel() {
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [activeJobs, setActiveJobs] = useState<Map<string, string>>(new Map());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const createdUrlsRef = useRef<string[]>([]);
+  const historyUrlsRef = useRef<string[]>([]);
   const mountedRef = useRef(true);
 
   // Resolves the active tab ID
@@ -92,14 +106,24 @@ export default function BatchScanPanel() {
   // Loads translation history records from Dexie
   const loadHistoryItems = useCallback(async () => {
     setIsLoadingHistory(true);
+    const nextUrls: string[] = [];
+    const replaceHistoryItems = (items: UnifiedGalleryItem[]) => {
+      if (!mountedRef.current) {
+        revokeObjectUrls(nextUrls);
+        return;
+      }
+      revokeObjectUrls(historyUrlsRef.current);
+      historyUrlsRef.current = nextUrls;
+      setHistoryItems(items);
+    };
     try {
       if (!db || !db.translationJobs) {
-        if (mountedRef.current) setHistoryItems([]);
+        replaceHistoryItems([]);
         return;
       }
       const jobs = await db.translationJobs.orderBy('timestamp').reverse().limit(60).toArray();
       if (!jobs || jobs.length === 0) {
-        if (mountedRef.current) setHistoryItems([]);
+        replaceHistoryItems([]);
         return;
       }
 
@@ -119,11 +143,11 @@ export default function BatchScanPanel() {
 
         if (img?.translatedImageBlob) {
           transUrl = URL.createObjectURL(img.translatedImageBlob);
-          createdUrlsRef.current.push(transUrl);
+          nextUrls.push(transUrl);
         }
         if (img?.rawImageBlob) {
           rawUrl = URL.createObjectURL(img.rawImageBlob);
-          createdUrlsRef.current.push(rawUrl);
+          nextUrls.push(rawUrl);
         }
 
         const effectiveUrl = job.srcUrl || rawUrl || '';
@@ -145,10 +169,9 @@ export default function BatchScanPanel() {
         });
       }
 
-      if (mountedRef.current) {
-        setHistoryItems(items);
-      }
+      replaceHistoryItems(items);
     } catch (err) {
+      revokeObjectUrls(nextUrls);
       console.warn('[BatchScanPanel] Failed to load history items:', err);
     } finally {
       if (mountedRef.current) setIsLoadingHistory(false);
@@ -479,12 +502,8 @@ export default function BatchScanPanel() {
     return () => {
       mountedRef.current = false;
       clearInterval(timer);
-      for (const u of createdUrlsRef.current) {
-        try {
-          URL.revokeObjectURL(u);
-        } catch {}
-      }
-      createdUrlsRef.current = [];
+      revokeObjectUrls(historyUrlsRef.current);
+      historyUrlsRef.current = [];
     };
   }, [scanPages, loadHistoryItems, pollQueueStatus]);
 

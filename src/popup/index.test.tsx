@@ -480,6 +480,30 @@ describe('PopupApp Custom API draft reopen', () => {
     expect(container.textContent).toContain('Disable on site');
   });
 
+  it('re-enables a host disabled by a wildcard pattern without dropping other domains', async () => {
+    const fake = installFakeChrome(
+      { ...DEFAULT_POPUP_STATE, disabledDomains: ['*.mangadex.org', 'bato.to'] },
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true }
+    );
+    (chrome.tabs.query as any).mockImplementation((_query: unknown, callback?: (tabs: unknown[]) => void) =>
+      callback?.([{ windowId: 42, url: 'https://www.mangadex.org/chapter/1' }])
+    );
+
+    root = await renderPopup(container);
+    expect(container.textContent).toContain('PAUSED');
+    const enableButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Disabled · Enable'
+    )!;
+    await act(async () => {
+      enableButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect((fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState).disabledDomains).toEqual(['bato.to']);
+    expect(container.textContent).not.toContain('PAUSED');
+    expect(container.textContent).toContain('Disable on site');
+  });
+
   it('shows the OFF badge and dims content when the extension is disabled', async () => {
     const fake = installFakeChrome(
       { ...DEFAULT_POPUP_STATE, isExtensionEnabled: false },

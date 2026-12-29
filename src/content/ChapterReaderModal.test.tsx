@@ -15,6 +15,7 @@ describe('ChapterReaderModal UI & Controls', () => {
   let storedProgress: Record<string, unknown>;
   let storageGet: ReturnType<typeof vi.fn>;
   let storageSet: ReturnType<typeof vi.fn>;
+  let storageRemove: ReturnType<typeof vi.fn>;
 
   const mockPages: ChapterReaderPage[] = [
     {
@@ -49,11 +50,24 @@ describe('ChapterReaderModal UI & Controls', () => {
     });
     roots = [];
     storedProgress = {};
-    storageGet = vi.fn(async (key: string) => ({ [key]: storedProgress[key] }));
-    storageSet = vi.fn(async (patch: Record<string, unknown>) => {
-      Object.assign(storedProgress, patch);
+    storageGet = vi.fn(async (keys?: string | string[] | null) => {
+      if (keys == null) return structuredClone(storedProgress);
+      const keyList = Array.isArray(keys) ? keys : [keys];
+      const result: Record<string, unknown> = {};
+      for (const key of keyList) {
+        if (key in storedProgress) result[key] = structuredClone(storedProgress[key]);
+      }
+      return result;
     });
-    vi.stubGlobal('chrome', { storage: { local: { get: storageGet, set: storageSet } } });
+    storageSet = vi.fn(async (patch: Record<string, unknown>) => {
+      Object.assign(storedProgress, structuredClone(patch));
+    });
+    storageRemove = vi.fn(async (keys: string | string[]) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) delete storedProgress[key];
+    });
+    vi.stubGlobal('chrome', {
+      storage: { local: { get: storageGet, set: storageSet, remove: storageRemove } },
+    });
   });
 
   afterEach(() => {
@@ -346,8 +360,10 @@ describe('ChapterReaderModal UI & Controls', () => {
 
   it('clamps a saved page index that exceeds the current page count', async () => {
     const scopeId = 'https://example.com/chapter-1/';
-    storedProgress[STORAGE_KEYS.READER_PROGRESS] = {
-      [scopeId]: { scopeId, pageIndex: 9, updatedAt: 1000 },
+    storedProgress[`${STORAGE_KEYS.READER_PROGRESS}:${scopeId}`] = {
+      scopeId,
+      pageIndex: 9,
+      updatedAt: 1000,
     };
 
     const { container } = await renderReader({ scopeId });
@@ -385,8 +401,10 @@ describe('ChapterReaderModal UI & Controls', () => {
 
     expect(onClose).toHaveBeenCalled();
     await vi.waitFor(() => {
-      expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
-        [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+      expect(storedProgress[`${STORAGE_KEYS.READER_PROGRESS}:${scopeId}`]).toEqual({
+        scopeId,
+        pageIndex: 1,
+        updatedAt: expect.any(Number),
       });
     });
   });
@@ -410,8 +428,10 @@ describe('ChapterReaderModal UI & Controls', () => {
     });
     await flushStorage();
 
-    expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
-      [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+    expect(storedProgress[`${STORAGE_KEYS.READER_PROGRESS}:${scopeId}`]).toEqual({
+      scopeId,
+      pageIndex: 1,
+      updatedAt: expect.any(Number),
     });
   });
 
@@ -436,8 +456,10 @@ describe('ChapterReaderModal UI & Controls', () => {
       });
       await flushStorage();
 
-      expect(storedProgress[STORAGE_KEYS.READER_PROGRESS]).toEqual({
-        [scopeId]: { scopeId, pageIndex: 1, updatedAt: expect.any(Number) },
+      expect(storedProgress[`${STORAGE_KEYS.READER_PROGRESS}:${scopeId}`]).toEqual({
+        scopeId,
+        pageIndex: 1,
+        updatedAt: expect.any(Number),
       });
     } finally {
       restoreGeometry();

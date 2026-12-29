@@ -14,7 +14,7 @@ import type { PopupState } from '../shared/types';
 import { DEFAULT_POPUP_STATE } from '../shared/types';
 import { STORAGE_KEYS } from '../shared/constants';
 import { applyUiLanguageSetting, useI18n } from '../shared/i18n';
-import { isDomainDisabled, normalizeDomain } from '../shared/siteRules';
+import { isDomainDisabled } from '../shared/siteRules';
 import {
   NEW_CUSTOM_API_DRAFT_TARGET,
   OPEN_CUSTOM_API_SIDEPANEL_MESSAGE,
@@ -194,7 +194,7 @@ export function PopupApp() {
     const currentDisabled = state.disabledDomains || [];
     let next: string[];
     if (isCurrentDomainDisabled) {
-      next = currentDisabled.filter((d) => normalizeDomain(d) !== currentDomain);
+      next = currentDisabled.filter((d) => !isDomainDisabled(currentDomain, [d]));
     } else {
       next = [...currentDisabled, currentDomain];
     }

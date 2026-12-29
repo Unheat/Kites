@@ -729,6 +729,14 @@
       "viewProjects": "查看项目",
       "uploadMangaPages": "上传漫画页面"
     },
+    "upload": {
+      "errors": {
+        "invalidFile": "请选择非空的图片文件进行上传。",
+        "unsupportedFormat": "\"{{fileName}}\" 的图片格式不受支持。仅支持 PNG、JPEG、WebP 和 AVIF。",
+        "queueRejected": "后台未接受上传的页面。",
+        "queueFailed": "无法将 \"{{fileName}}\" 加入队列：{{reason}}。（已排队 {{queued}}/{{total}} 页）"
+      }
+    },
     "common": {
       "noSupportedImages": "所选文件夹中没有受支持的图片。",
       "queueingProgress": "正在排队 {{current}}/{{total}}…",
