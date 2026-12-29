@@ -10,12 +10,14 @@
  *
  * Requires a development build (`npm run build:dev`) for the audit.
  * Usage: node scripts/ocr-resolution-matrix.mjs --image /tmp/page.png --label 960
+ * Runs headless by default; set `KITES_E2E_HEADED=1` to watch it in a real window.
  */
 import puppeteer from 'puppeteer';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { HEADLESS } from './e2e/harness.mjs';
 
 const argValue = (name, fallback) => {
   const index = process.argv.indexOf(name);
@@ -193,7 +195,7 @@ const exe = join(homedir(), 'Library/Caches/ms-playwright/chromium-1234/chrome-m
 const ext = join(process.cwd(), 'dist');
 const browser = await puppeteer.launch({
   executablePath: exe,
-  headless: false,
+  headless: HEADLESS,
   userDataDir: join(homedir(), '.kites-webllm-profile'),
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--enable-unsafe-webgpu'],
 });

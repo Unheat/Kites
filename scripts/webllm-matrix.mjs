@@ -19,6 +19,8 @@
  *   node scripts/webllm-matrix.mjs --label t07 --model Qwen3.5-0.8B-q4f16_1-MLC
  *   node scripts/webllm-matrix.mjs --label quick --only auto-en-zh --repeats 1
  *
+ * Runs headless by default; set `KITES_E2E_HEADED=1` to watch it in a real window.
+ *
  * The built extension must exist (`npm run build`) and the model must already be cached
  * (run `scripts/webllm-local-run.mjs` once first).
  */
@@ -27,6 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HEADLESS } from './e2e/harness.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_MODEL = 'Qwen3.5-0.8B-q4f16_1-MLC';
@@ -179,7 +182,9 @@ mkdirSync(profile, { recursive: true });
 
 const selected = COMBOS.filter((combo) => !only || combo.id.includes(only));
 const context = await chromium.launchPersistentContext(profile, {
-  headless: false,
+  headless: HEADLESS,
+  // Playwright's default headless build (chrome-headless-shell) cannot load extensions; the
+  // explicit full-Chrome executablePath keeps new headless mode extension-capable.
   executablePath: resolveChrome(),
   args: [`--disable-extensions-except=${EXTENSION_DIST}`, `--load-extension=${EXTENSION_DIST}`, '--enable-unsafe-webgpu'],
 });

@@ -11,8 +11,10 @@
  *     missing control into a pass. The only escape hatch is an inline annotation.
  *  5. Any browser-launching script under `scripts/` is registered or annotated
  *     `// e2e:not-a-test` so new tests cannot hide outside the manifest.
- *  6. No registered script hardcodes `headless: false`; every launch uses `HEADLESS` from the
- *     harness (or `launchExtension`) so normal runs never open a visible window.
+ *  6. No browser-launching script (registered tests, `e2e:not-a-test` diagnostics under
+ *     `scripts/`, or browser runners under `src/test/`) hardcodes `headless: false`; every launch
+ *     uses `HEADLESS` from the harness (or `launchExtension`) so normal runs never open a visible
+ *     window.
  *
  * Run with `npm run e2e:check`; CI and the pre-push hook run it before any browser test.
  *
@@ -59,24 +61,29 @@ for (const test of E2E_TESTS) {
 // research/visual tool. This is what catches a new e2e test left in scripts/.
 const BROWSER_IMPORT = /from ['"](?:puppeteer|playwright-core|playwright)['"]/;
 const registeredPaths = new Set(E2E_TESTS.map((test) => test.script));
-function walk(dir) {
+/** Every browser-launching script, registered or diagnostic, checked by rule 6. */
+const browserScripts = new Set();
+function walk(dir, extensions, { requireRegistration = false } = {}) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === 'node_modules') continue;
-      walk(full);
+      walk(full, extensions, { requireRegistration });
       continue;
     }
-    if (!/\.(?:m?js)$/.test(entry.name)) continue;
+    if (!extensions.test(entry.name)) continue;
     const relative = path.relative(REPO_ROOT, full).split(path.sep).join('/');
-    if (relative.startsWith('scripts/e2e/') || registeredPaths.has(relative)) continue;
     const text = read(relative);
     if (!BROWSER_IMPORT.test(text)) continue;
+    browserScripts.add(relative);
+    if (!requireRegistration) continue;
+    if (relative.startsWith('scripts/e2e/') || registeredPaths.has(relative)) continue;
     if (text.includes('e2e:not-a-test')) continue;
     violations.push(`${relative}: launches a browser but is not registered in the e2e manifest (add it, or mark it "// e2e:not-a-test — reason")`);
   }
 }
-walk(path.join(REPO_ROOT, 'scripts'));
+walk(path.join(REPO_ROOT, 'scripts'), /\.(?:m?js)$/, { requireRegistration: true });
+walk(path.join(REPO_ROOT, 'src', 'test'), /\.(?:[cm]?[jt]sx?)$/);
 
 // 3. Every e2e-owned script is registered (except policy/infrastructure files and fixtures).
 const registered = new Set(E2E_TESTS.map((test) => test.script));
@@ -94,7 +101,7 @@ function walkE2E(dir) {
 }
 walkE2E(E2E_DIR);
 
-// 4–6. Per-script rules.
+// 4–5. Per-script rules.
 for (const test of E2E_TESTS) {
   const absolute = path.join(REPO_ROOT, test.script);
   if (!fs.existsSync(absolute)) continue;
@@ -106,9 +113,6 @@ for (const test of E2E_TESTS) {
   }
   if (source.includes('networkidle0')) {
     violations.push(`${label}: uses networkidle0, which hangs on pages that keep a connection open`);
-  }
-  if (/\bheadless\s*:\s*false\b/.test(source)) {
-    violations.push(`${label}: hardcodes headless: false — use HEADLESS from scripts/e2e/harness.mjs so the suite stays headless`);
   }
   // A click guarded by `if` is a silent no-op when the control is missing. Scan the lines after
   // each guard (including a `{ ... }` block) and honour the documented escape hatch.
@@ -140,6 +144,17 @@ for (const test of E2E_TESTS) {
       violations.push(`${label}:${index + 1}: silent click guarded by "if" — a missing control must fail the test`);
       break;
     }
+  }
+}
+
+// 6. No browser-launching script hardcodes `headless: false`. Registered tests, `e2e:not-a-test`
+// diagnostics under scripts/ and src/test visual runners all share the rule so normal runs never
+// open a visible window.
+const headlessChecked = new Set([...E2E_TESTS.map((test) => test.script), ...browserScripts]);
+for (const script of headlessChecked) {
+  if (!fs.existsSync(path.join(REPO_ROOT, script))) continue;
+  if (/\bheadless\s*:\s*false\b/.test(read(script))) {
+    violations.push(`${script}: hardcodes headless: false — use HEADLESS (KITES_E2E_HEADED=1 opt-in) so normal runs stay headless`);
   }
 }
 

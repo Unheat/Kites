@@ -1,6 +1,6 @@
 # Browser end-to-end test convention
 
-**Status:** Current as of 2026-12-06
+**Status:** Current as of 2026-12-29
 **Scope:** every browser test that loads `dist/` in Chrome. Unit tests (`npm test`), Node-side visual
 runners (`npm run test:visual:*`) and the translation gate keep their own guides.
 
@@ -28,17 +28,23 @@ The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.
 **Headless by default.** Every e2e launch runs in Chrome's new headless mode (the full Chrome
 binary, which loads unpacked extensions since Chrome 112), so the suite does not open a visible
 window or steal focus. Hardware WebGPU is still available there on macOS, so the WebLLM and
-colorization flows run headless too. Set `KITES_E2E_HEADED=1` to watch a run in a real window while
-debugging:
+colorization flows run headless too. The matrix and diagnostic scripts follow the same convention:
+`scripts/webllm-matrix.mjs`, `scripts/llm-language-stress.mjs`, `scripts/webllm-local-run.mjs`,
+`scripts/ocr-resolution-matrix.mjs`, `scripts/chromeBubbleProbe.mjs` and
+`src/test/pipelineVisualTestWebLlm.ts` are headless by default as well. Set `KITES_E2E_HEADED=1` to
+watch any run in a real window while debugging:
 
 ```bash
 KITES_E2E_HEADED=1 npm run e2e -- --only=gg-translate
+KITES_E2E_HEADED=1 node scripts/webllm-matrix.mjs --label watch --only auto-en-zh --repeats 1
 ```
 
 `scripts/e2e/harness.mjs` exports `HEADLESS` for this; scripts must use it (or `launchExtension`)
-instead of hardcoding `headless: false`. Playwright scripts also need `channel: 'chromium'` (or an
-explicit full-Chrome `executablePath`): Playwright's default headless build is
-`chrome-headless-shell`, which cannot load extensions.
+instead of hardcoding `headless: false`. `npm run e2e:check` rejects `headless: false` in every
+browser-launching script under `scripts/` (registered tests and `e2e:not-a-test` diagnostics) and
+`src/test/`. Playwright scripts also need `channel: 'chromium'` (or an explicit full-Chrome
+`executablePath`): Playwright's default headless build is `chrome-headless-shell`, which cannot load
+extensions.
 
 **Fresh clone prerequisites.** Run `npm install` and `npx playwright install chromium` once;
 `playwright-core` does not download a browser by itself. The first run of a test that needs model
