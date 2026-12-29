@@ -183,4 +183,132 @@ describe('OnnxModelCache', () => {
 
     expect(progress).toEqual([0.5, 0.99, 1]);
   });
+
+  it('falls back to a mirror URL when the primary fails and caches under the primary key', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-length': '3' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await downloadOnnxAsset(
+      'test-model-cache',
+      'https://example.com/primary.onnx',
+      () => {},
+      ['https://mirror.example.com/primary.onnx'],
+    );
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://example.com/primary.onnx',
+      'https://mirror.example.com/primary.onnx',
+    ]);
+    expect(cache.put).toHaveBeenCalledTimes(1);
+    expect(cache.put.mock.calls[0][0]).toBe('https://example.com/primary.onnx');
+  });
+
+  it('retries the primary URL before falling back to the mirror', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-length': '3' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const pending = downloadOnnxAsset(
+        'test-model-cache',
+        'https://example.com/primary.onnx',
+        () => {},
+        ['https://mirror.example.com/primary.onnx'],
+      ).then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await pending).toEqual({ ok: true });
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        'https://example.com/primary.onnx',
+        'https://example.com/primary.onnx',
+        'https://example.com/primary.onnx',
+        'https://mirror.example.com/primary.onnx',
+      ]);
+      expect(cache.put).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throws the last fallback error when every candidate URL fails', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(downloadOnnxAsset(
+      'test-model-cache',
+      'https://example.com/primary.onnx',
+      () => {},
+      ['https://mirror.example.com/primary.onnx'],
+    )).rejects.toThrow('HTTP 429');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('does not request fallback URLs when the primary succeeds', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-length': '3' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await downloadOnnxAsset(
+      'test-model-cache',
+      'https://example.com/primary.onnx',
+      () => {},
+      ['https://mirror.example.com/primary.onnx'],
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com/primary.onnx');
+  });
+
+  it('keeps progress monotonic when a partial primary download falls back to the mirror', async () => {
+    vi.useFakeTimers();
+    const partialPrimary = () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+        controller.close();
+      },
+    }), { headers: { 'content-length': '10' } });
+    const fullMirror = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.enqueue(new Uint8Array([4, 5, 6]));
+        controller.close();
+      },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(partialPrimary())
+      .mockResolvedValueOnce(partialPrimary())
+      .mockResolvedValueOnce(partialPrimary())
+      .mockResolvedValueOnce(new Response(fullMirror, { headers: { 'content-length': '6' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const progress: number[] = [];
+    try {
+      const pending = downloadOnnxAsset(
+        'test-model-cache',
+        'https://example.com/primary.onnx',
+        (value) => progress.push(value),
+        ['https://mirror.example.com/primary.onnx'],
+      ).then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await pending).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(progress).toEqual([0.9, 0.9, 0.9, 0.9, 0.99, 1]);
+      expect(progress.every((value, index) => index === 0 || value >= progress[index - 1])).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
