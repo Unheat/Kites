@@ -19,6 +19,7 @@ export interface InstalledFont {
 }
 
 const registeredFamilies = new Set<string>();
+const registeredFaces = new Map<string, FontFace>();
 let registrationPromise: Promise<void> | null = null;
 
 /**
@@ -35,6 +36,7 @@ export async function registerFontFace(family: string, data: ArrayBuffer): Promi
   await face.load();
   document.fonts.add(face);
   registeredFamilies.add(family);
+  registeredFaces.set(family, face);
 }
 
 /**
@@ -168,14 +170,20 @@ export async function importFontFile(file: File): Promise<InstalledFont> {
 }
 
 /**
- * Deletes a persisted font. Any text still selecting the family silently falls back.
+ * Deletes a persisted font and unregisters its face from the current document.
+ * Any text still selecting the family silently falls back.
  *
  * @param id - Library record id.
  */
 export async function deleteFont(id: string): Promise<void> {
   const record = await db.fonts.get(id);
   await db.fonts.delete(id);
-  if (record) registeredFamilies.delete(record.family);
+  if (record) {
+    const face = registeredFaces.get(record.family);
+    if (face) document.fonts.delete(face);
+    registeredFaces.delete(record.family);
+    registeredFamilies.delete(record.family);
+  }
 }
 
 /**

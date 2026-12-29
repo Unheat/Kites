@@ -141,3 +141,24 @@ export function getChapterLikeForTab(tabId: number): boolean | undefined {
 export function clearChapterLikeForTab(tabId: number): void {
   chapterLikeByTab.delete(tabId);
 }
+
+/** Minimal Chrome tabs surface needed to clear per-tab state when a tab closes. */
+export interface ChapterLikeTabCleanupApi {
+  tabs?: {
+    onRemoved?: { addListener: (listener: (tabId: number) => void) => void };
+  };
+}
+
+/**
+ * Registers a `chrome.tabs.onRemoved` listener that clears the closed tab's chapter-like flag.
+ *
+ * @param api - Chrome APIs, defaulting to the current extension's API when available.
+ * @returns Whether registration succeeded; absent tabs APIs are a harmless no-op.
+ */
+export function registerChapterLikeTabCleanup(
+  api: ChapterLikeTabCleanupApi = globalThis.chrome ?? {},
+): boolean {
+  if (!api.tabs?.onRemoved?.addListener) return false;
+  api.tabs.onRemoved.addListener((tabId) => clearChapterLikeForTab(tabId));
+  return true;
+}

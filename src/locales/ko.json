@@ -175,6 +175,7 @@
         "autoScrolling": "지연 로드된 만화 패널을 마운트하기 위해 페이지를 자동 스크롤하는 중...",
         "discovered": "총 {{count}}개의 패널을 발견했습니다.",
         "fastScanError": "빠른 스캔 중 오류가 발생했습니다.",
+        "scanFailed": "이 페이지를 스캔할 수 없습니다. 탭을 새로고침한 후 다시 시도하세요.",
         "queueing": "번역할 페이지를 대기열에 추가하는 중...",
         "queuedPartial": "{{total}}페이지 중 {{accepted}}페이지를 대기열에 추가했습니다. {{rejected}}페이지는 추가하지 못했습니다{{reason}}",
         "queuedAll": "{{count}}페이지를 대기열에 추가했습니다. 순차 번역을 시작합니다.",

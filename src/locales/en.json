@@ -175,6 +175,7 @@
         "autoScrolling": "Auto-scrolling page to mount lazy comic panels...",
         "discovered": "Discovered {{count}} panels total.",
         "fastScanError": "Fast-scan encountered an error.",
+        "scanFailed": "Could not scan this page. Reload the tab and try again.",
         "queueing": "Queueing pages for translation...",
         "queuedPartial": "Queued {{accepted}} of {{total}} pages. {{rejected}} could not be queued{{reason}}",
         "queuedAll": "Queued {{count}} pages. Starting sequential translation.",

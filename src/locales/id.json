@@ -175,6 +175,7 @@
         "autoScrolling": "Menggulir halaman secara otomatis untuk memasang panel komik yang dimuat lambat...",
         "discovered": "Ditemukan total {{count}} panel.",
         "fastScanError": "Pindai cepat mengalami galat.",
+        "scanFailed": "Tidak dapat memindai halaman ini. Muat ulang tab lalu coba lagi.",
         "queueing": "Memasukkan halaman ke antrean untuk diterjemahkan...",
         "queuedPartial": "{{accepted}} dari {{total}} halaman dimasukkan ke antrean. {{rejected}} tidak dapat dimasukkan{{reason}}",
         "queuedAll": "{{count}} halaman dimasukkan ke antrean. Memulai terjemahan berurutan.",

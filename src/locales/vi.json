@@ -175,6 +175,7 @@
         "autoScrolling": "Đang tự động cuộn trang để tải các khung truyện lười...",
         "discovered": "Đã phát hiện tổng cộng {{count}} khung.",
         "fastScanError": "Quét nhanh gặp lỗi.",
+        "scanFailed": "Không thể quét trang này. Hãy tải lại tab và thử lại.",
         "queueing": "Đang xếp hàng trang để dịch...",
         "queuedPartial": "Đã xếp hàng {{accepted}} / {{total}} trang. {{rejected}} trang không thể xếp hàng{{reason}}",
         "queuedAll": "Đã xếp hàng {{count}} trang. Bắt đầu dịch tuần tự.",

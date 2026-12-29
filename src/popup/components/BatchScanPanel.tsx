@@ -231,10 +231,11 @@ export default function BatchScanPanel() {
       }
     } catch (err: any) {
       console.warn('[BatchScan] Snapshot scan failed:', err);
+      setStatusMessage(t('popup.batch.status.scanFailed'));
     } finally {
       if (mountedRef.current) setIsScanning(false);
     }
-  }, [getActiveTab]);
+  }, [getActiveTab, t]);
 
   // Triggers XianScan fast-scroll preload to un-lazy and mount all panels
   const handleFastScan = async () => {

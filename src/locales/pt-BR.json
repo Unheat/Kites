@@ -175,6 +175,7 @@
         "autoScrolling": "Rolando automaticamente a página para montar os painéis de quadrinho com carregamento preguiçoso...",
         "discovered": "{{count}} painéis descobertos no total.",
         "fastScanError": "A varredura rápida encontrou um erro.",
+        "scanFailed": "Não foi possível escanear esta página. Recarregue a aba e tente novamente.",
         "queueing": "Adicionando páginas à fila para tradução...",
         "queuedPartial": "{{accepted}} de {{total}} páginas adicionadas à fila. {{rejected}} não puderam ser adicionadas{{reason}}",
         "queuedAll": "{{count}} páginas adicionadas à fila. Iniciando tradução sequencial.",
