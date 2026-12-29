@@ -1,0 +1,268 @@
+import 'fake-indexeddb/auto';
+import { Blob as NodeBlob } from 'node:buffer';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '../db';
+import { Studio } from './Studio';
+import { requestStudioColorize, requestStudioOcr } from './bridge/offscreenStudioBridge';
+import { createDefaultLayerTree } from './layers/tree';
+import { studioStore } from './state/studioStore';
+import { studioUndoStack } from './state/undoStack';
+import type { TextObject } from './types';
+
+vi.mock('./canvas/StudioCanvas', () => ({ StudioCanvas: () => null }));
+vi.mock('./tools/TypographySettings', () => ({ TypographySettings: () => null }));
+vi.mock('./canvas/studioTypeset', () => ({
+  prepareInitialTextObject: (object: TextObject) => object,
+}));
+vi.mock('./bridge/offscreenStudioBridge', () => ({
+  requestStudioOcr: vi.fn(),
+  requestStudioColorize: vi.fn(),
+}));
+vi.mock('./tools/ColorSettings', () => ({
+  ColorSettings: ({ onColorize }: { onColorize?: () => void }) => (
+    <button type="button" onClick={onColorize}>
+      Colorize test
+    </button>
+  ),
+}));
+
+let root: Root;
+let container: HTMLDivElement;
+let workingCanvas: HTMLCanvasElement;
+
+function textObject(id: string, text: string): TextObject {
+  return {
+    id,
+    x: 10,
+    y: 20,
+    width: 100,
+    height: 40,
+    text,
+    fontSize: 16,
+    fontFamily: 'sans-serif',
+    color: '#000000',
+  };
+}
+
+function buttonByText(text: string): HTMLButtonElement {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (element) => element.textContent?.trim() === text
+  );
+  if (!button) throw new Error(`Missing button ${text}`);
+  return button as HTMLButtonElement;
+}
+
+function stubCanvasContext(): void {
+  const context = {
+    drawImage: vi.fn(),
+    getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
+    putImageData: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D
+  );
+}
+
+function mockCanvasToBlob(blob: Blob | null): void {
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback) => {
+    callback(blob);
+  });
+}
+
+async function clearDatabase(): Promise<void> {
+  await db.transaction('rw', db.tables, async () => {
+    await Promise.all(db.tables.map((table) => table.clear()));
+  });
+}
+
+async function seedPage(options: { colorTier?: string } = {}): Promise<{
+  jobId: number;
+  imageId: number;
+  oldBlob: Blob;
+}> {
+  const jobId = (await db.translationJobs.add({
+    timestamp: Date.now(),
+    status: 'completed',
+    ...(options.colorTier ? { colorTier: options.colorTier } : {}),
+  }))!;
+  const oldBlob = new NodeBlob(['old-raster'], { type: 'image/png' }) as unknown as Blob;
+  const imageId = (await db.images.add({
+    jobId,
+    rawImageBlob: new NodeBlob(['raw-raster'], { type: 'image/png' }) as unknown as Blob,
+    translatedImageBlob: oldBlob,
+  }))!;
+  return { jobId, imageId, oldBlob };
+}
+
+beforeEach(async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  await clearDatabase();
+  studioUndoStack.clear();
+  studioStore.setState({
+    textObjects: [],
+    imageLayers: [],
+    layerTree: createDefaultLayerTree(),
+    selectedLayerId: null,
+    selectedTextId: null,
+    selectedImageLayerId: null,
+    editingTextId: null,
+    activeTool: 'text',
+    activeModal: null,
+    selectedColorEngineId: 'manga-colorization-v2',
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  workingCanvas = document.createElement('canvas');
+  workingCanvas.setAttribute('data-studio-working-background', 'true');
+  document.body.appendChild(workingCanvas);
+});
+
+afterEach(async () => {
+  act(() => root.unmount());
+  container.remove();
+  workingCanvas.remove();
+  vi.restoreAllMocks();
+  await clearDatabase();
+});
+
+describe('Studio raster persistence', () => {
+  it('persists the retranslated raster with the new text blocks', async () => {
+    const { jobId, imageId, oldBlob } = await seedPage();
+    const onTranslatedImageBlobUpdated = vi.fn();
+    const retranslatedBlob = new NodeBlob(['retranslated-raster'], { type: 'image/png' }) as unknown as Blob;
+    const newText = textObject('new-1', 'Fresh translation');
+    stubCanvasContext();
+    mockCanvasToBlob(retranslatedBlob);
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [newText],
+    });
+
+    await act(async () => {
+      root.render(
+        <Studio
+          jobId={jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onTranslatedImageBlobUpdated={onTranslatedImageBlobUpdated}
+        />
+      );
+    });
+
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+
+    await vi.waitFor(async () => {
+      const stored = await db.images.get(imageId);
+      expect(stored?.translatedImageBlob).not.toBe(oldBlob);
+      expect(await stored?.translatedImageBlob?.text()).toBe('retranslated-raster');
+    });
+
+    const storedBlocks = await db.textBlocks.where({ imageId }).toArray();
+    expect(storedBlocks.map((block) => block.translatedText)).toEqual(['Fresh translation']);
+    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(retranslatedBlob);
+  });
+
+  it('persists the colorized raster and color tier together', async () => {
+    const { jobId, imageId, oldBlob } = await seedPage({ colorTier: 'none' });
+    const onTranslatedImageBlobUpdated = vi.fn();
+    const colorizedBlob = new NodeBlob(['colorized-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubCanvasContext();
+    mockCanvasToBlob(colorizedBlob);
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(
+        <Studio
+          jobId={jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onTranslatedImageBlobUpdated={onTranslatedImageBlobUpdated}
+        />
+      );
+    });
+
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+
+    await vi.waitFor(async () => {
+      const stored = await db.images.get(imageId);
+      expect(stored?.translatedImageBlob).not.toBe(oldBlob);
+      expect(await stored?.translatedImageBlob?.text()).toBe('colorized-raster');
+    });
+
+    const job = await db.translationJobs.get(jobId);
+    expect(job?.colorTier).toBe('manga-colorization-v2');
+    expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(colorizedBlob);
+  });
+});
+
+describe('Studio save failure reporting', () => {
+  it('reports failure and re-enables Save when onSave rejects', async () => {
+    const onSave = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    stubCanvasContext();
+    mockCanvasToBlob(new Blob(['clean'], { type: 'image/png' }));
+
+    await act(async () => {
+      root.render(
+        <Studio
+          originalImage={null}
+          cleanedImage={null}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onSave={onSave}
+        />
+      );
+    });
+
+    await act(async () => {
+      buttonByText('Save to DB').click();
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+    });
+    expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Saved changes to library!');
+    expect(buttonByText('Save to DB').disabled).toBe(false);
+  });
+
+  it('reports failure and re-enables Save when the canvas cannot be encoded', async () => {
+    const onSave = vi.fn(async () => {});
+    stubCanvasContext();
+    mockCanvasToBlob(null);
+
+    await act(async () => {
+      root.render(
+        <Studio
+          originalImage={null}
+          cleanedImage={null}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onSave={onSave}
+        />
+      );
+    });
+
+    await act(async () => {
+      buttonByText('Save to DB').click();
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain('Failed to save changes');
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(buttonByText('Save to DB').disabled).toBe(false);
+  });
+});
