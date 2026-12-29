@@ -23,6 +23,8 @@ export const AUTO_SOURCE_NAME = 'the detected source language';
 import { hasRunawayRepetition } from '../../../shared/translation/degeneration';
 import { buildSchema } from '../../../shared/translation/keyedJson';
 import {
+  CHATML_FRAMING_TOKENS,
+  DEFAULT_LLM_MAX_INPUT_TOKENS,
   isDeterministicPassthrough,
   countCodePoints,
   estimateTokenCount,
@@ -32,6 +34,8 @@ import {
 } from '../../../shared/translation/tokenEstimation';
 
 export {
+  CHATML_FRAMING_TOKENS,
+  DEFAULT_LLM_MAX_INPUT_TOKENS,
   isDeterministicPassthrough,
   countCodePoints,
   estimateTokenCount,
@@ -80,13 +84,6 @@ export const MAX_RETRY_REQUESTS = 1;
 
 
 /**
- * Default maximum estimated input tokens per translation prompt.
- * Remote APIs (Cloudflare, OpenAI, Claude) use a generous budget (4000).
- * WebLLM overrides this to 550 to protect its strict 1024 context window.
- */
-export const DEFAULT_LLM_MAX_INPUT_TOKENS = 4000;
-
-/**
  * Extra system rule appended to a recovery request.
  *
  * Recovery only carries the slots that failed, so restating the whole prompt is unnecessary; what
@@ -125,9 +122,6 @@ export interface LlmRequestHints {
   /** Output tokens that still fit the model window for this request; caps engine completion floors. */
   maxAvailableOutput?: number;
 }
-
-/** Role framing and separators ChatML adds around the two messages the planner does not send. */
-export const CHATML_FRAMING_TOKENS = 16;
 
 /**
  * Whether a slot value is only JSON punctuation, i.e. a leftover of the protocol.

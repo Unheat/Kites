@@ -340,8 +340,11 @@ Every threshold in this page, with its definition site:
 | `STORY_CONTEXT_BUBBLE_RESERVE_TOKENS` / `MIN_BUBBLE_HEADROOM_TOKENS` | 1024 / 64 | `storyContext.ts` | Bubble headroom kept before story context is dropped |
 | `CUSTOM_API_DEFAULT_CONTEXT_WINDOW` | 8192 | `customApi.ts` | Default when `CustomApiConfig.contextWindow` is unset |
 | `CUSTOM_API_MIN_CONTEXT_WINDOW` / `MAX_CONTEXT_WINDOW` | 2048 / 131072 | `customApi.ts` | Clamp for explicit `contextWindow` |
-| `CUSTOM_API_OUTPUT_RESERVE_TOKENS` / `MIN_INPUT_TOKENS` / `MIN_COMPLETION_TOKENS` | 4096 / 512 / 512 | `CustomApiEngine.ts` | Explicit-window derivation; `maxInputTokens = max(512, window - reserve - 16)` |
-| `CHATML_FRAMING_TOKENS` | 16 | `BaseLlmTranslationEngine.ts` | ChatML framing subtracted from input/output budgets |
+| `CUSTOM_API_DEFAULT_MAX_INPUT_TOKENS` / `CUSTOM_API_DEFAULT_MAX_OUTPUT_TOKENS` | 4000 / 4096 | `customApi.ts` | Defaults when `contextWindow`, `maxInputTokens`, and `maxOutputTokens` are unset |
+| `CUSTOM_API_MIN_INPUT_TOKENS` / `CUSTOM_API_MAX_INPUT_TOKENS` | 512 / 131072 | `customApi.ts` | Clamp for explicit `maxInputTokens` |
+| `CUSTOM_API_MIN_OUTPUT_TOKENS` / `CUSTOM_API_MAX_OUTPUT_TOKENS` | 64 / 65536 | `customApi.ts` | Clamp for explicit `maxOutputTokens` |
+| `CUSTOM_API_OUTPUT_RESERVE_TOKENS` / `CUSTOM_API_MIN_COMPLETION_TOKENS` | 4096 / 512 | `customApi.ts` | Explicit-window derivation; `maxInputTokens = max(512, window - reserve - 16)` |
+| `CHATML_FRAMING_TOKENS` | 16 | `tokenEstimation.ts` | ChatML framing subtracted from input/output budgets |
 | `MAX_CHUNK_CHAR_LIMIT` | 1800 | `GoogleTranslateEngine.ts` | Keeps payloads below Google's ~2000-character web limit |
 | `GOOGLE_TRANSLATE_TIMEOUT_MS` | 8 000 | `GoogleTranslateEngine.ts` | Per-attempt abort before fallback handling |
 

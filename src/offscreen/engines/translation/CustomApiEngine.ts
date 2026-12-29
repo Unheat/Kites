@@ -3,8 +3,8 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import type { CustomApiConfig } from '../../../shared/types';
 import {
-  CUSTOM_API_DEFAULT_CONTEXT_WINDOW,
-  clampCustomApiContextWindow,
+  clampCustomApiMaxOutputTokens,
+  resolveCustomApiTokenBudgets,
   resolveStructuredOutputMode,
   type StructuredOutputModeId,
 } from '../../../shared/customApi';
@@ -16,7 +16,6 @@ import {
 import type { TranslationOptions } from './BaseEngine';
 import {
   BaseLlmTranslationEngine,
-  CHATML_FRAMING_TOKENS,
   type LlmChatMessage,
   type LlmRequestHints,
 } from './BaseLlmTranslationEngine';
@@ -40,17 +39,12 @@ export const OPENAI_API_ROOT = 'https://api.openai.com/v1';
 /** OpenRouter host suffix used to attach `provider.require_parameters` for schema requests. */
 const OPENROUTER_HOST_SUFFIX = 'openrouter.ai';
 
-/** Default token floor for custom API completions ensuring large batches and reasoning models have room */
-export const CUSTOM_API_DEFAULT_MAX_TOKENS = 4096;
-
-/** Output tokens reserved when an explicit context window is configured (capped at half the window). */
-export const CUSTOM_API_OUTPUT_RESERVE_TOKENS = 4096;
-
-/** Minimum input token budget derived from an explicit small context window. */
-export const CUSTOM_API_MIN_INPUT_TOKENS = 512;
-
-/** Minimum completion floor for an explicit small context window. */
-export const CUSTOM_API_MIN_COMPLETION_TOKENS = 512;
+export {
+  CUSTOM_API_DEFAULT_MAX_OUTPUT_TOKENS as CUSTOM_API_DEFAULT_MAX_TOKENS,
+  CUSTOM_API_MIN_COMPLETION_TOKENS,
+  CUSTOM_API_MIN_INPUT_TOKENS,
+  CUSTOM_API_OUTPUT_RESERVE_TOKENS,
+} from '../../../shared/customApi';
 
 /**
  * Translates OCR text through one configured remote API provider using Vercel AI SDK.
@@ -62,8 +56,10 @@ export const CUSTOM_API_MIN_COMPLETION_TOKENS = 512;
 export class CustomApiEngine extends BaseLlmTranslationEngine {
   private initialized = false;
   private readonly config: CustomApiConfig;
-  /** Completion token floor; 4096 for the default window, derived from explicit small windows. */
+  /** Completion token floor; 4096 for the default window, derived from explicit small windows, or an explicit maxOutputTokens override. */
   private readonly completionTokenFloor: number;
+  /** Explicit max output ceiling; undefined keeps the historical floor behavior. */
+  private readonly maxOutputTokensCap: number | undefined;
   /**
    * Set once an endpoint answers 400 to a structured request. Retrying the structured tier on
    * every later batch of the same engine instance would spend a doomed round-trip per page.
@@ -79,20 +75,12 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     super();
     this.config = config;
     this.batchSize = DEFAULT_CUSTOM_API_BATCH_SIZE;
-    const explicitWindow = clampCustomApiContextWindow(config.contextWindow);
-    this.maxContextWindow = explicitWindow ?? CUSTOM_API_DEFAULT_CONTEXT_WINDOW;
-    if (explicitWindow !== undefined) {
-      const reserve = Math.min(CUSTOM_API_OUTPUT_RESERVE_TOKENS, Math.floor(explicitWindow / 2));
-      // Keep ChatML framing out of the input budget so input + floor + framing never exceeds the
-      // configured window; the floor is also capped by the request's remaining output space.
-      this.maxInputTokens = Math.max(
-        CUSTOM_API_MIN_INPUT_TOKENS,
-        explicitWindow - reserve - CHATML_FRAMING_TOKENS,
-      );
-      this.completionTokenFloor = Math.max(CUSTOM_API_MIN_COMPLETION_TOKENS, reserve);
-    } else {
-      this.completionTokenFloor = CUSTOM_API_DEFAULT_MAX_TOKENS;
-    }
+    const explicitOutput = clampCustomApiMaxOutputTokens(config.maxOutputTokens);
+    const budgets = resolveCustomApiTokenBudgets(config);
+    this.maxContextWindow = budgets.contextWindow;
+    this.maxInputTokens = budgets.maxInputTokens;
+    this.completionTokenFloor = budgets.maxOutputTokens;
+    this.maxOutputTokensCap = explicitOutput !== undefined ? budgets.maxOutputTokens : undefined;
     this.supportsStoryContext = true;
     this.storyContextTokenBudget = clampStoryContextTokenBudget(
       config.storyContextTokenBudget ?? STORY_CONTEXT_DEFAULT_TOKEN_BUDGET,
@@ -292,7 +280,10 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     const floor = hints?.maxAvailableOutput !== undefined
       ? Math.min(this.completionTokenFloor, Math.max(64, hints.maxAvailableOutput))
       : this.completionTokenFloor;
-    const effectiveMaxTokens = Math.max(maxTokens ?? floor, floor);
+    const effectiveMaxTokens = Math.min(
+      Math.max(maxTokens ?? floor, floor),
+      this.maxOutputTokensCap ?? Number.POSITIVE_INFINITY,
+    );
 
     switch (this.config.provider) {
       case 'openai':

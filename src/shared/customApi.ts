@@ -1,5 +1,9 @@
 import type { CustomApiConfig } from './types';
 import { clampStoryContextTokenBudget } from './storyContext';
+import {
+  CHATML_FRAMING_TOKENS,
+  DEFAULT_LLM_MAX_INPUT_TOKENS,
+} from './translation/tokenEstimation';
 
 const SUPPORTED_PROVIDERS = new Set<CustomApiConfig['provider']>(['openai', 'openai-compatible', 'gemini', 'claude']);
 
@@ -20,6 +24,23 @@ export const CUSTOM_API_MIN_CONTEXT_WINDOW = 2048;
 /** Maximum configurable Custom API context window in tokens. */
 export const CUSTOM_API_MAX_CONTEXT_WINDOW = 131072;
 
+/** Default Custom API max input tokens when no explicit window or input budget is configured. */
+export const CUSTOM_API_DEFAULT_MAX_INPUT_TOKENS = DEFAULT_LLM_MAX_INPUT_TOKENS;
+/** Default Custom API max output tokens when no explicit window or output budget is configured. */
+export const CUSTOM_API_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
+/** Minimum configurable Custom API max input tokens. */
+export const CUSTOM_API_MIN_INPUT_TOKENS = 512;
+/** Maximum configurable Custom API max input tokens. */
+export const CUSTOM_API_MAX_INPUT_TOKENS = 131072;
+/** Minimum configurable Custom API max output tokens. */
+export const CUSTOM_API_MIN_OUTPUT_TOKENS = 64;
+/** Maximum configurable Custom API max output tokens. */
+export const CUSTOM_API_MAX_OUTPUT_TOKENS = 65536;
+/** Output tokens reserved when an explicit context window is configured (capped at half the window). */
+export const CUSTOM_API_OUTPUT_RESERVE_TOKENS = 4096;
+/** Minimum completion floor for an explicit small context window. */
+export const CUSTOM_API_MIN_COMPLETION_TOKENS = 512;
+
 /**
  * Clamps a configured Custom API context window into the supported range.
  *
@@ -29,6 +50,76 @@ export const CUSTOM_API_MAX_CONTEXT_WINDOW = 131072;
 export function clampCustomApiContextWindow(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.min(CUSTOM_API_MAX_CONTEXT_WINDOW, Math.max(CUSTOM_API_MIN_CONTEXT_WINDOW, Math.round(value)));
+}
+
+/**
+ * Clamps a configured Custom API max input token budget into the supported range.
+ *
+ * @param value - Unknown configured max input tokens.
+ * @returns Integer budget clamped to 512..131072, or undefined when the value is not a finite number.
+ */
+export function clampCustomApiMaxInputTokens(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(CUSTOM_API_MAX_INPUT_TOKENS, Math.max(CUSTOM_API_MIN_INPUT_TOKENS, Math.round(value)));
+}
+
+/**
+ * Clamps a configured Custom API max output token budget into the supported range.
+ *
+ * @param value - Unknown configured max output tokens.
+ * @returns Integer budget clamped to 64..65536, or undefined when the value is not a finite number.
+ */
+export function clampCustomApiMaxOutputTokens(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(CUSTOM_API_MAX_OUTPUT_TOKENS, Math.max(CUSTOM_API_MIN_OUTPUT_TOKENS, Math.round(value)));
+}
+
+/** Effective token budgets for one Custom API configuration. */
+export interface CustomApiTokenBudgets {
+  /** Effective context window in tokens. */
+  contextWindow: number;
+  /** Effective maximum input prompt tokens per request. */
+  maxInputTokens: number;
+  /** Effective maximum output completion tokens per request. */
+  maxOutputTokens: number;
+}
+
+/**
+ * Resolves the effective context window and input/output token budgets for a Custom API config.
+ *
+ * Unset fields keep the historical defaults: an 8192-token window with a 4000-token input budget
+ * and a 4096-token output budget. An explicit context window derives the input budget and output
+ * budget from the window (`reserve = min(4096, floor(window / 2))`). Explicit `maxInputTokens` or
+ * `maxOutputTokens` override those derived defaults, then both budgets are clamped so
+ * `maxInputTokens + maxOutputTokens + CHATML_FRAMING_TOKENS` never exceeds the window.
+ *
+ * @param config - Saved or in-progress Custom API token settings.
+ * @returns The effective window and token budgets.
+ */
+export function resolveCustomApiTokenBudgets(
+  config: Pick<CustomApiConfig, 'contextWindow' | 'maxInputTokens' | 'maxOutputTokens'>
+): CustomApiTokenBudgets {
+  const explicitWindow = clampCustomApiContextWindow(config.contextWindow);
+  const contextWindow = explicitWindow ?? CUSTOM_API_DEFAULT_CONTEXT_WINDOW;
+  const reserve = Math.min(CUSTOM_API_OUTPUT_RESERVE_TOKENS, Math.floor(contextWindow / 2));
+  const derivedOutput = explicitWindow !== undefined
+    ? Math.max(CUSTOM_API_MIN_COMPLETION_TOKENS, reserve)
+    : CUSTOM_API_DEFAULT_MAX_OUTPUT_TOKENS;
+  const derivedInput = explicitWindow !== undefined
+    ? Math.max(CUSTOM_API_MIN_INPUT_TOKENS, contextWindow - reserve - CHATML_FRAMING_TOKENS)
+    : CUSTOM_API_DEFAULT_MAX_INPUT_TOKENS;
+  const explicitInput = clampCustomApiMaxInputTokens(config.maxInputTokens);
+  const explicitOutput = clampCustomApiMaxOutputTokens(config.maxOutputTokens);
+
+  const maxOutputTokens = Math.min(
+    explicitOutput ?? derivedOutput,
+    Math.max(CUSTOM_API_MIN_OUTPUT_TOKENS, contextWindow - CHATML_FRAMING_TOKENS - CUSTOM_API_MIN_INPUT_TOKENS),
+  );
+  const maxInputTokens = Math.min(
+    explicitInput ?? derivedInput,
+    Math.max(CUSTOM_API_MIN_INPUT_TOKENS, contextWindow - maxOutputTokens - CHATML_FRAMING_TOKENS),
+  );
+  return { contextWindow, maxInputTokens, maxOutputTokens };
 }
 
 export {
@@ -207,6 +298,8 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
   // configurations saved before the field existed keep their exact shape.
   const storyContextEnabled = config.storyContextEnabled === true;
   const contextWindow = clampCustomApiContextWindow(config.contextWindow);
+  const maxInputTokens = clampCustomApiMaxInputTokens(config.maxInputTokens);
+  const maxOutputTokens = clampCustomApiMaxOutputTokens(config.maxOutputTokens);
   const storyContextTokenBudget = typeof config.storyContextTokenBudget === 'number'
     && Number.isFinite(config.storyContextTokenBudget)
     ? clampStoryContextTokenBudget(config.storyContextTokenBudget)
@@ -215,6 +308,10 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
     ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(storyContextTokenBudget !== undefined ? { storyContextTokenBudget } : {}),
+  };
+  const tokenBudgetFields = {
+    ...(maxInputTokens !== undefined ? { maxInputTokens } : {}),
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
   };
 
   if (provider === 'openai-compatible') {
@@ -230,6 +327,7 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
       ...(customPrompt ? { customPrompt } : {}),
       ...(outputMode ? { outputMode } : {}),
       ...storyContextFields,
+      ...tokenBudgetFields,
     };
   }
   return {
@@ -240,5 +338,6 @@ export function normalizeCustomApiConfig(value: unknown): CustomApiConfig | unde
     ...(customPrompt ? { customPrompt } : {}),
     ...(outputMode ? { outputMode } : {}),
     ...storyContextFields,
+    ...tokenBudgetFields,
   };
 }

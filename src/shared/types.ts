@@ -153,6 +153,18 @@ export interface CustomApiConfig {
    */
   contextWindow?: number;
   /**
+   * Maximum input prompt tokens per request. Absent keeps the derived default (4000 for the
+   * default window, or the window minus the output reserve and framing for an explicit window);
+   * explicit values are clamped to 512..131072 and capped so input + output + framing fit the window.
+   */
+  maxInputTokens?: number;
+  /**
+   * Maximum output completion tokens per request. Absent keeps the derived completion floor
+   * (4096 for the default window, or max(512, reserve) for an explicit window); explicit values
+   * are clamped to 64..65536 and capped so input + output + framing fit the window.
+   */
+  maxOutputTokens?: number;
+  /**
    * Story-context token budget for this API. Absent keeps the default 8192-token budget; explicit
    * values are clamped to 512..65536 and further bounded by the model's input headroom.
    */

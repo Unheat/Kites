@@ -43,6 +43,8 @@ export interface CustomApiFormDraft {
   storyContextEnabled: boolean;
   contextWindow: string;
   storyContextTokenBudget: string;
+  maxInputTokens: string;
+  maxOutputTokens: string;
   updatedAt: number;
 }
 
@@ -82,7 +84,9 @@ export function isCustomApiDraftBlank(draft: CustomApiFormDraftInput): boolean {
     draft.outputModeOverride === null &&
     !draft.storyContextEnabled &&
     !draft.contextWindow.trim() &&
-    !draft.storyContextTokenBudget.trim()
+    !draft.storyContextTokenBudget.trim() &&
+    !draft.maxInputTokens.trim() &&
+    !draft.maxOutputTokens.trim()
   );
 }
 
@@ -116,6 +120,8 @@ export function normalizeCustomApiDraft(value: unknown): CustomApiFormDraft | un
     contextWindow: typeof draft.contextWindow === 'string' ? draft.contextWindow : '',
     storyContextTokenBudget:
       typeof draft.storyContextTokenBudget === 'string' ? draft.storyContextTokenBudget : '',
+    maxInputTokens: typeof draft.maxInputTokens === 'string' ? draft.maxInputTokens : '',
+    maxOutputTokens: typeof draft.maxOutputTokens === 'string' ? draft.maxOutputTokens : '',
     updatedAt:
       typeof draft.updatedAt === 'number' && Number.isFinite(draft.updatedAt) && draft.updatedAt >= 0
         ? draft.updatedAt
