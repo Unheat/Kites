@@ -2,6 +2,8 @@ import type { ColorEngineOptions } from '../../engines/color/BaseColorEngine';
 import type { Point2D } from '../../engines/inpaint/BaseInpaintEngine';
 import type { OcrResult } from '../../engines/ocr/BaseOcrEngine';
 import type { ModelInitializationStage } from '../../../shared/types';
+import modelsRegistryData from '../../../shared/models-registry.json';
+import { resolveTranslationEngineKind } from '../../../shared/translationEngines';
 import { isColorGpuAvailable } from '../../../shared/utils/hardwareUtils';
 import { isPreservedArtwork, resolveSfxPolicyStrategy } from '../../../shared/sfx/sfxPolicy';
 import { isPipelineAuditEnabled, logPipelineAudit } from '../pipelineAudit';
@@ -10,9 +12,6 @@ import type { ColorManager } from '../ColorManager';
 import type { InpaintManager } from '../InpaintManager';
 import type { TranslationManager } from '../TranslationManager';
 import type { PipelineConfig } from './PipelineContext';
-
-/** Engine id that shares the GPU offscreen thread and must run stages one at a time. */
-const SERIAL_TRANSLATION_ENGINE_ID = 'webllm';
 
 /**
  * Managers used by the local vision and translation stages.
@@ -91,7 +90,9 @@ export async function resolvePipelineStages(input: PipelineStageInput): Promise<
   const inpaintPolygons = (ocrResult.rawPolygons || ocrResult.polygons || []) as Point2D[][];
   const shouldInpaint = config.inpaintTier !== 'none' && inpaintPolygons.length > 0;
   const translationEngineId = config.translationEngineId;
-  const isLocalTranslation = translationEngineId === SERIAL_TRANSLATION_ENGINE_ID;
+  const registryEntry = modelsRegistryData.find((model) => model.id === translationEngineId);
+  const isLocalTranslation =
+    resolveTranslationEngineKind(translationEngineId, config.popupState?.customApis, registryEntry) === 'webllm';
   const stage2Start = import.meta.env.DEV ? performance.now() : 0;
   const preservedArtwork = collectPreservedArtwork(ocrResult, config);
 
