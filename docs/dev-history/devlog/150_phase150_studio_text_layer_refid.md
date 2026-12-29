@@ -1,7 +1,7 @@
 # Devlog 150: Studio text layer refId survives save/reload
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-117 (KITE-114 audit finding 1) on base `bbba17263`; PR against `main`.
+- **Feature/Task:** KITE-117 (KITE-114 audit finding 1); branched from `bbba17263`, rebased onto `a8cab618` after #164 merged; PR against `main`.
 - **Status:** Completed on `fix/kite-117-studio-text-layer-refid`.
 
 ## Objective
@@ -42,24 +42,25 @@ nodes and appending fresh defaults at the top.
    `textObjectId` preference and legacy fallback; `migrate.test.ts` covers `textBlockObjectId`
    preference.
 4. **Docs** — `docs/architecture/frontend.md` documents `TextBlock.textObjectId` and the fallback;
-   `docs/fullplan.md` adds Phase 149; this devlog.
+   `docs/fullplan.md` adds Phase 150; this devlog.
 
 ## Evidence
 
-- RED `a6315ffe`: `npx vitest run src/studio/layers/persistence.test.ts
+- RED `1b61c5bf` (rebased from `a6315ffe`): `npx vitest run src/studio/layers/persistence.test.ts
   src/studio/state/persistedTextObjects.test.ts src/studio/layers/migrate.test.ts` → 3 files failed,
   6 tests failed / 34 passed (reloaded ids became `'4'`, `'5'`, `'6'`, `'7'`, `'9'` instead of the
   tree `refId`s; `textObjectId` missing from the mapper and ignored by restore/migrate).
 - GREEN targeted: same command → 3 files, 40 tests passed.
-- `npm test` (Node v22.23.5): 186 files, 4367 tests passed.
+- `npm test` (Node v22.23.5, merged/rebased tree with ai 7.1.22): 186 files, 4370 tests passed.
 - `npm run lint`: 0 errors, 93 warnings (baseline; 0 warnings in changed files).
 - `npx tsc -b`: exit 0.
 - `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (baseline 122, new 0, removed 5).
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
 - `npm run build`: exit 0.
-- `npm run e2e` (core browser suite): 3/3 passed (smoke-load 1.9s, gg-translate 14.2s,
-  settings-matrix 36.7s).
+- `npm run e2e` (core browser suite): 3/3 passed (smoke-load 1.8s, gg-translate 13.6s,
+  settings-matrix 36.5s).
+- CI on PR #167 at `093d4091`: all checks passed.
 
 ## Decision
 
