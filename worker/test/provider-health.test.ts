@@ -255,6 +255,34 @@ describe('provider health verdicts', () => {
     expect(body.results[0].attempts).toBe(2);
   });
 
+  it('reports a safety refusal as invalid_output with safety_refusal detail and does not retry', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: null, refusal: 'Safety policy violation' },
+            finish_reason: 'content_filter',
+          },
+        ],
+      }),
+      { status: 200 }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const body = await (
+      await handleProviderHealth(makeRequest('diag-token', '203.0.113.42', '?route=typhoon-30b-a3b'), makeEnv(), 'req-refusal', {})
+    ).json() as any;
+
+    expect(body.results[0].verdict).toBe('invalid_output');
+    expect(body.results[0].detail).toBe('safety_refusal');
+    expect(body.results[0].statusCode).toBe(400);
+    expect(body.results[0].attempts).toBe(1);
+    expect(body.summary.unusable).toBe(1);
+    expect(body.summary.configIssue).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('rate limits the diagnostic endpoint so one caller cannot fan out upstream spend', async () => {
     // Without the shared limiter this route answers every request, and each answer spends one
     // upstream call per catalog route.
