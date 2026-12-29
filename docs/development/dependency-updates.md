@@ -27,4 +27,3 @@ Config lives in [`.github/dependabot.yml`](../../.github/dependabot.yml).
 ## Deferred majors
 
 - `linebreak` 1.x -> 2.x — tracked in TRN-2.
-- `@ai-sdk/google` 3.x -> 4.x — tracked in TRN-1.

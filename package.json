@@ -52,11 +52,11 @@
     "release:publish": "node scripts/release/publish.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.150",
-    "@ai-sdk/google": "^3.0.156",
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/google": "^4.0.149",
     "@mlc-ai/web-llm": "0.2.89",
     "ag-psd": "^34.2.10",
-    "ai": "^6.0.280",
+    "ai": "^7.1.20",
     "clipper-lib": "^6.4.2",
     "dexie": "^4.4.7",
     "eld": "^2.1.1",
