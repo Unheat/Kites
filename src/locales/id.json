@@ -834,6 +834,7 @@
         "copiedImage": "Gambar penuh disalin ke papan klip!",
         "copyImageFailed": "Tidak dapat menyalin gambar ke papan klip",
         "savedChanges": "Perubahan disimpan ke pustaka!",
+        "saveFailed": "Gagal menyimpan perubahan",
         "workingCanvasNotFound": "Kanvas kerja tidak ditemukan",
         "colorizing": "Mewarnai halaman manga dengan AI…",
         "colorized": "Halaman diwarnai · Tekan Ctrl+Z untuk membatalkan",

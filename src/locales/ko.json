@@ -834,6 +834,7 @@
         "copiedImage": "전체 이미지를 클립보드에 복사했습니다!",
         "copyImageFailed": "이미지를 클립보드에 복사하지 못했습니다",
         "savedChanges": "변경 사항을 라이브러리에 저장했습니다!",
+        "saveFailed": "변경 사항 저장에 실패했습니다",
         "workingCanvasNotFound": "작업 캔버스를 찾을 수 없습니다",
         "colorizing": "AI로 만화 페이지 컬러화 중…",
         "colorized": "페이지 컬러화 완료 · Ctrl+Z로 실행 취소",

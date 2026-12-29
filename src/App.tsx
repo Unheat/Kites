@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import {
   cleanupOldJobs,
   db,
@@ -35,7 +35,8 @@ import { useI18n } from './shared/i18n';
 import { useStoredUiLanguage } from './shared/i18n/useStoredUiLanguage';
 import { restoreTextObject } from './studio/state/persistedTextObjects';
 import { useLayoutReadiness } from './studio/state/layoutReadiness';
-import { loadOrMigratePageLayerTree, savePageRecords } from './studio/layers/persistence';
+import { loadOrMigratePageLayerTree } from './studio/layers/persistence';
+import { saveStudioPageToDb } from './studio/layers/saveStudioPage';
 import type { PageLayerTree } from './studio/layers/types';
 
 export type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -159,7 +160,11 @@ export default function App() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const activeBlobUrlsRef = useRef<string[]>([]);
   const jobLoadVersionRef = useRef(0);
+  const activeJobIdRef = useRef<number | null>(activeJobId);
   const uploadInFlightRef = useRef(false);
+  useLayoutEffect(() => {
+    activeJobIdRef.current = activeJobId;
+  }, [activeJobId]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<BatchUploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -387,21 +392,39 @@ export default function App() {
     }
   };
 
+  /**
+   * Replaces the in-memory record and rendered clean-plate image after a raster is
+   * persisted by Save, Retranslate or Colorize.
+   *
+   * @param targetJobId - Job that produced the raster; updates for another page are ignored.
+   * @param blob - Newly persisted clean-plate raster.
+   * @returns Nothing.
+   */
+  const handleTranslatedImageBlobUpdated = useCallback(
+    (targetJobId: number | undefined, blob: Blob): void => {
+      if (!targetJobId || targetJobId !== activeJobIdRef.current) return;
+      setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: blob } : prev));
+      const loadVersion = jobLoadVersionRef.current;
+      const cleanUrl = URL.createObjectURL(blob);
+      activeBlobUrlsRef.current.push(cleanUrl);
+      const cleanImg = new Image();
+      cleanImg.onload = () => {
+        if (loadVersion === jobLoadVersionRef.current) setCleanedImageEl(cleanImg);
+      };
+      cleanImg.src = cleanUrl;
+    },
+    []
+  );
+
   const handleSaveToDb = async (
     savedImageBlob: Blob,
     updatedObjects: TextObject[],
     savedLayerTree?: PageLayerTree
   ) => {
-    if (!activeJobId || !imageRecord?.id) return;
-
-    try {
-      await savePageRecords(imageRecord.id, savedImageBlob, updatedObjects, savedLayerTree);
-
-      // Synchronize in-memory record without triggering loadJobDetails unmount/flicker
-      setImageRecord((prev) => (prev ? { ...prev, translatedImageBlob: savedImageBlob } : prev));
-    } catch (err) {
-      console.error('[Studio] Failed saving to database:', err);
-    }
+    const targetJobId = activeJobId ?? undefined;
+    const targetImageId = activeJobId && imageRecord?.id ? imageRecord.id : undefined;
+    await saveStudioPageToDb(targetImageId, savedImageBlob, updatedObjects, savedLayerTree);
+    handleTranslatedImageBlobUpdated(targetJobId, savedImageBlob);
   };
 
   return (
@@ -576,6 +599,7 @@ export default function App() {
                 }}
                 onBack={() => setIsLeftDrawerOpen(true)}
                 onSave={async (blob, objs, tree) => handleSaveToDb(blob, objs, tree)}
+                onTranslatedImageBlobUpdated={handleTranslatedImageBlobUpdated}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">

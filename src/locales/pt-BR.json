@@ -834,6 +834,7 @@
         "copiedImage": "Imagem completa copiada para a área de transferência!",
         "copyImageFailed": "Não foi possível copiar a imagem para a área de transferência",
         "savedChanges": "Alterações salvas na biblioteca!",
+        "saveFailed": "Falha ao salvar as alterações",
         "workingCanvasNotFound": "Canvas de trabalho não encontrado",
         "colorizing": "Colorizando página de mangá com IA…",
         "colorized": "Página colorizada · Pressione Ctrl+Z para desfazer",

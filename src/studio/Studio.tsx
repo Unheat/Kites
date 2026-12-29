@@ -76,6 +76,8 @@ export interface StudioProps {
   initialLayerTree?: PageLayerTree | null;
   jobTitle?: string;
   onSave?: (savedImageBlob: Blob, textObjects: TextObject[], layerTree?: PageLayerTree) => Promise<void>;
+  /** Reports a raster blob persisted outside the Save button with its owning job. */
+  onTranslatedImageBlobUpdated?: (jobId: number | undefined, blob: Blob) => void;
   onBack?: () => void;
   /** Queues one or more uploaded pages through App's persisted full translation pipeline. */
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -93,6 +95,21 @@ export interface StudioProps {
 
 // Stable fallback prevents resetting editor state on unrelated renders without initial objects.
 const EMPTY_TEXT_OBJECTS: TextObject[] = [];
+
+/**
+ * Encodes a canvas as a PNG blob.
+ *
+ * @param canvas - Canvas whose pixels should be encoded.
+ * @returns PNG blob; rejects when the browser cannot encode the canvas.
+ */
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Canvas encode failed'));
+    }, 'image/png');
+  });
+}
 
 const TOOLS: { id: StudioTool; labelKey: string; icon: React.ComponentType<{ className?: string }>; shortcut: string }[] = [
   { id: 'text', labelKey: 'studio.shell.tools.text', icon: Type, shortcut: 'T' },
@@ -113,6 +130,7 @@ export const Studio: React.FC<StudioProps> = ({
   initialLayerTree,
   jobTitle,
   onSave,
+  onTranslatedImageBlobUpdated,
   onBack,
   onUploadPage,
   onUploadError,
@@ -314,7 +332,7 @@ export const Studio: React.FC<StudioProps> = ({
   // Multi-second AI operations must re-check this before touching the canvas,
   // the store, or the database so a page switch discards the stale result.
   const jobIdRef = useRef<number | undefined>(jobId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     jobIdRef.current = jobId;
   }, [jobId]);
 
@@ -605,28 +623,37 @@ export const Studio: React.FC<StudioProps> = ({
 
       // ADR-005 Clean Plate: Save the clean raster artwork without baked typography.
       // Text objects are persisted separately as structured records in db.textBlocks.
-      bgCanvas.toBlob(async (blob) => {
-        if (blob) {
-          await onSave(blob, liveTextObjects, savedTree);
-          if (jobId) {
-            try {
-              const currentColorTier = isPageColorized
-                ? (studioStore.getState().selectedColorEngineId || 'manga-colorization-v2')
-                : 'none';
-              await db.translationJobs.update(jobId, { colorTier: currentColorTier });
-            } catch (err) {
-              console.warn('[Studio] Failed to update colorTier on save:', err);
-            }
-          }
-          // The saved raster is what the rail and dashboard preview composite from.
-          refreshPagePreview(jobId);
+      const blob = await canvasToPngBlob(bgCanvas);
+      if (jobIdRef.current !== jobId) {
+        console.log('[Studio] Page switched during save; discarding stale save.');
+        return;
+      }
+      await onSave(blob, liveTextObjects, savedTree);
+      if (jobId) {
+        try {
+          const currentColorTier = isPageColorized
+            ? (studioStore.getState().selectedColorEngineId || 'manga-colorization-v2')
+            : 'none';
+          await db.translationJobs.update(jobId, { colorTier: currentColorTier });
+        } catch (err) {
+          console.warn('[Studio] Failed to update colorTier on save:', err);
         }
-        setIsSaving(false);
-        setToastMessage(t('studio.shell.toast.savedChanges'));
-        setTimeout(() => setToastMessage(null), 3000);
-      }, 'image/png');
+      }
+      // The saved raster is what the rail and dashboard preview composite from.
+      refreshPagePreview(jobId);
+      if (jobIdRef.current !== jobId) {
+        console.log('[Studio] Page switched during save; discarding stale save feedback.');
+        return;
+      }
+      setToastMessage(t('studio.shell.toast.savedChanges'));
+      setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
       console.error('[Studio] Save failed:', err);
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.saveFailed'));
+        setTimeout(() => setToastMessage(null), 3000);
+      }
+    } finally {
       setIsSaving(false);
     }
   };
@@ -697,16 +724,35 @@ export const Studio: React.FC<StudioProps> = ({
 
       setIsPageColorized(true);
 
-      // Persist color tier to database job record
+      // Persist the colorized raster and color tier together so reload never reports
+      // a colorized page whose stored raster is still the old uncolorized image.
       if (jobId) {
-        try {
-          await db.translationJobs.update(jobId, {
-            colorTier: selectedColorId,
-          });
-        } catch (dbErr) {
-          console.warn('[Studio] Failed to sync colorTier to IndexedDB:', dbErr);
+        const colorizedBlob = await canvasToPngBlob(bgCanvas);
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during colorization; discarding stale raster.');
+          return;
         }
+        await db.transaction(
+          'rw',
+          db.translationJobs,
+          db.images,
+          async () => {
+            const imageRecord = await db.images.where({ jobId }).first();
+            if (!imageRecord?.id) throw new Error('Page image record not found');
+            await db.images.update(imageRecord.id, { translatedImageBlob: colorizedBlob });
+            await db.translationJobs.update(jobId, { colorTier: selectedColorId });
+          }
+        );
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during colorization; refreshing stale page preview.');
+          refreshPagePreview(jobId);
+          return;
+        }
+        onTranslatedImageBlobUpdated?.(jobId, colorizedBlob);
       }
+
+      // The persisted raster is what the rail and dashboard preview composite from.
+      refreshPagePreview(jobId);
 
       const colorizedToast = t('studio.shell.toast.colorized');
       setToastMessage(colorizedToast);
@@ -715,9 +761,11 @@ export const Studio: React.FC<StudioProps> = ({
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Colorization failed:', err);
-      setToastMessage(t('studio.shell.toast.colorizeFailed', {
-        message: err?.message || t('studio.shell.toast.inferenceError'),
-      }));
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.colorizeFailed', {
+          message: err?.message || t('studio.shell.toast.inferenceError'),
+        }));
+      }
     } finally {
       setIsColorizing(false);
     }
@@ -803,22 +851,36 @@ export const Studio: React.FC<StudioProps> = ({
         layerTree: retranslateTree,
       });
 
-      // Synchronize retranslation metadata and updated text blocks directly into IndexedDB
+      // Synchronize retranslation metadata, raster, and updated text blocks directly into IndexedDB
       if (jobId) {
-        try {
-          const retranslateDuration = Math.round(performance.now() - retranslateStart);
+        const retranslateDuration = Math.round(performance.now() - retranslateStart);
+        const retranslatedBlob =
+          bgCanvas && result.inpaintedImage ? await canvasToPngBlob(bgCanvas) : null;
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during retranslation; discarding stale raster.');
+          return;
+        }
 
-          await db.translationJobs.update(jobId, {
-            status: 'completed',
-            completedAt: Date.now(),
-            durationMs: retranslateDuration,
-            ocrEngineId: operationOverrides.ocrEngineId,
-            inpaintTier: operationOverrides.inpaintEngineId,
-            translationEngineId: operationOverrides.translationEngineId,
-          });
-
-          const imageRecord = await db.images.where({ jobId }).first();
-          if (imageRecord?.id) {
+        await db.transaction(
+          'rw',
+          db.translationJobs,
+          db.images,
+          db.textBlocks,
+          db.pageLayers,
+          async () => {
+            const imageRecord = await db.images.where({ jobId }).first();
+            if (!imageRecord?.id) throw new Error('Page image record not found');
+            await db.translationJobs.update(jobId, {
+              status: 'completed',
+              completedAt: Date.now(),
+              durationMs: retranslateDuration,
+              ocrEngineId: operationOverrides.ocrEngineId,
+              inpaintTier: operationOverrides.inpaintEngineId,
+              translationEngineId: operationOverrides.translationEngineId,
+            });
+            if (retranslatedBlob) {
+              await db.images.update(imageRecord.id, { translatedImageBlob: retranslatedBlob });
+            }
             await db.textBlocks.where({ imageId: imageRecord.id }).delete();
             const blocksToSave = result.textObjects.map((obj) =>
               textObjectToTextBlock(imageRecord.id!, obj)
@@ -830,9 +892,13 @@ export const Studio: React.FC<StudioProps> = ({
               updatedAt: Date.now(),
             });
           }
-        } catch (dbErr) {
-          console.warn('[Studio] Failed to sync retranslate into IndexedDB:', dbErr);
+        );
+        if (jobIdRef.current !== jobId) {
+          console.log('[Studio] Page switched during retranslation; refreshing stale page preview.');
+          refreshPagePreview(jobId);
+          return;
         }
+        if (retranslatedBlob) onTranslatedImageBlobUpdated?.(jobId, retranslatedBlob);
       }
 
       // Re-typeset blocks are persisted above, so the cached preview is stale.
@@ -845,10 +911,12 @@ export const Studio: React.FC<StudioProps> = ({
       }, 4500);
     } catch (err: any) {
       console.error('[Studio] Retranslate failed:', err);
-      setToastMessage(t('studio.shell.toast.retranslateFailed', {
-        message: err?.message || t('studio.shell.toast.pipelineError'),
-      }));
-      setTimeout(() => setToastMessage(null), 4500);
+      if (jobIdRef.current === jobId) {
+        setToastMessage(t('studio.shell.toast.retranslateFailed', {
+          message: err?.message || t('studio.shell.toast.pipelineError'),
+        }));
+        setTimeout(() => setToastMessage(null), 4500);
+      }
     } finally {
       setIsRetranslating(false);
     }

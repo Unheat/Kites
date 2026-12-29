@@ -834,6 +834,7 @@
         "copiedImage": "完整图片已复制到剪贴板！",
         "copyImageFailed": "无法将图片复制到剪贴板",
         "savedChanges": "已将更改保存到图库！",
+        "saveFailed": "保存更改失败",
         "workingCanvasNotFound": "未找到工作画布",
         "colorizing": "正在用 AI 为漫画页面上色…",
         "colorized": "页面已上色 · 按 Ctrl+Z 撤销",
