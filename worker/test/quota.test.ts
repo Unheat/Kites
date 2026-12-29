@@ -300,4 +300,211 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
       .get(user) as any;
     expect(row.attempt_count).toBe(USER_ATTEMPT_FLUSH_EVERY);
   });
+
+  it('creates quota counter tables WITHOUT ROWID so primary keys add no index row writes', () => {
+    quotaService.initSchema(store);
+
+    const tables = store.exec(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('user_quotas', 'global_daily_counts') ORDER BY name`
+    ) as Array<{ name: string; sql: string }>;
+    expect(tables.map((table) => table.name)).toEqual(['global_daily_counts', 'user_quotas']);
+    for (const table of tables) {
+      expect(table.sql.toUpperCase()).toContain('WITHOUT ROWID');
+    }
+
+    const indexRows = store.exec(
+      `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('user_quotas', 'global_daily_counts')`
+    );
+    expect(indexRows).toEqual([]);
+  });
+
+  it('migrates legacy rowid quota tables to WITHOUT ROWID without losing rows', () => {
+    store.db.exec(`
+      CREATE TABLE user_quotas (
+        user_hash TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        used_count INTEGER NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE global_daily_counts (
+        day_key TEXT PRIMARY KEY,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        success_count INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    store.db
+      .prepare('INSERT INTO user_quotas VALUES (?, ?, ?, ?)')
+      .run('legacy-rowid-user', 1700000000000, 7, 9);
+    store.db
+      .prepare('INSERT INTO global_daily_counts VALUES (?, ?, ?)')
+      .run('2023-11-14', 1234, 5);
+
+    // Precondition: legacy rowid tables carry SQLite's primary-key autoindexes.
+    expect(
+      store.exec(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('user_quotas', 'global_daily_counts')`
+      )
+    ).toHaveLength(2);
+
+    quotaService.initSchema(store);
+    // A second init on the migrated schema must be a no-op that preserves rows.
+    quotaService.initSchema(store);
+
+    const tables = store.exec(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('user_quotas', 'global_daily_counts')`
+    ) as Array<{ name: string; sql: string }>;
+    expect(tables).toHaveLength(2);
+    for (const table of tables) {
+      expect(table.sql.toUpperCase()).toContain('WITHOUT ROWID');
+    }
+    expect(
+      store.exec(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('user_quotas', 'global_daily_counts')`
+      )
+    ).toEqual([]);
+
+    const userRow = store.db
+      .prepare('SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get('legacy-rowid-user') as any;
+    expect(userRow.window_start).toBe(1700000000000);
+    expect(userRow.used_count).toBe(7);
+    expect(userRow.attempt_count).toBe(9);
+    const globalRow = store.exec(
+      `SELECT attempt_count, success_count FROM global_daily_counts WHERE day_key = ?`,
+      '2023-11-14'
+    )[0];
+    expect(globalRow.attempt_count).toBe(1234);
+    expect(globalRow.success_count).toBe(5);
+  });
+
+  it('runs the WITHOUT ROWID migration inside transactionSync and leaves legacy rows intact on failure', () => {
+    store.db.exec(`
+      CREATE TABLE user_quotas (
+        user_hash TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        used_count INTEGER NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    store.db
+      .prepare('INSERT INTO user_quotas VALUES (?, ?, ?, ?)')
+      .run('tx-fail-user', 1700000000000, 4, 4);
+
+    const failingTransactionStore: DurableSqlStore = {
+      sql: store.sql,
+      transactionSync: () => {
+        throw new Error('Migration transaction failed');
+      },
+    };
+    expect(() => quotaService.initSchema(failingTransactionStore)).toThrow('Migration transaction failed');
+
+    const row = store.db
+      .prepare('SELECT used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get('tx-fail-user') as any;
+    expect(row.used_count).toBe(4);
+    expect(row.attempt_count).toBe(4);
+    expect(
+      store.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_quotas'`)[0].sql.toUpperCase()
+    ).not.toContain('WITHOUT ROWID');
+  });
+
+  it('updates an existing cached user at capacity without evicting another entry', () => {
+    quotaService.initSchema(store);
+    const now = 1700000000000;
+    for (let i = 0; i < 5000; i++) {
+      const res = quotaService.reserveQuota(`capacity-user-${i}`, store, now + i);
+      expect(res.allowed).toBe(true);
+      quotaService.releaseReservation(res.token!);
+    }
+
+    let selects = 0;
+    const countingStore: DurableSqlStore = {
+      sql: {
+        exec: (query: string, ...params: unknown[]) => {
+          if (query.trim().toUpperCase().startsWith('SELECT')) selects += 1;
+          return store.exec(query, ...params);
+        },
+      },
+      transactionSync: (callback) => store.transactionSync(callback),
+    };
+
+    // Updating a user that is already cached must not evict another entry at capacity.
+    const update = quotaService.reserveQuota('capacity-user-2500', countingStore, now + 6000);
+    expect(update.allowed).toBe(true);
+    quotaService.releaseReservation(update.token!);
+    expect(selects).toBe(0);
+
+    // The first cached user must still be in memory (no SQLite reload SELECT).
+    expect(quotaService.getQuota('capacity-user-0', countingStore, now + 6001).remaining).toBe(MAX_USER_QUOTA);
+    expect(selects).toBe(0);
+  });
+
+  it('synthesizes a first-time user record when its cache entry was evicted before commit', () => {
+    quotaService.initSchema(store);
+    const now = 1700000000000;
+    const user = 'evicted-before-commit';
+    const reservation = quotaService.reserveQuota(user, store, now);
+    const released = quotaService.reserveQuota(user, store, now + 1);
+    expect(reservation.allowed).toBe(true);
+    expect(released.allowed).toBe(true);
+    quotaService.releaseReservation(released.token!);
+
+    // Fill the cache with pending users so the first-time record is evicted while in flight.
+    for (let i = 0; i < 5000; i++) {
+      const res = quotaService.reserveQuota(`eviction-filler-${i}`, store, now + i + 2);
+      expect(res.allowed).toBe(true);
+      quotaService.releaseReservation(res.token!);
+    }
+
+    const committed = quotaService.commitSuccess(reservation.token!, store);
+    expect(committed.remaining).toBe(MAX_USER_QUOTA - 1);
+
+    const row = store.db
+      .prepare('SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get(user) as any;
+    expect(row.window_start).toBe(now);
+    expect(row.used_count).toBe(1);
+    expect(row.attempt_count).toBe(2);
+
+    expect(quotaService.getQuota(user, store, now + 6000).remaining).toBe(MAX_USER_QUOTA - 1);
+  });
+
+  it('clamps resetsAt to a future window when the user window expires during inference', () => {
+    quotaService.initSchema(store);
+    const t0 = 1700000000000;
+    const user = 'expiry-during-inference';
+    const first = quotaService.reserveQuota(user, store, t0);
+    expect(first.allowed).toBe(true);
+    quotaService.commitSuccess(first.token!, store, t0);
+
+    // Reserved one second before the window expires, committed one second after it.
+    const lateReservation = quotaService.reserveQuota(user, store, t0 + USER_WINDOW_DURATION_MS - 1000);
+    expect(lateReservation.allowed).toBe(true);
+    const commitNow = t0 + USER_WINDOW_DURATION_MS + 1000;
+    const committed = quotaService.commitSuccess(lateReservation.token!, store, commitNow);
+
+    expect(committed.resetsAt).toBe(commitNow + USER_WINDOW_DURATION_MS);
+    // The old success was not charged to the new window.
+    expect(quotaService.getQuota(user, store, commitNow).remaining).toBe(MAX_USER_QUOTA);
+  });
+
+  it('commits a success without wrapping the single upsert in a transaction', () => {
+    quotaService.initSchema(store);
+    const now = 1700000000000;
+    const reservation = quotaService.reserveQuota('no-tx-commit-user', store, now);
+    const noTransactionStore: DurableSqlStore = {
+      sql: store.sql,
+      transactionSync: () => {
+        throw new Error('commitSuccess must not open a transaction');
+      },
+    };
+
+    const committed = quotaService.commitSuccess(reservation.token!, noTransactionStore, now);
+    expect(committed.remaining).toBe(MAX_USER_QUOTA - 1);
+    const row = store.db
+      .prepare('SELECT used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get('no-tx-commit-user') as any;
+    expect(row.used_count).toBe(1);
+    expect(row.attempt_count).toBe(1);
+  });
 });

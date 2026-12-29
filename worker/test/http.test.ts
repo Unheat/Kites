@@ -446,6 +446,98 @@ describe('HTTP Layer & Gateway Boundaries', () => {
     });
   });
 
+  describe('Internal Error Logging', () => {
+    it('logs the request id when the DO translation RPC rejects', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({ sub: 'log-user', provider: 'google' });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockDO.handleTranslation.mockRejectedValueOnce(new Error('SQLITE_FULL: rows written limit reached'));
+
+      const secretOcrText = 'PRIVATE_OCR_PAYLOAD';
+      const req = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ya29.valid-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'kites-translation',
+          messages: [{ role: 'user', content: `SOURCE:\n{"b0":"${secretOcrText}"}` }],
+        }),
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      expect(res.status).toBe(500);
+      const json = (await res.json()) as any;
+      expect(json.error.code).toBe('internal_error');
+      const requestId = res.headers.get('X-Request-Id');
+      expect(requestId).toBeDefined();
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.parse(String(errorSpy.mock.calls[0][0]));
+      expect(logged).toEqual({
+        event: 'internal_error',
+        requestId,
+        code: 'internal_error',
+        error: 'SQLITE_FULL: rows written limit reached',
+      });
+      expect(JSON.stringify(logged)).not.toContain(secretOcrText);
+    });
+
+    it('logs the request id when the DO quota RPC rejects', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({ sub: 'quota-log-user', provider: 'google' });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockDO.getQuota.mockRejectedValueOnce(new Error('quota table unavailable'));
+
+      const req = new Request('https://api.12094852.xyz/v1/quota', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ya29.valid-token' },
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      expect(res.status).toBe(500);
+      const json = (await res.json()) as any;
+      expect(json.error.code).toBe('quota_query_failed');
+      const requestId = res.headers.get('X-Request-Id');
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.parse(String(errorSpy.mock.calls[0][0]));
+      expect(logged).toEqual({
+        event: 'internal_error',
+        requestId,
+        code: 'quota_query_failed',
+        error: 'quota table unavailable',
+      });
+    });
+
+    it('logs the request id when an unexpected error escapes the route handlers', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({ sub: 'router-log-user', provider: 'google' });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      (mockEnv.SHARED_POOL as any).idFromName = vi.fn().mockImplementationOnce(() => {
+        throw new Error('DO namespace binding failed');
+      });
+
+      const req = new Request('https://api.12094852.xyz/v1/quota', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ya29.valid-token' },
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      expect(res.status).toBe(500);
+      const json = (await res.json()) as any;
+      expect(json.error.code).toBe('internal_error');
+      const requestId = res.headers.get('X-Request-Id');
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.parse(String(errorSpy.mock.calls[0][0]));
+      expect(logged).toEqual({
+        event: 'internal_error',
+        requestId,
+        code: 'internal_error',
+        error: 'DO namespace binding failed',
+      });
+    });
+  });
+
   describe('404 Fallback & Pathname Sanitization', () => {
     it('returns 404 without leaking raw URL pathname in error text', async () => {
       const confidentialPath = '/secret/admin/passwords';
