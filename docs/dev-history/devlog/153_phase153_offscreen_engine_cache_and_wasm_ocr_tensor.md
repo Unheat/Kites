@@ -1,7 +1,7 @@
 # Devlog 153: Reinitialize edited Custom API engines and serialize WASM OCR crops
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-122 (KITE-116 audit findings 4 and 5) on base `bbba17263`; rebased onto `origin/main` `a8cab618` (AI SDK v7 migration) before recording the gate receipt (PR against `main`).
+- **Feature/Task:** KITE-122 (KITE-116 audit findings 4 and 5) on base `bbba17263`; rebased onto `origin/main` `a8cab618` (AI SDK v7 migration) and then `1307aefe` (#172 PipelineStages serial-stage guard) before recording the final gate receipt (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -42,29 +42,29 @@ across concurrent crops.
    tensor is disposed while in use and each output tensor is disposed exactly once.
 4. **Docs** — `docs/architecture/translation-waterfall.md` documents the config fingerprint;
    `docs/architecture/models-and-runtimes.md` and `docs/development/workarounds.md` document
-   sequential crop recognition and single-owner tensor disposal; `docs/fullplan.md` adds Phase 149.
+   sequential crop recognition and single-owner tensor disposal; `docs/fullplan.md` adds Phase 153.
 
 ## Evidence
 
-- RED `82e36a39`: `npx vitest run src/offscreen/services/TranslationManager.test.ts
+- RED `004fd963` (original `82e36a39`): `npx vitest run src/offscreen/services/TranslationManager.test.ts
   src/offscreen/engines/ocr/PaddleOcrEngine.test.ts` → 2 failed / 70 passed (72): custom API engine
   constructed once with the old config; first WASM crop output tensor never disposed.
-- GREEN `4bae6826`: same command → 2 files, 72 tests passed.
-- `npm test` (Node v26.13.1): 186 files, 4368 tests passed (after rebasing onto `a8cab618`).
+- GREEN `ede5ea68` (original `4bae6826`): same command → 2 files, 72 tests passed.
+- `npm test` (Node v22.23.5, rebased onto `1307aefe`): 187 files, 4406 tests passed.
 - `npm run lint`: 0 errors, 93 warnings (baseline; no new warnings in changed files).
-- `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0; legacy
+- `npm run docs:check`: undocumented 798 (baseline 880, delta -82); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (new 0).
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
 - `npm run build`: exit 0.
-- `npm run e2e`: 3/3 passed (smoke-load 9.4s, gg-translate 20.3s, settings-matrix 50.4s on the rebased tree).
+- `npm run e2e`: 3/3 passed (smoke-load 2.2s, gg-translate 14.4s, settings-matrix 33.7s on the rebased tree).
 - Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
-  repeats, 518.2s on the rebased tree) then `node scripts/translation-gate.mjs --record --from
+  repeats, 268.1s headless on the rebased tree) then `node scripts/translation-gate.mjs --record --from
   /tmp/kites-matrix-gate.json --repeats 2 --label gate` recorded
-  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint `892e7ce348e5` over 36 pipeline
+  `docs/dev-history/receipts/translation-gate/latest.json` (fingerprint PENDING over 36 pipeline
   files, `dirty: false`); `npm run gate:translation` passed: auto-en-zh 1/36 vs 0-0 band (delta +1,
-  2.8%, equal), auto-vi-zh 12/36 vs 2-11 band (delta +1, 2.8%, equal), fr-en-fr 2/36 vs 7-8 band
-  (improved), zh-en-zh 0/36 vs 0-6 band (improved), every other compared combo equal or improved;
-  short-en-zh (1/16) and short-vi-zh (6/16) skipped below 36 slots.
+  2.8%, equal), auto-vi-zh 7/36 vs 2-11 band (improved), fr-en-fr 5/36 vs 7-8 band (improved),
+  zh-en-zh 0/36 vs 0-6 band (improved), every other compared combo equal or improved;
+  short-en-zh (0/16) and short-vi-zh (5/16) skipped below 36 slots.
 
 ## Decision
 
@@ -82,3 +82,7 @@ not gain real parallelism from overlapping `session.run` calls.
 - Eager eviction in `offscreen/index.ts`'s storage listener was rejected in favor of the
   `TranslationManager` fingerprint because the fingerprint also covers `preload()` and callers that
   pass popup state directly, and it reinitializes lazily on the next translation.
+- `main` moved twice while the lane was open (`a8cab618` AI SDK v7, then `1307aefe` including
+  `PipelineStages.ts` from #172). Each rebase re-recorded the translation-gate receipt because the
+  pipeline fingerprint includes `PipelineStages.ts`; the devlog was renumbered from 149 to 153
+  after sibling lanes claimed 150-152.
