@@ -254,6 +254,74 @@ describe('PaddleOcrEngine recognition through ppu-paddle-ocr 6.12 readBoxes', ()
     expect(calls).toHaveLength(2);
   });
 
+  it('recognizes multiple WASM crops sequentially and disposes each output tensor once', async () => {
+    const readings: RecognitionReading[] = [
+      { text: '一', confidence: 0.9 },
+      { text: '二', confidence: 0.8 },
+    ];
+    const calls: RecordedReadBoxCall[] = [];
+    const tensors: Array<{ id: number; dispose: ReturnType<typeof vi.fn> }> = [];
+    const inUse = new Set<number>();
+    const disposedWhileInUse: number[] = [];
+    let nextTensorId = 0;
+    const recognizer = {
+      options: { imageHeight: 48 },
+      debugging: {},
+      engine: 'canvas-native',
+      session: {},
+      platform: null as unknown,
+      runInference: vi.fn(async (_tensor: unknown) => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const id = ++nextTensorId;
+        const tensor = {
+          id,
+          dispose: vi.fn(() => {
+            if (inUse.has(id)) disposedWhileInUse.push(id);
+          }),
+        };
+        tensors.push(tensor);
+        return tensor;
+      }),
+      buildContext() {
+        return {
+          platform: this.platform,
+          options: this.options,
+          debugging: this.debugging,
+          engine: this.engine,
+          runInference: (tensor: unknown) => this.runInference(tensor),
+        };
+      },
+      async readBoxes(canvas: { width: number; height: number }, boxes: RecognitionBox[], dictionary: unknown) {
+        const context = this.buildContext();
+        const output = await context.runInference({}) as { id: number };
+        inUse.add(output.id);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        inUse.delete(output.id);
+        const reading = readings[calls.length];
+        if (!reading) throw new Error(`Unexpected readBoxes call #${calls.length + 1}`);
+        return boxes.map((box) => {
+          calls.push({ width: canvas.width, height: canvas.height, box, dictionary });
+          return { ...reading, box };
+        });
+      },
+    };
+    const engine = createEngineWithRecognizer(recognizer);
+    const source = createBandedCanvas(120, 40, [{ y: 10, height: 20 }]);
+
+    const result = await engine.recognizeCropsFromCanvas(source, [
+      fullCanvasPolygon(120, 40),
+      fullCanvasPolygon(120, 40),
+    ]);
+
+    expect(result).toEqual({ texts: ['一', '二'], scores: [0.9, 0.8] });
+    expect(calls).toHaveLength(2);
+    expect(tensors).toHaveLength(2);
+    expect(disposedWhileInUse).toEqual([]);
+    for (const tensor of tensors) {
+      expect(tensor.dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('recognizes a short crop as a single band without splitting', async () => {
     const { recognizer, calls } = createRecognizer([{ text: '短', confidence: 0.9 }]);
     const engine = createEngineWithRecognizer(recognizer);

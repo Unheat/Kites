@@ -20,6 +20,17 @@ type EngineLease = {
 };
 
 /**
+ * Builds the cache key for a Custom API configuration so edits to the active API reinitialize
+ * its engine instead of reusing one built from the old settings.
+ *
+ * @param customApi - Configuration passed for the requested engine, if any.
+ * @returns Serialized configuration, or null for engines without a custom API config.
+ */
+function customApiConfigKey(customApi?: CustomApiConfig): string | null {
+  return customApi ? JSON.stringify(customApi) : null;
+}
+
+/**
  * Whether an engine answered with the source text for every line that needed translating.
  *
  * An engine that "succeeds" while translating nothing is the failure users actually see: a local
@@ -66,6 +77,7 @@ export function returnedPageUntranslated(
 export class TranslationManager {
   private activeEngine: ITranslationEngine | null = null;
   private activeEngineId: string | null = null;
+  private activeEngineConfigKey: string | null = null;
   private activeUserCount = 0;
   private idleResolvers: Array<() => void> = [];
   // Serializes engine lifecycle changes while allowing translations that already hold a lease
@@ -258,7 +270,8 @@ export class TranslationManager {
     onInitialization?: InitializationLifecycleCallback,
   ): Promise<EngineLease> {
     return this.enqueueLifecycle(async () => {
-      if (!this.activeEngine || this.activeEngineId !== engineId) {
+      const configKey = customApiConfigKey(customApi);
+      if (!this.activeEngine || this.activeEngineId !== engineId || this.activeEngineConfigKey !== configKey) {
         await this.waitForIdle();
         await this.unloadCurrentEngine();
         await this.initializeEngine(engineId, progressCallback, customApi, onInitialization);
@@ -375,6 +388,7 @@ export class TranslationManager {
       await engine.init?.(progressCallback);
       this.activeEngine = engine;
       this.activeEngineId = engineId;
+      this.activeEngineConfigKey = customApiConfigKey(customApi);
       console.log(`[TranslationManager] Engine ${engineId} load+init took ${(performance.now() - loadStart).toFixed(2)}ms.`);
     } catch (error) {
       console.error(`[TranslationManager] Engine ${engineId} initialization failed; cleaning up candidate.`, error);
@@ -432,6 +446,7 @@ export class TranslationManager {
     // The rejection still propagates to this request; the lifecycle queue remains usable for retry.
     this.activeEngine = null;
     this.activeEngineId = null;
+    this.activeEngineConfigKey = null;
     await engine.destroy?.();
   }
 

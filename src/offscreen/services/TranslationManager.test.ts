@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   destroyedIds: [] as string[],
   initProgressCallbacks: [] as Array<unknown>,
   translateArguments: [] as Array<[string[], string, string, unknown?]>,
+  customApiConfigs: [] as unknown[],
   customTranslateReturn: null as string[] | null,
   echoFirstEngine: false,
   echoAllEngines: false,
@@ -91,6 +92,9 @@ function createMockEngine(id: string) {
 vi.mock('../engines/translation/CustomApiEngine', () => ({
   CustomApiEngine: class {
     private readonly mock = createMockEngine('custom-api');
+    constructor(config: unknown) {
+      mocks.customApiConfigs.push(config);
+    }
     init = this.mock.init;
     translate = this.mock.translate;
     destroy = this.mock.destroy;
@@ -155,6 +159,7 @@ describe('TranslationManager Waterfall Logic', () => {
     mocks.destroyStartedSignals.clear();
     mocks.initProgressCallbacks = [];
     mocks.translateArguments = [];
+    mocks.customApiConfigs = [];
     mocks.customTranslateReturn = null;
     mocks.echoFirstEngine = false;
     mocks.echoAllEngines = false;
@@ -281,6 +286,34 @@ describe('TranslationManager Waterfall Logic', () => {
 
     await expect(manager.processTranslation(['Hello'])).resolves.toEqual(['Mock translated text']);
     expect(mocks.instantiatedIds).toEqual(['custom-api']);
+  });
+
+  it('reinitializes the active custom API engine when its configuration is edited', async () => {
+    const original: CustomApiConfig = {
+      id: 'api-1',
+      provider: 'openai-compatible',
+      modelName: 'old-model',
+      apiKey: 'old-key',
+      baseUrl: 'https://old.example/v1',
+    };
+    const edited: CustomApiConfig = {
+      ...original,
+      modelName: 'new-model',
+      apiKey: 'new-key',
+      baseUrl: 'https://new.example/v1',
+    };
+    respondWith('api-1', [], [original]);
+    await manager.processTranslation(['Hello']);
+
+    respondWith('api-1', [], [edited]);
+    await manager.processTranslation(['Hello']);
+
+    expect(mocks.customApiConfigs).toEqual([original, edited]);
+    expect(mocks.instantiatedIds).toEqual(['custom-api', 'custom-api']);
+    expect(mocks.destroyedIds).toEqual(['custom-api']);
+
+    await manager.processTranslation(['Again']);
+    expect(mocks.instantiatedIds).toEqual(['custom-api', 'custom-api']);
   });
 
   it.each(['gg-translate', 'cloudflare-translate', 'SmolLM2-135M-Instruct-q0f16-MLC', 'api-1'])(

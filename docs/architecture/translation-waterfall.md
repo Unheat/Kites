@@ -31,9 +31,12 @@ pipeline use `DEFAULT_TRANSLATION_ENGINE_ID` (`gg-translate`), so the engine tha
 manager builds `engineSequence = [activeEngineId, ...fallbackChain]` and tries one engine at a time.
 
 Every engine change runs inside a serialized **lifecycle queue**: wait until all active leases are
-released, destroy the resident engine, initialize the requested one. In-flight translations hold a
-**lease** (reference count), so a page that is mid-translation is never dropped by a concurrent
-engine switch, preload, or model deletion. The same path serves `preload()` and `downloadModel()`.
+released, destroy the resident engine, initialize the requested one. The resident engine is keyed by
+its engine id plus a fingerprint of the Custom API configuration it was built from, so editing the
+active Custom API (base URL, model, key, prompt, or token budgets) reinitializes it on the next
+translation instead of reusing the stale instance. In-flight translations hold a **lease**
+(reference count), so a page that is mid-translation is never dropped by a concurrent engine switch,
+preload, or model deletion. The same path serves `preload()` and `downloadModel()`.
 
 ```mermaid
 flowchart TD

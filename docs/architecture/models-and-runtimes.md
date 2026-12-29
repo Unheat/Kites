@@ -228,6 +228,7 @@ The previous 640px detector-v4 model and separate `neural-mask` choice are histo
 5. **Explicit Tensor Ownership & Memory Disposal:**
    - All ONNX inference blocks (`NeuralBubbleDetector`, `CustomPaddleDetector`, `PaddleOcrEngine`) execute inside `try ... finally` blocks.
    - Input tensors (`tensorImages`, `orig_target_sizes`) and all returned output tensors explicitly call `.dispose()` immediately after reading data, preventing WebGPU VRAM leaks.
+   - `PaddleOcrEngine.recognizeCropsFromCanvas` recognizes crops sequentially on both the WebGPU and WASM paths, so the scoped recognizer's single `activeOutputTensor` is never shared across concurrent crops.
 6. **Monotonic Progress Reporting & Session Eviction:**
    - Background downloads emit `MODEL_DOWNLOAD_PROGRESS` events to update extension UI progress bars.
    - When users switch OCR or Inpainting tiers in settings, previous ONNX sessions or WebLLM instances are cleanly disposed of via `engine.destroy()`, releasing GPU buffers and WebGPU VRAM.
