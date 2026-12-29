@@ -11,3 +11,4 @@ JWT_SALT=kites-production-secret-salt-replace-this
 OPENROUTER_API_KEY=sk-or-v1-your-openrouter-key-here
 GEMINI_API_KEY=AIzaSy-your-gemini-key-here
 GROQ_API_KEY=gsk_your-groq-key-here
+HMS_API_KEY=your-100milionseek-key-here
