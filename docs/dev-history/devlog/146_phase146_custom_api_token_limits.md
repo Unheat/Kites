@@ -64,16 +64,21 @@ today's 8192 / 4000 / 4096 defaults unchanged whenever the fields are left empty
 
 ## Evidence
 
-- RED baseline `2d513a4b`: `npx vitest run` on the 5 changed test files → 5 files failed, 35 tests
-  failed / 249 passed (missing shared helpers, engine ignoring overrides, missing form inputs,
-  draft dropping the fields, storage not clamping).
-- GREEN targeted: same 5 files plus `src/locales/i18nCatalogs.test.ts` → 6 files, 293 tests passed.
-- `npm test`: 182 files, 4281 tests passed (Node v22.23.5).
+- RED baseline `fd31c7bc` (rebased from `2d513a4b`): `npx vitest run` on the 5 changed test files →
+  5 files failed, 35 tests failed / 249 passed (missing shared helpers, engine ignoring overrides,
+  missing form inputs, draft dropping the fields, storage not clamping).
+- GREEN targeted: same 5 files plus `src/locales/i18nCatalogs.test.ts` → 6 files, 306 tests passed.
+- `npm test`: 182 files, 4341 tests passed (Node v22.23.5).
 - `npm run lint`: 0 errors, 93 warnings (baseline; no new warnings in changed files).
 - `npm run build`: exit 0.
-- `npm run docs:check`: undocumented 784 (baseline 880, delta -96); shape violations 0; legacy
+- `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
+- Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
+  repeats, 431.5s) then `node scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate.json
+  --repeats 2 --label gate` recorded `docs/dev-history/receipts/translation-gate/latest.json`
+  (fingerprint `0fbbb3d9f491` over 36 pipeline files); `node scripts/translation-gate.mjs --base
+  origin/main` passed with every compared combo equal or improved vs the baseline band.
 
 ## Decision
 
