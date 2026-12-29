@@ -20,6 +20,9 @@ import { classifyUpstreamError, type UpstreamErrorClass } from '../routing/error
 
 const MAX_RESPONSE_BYTES = MAX_UPSTREAM_RESPONSE_BYTES; // 64 KB response body guard
 
+/** Fixed message for every terminal safety refusal; provider text stays server-side. */
+export const TERMINAL_SAFETY_REFUSAL_MESSAGE = 'Generation refused by safety policy';
+
 export interface AdapterExecutionResult {
   success: boolean;
   statusCode: number;
@@ -183,7 +186,7 @@ export async function executeOpenAICompatible(
         success: false,
         statusCode: 400,
         isTerminalRefusal: true,
-        error: 'Generation refused by safety policy',
+        error: TERMINAL_SAFETY_REFUSAL_MESSAGE,
       };
     }
 

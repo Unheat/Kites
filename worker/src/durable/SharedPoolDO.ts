@@ -12,7 +12,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, TranslationQuotaInfo, TranslationResult } from '../types';
 import { PROVIDER_ROUTES } from '../config/providers';
 import { dispatchAdapter } from '../adapters/dispatch';
-import type { AdapterExecutionResult } from '../adapters/openai-compatible';
+import { TERMINAL_SAFETY_REFUSAL_MESSAGE, type AdapterExecutionResult } from '../adapters/openai-compatible';
 import { QuotaAccountingService } from './quotaService';
 import { DurableSqlStore } from './quotaStore';
 import { CircuitBreakerService } from '../routing/circuitBreaker';
@@ -27,9 +27,6 @@ interface SkippedRoute extends PoolSkipEvidence {
   routeId: string;
   reason?: string;
 }
-
-/** Fixed client-facing message for terminal safety refusals; provider text stays server-side. */
-const GENERIC_SAFETY_REFUSAL_MESSAGE = 'Generation refused by safety policy';
 
 export class SharedPoolDO extends DurableObject<Env> {
   private quotaService = new QuotaAccountingService();
@@ -202,7 +199,7 @@ export class SharedPoolDO extends DurableObject<Env> {
           attempts.push({ routeId: route.id, model: route.modelName, statusCode: result.statusCode, latencyMs: elapsed, errorType: 'safety_refusal' });
           return {
             status: 400,
-            body: { error: { message: GENERIC_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
+            body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
             quota: this.quotaService.getQuota(userHash, this.store),
             providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
           };
@@ -258,7 +255,7 @@ export class SharedPoolDO extends DurableObject<Env> {
             attempts.push({ routeId: route.id, model: route.modelName, statusCode: 400, latencyMs: elapsed, errorType: 'safety_refusal' });
             return {
               status: 400,
-              body: { error: { message: GENERIC_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
+              body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
               quota: this.quotaService.getQuota(userHash, this.store),
               providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
             };

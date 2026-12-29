@@ -9,7 +9,7 @@
 import { ProviderRouteConfig } from '../config/providers';
 import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
 import { MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
-import { AdapterExecutionResult, parseRetryAfter } from './openai-compatible';
+import { AdapterExecutionResult, parseRetryAfter, TERMINAL_SAFETY_REFUSAL_MESSAGE } from './openai-compatible';
 import { resolveOutputPlan } from './outputMode';
 import {
   readUpstreamBody,
@@ -168,7 +168,7 @@ export async function executeGemini(
         success: false,
         statusCode: 400,
         isTerminalRefusal: true,
-        error: 'Generation refused by safety policy',
+        error: TERMINAL_SAFETY_REFUSAL_MESSAGE,
       };
     }
 
@@ -183,7 +183,7 @@ export async function executeGemini(
         success: false,
         statusCode: 400,
         isTerminalRefusal: true,
-        error: 'Generation refused by safety policy',
+        error: TERMINAL_SAFETY_REFUSAL_MESSAGE,
       };
     }
 

@@ -493,6 +493,7 @@ describe('Workers AI Adapter Concurrency and Lease Tests', () => {
     expect(res.success).toBe(false);
     expect(res.statusCode).toBe(400);
     expect(res.isTerminalRefusal).toBe(true);
+    expect(res.error).toBe('Generation refused by safety policy');
     expect(getActiveWorkersAiInFlight()).toBe(0);
   });
 
