@@ -52,12 +52,13 @@ export const MAX_POOL_OUTPUT_TOKENS = MAX_POOL_ANSWER_TOKENS + REASONING_OUTPUT_
 /**
  * Resolves the completion-token budget to request for one route.
  *
- * @param answerTokens - Answer budget the caller asked for, or `undefined` for the default.
+ * @param answerTokens - Answer budget the caller asked for; `undefined` or non-finite uses the default.
  * @param thinking - Whether the target route can spend completion tokens on private reasoning.
  * @returns Budget clamped to the answer ceiling, plus reasoning headroom, never above the hard cap.
  */
 export function outputBudgetForRoute(answerTokens: number | undefined, thinking: boolean | undefined): number {
-  const answer = Math.max(0, Math.min(answerTokens ?? MAX_POOL_ANSWER_TOKENS, MAX_POOL_ANSWER_TOKENS));
+  const requested = answerTokens !== undefined && Number.isFinite(answerTokens) ? answerTokens : MAX_POOL_ANSWER_TOKENS;
+  const answer = Math.max(0, Math.min(requested, MAX_POOL_ANSWER_TOKENS));
   const withReasoning = thinking ? answer + REASONING_OUTPUT_HEADROOM : answer;
   return Math.min(withReasoning, MAX_POOL_OUTPUT_TOKENS);
 }

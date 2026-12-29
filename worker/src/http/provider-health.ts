@@ -220,6 +220,20 @@ async function probeRoute(route: ProviderRouteConfig, env: Env): Promise<KeyProb
     let attempts = 1;
     let statusCode = result.statusCode ?? null;
 
+    if (result.isTerminalRefusal) {
+      // Adapters report a safety refusal as a 400 failure; it is a terminal policy outcome, not a
+      // rejected request shape, so classify it as unusable output and never retry it.
+      console.error(`[provider-health] ${route.id} verdict=invalid_output detail=safety_refusal status=${result.statusCode} attempts=${attempts}`);
+      return {
+        ...base,
+        verdict: 'invalid_output',
+        detail: 'safety_refusal',
+        statusCode: result.statusCode ?? null,
+        latencyMs: Date.now() - startedAt,
+        attempts,
+      };
+    }
+
     if (!result.success) {
       const verdict = classifyVerdict(result.statusCode ?? null);
       // Server-side only: wrangler tail shows the diagnostic, the HTTP report never does.
@@ -227,14 +241,12 @@ async function probeRoute(route: ProviderRouteConfig, env: Env): Promise<KeyProb
       return { ...base, verdict, statusCode: result.statusCode ?? null, latencyMs: Date.now() - startedAt, attempts };
     }
 
-    let content = result.isTerminalRefusal
-      ? { verdict: 'invalid_output' as const, detail: 'safety_refusal' as const }
-      : classifyProbeContent(result.data?.choices?.[0]);
+    let content = classifyProbeContent(result.data?.choices?.[0]);
 
     // A router that picks a backend per request can answer 200 with nothing usable because that one
     // backend spent the budget thinking. Retry once so a single unlucky pick does not read as a
     // broken route; a genuinely broken route fails both attempts and is still reported.
-    if (content.verdict === 'invalid_output' && !result.isTerminalRefusal) {
+    if (content.verdict === 'invalid_output') {
       attempts = 2;
       const retried = await dispatchAdapter(route, PROBE_REQUEST, env, PROBE_TIMEOUT_MS);
       if (retried.success) {
