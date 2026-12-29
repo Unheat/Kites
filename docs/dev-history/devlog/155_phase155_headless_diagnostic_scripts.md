@@ -1,4 +1,4 @@
-# Devlog 150: Headless matrix and diagnostic browser scripts by default
+# Devlog 155: Headless matrix and diagnostic browser scripts by default
 
 - **Date:** 2026-12-29
 - **Feature/Task:** KITE-126 on base `a8cab618` (PR against `main`).
