@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "고급",
     "language": {
-      "section": "언어",
+      "section": "인터페이스 언어",
       "auto": "자동 (브라우저 설정 따르기)",
       "detected": "감지된 언어: {{language}}"
     },

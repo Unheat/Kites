@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "Nâng cao",
     "language": {
-      "section": "Ngôn ngữ",
+      "section": "Ngôn ngữ giao diện",
       "auto": "Tự động (theo trình duyệt)",
       "detected": "Đã nhận diện: {{language}}"
     },

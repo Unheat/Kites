@@ -196,7 +196,7 @@
     },
     "backToAdvanced": "詳細",
     "language": {
-      "section": "言語",
+      "section": "表示言語",
       "auto": "自動（ブラウザに従う）",
       "detected": "検出された言語：{{language}}"
     },

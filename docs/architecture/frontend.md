@@ -16,7 +16,7 @@ extension, not by per-symbol docs.
   Vietnamese, Simplified Chinese, Japanese, Korean, Spanish, Brazilian Portuguese and Indonesian
   through the shared i18next runtime in `src/shared/i18n/` and
   `src/locales/*.json`. Settings → Engines opens
-  with a Language section (`#ui-language`, Auto plus endonyms, `#ui-language-detected` while auto);
+  with an Interface language section (`#ui-language`, Auto plus endonyms, `#ui-language-detected` while auto);
   `PopupState.uiLanguage` defaults to `auto` and follows Chrome's UI language. Manifest strings use
   `_locales/*/messages.json`. See [UI internationalization](i18n.md).
 - **Tabs**: the header views (Home / Batch / Settings) and the Settings panes (Engines / Reading /
