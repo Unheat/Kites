@@ -723,7 +723,10 @@ describe('PipelineOrchestrator', () => {
     inpaintSpy.mockRestore();
   });
 
-  it('runs translation and inpainting sequentially when translation engine is webllm', async () => {
+  it.each([
+    'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+    'Llama-3.1-8B-Instruct-q4f16_1-MLC-1k',
+  ])('runs translation and inpainting sequentially for WebLLM model %s', async (activeEngineId) => {
     const mockImageRecord = {
       id: 9,
       jobId: 900,
@@ -732,7 +735,7 @@ describe('PipelineOrchestrator', () => {
     ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
 
     vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
-      callback({ activeInpaintId: 'simple', activeEngineId: 'webllm', targetLang: 'en' });
+      callback({ activeInpaintId: 'simple', activeEngineId, targetLang: 'en' });
     });
 
     const executionLog: string[] = [];
