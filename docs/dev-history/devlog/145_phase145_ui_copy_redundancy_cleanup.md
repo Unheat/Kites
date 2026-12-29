@@ -62,7 +62,7 @@ composite label must not say the same thing twice ("Free · no quota" → "no qu
     `SettingsView.test.tsx`, `StoryContextPanel.test.tsx`, `PageInfoSettings.test.tsx` and
     added `ExportTranscriptModal.test.tsx`; the new assertions require the new copy and the
     absence of the old redundant copy.
-12. **Docs** — `docs/architecture/i18n.md` (1311 leaf keys), `docs/architecture/frontend.md`
+12. **Docs** — `docs/architecture/i18n.md` (1310 leaf keys), `docs/architecture/frontend.md`
     (Selection toggle wording), `docs/architecture/overview.md` and `docs/fullplan.md`
     (`Max Capacity` wording, Phase 145).
 
