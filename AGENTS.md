@@ -127,17 +127,5 @@ Full rationale and affected modules: **[`docs/development/workarounds.md`](docs/
 
 Use the repository templates as the single source of truth: [`.github/pull_request_template.md`](.github/pull_request_template.md) and [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Do not copy their sections into this file; edit the template instead.
 
-## 13. Memory Write-Back (task completion only)
-
-With Hindsight available only as MCP tools, the model writes memory. Write **once per completed task**, never per message or mid-task. If the harness captures sessions ambiently (ZCode hooks, Hindsight plugin), check `hindsight_sync_status` and only add what ambient capture cannot see: decisions and verified invariants.
-
-**Trigger** (all): task done *and verified* (tests/build, or observed behaviour); knowledge worth re-reading (root cause, architectural decision, donor-porting mapping, verified workaround); outcome already in git or `docs/` so memory points rather than stores.
-
-Skip: typo fixes, renames, single-file tweaks, exploratory questions, anything unverified.
-
-**Tool** `hindsight_ingest_document`: `title` = `<Area>: <what changed>`; `content` = what was true before, what is true now, and the evidence (command output, file path, commit SHA) — the rule or invariant, not a session narrative.
-
-`hindsight_capture_initiative` only when *starting* an initiative or its plan materially changes, never for task completion. Never ingest the same finding twice, never record something that contradicts the code — verify first.
-
 <!-- orchestrate:start --> For multi-lane work, follow `.agents/skills/orchestrate/SKILL.md`. <!-- orchestrate:end -->
 <!-- deps:start --> Dependency updates: follow docs/development/dependency-updates.md. <!-- deps:end -->
