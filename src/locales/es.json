@@ -85,7 +85,8 @@
     },
     "storyContext": {
       "title": "Contexto de la historia",
-      "featureLabel": "Activar contexto de la historia",
+      "featureLabel": "Activar",
+      "featureToggleAria": "Activar contexto de la historia",
       "help": "Contexto de capítulo en vivo: tu nota «Hasta ahora» más las páginas traducidas anteriores, enviados solo a las API personalizadas que lo hayan activado. El glosario tiene prioridad en caso de conflicto.",
       "unavailable": "El contexto de capítulo en vivo no está disponible en este navegador.",
       "notChapterPage": "No es una página de capítulo",
@@ -196,13 +197,11 @@
     "backToAdvanced": "Avanzado",
     "language": {
       "section": "Idioma",
-      "label": "Idioma de la interfaz",
       "auto": "Automático (seguir navegador)",
       "detected": "Detectado: {{language}}"
     },
     "selection": {
       "title": "Selección",
-      "manualMethod": "Método de selección manual",
       "hover": "Al pasar el cursor",
       "persistent": "Persistente",
       "hoverHint": "el botón de traducir aparece al pasar el cursor sobre las imágenes",
@@ -216,7 +215,7 @@
     },
     "history": {
       "title": "Historial",
-      "autoDelete": "Eliminación automática del historial",
+      "autoDelete": "Eliminación automática",
       "hintNever": "La eliminación automática está desactivada. El historial se conserva hasta que lo elimines manualmente.",
       "hintWindow": "Elimina los registros de trabajos inactivos y sus imágenes y textos en caché con más antigüedad que el período seleccionado. Los trabajos en cola, descargando o procesando se conservan.",
       "oneDay": "1 día",
@@ -225,11 +224,9 @@
       "never": "Nunca"
     },
     "sound": {
-      "title": "Sonido",
-      "sfx": "Efectos de sonido"
+      "title": "Sonido"
     },
     "shortcuts": {
-      "title": "Atajos",
       "heading": "Atajos de teclado",
       "translateLabel": "Traducir o alternar original",
       "translateNote": "Traduce la imagen bajo el cursor o alterna entre original y traducción si ya está traducida.",
@@ -259,9 +256,8 @@
     },
     "queue": {
       "title": "Cola",
-      "maxCapacity": "Capacidad máxima de la cola",
+      "maxCapacity": "Capacidad máxima",
       "maxCapacityHint": "Número máximo de imágenes permitidas en la cola de traducción. Se procesan secuencialmente para la estabilidad de la GPU.",
-      "maxCapacityAria": "Capacidad máxima de la cola",
       "valueOfMax": "{{value}} de 5"
     },
     "engines": {
@@ -273,8 +269,8 @@
       "storyContextBadge": "[Contexto de la historia]",
       "signInRequired": "[Inicio de sesión requerido]",
       "gpuOffSuffix": " · GPU DESACTIVADA",
-      "freeNoQuota": "Gratis · sin cuota",
-      "freeNoQuotaSuffix": " · Gratis · sin cuota",
+      "freeNoQuota": "sin cuota",
+      "freeNoQuotaSuffix": " · sin cuota",
       "cloudPassQuotaSuffix": " · Kites Cloud Pass",
       "local": "Local",
       "noModels": "No se encontraron modelos",
@@ -925,7 +921,7 @@
       },
       "exportTranscript": {
         "title": "Exportar transcripción de diálogo",
-        "combined": "Combinado (ambos)",
+        "combined": "Combinado",
         "translatedOnly": "Solo traducido",
         "originalOnly": "Solo original",
         "separate": "Secciones separadas",
@@ -1290,8 +1286,8 @@
         "renderTypography": "Tipografía de renderizado",
         "fontPreset": "Preajuste de fuente",
         "defaultWeight": "Grosor predeterminado",
-        "boldEnabled": "Negrita (activada)",
-        "regularUnbold": "Normal (sin negrita)",
+        "boldEnabled": "Negrita",
+        "regularUnbold": "Normal",
         "pageContent": "Contenido de la página",
         "dimensions": "Dimensiones",
         "dialogueBubbles": "Bocadillos de diálogo",
@@ -1307,7 +1303,7 @@
           "inpaintLamaBase": "Inpainting LaMa Base",
           "inpaintAotgan": "Inpainting dinámico AOT-GAN",
           "inpaintSimple": "Inpainting simple (relleno de color)",
-          "inpaintOff": "Desactivado (sin inpainting)",
+          "inpaintOff": "Desactivado",
           "inpaintFallback": "LaMa Manga",
           "translationGoogle": "Google Translate",
           "translationCloudflare": "Cloudflare AI Translator",

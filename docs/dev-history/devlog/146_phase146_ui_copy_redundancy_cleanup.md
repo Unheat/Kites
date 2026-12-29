@@ -1,7 +1,7 @@
-# Devlog 145: UI copy redundancy cleanup — one label per meaning
+# Devlog 146: UI copy redundancy cleanup — one label per meaning
 
 - **Date:** 2026-12-28
-- **Feature/Task:** KITE-102 on base `aafd79fe` (PR against `main`).
+- **Feature/Task:** KITE-102 on base `4773f5b1` (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -55,32 +55,33 @@ composite label must not say the same thing twice ("Free · no quota" → "no qu
 9. **Studio** — `studio.modals.exportTranscript.combined` → `Combined` (vi `Kết hợp`,
    zh-CN `合并`); `studio.tools.pageInfo.boldEnabled` → `Bold`, `regularUnbold` → `Regular`,
    `labels.inpaintOff` → `Off` (vi/zh-CN updated).
-10. **Catalogs** — `src/locales/{en,vi,zh-CN}.json` keep exact key parity at 1310 leaf keys
-    (was 1314; five unused keys removed, one added). KITE-101's ja/ko/es/pt-BR/id catalogs
-    are not added here.
-11. **Tests** — RED commit `24b8c250` updated `EngineSelectionPanel.test.tsx`,
+10. **Catalogs** — all eight catalogs `src/locales/{en,vi,zh-CN,ja,ko,es,pt-BR,id}.json`
+    keep exact key parity at 1319 leaf keys (was 1323 on main after KITE-101; five unused keys
+    removed, one added). The five KITE-101 catalogs received the same label changes after the
+    branch was rebased onto `4773f5b1`.
+11. **Tests** — RED commit `3d421a73` updated `EngineSelectionPanel.test.tsx`,
     `SettingsView.test.tsx`, `StoryContextPanel.test.tsx`, `PageInfoSettings.test.tsx` and
     added `ExportTranscriptModal.test.tsx`; the new assertions require the new copy and the
     absence of the old redundant copy.
-12. **Docs** — `docs/architecture/i18n.md` (1310 leaf keys), `docs/architecture/frontend.md`
+12. **Docs** — `docs/architecture/i18n.md` (1319 leaf keys), `docs/architecture/frontend.md`
     (Selection toggle wording), `docs/architecture/overview.md` and `docs/fullplan.md`
-    (`Max Capacity` wording, Phase 145).
+    (`Max Capacity` wording, Phase 146).
 
 ## Evidence
 
-- RED baseline `24b8c250`: `npx vitest run src/popup/components/EngineSelectionPanel.test.tsx
+- RED baseline `3d421a73`: `npx vitest run src/popup/components/EngineSelectionPanel.test.tsx
   src/popup/components/SettingsView.test.tsx src/popup/components/StoryContextPanel.test.tsx
   src/studio/modals/ExportTranscriptModal.test.tsx src/studio/tools/PageInfoSettings.test.tsx`
   → 26 failed / 74 passed.
-- GREEN targeted: same command → 5 files, 100 tests passed. i18n suites
-  (`i18nCatalogs.test.ts`, `i18n.test.ts`, `i18nSurfaces.test.tsx`) → 3 files, 20 tests passed.
-- `npm test`: 182 files, 4210 tests passed.
+- GREEN targeted (rebased onto `4773f5b1`): the 5 UI files plus `i18nCatalogs.test.ts`,
+  `i18n.test.ts`, `i18nSurfaces.test.tsx` and `uiLanguages.test.ts` → 9 files, 218 tests passed.
+- `npm test`: 183 files, 4317 tests passed.
 - `npm run lint`: 0 errors, 93 warnings.
 - `npm run build`: exit 0.
-- `npm run docs:check`: undocumented 784 (baseline 880, delta -96); shape violations 0;
+- `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0;
   legacy param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0; HTML generated.
-- `npm run e2e`: 3/3 passed (smoke-load 2.1s, gg-translate 14.1s, settings-matrix 33.8s).
+- `npm run e2e`: 3/3 passed (smoke-load 1.8s, gg-translate 13.9s, settings-matrix 34.6s).
 - Renders: 10 PNGs at 320px × 2x (engines, engines-open, reading, advanced, story-context ×
   light/dark) in `~/.capy/artifacts/captain-kites/renders/KITE-102/`; all inspected. The
   Language section shows only the heading and select, the engine list shows `no quota` and
@@ -93,6 +94,9 @@ Judge-pr round 1 rejected two items: `Enabled` was a state claim while the switc
 off (fixed to the imperative `Enable`), and the queue slider's `aria-label`
 (`Max queue capacity`) no longer contained the visible `Max Capacity` label text (fixed by
 dropping the overriding `aria-label` and removing `settings.queue.maxCapacityAria`).
+Round 2 rejected a stale 1311 leaf count in this devlog (fixed). After KITE-101 merged
+(`4773f5b1`) the branch was rebased onto main, the devlog was renumbered from 145 to 146
+(145 is UI languages), and the same label changes were applied to the five new catalogs.
 
 ## Decision
 
