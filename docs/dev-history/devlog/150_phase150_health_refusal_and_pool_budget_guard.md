@@ -57,6 +57,8 @@ propagating `NaN`.
   param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0.
 - `npm run build`: exit 0.
+- `npm run e2e:check`: OK — 10 registered tests follow the e2e convention.
+- `npm run e2e`: 3/3 passed (smoke-load 1.4 s, gg-translate 13.6 s, settings-matrix 36.1 s).
 - Translation gate: `npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2` (11 combos, 2
   repeats, 529.8 s) then `node scripts/translation-gate.mjs --record --from
   /tmp/kites-matrix-gate.json --repeats 2 --label gate` recorded
