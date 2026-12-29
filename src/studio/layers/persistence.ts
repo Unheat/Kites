@@ -56,7 +56,8 @@ export async function deletePageLayerTree(imageId: number): Promise<void> {
 }
 
 /**
- * Maps a Studio text object to its canonical persisted `TextBlock` row.
+ * Maps a Studio text object to its canonical persisted `TextBlock` row, carrying the
+ * stable `textObjectId` that layer tree text nodes reference.
  *
  * @param imageId - Owning image record id.
  * @param obj - Runtime text object.
@@ -65,6 +66,7 @@ export async function deletePageLayerTree(imageId: number): Promise<void> {
 export function textObjectToTextBlock(imageId: number, obj: TextObject): TextBlock {
   return {
     imageId,
+    textObjectId: obj.id,
     originalText: obj.originalText || '',
     translatedText: obj.text,
     posX: obj.x,

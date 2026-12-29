@@ -110,6 +110,9 @@ describe('page layer migration', () => {
 
   it('derives stable text object ids from block ids or coordinates', () => {
     expect(textBlockObjectId(textBlock({ id: 42 }))).toBe('42');
+    expect(textBlockObjectId(textBlock({ id: 42, textObjectId: 'ocr-1700000000000-0' }))).toBe(
+      'ocr-1700000000000-0'
+    );
     expect(textBlockObjectId(textBlock({ id: undefined, posX: 15, posY: 25 }))).toBe('tb-15-25');
   });
 });

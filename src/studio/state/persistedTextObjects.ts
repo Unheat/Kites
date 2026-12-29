@@ -1,5 +1,6 @@
 import type { TextBlock } from '../../db';
 import type { TextObject } from '../types';
+import { textBlockObjectId } from '../layers/migrate';
 import { prepareInitialTextObject } from '../canvas/studioTypeset';
 import { rejoinHyphenatedBreaks } from '../../offscreen/utils/typography';
 
@@ -20,7 +21,7 @@ export function restoreTextObject(block: TextBlock, targetLang?: string): TextOb
   // while rejoining both marked and legacy plain-hyphen splits, case-insensitively.
   const unhyphenatedText = rejoinHyphenatedBreaks(rawText);
   return prepareInitialTextObject({
-    id: String(block.id || `tb-${block.posX}-${block.posY}`),
+    id: textBlockObjectId(block),
     x: block.posX,
     y: block.posY,
     width: block.width,

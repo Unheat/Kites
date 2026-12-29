@@ -74,6 +74,11 @@ export interface ImageRecord {
 
 export interface TextBlock {
   id?: number;
+  /**
+   * Stable Studio text object id referenced by page layer tree text nodes.
+   * Absent on pipeline-created rows, which fall back to the row id.
+   */
+  textObjectId?: string;
   imageId: number;
   originalText: string;
   translatedText: string;
