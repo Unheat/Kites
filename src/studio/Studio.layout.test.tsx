@@ -366,9 +366,9 @@ describe('Studio resizable side panels', () => {
 
     const rightHandle = handle('right');
     act(() => rightHandle.dispatchEvent(pointerEvent('pointerdown', 1000)));
-    act(() => window.dispatchEvent(pointerEvent('pointermove', 1040)));
+    act(() => window.dispatchEvent(pointerEvent('pointermove', 1100)));
     expect(panel('right').style.width).toBe('200px');
-    act(() => window.dispatchEvent(pointerEvent('pointerup', 1040)));
+    act(() => window.dispatchEvent(pointerEvent('pointerup', 1100)));
     expect(panel('right').style.width).toBe('200px');
     expect(container.querySelector('[data-studio-panel="right"][data-collapsed="true"]')).toBeNull();
     expect(handle('right')).not.toBeNull();
