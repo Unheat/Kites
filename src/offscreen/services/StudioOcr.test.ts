@@ -137,7 +137,7 @@ describe('Studio OCR independent optional steps', () => {
       texts,
       polygons: texts.map(() => polygon),
       boxes: texts.map(() => ({ x: 0, y: 0, w: 60, h: 60 })),
-      rawPolygons: texts.length > 1 ? texts.map(() => polygon) : [],
+      rawPolygons: texts.length > 1 ? [polygon] : [],
       artwork: [{ index: 0, kind: 'sound-effect' }],
     });
     mocks.processTranslation.mockResolvedValue(translated);
@@ -383,7 +383,8 @@ describe('Studio OCR popup policy and typography parity', () => {
       texts: ['こんにちは', 'ドン'],
       polygons: [speechPolygon, sfxPolygon],
       boxes: [{ x: 10, y: 10, w: 55, h: 40 }, { x: 70, y: 5, w: 25, h: 25 }],
-      rawPolygons: [speechPolygon, sfxPolygon],
+      // OcrManager excludes preserved artwork lines from rawPolygons before returning them.
+      rawPolygons: expectedErasePolygons === 'both' ? [speechPolygon, sfxPolygon] : [speechPolygon],
       artwork: [{ index: 1, kind: 'sound-effect' }],
     });
     mocks.processTranslation.mockResolvedValue(translated);
@@ -400,13 +401,36 @@ describe('Studio OCR popup policy and typography parity', () => {
     expect(response.textObjects[1]).toMatchObject(expectedSecondObject);
   });
 
+  it('keeps dialogue in the erase mask when preserved artwork precedes it', async () => {
+    mocks.getPopupState.mockResolvedValue({ ...popupState, sfxPolicy: 'preserve' });
+    const speechPolygon = polygon;
+    const sfxPolygon = [{ x: 70, y: 5 }, { x: 95, y: 5 }, { x: 95, y: 30 }, { x: 70, y: 30 }];
+    mocks.processImage.mockResolvedValue({
+      texts: ['ドン', 'こんにちは'],
+      polygons: [sfxPolygon, speechPolygon],
+      boxes: [{ x: 70, y: 5, w: 25, h: 25 }, { x: 10, y: 10, w: 55, h: 40 }],
+      // OcrManager excludes preserved artwork lines from rawPolygons before returning them.
+      rawPolygons: [speechPolygon],
+      artwork: [{ index: 0, kind: 'sound-effect' }],
+    });
+    mocks.processTranslation.mockResolvedValue(['Xin chào']);
+
+    const response = await runStudioOcr(payload, mocks.dependencies);
+
+    expect(mocks.processTranslation).toHaveBeenCalledWith(['こんにちは'], 'ja', 'vi', undefined, expect.anything());
+    expect(mocks.eraseText).toHaveBeenCalledWith(originalBuffer, [speechPolygon], 'telea');
+    expect(response.textObjects[0]).toMatchObject({ text: 'ドン', originalText: 'ドン', isArtwork: true });
+    expect(response.textObjects[1]).toMatchObject({ text: 'Xin chào', originalText: 'こんにちは', isArtwork: false });
+  });
+
   it('still preserves bare fragments when the policy translates sound effects', async () => {
     mocks.getPopupState.mockResolvedValue({ ...popupState, sfxPolicy: 'translate-plainly' });
     mocks.processImage.mockResolvedValue({
       texts: ['ドン'],
       polygons: [polygon],
       boxes: [{ x: 0, y: 0, w: 60, h: 60 }],
-      rawPolygons: [polygon],
+      // OcrManager excludes preserved artwork lines from rawPolygons before returning them.
+      rawPolygons: [],
       artwork: [{ index: 0, kind: 'fragment' }],
     });
 
