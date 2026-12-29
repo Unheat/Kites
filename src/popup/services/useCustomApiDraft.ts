@@ -66,7 +66,9 @@ function sameDraftValues(value: unknown, draft: CustomApiFormDraftInput): boolea
     candidate.outputModeOverride === draft.outputModeOverride &&
     candidate.storyContextEnabled === draft.storyContextEnabled &&
     candidate.contextWindow === draft.contextWindow &&
-    candidate.storyContextTokenBudget === draft.storyContextTokenBudget
+    candidate.storyContextTokenBudget === draft.storyContextTokenBudget &&
+    candidate.maxInputTokens === draft.maxInputTokens &&
+    candidate.maxOutputTokens === draft.maxOutputTokens
   );
 }
 
@@ -114,6 +116,8 @@ export function useCustomApiDraft(
     storyContextEnabled,
     contextWindow,
     storyContextTokenBudget,
+    maxInputTokens,
+    maxOutputTokens,
   } = draft;
 
   // Layout effect keeps the snapshot current before any pagehide that follows an input event.
@@ -178,6 +182,8 @@ export function useCustomApiDraft(
         storyContextEnabled: stored.storyContextEnabled,
         contextWindow: stored.contextWindow,
         storyContextTokenBudget: stored.storyContextTokenBudget,
+        maxInputTokens: stored.maxInputTokens,
+        maxOutputTokens: stored.maxOutputTokens,
       };
       onRestoreRef.current(stored);
       setRestored(true);
@@ -212,6 +218,8 @@ export function useCustomApiDraft(
     storyContextEnabled,
     contextWindow,
     storyContextTokenBudget,
+    maxInputTokens,
+    maxOutputTokens,
     target,
   ]);
 

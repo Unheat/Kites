@@ -8,6 +8,16 @@
 import { MAX_POOL_ANSWER_TOKENS } from './poolContract';
 
 /**
+ * Default maximum estimated input tokens per translation prompt.
+ * Remote APIs (Cloudflare, OpenAI, Claude) use a generous budget (4000).
+ * WebLLM overrides this to 550 to protect its strict 1024 context window.
+ */
+export const DEFAULT_LLM_MAX_INPUT_TOKENS = 4000;
+
+/** Role framing and separators ChatML adds around the two messages the planner does not send. */
+export const CHATML_FRAMING_TOKENS = 16;
+
+/**
  * Detects whether a text string consists entirely of punctuation, ellipses, symbols, or whitespace
  * without linguistic alphanumeric characters (e.g. "...", "！？", "——", "ーー").
  * Such tokens bypass the LLM and are resolved deterministically as source passthroughs.

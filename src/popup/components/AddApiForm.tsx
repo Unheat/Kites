@@ -2,9 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomApiConfig } from '../../shared/types';
 import {
   CUSTOM_API_MAX_CONTEXT_WINDOW,
+  CUSTOM_API_MAX_INPUT_TOKENS,
+  CUSTOM_API_MAX_OUTPUT_TOKENS,
   CUSTOM_API_MIN_CONTEXT_WINDOW,
+  CUSTOM_API_MIN_INPUT_TOKENS,
+  CUSTOM_API_MIN_OUTPUT_TOKENS,
   STRUCTURED_OUTPUT_MODES,
+  clampCustomApiContextWindow,
   detectStructuredOutputMode,
+  resolveCustomApiTokenBudgets,
   supportsStructuredOutputSelection,
   validateCompatibleBaseUrl,
   type StructuredOutputModeId,
@@ -85,11 +91,19 @@ export default function AddApiForm({
   const [storyContextTokenBudget, setStoryContextTokenBudget] = useState(
     initialApi?.storyContextTokenBudget !== undefined ? String(initialApi.storyContextTokenBudget) : '',
   );
+  const [maxInputTokens, setMaxInputTokens] = useState(
+    initialApi?.maxInputTokens !== undefined ? String(initialApi.maxInputTokens) : '',
+  );
+  const [maxOutputTokens, setMaxOutputTokens] = useState(
+    initialApi?.maxOutputTokens !== undefined ? String(initialApi.maxOutputTokens) : '',
+  );
   const [showAdvanced, setShowAdvanced] = useState(Boolean(
     initialApi?.customPrompt
       || (storyContextFeatureEnabled && initialApi?.storyContextEnabled)
       || initialApi?.contextWindow !== undefined
-      || (storyContextFeatureEnabled && initialApi?.storyContextTokenBudget !== undefined),
+      || (storyContextFeatureEnabled && initialApi?.storyContextTokenBudget !== undefined)
+      || initialApi?.maxInputTokens !== undefined
+      || initialApi?.maxOutputTokens !== undefined,
   ));
   const [validationError, setValidationError] = useState('');
   const [isValidating, setIsValidating] = useState(false);
@@ -109,6 +123,8 @@ export default function AddApiForm({
       storyContextEnabled,
       contextWindow,
       storyContextTokenBudget,
+      maxInputTokens,
+      maxOutputTokens,
     },
     (restored) => {
       setProvider(restored.provider);
@@ -121,6 +137,8 @@ export default function AddApiForm({
       setStoryContextEnabled(restored.storyContextEnabled);
       setContextWindow(restored.contextWindow);
       setStoryContextTokenBudget(restored.storyContextTokenBudget);
+      setMaxInputTokens(restored.maxInputTokens);
+      setMaxOutputTokens(restored.maxOutputTokens);
     }
   );
   const markDirty = draftState.markDirty;
@@ -149,6 +167,19 @@ export default function AddApiForm({
   const effectiveOutputMode = outputModeOverride ?? detectedOutputMode;
   const effectiveOutputModeEntry = STRUCTURED_OUTPUT_MODES.find((mode) => mode.id === effectiveOutputMode)
     ?? STRUCTURED_OUTPUT_MODES[0];
+  const effectiveContextWindow = storyContextFeatureEnabled
+    ? clampCustomApiContextWindow(contextWindow.trim() ? Number(contextWindow.trim()) : undefined)
+    : clampCustomApiContextWindow(initialApi?.contextWindow);
+  const parsedMaxInputPreview = maxInputTokens.trim() ? Number(maxInputTokens.trim()) : undefined;
+  const parsedMaxOutputPreview = maxOutputTokens.trim() ? Number(maxOutputTokens.trim()) : undefined;
+  const maxInputPlaceholder = resolveCustomApiTokenBudgets({
+    contextWindow: effectiveContextWindow,
+    maxOutputTokens: parsedMaxOutputPreview,
+  }).maxInputTokens;
+  const maxOutputPlaceholder = resolveCustomApiTokenBudgets({
+    contextWindow: effectiveContextWindow,
+    maxInputTokens: parsedMaxInputPreview,
+  }).maxOutputTokens;
 
   /**
    * Validates the provider fields, tests the connection via offscreen, and saves on success.
@@ -213,6 +244,36 @@ export default function AddApiForm({
       );
       return;
     }
+    const parsedMaxInputTokens = maxInputTokens.trim() ? Number(maxInputTokens.trim()) : undefined;
+    if (
+      parsedMaxInputTokens !== undefined
+      && (!Number.isFinite(parsedMaxInputTokens)
+        || parsedMaxInputTokens < CUSTOM_API_MIN_INPUT_TOKENS
+        || parsedMaxInputTokens > CUSTOM_API_MAX_INPUT_TOKENS)
+    ) {
+      setValidationError(
+        t('settings.api.form.maxInputTokensRange', {
+          min: CUSTOM_API_MIN_INPUT_TOKENS,
+          max: CUSTOM_API_MAX_INPUT_TOKENS,
+        }),
+      );
+      return;
+    }
+    const parsedMaxOutputTokens = maxOutputTokens.trim() ? Number(maxOutputTokens.trim()) : undefined;
+    if (
+      parsedMaxOutputTokens !== undefined
+      && (!Number.isFinite(parsedMaxOutputTokens)
+        || parsedMaxOutputTokens < CUSTOM_API_MIN_OUTPUT_TOKENS
+        || parsedMaxOutputTokens > CUSTOM_API_MAX_OUTPUT_TOKENS)
+    ) {
+      setValidationError(
+        t('settings.api.form.maxOutputTokensRange', {
+          min: CUSTOM_API_MIN_OUTPUT_TOKENS,
+          max: CUSTOM_API_MAX_OUTPUT_TOKENS,
+        }),
+      );
+      return;
+    }
     const storyContextFields: Partial<CustomApiConfig> = storyContextFeatureEnabled
       ? {
           ...(storyContextEnabled ? { storyContextEnabled: true } : {}),
@@ -235,6 +296,8 @@ export default function AddApiForm({
       ...(trimmedCustomPrompt ? { customPrompt: trimmedCustomPrompt } : {}),
       ...(showOutputModeControl ? { outputMode: effectiveOutputMode } : {}),
       ...storyContextFields,
+      ...(parsedMaxInputTokens !== undefined ? { maxInputTokens: Math.round(parsedMaxInputTokens) } : {}),
+      ...(parsedMaxOutputTokens !== undefined ? { maxOutputTokens: Math.round(parsedMaxOutputTokens) } : {}),
     };
 
     setIsValidating(true);
@@ -530,6 +593,60 @@ export default function AddApiForm({
               <span>{t('settings.api.form.overridesGlobalPrompt')}</span>
               <span className="font-mono">{customPrompt.length}/4000</span>
             </div>
+
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="custom-api-max-input-tokens"
+                  className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+                >
+                  {t('settings.api.form.maxInputTokens')}
+                </label>
+                <input
+                  id="custom-api-max-input-tokens"
+                  type="number"
+                  min={CUSTOM_API_MIN_INPUT_TOKENS}
+                  max={CUSTOM_API_MAX_INPUT_TOKENS}
+                  step={256}
+                  placeholder={String(maxInputPlaceholder)}
+                  value={maxInputTokens}
+                  onChange={(e) => {
+                    markDirty();
+                    setMaxInputTokens(e.target.value);
+                    setValidationError('');
+                  }}
+                  disabled={isValidating}
+                  className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="custom-api-max-output-tokens"
+                  className="text-[11px] font-semibold text-[var(--color-muted)] uppercase mb-1 block"
+                >
+                  {t('settings.api.form.maxOutputTokens')}
+                </label>
+                <input
+                  id="custom-api-max-output-tokens"
+                  type="number"
+                  min={CUSTOM_API_MIN_OUTPUT_TOKENS}
+                  max={CUSTOM_API_MAX_OUTPUT_TOKENS}
+                  step={64}
+                  placeholder={String(maxOutputPlaceholder)}
+                  value={maxOutputTokens}
+                  onChange={(e) => {
+                    markDirty();
+                    setMaxOutputTokens(e.target.value);
+                    setValidationError('');
+                  }}
+                  disabled={isValidating}
+                  className="w-full p-2 text-xs bg-[var(--color-paper)] border border-[var(--color-dust)] rounded focus:border-[var(--color-ink)] transition-colors placeholder:text-[var(--color-muted)]"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-[var(--color-muted)] leading-tight">
+              {t('settings.api.form.tokenDefaultsHint')}
+            </p>
 
             {storyContextFeatureEnabled && (
             <div className="mt-2 flex flex-col gap-2 border-t border-[var(--color-dust)] pt-2">
