@@ -272,3 +272,16 @@ This document preserves the complete technical background, rationale, and implem
   `TranslationManager.processTranslation()` takes story context as an explicit 6th argument, and `PipelineOrchestrator.runPipeline()` / `StudioOcr` forward the payload resolved by the background. Offscreen parses `payload.storyContext` once at the message boundary (`src/offscreen/index.ts`) and never substitutes global popup state for a setting the caller already passed. This keeps the page pipeline and Studio retranslate on the same explicit contract and prevents a stale popup snapshot from leaking context to an engine that did not opt in.
 * **Resolution failures degrade, never fail the job:**
   `processImageTranslation` and `enrichStudioOcrMessage` wrap story-context resolution in `try/catch` and log a warning; a Dexie or storage failure forwards the job/OCR message without story context instead of failing the translation.
+
+## 19. jsdom 31 Test Environment Compatibility (Vitest 4.1 Blob Bridge & Canvas Backend)
+
+**Affected Files:** [`test.setup.ts`](../../test.setup.ts), [`src/content/mediaTargets.test.ts`](../../src/content/mediaTargets.test.ts), [`src/content/overlayPlacement.test.ts`](../../src/content/overlayPlacement.test.ts), [`src/offscreen/engines/inpaint/AotInpaintEngine.test.ts`](../../src/offscreen/engines/inpaint/AotInpaintEngine.test.ts)
+
+* **Bridge jsdom 31 Blobs into Node's `URL.createObjectURL` in tests:**
+  jsdom 31 stores Blob bytes in `_bytes` behind a private impl field, while Vitest 4.1's jsdom environment compat shim reads `blob[implSymbol]._buffer` and throws `Cannot read properties of undefined (reading '_buffer')` (vitest issue #11336). `test.setup.ts` resolves the impl through jsdom's `implForWrapper` (`_bytes ?? _buffer`) and passes a Node `Blob` to Node's `URL.createObjectURL`. Production code is unaffected because browsers implement `URL.createObjectURL` natively. Remove the shim once Vitest ships the jsdom 31 fix (vitest PR #11379 and its v4 backport #11384).
+* **jsdom 31 canvas backend is `@napi-rs/canvas`, not node-canvas:**
+  jsdom 31 bundles `@napi-rs/canvas` for `HTMLCanvasElement` (jsdom 29 used the optional `canvas` peer). Tests that build node-canvas (`canvas` package) fixtures must not pass them into jsdom canvas contexts: cross-implementation `drawImage` throws `Illegal invocation` on Linux and segfaults on macOS. `AotInpaintEngine.test.ts` mocks `engine.createCanvas` to return node-canvas canvases matching its fixtures.
+* **Detached elements have no computed style:**
+  jsdom 31 follows the CSSWG resolution and returns empty `getComputedStyle()` values for elements outside a document (matching Blink/WebKit). Tests for `discoverAddedMediaTargets`/`createStyleRevealedTarget` must attach fixtures to `document.body`; production callers only receive attached MutationObserver nodes.
+* **CSSOM serializes zero lengths with units:**
+  jsdom 31 serializes `translate3d(208px, 108px, 0)` as `translate3d(208px, 108px, 0px)`, matching browsers. `overlayPlacement.test.ts` asserts the browser-serialized string.

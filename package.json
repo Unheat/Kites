@@ -83,7 +83,7 @@
     "@webgpu/types": "^0.1.74",
     "canvas": "^3.2.5",
     "fake-indexeddb": "^6.2.9",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.3.0",
     "onnxruntime-node": "^1.31.1",
     "oxlint": "^1.99.0",
     "playwright-core": "^1.66.1",

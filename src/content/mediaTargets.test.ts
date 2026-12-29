@@ -788,6 +788,7 @@ describe('incremental mutation scan helpers', () => {
     setRect(img, SMALL_RECT);
     surface.append(img);
     container.append(surface);
+    document.body.append(container);
 
     const targets = discoverAddedMediaTargets(container);
 
@@ -802,6 +803,7 @@ describe('incremental mutation scan helpers', () => {
     custom.style.backgroundImage = 'url("/custom-rule.jpg")';
     setRect(custom, LARGE_RECT);
     container.append(custom);
+    document.body.append(container);
 
     const targets = discoverAddedMediaTargets(container, '[data-page="true"]');
 
@@ -813,6 +815,7 @@ describe('incremental mutation scan helpers', () => {
     const surface = document.createElement('div');
     surface.style.backgroundImage = 'url("/style-revealed.jpg")';
     setRect(surface, LARGE_RECT);
+    document.body.append(surface);
 
     expect(createStyleRevealedTarget(surface)).toMatchObject({
       kind: 'background',
