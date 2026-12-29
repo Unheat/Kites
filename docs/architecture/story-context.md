@@ -134,9 +134,10 @@ effective window and budgets. With `contextWindow` unset it returns the historic
 derived defaults, then both are clamped so `maxInputTokens + maxOutputTokens + CHATML_FRAMING_TOKENS`
 never exceeds the window (output keeps its cap first, input shrinks to the remaining space).
 `CustomApiEngine` uses the resolved budgets for `maxContextWindow`, `maxInputTokens` and
-`completionTokenFloor`; an explicit `maxOutputTokens` also caps the request's `max_tokens` below the
-per-batch estimate, and the request's remaining output space (`LlmRequestHints.maxAvailableOutput`)
-still caps the floor so an oversized single segment cannot push input + output past the window.
+`completionTokenFloor`; an explicit `maxOutputTokens` replaces the derived completion floor and caps
+the request's `max_tokens` at that ceiling (so a per-batch estimate cannot exceed it), and the
+request's remaining output space (`LlmRequestHints.maxAvailableOutput`) still caps the floor so an
+oversized single segment cannot push input + output past the window.
 
 When the global feature toggle is on, the popup exposes the opt-in checkbox, context window and
 story budget in `AddApiForm`'s advanced section; the Max input tokens and Max output tokens inputs
