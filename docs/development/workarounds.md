@@ -89,7 +89,7 @@ This document preserves the complete technical background, rationale, and implem
 * **Avoid silent single-threaded WASM CPU fallback:**
   When WebGPU session creation fails on `.ort`, the engine silently falls back to browser WASM CPU (single-threaded). On real manga pages (`image6.jpg` with `v6-medium`), recognition latency jumps from 4,177ms on GPU to 218,995ms on WASM (~52x slowdown). Serving un-baked `.onnx` models allows WebGPU JSEP to compile the graph natively.
 * **Recognize crops through `readBoxes` and scope `runInference` for tensor disposal:**
-  `ppu-paddle-ocr` 6.12 removed `recognizeTextViaContext`; `recognizeCropCanvas` calls `recognitor.readBoxes(canvas, [fullCropBox], dictionary)`. Because `readBoxes` builds its own context and never disposes output tensors, `scopeRecognizerForTensorDisposal` wraps `runInference` on a per-call `Object.create(recognitor)` view instead of mutating the shared recognizer, disposing the previous output tensor before the next inference and the last one in `finally`.
+  `ppu-paddle-ocr` 6.12 removed `recognizeTextViaContext`; `recognizeCropCanvas` calls `recognitor.readBoxes(canvas, [fullCropBox], dictionary)`. Because `readBoxes` builds its own context and never disposes output tensors, `scopeRecognizerForTensorDisposal` wraps `runInference` on a per-call `Object.create(recognitor)` view instead of mutating the shared recognizer, disposing the previous output tensor before the next inference and the last one in `finally`. Crops are recognized sequentially on both WebGPU and WASM paths so the scoped view's single `activeOutputTensor` is never shared by concurrent crops.
 
 ---
 
