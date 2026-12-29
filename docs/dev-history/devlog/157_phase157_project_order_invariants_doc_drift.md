@@ -1,7 +1,7 @@
 # Devlog 157: Fix addJobsToProject customOrder, restore invariant tests, prune doc drift
 
 - **Date:** 2026-12-29
-- **Feature/Task:** KITE-129 on base `a8cab618`, rebased onto `19aada8e` (PR against `main`).
+- **Feature/Task:** KITE-129 on base `a8cab618`, rebased onto `eb5a854f` (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -61,7 +61,7 @@ references to symbols and assets deleted in #140–#149.
 - GREEN targeted: same command → 47 passed.
 - Restored invariant tests: `npx vitest run src/shared/manifest.test.ts
   src/shared/constants.test.ts src/shared/displayTerminology.test.ts` → 3 files, 6 tests passed.
-- `npm test` (Node v22.23.5, post-rebase): 188 files, 4397 tests passed.
+- `npm test` (Node v22.23.5, post-rebase): 188 files, 4401 tests passed.
 - `npm run lint`: 0 errors, 93 warnings (baseline).
 - `npm run docs:test`: 5 passed.
 - `npm run docs:check`: undocumented 798 (baseline 880, delta -82); shape violations 0; legacy
@@ -69,8 +69,8 @@ references to symbols and assets deleted in #140–#149.
 - `npm run docs:api`: exit 0; HTML generated at `docs/api`.
 - `npm run build`: exit 0.
 - `npm run e2e:check`: OK — 10 registered tests follow the e2e convention.
-- `npm run e2e` (post-rebase): 3/3 passed (smoke-load 2.1s, gg-translate 14.4s, settings-matrix
-  33.6s).
+- `npm run e2e` (post-rebase): 3/3 passed (smoke-load 1.9s, gg-translate 14.0s, settings-matrix
+  32.6s).
 
 ## Decision
 
