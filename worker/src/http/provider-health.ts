@@ -21,6 +21,7 @@ import { resolveOutputPlan } from '../adapters/outputMode';
 import { errorResponse, jsonResponse } from './response';
 import { ipRateLimiter } from '../security/rate-limiter';
 import { buildSchema } from '../../../src/shared/translation/keyedJson';
+import { outputBudgetForRoute } from '../../../src/shared/translation/poolContract';
 import { deriveExpectedKeys, validateCompletion } from '../routing/validation';
 
 /**
@@ -29,18 +30,6 @@ import { deriveExpectedKeys, validateCompletion } from '../routing/validation';
  * than a slow report.
  */
 const PROBE_TIMEOUT_MS = 12_000;
-
-/**
- * Output token budget for a probe.
- *
- * The probe asks for a real two-slot keyed translation, whose JSON envelope alone is ~20 tokens;
- * one token is rejected by some providers as an invalid generation config. The answer itself is
- * ~25-60 tokens, so this is not sized for the answer but for the private reasoning some backends
- * spend before emitting anything: a router like `openrouter/free` answers the same probe with
- * `content: "null"` and `finish_reason: length` when a reasoning-heavy backend wins the pick.
- * Unused room is free, since providers bill generated tokens rather than the ceiling.
- */
-const PROBE_MAX_OUTPUT_TOKENS = 512;
 
 /** Expected probe slots; also the keys the returned object must contain. */
 const PROBE_SLOTS = 2;
@@ -65,13 +54,30 @@ const PROBE_REQUEST: OpenAIChatRequest = {
   model: 'kites-translation',
   messages: PROBE_MESSAGES,
   temperature: 0,
-  max_tokens: PROBE_MAX_OUTPUT_TOKENS,
   stream: false,
   response_format: {
     type: 'json_schema',
     json_schema: { name: 'translation_response', strict: true, schema: buildSchema(PROBE_SLOTS) },
   },
 };
+
+/**
+ * Builds the probe request for one route with the same output budget live traffic grants it.
+ *
+ * Probes use the route-aware budget ({@link outputBudgetForRoute}): a plain route gets the
+ * 1024-token answer ceiling and a thinking route gets 2048, so a reasoning-heavy backend is not
+ * cut off by a smaller probe-only cap and reported `invalid_output`. Unused room is free, since
+ * providers bill generated tokens rather than the ceiling.
+ *
+ * @param route - Catalog route under test.
+ * @returns Probe request carrying the route-aware completion budget.
+ */
+function buildProbeRequest(route: ProviderRouteConfig): OpenAIChatRequest {
+  return {
+    ...PROBE_REQUEST,
+    max_tokens: outputBudgetForRoute(undefined, route.thinking),
+  };
+}
 
 /** Health verdict for one route: upstream status plus whether the answer was usable. */
 export type KeyVerdict =
@@ -215,8 +221,9 @@ async function probeRoute(route: ProviderRouteConfig, env: Env): Promise<KeyProb
   }
 
   const startedAt = Date.now();
+  const probeRequest = buildProbeRequest(route);
   try {
-    let result = await dispatchAdapter(route, PROBE_REQUEST, env, PROBE_TIMEOUT_MS);
+    let result = await dispatchAdapter(route, probeRequest, env, PROBE_TIMEOUT_MS);
     let attempts = 1;
     let statusCode = result.statusCode ?? null;
 
@@ -248,7 +255,7 @@ async function probeRoute(route: ProviderRouteConfig, env: Env): Promise<KeyProb
     // broken route; a genuinely broken route fails both attempts and is still reported.
     if (content.verdict === 'invalid_output') {
       attempts = 2;
-      const retried = await dispatchAdapter(route, PROBE_REQUEST, env, PROBE_TIMEOUT_MS);
+      const retried = await dispatchAdapter(route, probeRequest, env, PROBE_TIMEOUT_MS);
       if (retried.success) {
         result = retried;
         statusCode = retried.statusCode ?? null;

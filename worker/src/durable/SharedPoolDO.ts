@@ -12,7 +12,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, TranslationQuotaInfo, TranslationResult } from '../types';
 import { PROVIDER_ROUTES } from '../config/providers';
 import { dispatchAdapter } from '../adapters/dispatch';
-import type { AdapterExecutionResult } from '../adapters/openai-compatible';
+import { TERMINAL_SAFETY_REFUSAL_MESSAGE, type AdapterExecutionResult } from '../adapters/openai-compatible';
 import { QuotaAccountingService } from './quotaService';
 import { DurableSqlStore } from './quotaStore';
 import { CircuitBreakerService } from '../routing/circuitBreaker';
@@ -143,6 +143,9 @@ export class SharedPoolDO extends DurableObject<Env> {
             max_tokens: outputBudgetForRoute(structuredRequest.max_tokens, route.thinking),
           };
           result = await dispatchAdapter(route, attemptRequest, this.env, timeoutMs);
+        } catch (err) {
+          this.circuitBreaker.refundAttempt(route);
+          throw err;
         } finally {
           this.circuitBreaker.releaseRoute(route.id);
         }
@@ -162,8 +165,10 @@ export class SharedPoolDO extends DurableObject<Env> {
           latencyMs: elapsed,
         }));
 
-        // Adapter-level capacity is not provider health: release the probe and keep the route closed.
+        // Adapter-level capacity is not provider health: release the probe, refund the unused rate
+        // slot, and keep the route closed.
         if (result.isCapacityReject) {
+          this.circuitBreaker.refundAttempt(route);
           this.circuitBreaker.releaseHalfOpenProbe(route, predispatch.generation);
           const candidateRetryAt = Date.now() + Math.max(1, result.retryAfterSeconds ?? 2) * 1000;
           // Keep the earliest hint: the first capacity-rejecting route may free sooner than a later one.
@@ -194,7 +199,7 @@ export class SharedPoolDO extends DurableObject<Env> {
           attempts.push({ routeId: route.id, model: route.modelName, statusCode: result.statusCode, latencyMs: elapsed, errorType: 'safety_refusal' });
           return {
             status: 400,
-            body: { error: { message: result.error || 'Generation refused by safety policy', type: 'invalid_request_error', code: 'content_filter' } },
+            body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
             quota: this.quotaService.getQuota(userHash, this.store),
             providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
           };
@@ -250,7 +255,7 @@ export class SharedPoolDO extends DurableObject<Env> {
             attempts.push({ routeId: route.id, model: route.modelName, statusCode: 400, latencyMs: elapsed, errorType: 'safety_refusal' });
             return {
               status: 400,
-              body: { error: { message: validation.error || 'Content safety refusal', type: 'invalid_request_error', code: 'content_filter' } },
+              body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
               quota: this.quotaService.getQuota(userHash, this.store),
               providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
             };

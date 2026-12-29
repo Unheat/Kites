@@ -370,6 +370,22 @@ export class CircuitBreakerService {
   }
 
   /**
+   * Returns one fixed-window request slot when an admitted attempt never reached the provider.
+   * Only the RPS/RPM/RPD counters charged by {@link acquireRoute} are decremented; token counters
+   * and circuit state are untouched because no provider spend or outcome occurred.
+   *
+   * @param route - Target provider route.
+   * @param now - Current epoch timestamp.
+   */
+  refundAttempt(route: ProviderRouteConfig, now = Date.now()): void {
+    const circuit = this.getCircuit(route.id, now);
+    this.rotateWindows(circuit, now);
+    circuit.secondCount = Math.max(0, circuit.secondCount - 1);
+    circuit.minuteCount = Math.max(0, circuit.minuteCount - 1);
+    circuit.dayCount = Math.max(0, circuit.dayCount - 1);
+  }
+
+  /**
    * Records outcome of a dispatch attempt and updates circuit breaker state.
    * Rejects stale outcomes whose generation no longer matches the live circuit.
    * Does NOT release the route lease; caller must invoke releaseRoute in a finally block.

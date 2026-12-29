@@ -88,6 +88,27 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     expect(req4.acquired).toBe(true);
   });
 
+  it('refunds a fixed-window attempt when the dispatch never reached the provider', () => {
+    const service = new CircuitBreakerService();
+    const t0 = 1700000000000;
+    const route: ProviderRouteConfig = { ...testRoute, id: 'refund-route' };
+
+    const acquired = service.acquireRoute(route, testEnv, t0);
+    expect(acquired.acquired).toBe(true);
+    service.releaseRoute(route.id);
+    let circuit = service.getCircuit(route.id, t0);
+    expect([circuit.secondCount, circuit.minuteCount, circuit.dayCount]).toEqual([1, 1, 1]);
+
+    service.refundAttempt(route, t0);
+    circuit = service.getCircuit(route.id, t0);
+    expect([circuit.secondCount, circuit.minuteCount, circuit.dayCount]).toEqual([0, 0, 0]);
+
+    // Clamps at zero instead of going negative.
+    service.refundAttempt(route, t0);
+    circuit = service.getCircuit(route.id, t0);
+    expect([circuit.secondCount, circuit.minuteCount, circuit.dayCount]).toEqual([0, 0, 0]);
+  });
+
   it('enforces single HALF-OPEN probe guard and circuit state transitions', () => {
     const service = new CircuitBreakerService();
     const t0 = 1700000000000;

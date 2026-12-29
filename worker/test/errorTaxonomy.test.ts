@@ -25,6 +25,23 @@ describe('Upstream error taxonomy', () => {
     expect(classifyUpstreamError('').errorClass).toBe('unknown');
   });
 
+  it('classifies hyphenated per-day, per-min and per-second rate-limit bodies', () => {
+    expect(classifyUpstreamError('Rate limit exceeded: free-models-per-day').errorClass).toBe('daily');
+    expect(classifyUpstreamError('Rate limit exceeded: free-models-per-min').errorClass).toBe('minute');
+    expect(classifyUpstreamError('Rate limit exceeded: free-models-per-second').errorClass).toBe('burst');
+  });
+
+  it('extracts a bounded retry-in hint from Google-style 429 bodies', () => {
+    const googleBody =
+      'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 30. Please retry in 42.7s';
+    expect(classifyUpstreamError(googleBody)).toEqual({
+      errorClass: 'unknown',
+      signal: 'unknown',
+      retryAfterSeconds: 43,
+    });
+    expect(classifyUpstreamError('Please retry in 99999s').retryAfterSeconds).toBe(3600);
+  });
+
   it('applies scope-specific 429 cooldowns', () => {
     expect(calculateRouteCooldown(429, 'burst')).toBe(COOLDOWN_BURST_MS);
     expect(calculateRouteCooldown(429, 'minute')).toBe(COOLDOWN_RATE_LIMIT_MS);

@@ -9,7 +9,7 @@
 import { ProviderRouteConfig } from '../config/providers';
 import { MAX_POOL_OUTPUT_TOKENS } from '../../../src/shared/translation/poolContract';
 import { OpenAIChatRequest, OpenAIChatResponse } from '../types';
-import { AdapterExecutionResult } from './openai-compatible';
+import { AdapterExecutionResult, TERMINAL_SAFETY_REFUSAL_MESSAGE } from './openai-compatible';
 import { resolveOutputPlan } from './outputMode';
 import { classifyUpstreamError } from '../routing/errorTaxonomy';
 
@@ -173,7 +173,7 @@ export async function executeWorkersAI(
         success: false,
         statusCode: 400,
         isTerminalRefusal: true,
-        error: 'Workers AI refused generation due to content safety policy',
+        error: TERMINAL_SAFETY_REFUSAL_MESSAGE,
       };
     }
 
