@@ -487,39 +487,23 @@ export class PaddleOcrEngine implements IOcrEngine {
 
     const dictionary = this.service.options.recognition?.charactersDictionary;
     const scopedRecognizer = scopeRecognizerForTensorDisposal(this.service.recognitor);
+    const backendLabel = this.isWebGpuActive ? 'WebGPU' : 'WASM';
 
     try {
-      if (this.isWebGpuActive) {
-        const results: { text: string; confidence: number }[] = [];
+      // Crops run sequentially on both backends: the scoped recognizer owns a single output
+      // tensor, so concurrent crops would overwrite or dispose each other's tensor.
+      const results: { text: string; confidence: number }[] = [];
 
-        for (let idx = 0; idx < polygons.length; idx++) {
-          try {
-            const finalCropCanvas = cropAndWarp(this.service.platform, sourceCanvas, sourcePixels, srcW, srcH, polygons[idx]);
-            const { text, confidence } = await this.recognizeCropBands(finalCropCanvas, scopedRecognizer.recognizer, dictionary);
-            results.push({ text, confidence });
-          } catch (err: any) {
-            console.error(`[PaddleOcrEngine] WebGPU recognition failed on crop ${idx}:`, err?.message || err, err);
-            throw err;
-          }
-        }
-
-        return {
-          texts: results.map(result => result.text),
-          scores: results.map(result => result.confidence)
-        };
-      }
-
-      const promises = polygons.map(async (poly, idx) => {
+      for (let idx = 0; idx < polygons.length; idx++) {
         try {
-          const finalCropCanvas = cropAndWarp(this.service.platform, sourceCanvas, sourcePixels, srcW, srcH, poly);
-          return await this.recognizeCropBands(finalCropCanvas, scopedRecognizer.recognizer, dictionary);
+          const finalCropCanvas = cropAndWarp(this.service.platform, sourceCanvas, sourcePixels, srcW, srcH, polygons[idx]);
+          const { text, confidence } = await this.recognizeCropBands(finalCropCanvas, scopedRecognizer.recognizer, dictionary);
+          results.push({ text, confidence });
         } catch (err: any) {
-          console.error(`[PaddleOcrEngine] WASM recognition failed on crop ${idx}:`, err?.message || err, err);
+          console.error(`[PaddleOcrEngine] ${backendLabel} recognition failed on crop ${idx}:`, err?.message || err, err);
           throw err;
         }
-      });
-
-      const results = await Promise.all(promises);
+      }
 
       return {
         texts: results.map(result => result.text),
