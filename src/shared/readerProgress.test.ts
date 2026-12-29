@@ -116,14 +116,26 @@ describe('reader progress storage', () => {
   let stored: Record<string, unknown>;
   let get: ReturnType<typeof vi.fn>;
   let set: ReturnType<typeof vi.fn>;
+  let remove: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     stored = {};
-    get = vi.fn(async (key: string) => ({ [key]: stored[key] }));
-    set = vi.fn(async (patch: Record<string, unknown>) => {
-      Object.assign(stored, patch);
+    get = vi.fn(async (keys?: string | string[] | null) => {
+      if (keys == null) return structuredClone(stored);
+      const keyList = Array.isArray(keys) ? keys : [keys];
+      const result: Record<string, unknown> = {};
+      for (const key of keyList) {
+        if (key in stored) result[key] = structuredClone(stored[key]);
+      }
+      return result;
     });
-    vi.stubGlobal('chrome', { storage: { local: { get, set } } });
+    set = vi.fn(async (patch: Record<string, unknown>) => {
+      Object.assign(stored, structuredClone(patch));
+    });
+    remove = vi.fn(async (keys: string | string[]) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) delete stored[key];
+    });
+    vi.stubGlobal('chrome', { storage: { local: { get, set, remove } } });
   });
 
   afterEach(() => {
@@ -161,6 +173,55 @@ describe('reader progress storage', () => {
     expect(saved['new-scope']).toEqual(entry('new-scope', now, 2));
     expect(Object.keys(saved)).toHaveLength(READER_PROGRESS_MAX_ENTRIES);
     expect(saved[`scope-${READER_PROGRESS_MAX_ENTRIES - 1}`]).toBeUndefined();
+  });
+
+  it('keeps concurrent saves from different tabs without losing either chapter', async () => {
+    const scopeA = 'https://example.com/ch1/';
+    const scopeB = 'https://example.com/ch2/';
+    const pendingWrites: Array<() => void> = [];
+    set.mockImplementation((patch: Record<string, unknown>) => new Promise<void>((resolve) => {
+      pendingWrites.push(() => {
+        Object.assign(stored, structuredClone(patch));
+        resolve();
+      });
+    }));
+
+    const saveA = saveReaderProgress(scopeA, 1, 5000);
+    const saveB = saveReaderProgress(scopeB, 2, 5001);
+    await vi.waitFor(() => expect(pendingWrites).toHaveLength(2));
+    pendingWrites[1]();
+    pendingWrites[0]();
+    await Promise.all([saveA, saveB]);
+
+    await expect(loadReaderProgress()).resolves.toEqual({
+      [scopeA]: entry(scopeA, 5000, 1),
+      [scopeB]: entry(scopeB, 5001, 2),
+    });
+  });
+
+  it('prefers per-scope entries over the legacy map and drops shadowed legacy entries on save', async () => {
+    const scopeId = 'https://example.com/ch1/';
+    const legacyScopeId = 'https://example.com/legacy/';
+    stored[STORAGE_KEYS.READER_PROGRESS] = {
+      [scopeId]: entry(scopeId, 1000, 1),
+      [legacyScopeId]: entry(legacyScopeId, 1000, 4),
+    };
+    stored[`${STORAGE_KEYS.READER_PROGRESS}:${scopeId}`] = entry(scopeId, 2000, 3);
+
+    await expect(loadReaderProgress()).resolves.toEqual({
+      [scopeId]: entry(scopeId, 2000, 3),
+      [legacyScopeId]: entry(legacyScopeId, 1000, 4),
+    });
+
+    await saveReaderProgress(scopeId, 5, 3000);
+
+    await expect(loadReaderProgress()).resolves.toEqual({
+      [scopeId]: entry(scopeId, 3000, 5),
+      [legacyScopeId]: entry(legacyScopeId, 1000, 4),
+    });
+    expect(stored[STORAGE_KEYS.READER_PROGRESS]).toEqual({
+      [legacyScopeId]: entry(legacyScopeId, 1000, 4),
+    });
   });
 
   it('ignores saves without a scope id', async () => {

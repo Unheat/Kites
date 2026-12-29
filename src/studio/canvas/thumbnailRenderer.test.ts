@@ -429,6 +429,8 @@ describe('thumbnailRenderer', () => {
     expect(url).toBe('blob:mock-2');
     expect(toBlob).not.toHaveBeenCalled();
     expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(await getTranslatedPageThumbnailUrl(14)).toBe(url);
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to the base blob and warns when compositing throws', async () => {

@@ -495,6 +495,80 @@ describe('BatchScanPanel UI & Controls', () => {
     else delete (URL as any).revokeObjectURL;
   });
 
+  it('revokes previous history object URLs when refreshing and on unmount', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    let urlCounter = 0;
+    const createObjectURL = vi.fn(() => `blob:history-${++urlCounter}`);
+    const revokeObjectURL = vi.fn();
+    (URL as any).createObjectURL = createObjectURL;
+    (URL as any).revokeObjectURL = revokeObjectURL;
+
+    const jobId = (await db.translationJobs.add({
+      timestamp: 1700000000000,
+      status: 'completed',
+      srcUrl: 'https://example.com/history-page.jpg',
+    }))!;
+    await db.images.add({
+      jobId,
+      rawImageBlob: new Blob(['raw'], { type: 'image/jpeg' }),
+      translatedImageBlob: new Blob(['translated'], { type: 'image/jpeg' }),
+    });
+
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages: [] });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    const historyTab = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('History')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      historyTab.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(createObjectURL).toHaveBeenCalledTimes(4);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-1');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-2');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-3');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-4');
+    await db.images.clear();
+    await db.translationJobs.clear();
+    if (originalCreateObjectURL) (URL as any).createObjectURL = originalCreateObjectURL;
+    else delete (URL as any).createObjectURL;
+    if (originalRevokeObjectURL) (URL as any).revokeObjectURL = originalRevokeObjectURL;
+    else delete (URL as any).revokeObjectURL;
+  });
+
   it('polls queue status and shows active job status on matching pages', async () => {
     const pages = [
       { id: '1', url: 'https://example.com/1.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },

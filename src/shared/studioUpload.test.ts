@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db';
 import {
   BatchUploadError,
+  StudioUploadError,
   collectFolderUploadFiles,
   compareNaturalPaths,
+  formatStudioUploadError,
   getUploadDisplayName,
   isSupportedStudioImage,
   uploadStudioPage,
@@ -94,11 +96,14 @@ describe('uploadStudioPage', () => {
   });
 
   it.each([
-    ['missing acknowledgement', undefined, 'Background did not accept the uploaded page.'],
+    ['missing acknowledgement', undefined, undefined],
     ['worker error', { status: 'error', error: 'Queue unavailable' }, 'Queue unavailable'],
-  ])('retains raw page and marks job errored on %s', async (_label, response, error) => {
+  ])('retains raw page and marks job errored on %s', async (_label, response, reason) => {
     sendMessage.mockResolvedValueOnce(response);
-    await expect(uploadStudioPage(new File(['pixels'], 'page.png', { type: 'image/png' }))).rejects.toThrow(error);
+    const error = await uploadStudioPage(new File(['pixels'], 'page.png', { type: 'image/png' })).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('queue-rejected');
+    expect(error.params).toEqual({ reason });
     expect((await db.translationJobs.toArray())[0].status).toBe('error');
     expect(await db.images.count()).toBe(1);
   });
@@ -111,9 +116,12 @@ describe('uploadStudioPage', () => {
   });
 
   it('rejects an unsupported format before persistence or messaging', async () => {
-    await expect(uploadStudioPage(new File(['<svg/>'], 'vector.svg', { type: 'image/svg+xml' }))).rejects.toThrow(
-      'Unsupported image format for "vector.svg". Only PNG, JPEG, WebP, and AVIF are supported.'
-    );
+    const error = await uploadStudioPage(
+      new File(['<svg/>'], 'vector.svg', { type: 'image/svg+xml' })
+    ).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('unsupported-format');
+    expect(error.params).toEqual({ fileName: 'vector.svg' });
     expect(await db.translationJobs.count()).toBe(0);
     expect(sendMessage).not.toHaveBeenCalled();
   });
@@ -122,7 +130,9 @@ describe('uploadStudioPage', () => {
     new File(['not image'], 'page.txt', { type: 'text/plain' }),
     new File([], 'empty.png', { type: 'image/png' }),
   ])('rejects invalid input before persistence or messaging', async (file) => {
-    await expect(uploadStudioPage(file)).rejects.toThrow('Choose a non-empty image file');
+    const error = await uploadStudioPage(file).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('invalid-file');
     expect(await db.translationJobs.count()).toBe(0);
     expect(sendMessage).not.toHaveBeenCalled();
   });
@@ -255,8 +265,11 @@ describe('collectFolderUploadFiles', () => {
 
 describe('uploadStudioPagesBatch', () => {
   it('rejects empty file list', async () => {
-    await expect(uploadStudioPagesBatch([])).rejects.toThrow('Choose a non-empty image file to upload.');
-    await expect(uploadStudioPagesBatch(null as any)).rejects.toThrow('Choose a non-empty image file to upload.');
+    for (const input of [[], null]) {
+      const error = await uploadStudioPagesBatch(input as any).catch((err) => err);
+      expect(error).toBeInstanceOf(StudioUploadError);
+      expect(error.code).toBe('empty-selection');
+    }
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
@@ -264,7 +277,9 @@ describe('uploadStudioPagesBatch', () => {
     ['zero-byte file', new File([], 'empty.png', { type: 'image/png' })],
     ['non-image file', new File(['hello'], 'doc.txt', { type: 'text/plain' })],
   ])('rejects batch with a %s before persisting', async (_label, file) => {
-    await expect(uploadStudioPagesBatch([file])).rejects.toThrow('Choose a non-empty image file to upload.');
+    const error = await uploadStudioPagesBatch([file]).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('invalid-file');
     expect(await db.translationJobs.count()).toBe(0);
     expect(sendMessage).not.toHaveBeenCalled();
   });
@@ -276,9 +291,10 @@ describe('uploadStudioPagesBatch', () => {
       new File(['data2'], 'p2.jpg', { type: 'image/jpeg' }),
     ];
 
-    await expect(uploadStudioPagesBatch(files)).rejects.toThrow(
-      'Unsupported image format for "vector.svg". Only PNG, JPEG, WebP, and AVIF are supported.'
-    );
+    const error = await uploadStudioPagesBatch(files).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('unsupported-format');
+    expect(error.params).toEqual({ fileName: 'vector.svg' });
     expect(await db.translationJobs.count()).toBe(0);
     expect(await db.images.count()).toBe(0);
     expect(sendMessage).not.toHaveBeenCalled();
@@ -327,8 +343,14 @@ describe('uploadStudioPagesBatch', () => {
 
     expect(caughtError).toBeInstanceOf(BatchUploadError);
     const batchErr = caughtError as BatchUploadError;
+    expect(batchErr.code).toBe('queue-failed');
+    expect(batchErr.params).toEqual({
+      fileName: 'page2.png',
+      reason: 'Port disconnected',
+      queuedCount: 1,
+      totalCount: 2,
+    });
     expect(batchErr.queuedJobIds).toHaveLength(1);
-    expect(batchErr.message).toContain('Failed to queue "page2.png": Port disconnected. (1/2 pages queued)');
 
     // Page 1 is queued in DB; Page 2 errored in DB
     const jobs = await db.translationJobs.toArray();
@@ -374,17 +396,79 @@ describe('uploadStudioPagesBatch', () => {
 
   it('omits the queued-count suffix when the first page of a batch fails', async () => {
     sendMessage.mockRejectedValueOnce(new Error('Port disconnected'));
-    await expect(uploadStudioPagesBatch([
+    const error = await uploadStudioPagesBatch([
       new File(['data1'], 'page1.png', { type: 'image/png' }),
       new File(['data2'], 'page2.png', { type: 'image/png' }),
-    ])).rejects.toThrow(/^Port disconnected$/);
+    ]).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error).not.toBeInstanceOf(BatchUploadError);
+    expect(error.code).toBe('queue-rejected');
+    expect(error.params).toEqual({ reason: 'Port disconnected' });
   });
 
-  it('wraps a non-Error rejection message in BatchUploadError', async () => {
+  it('wraps a non-Error rejection message in StudioUploadError', async () => {
     sendMessage.mockRejectedValueOnce('plain string failure');
-    await expect(uploadStudioPagesBatch([
+    const error = await uploadStudioPagesBatch([
       new File(['data1'], 'page1.png', { type: 'image/png' }),
-    ])).rejects.toThrow('plain string failure');
+    ]).catch((err) => err);
+    expect(error).toBeInstanceOf(StudioUploadError);
+    expect(error.code).toBe('queue-rejected');
+    expect(error.params).toEqual({ reason: 'plain string failure' });
+  });
+});
+
+describe('formatStudioUploadError', () => {
+  const t = vi.fn((key: string, options?: Record<string, unknown>) => {
+    if (options && Object.keys(options).length > 0) return `${key}:${JSON.stringify(options)}`;
+    return key;
+  });
+
+  beforeEach(() => {
+    t.mockClear();
+  });
+
+  it.each([
+    ['empty-selection', new StudioUploadError('empty-selection'), 'studio.upload.errors.invalidFile'],
+    ['invalid-file', new StudioUploadError('invalid-file'), 'studio.upload.errors.invalidFile'],
+    [
+      'unsupported-format',
+      new StudioUploadError('unsupported-format', { fileName: 'vector.svg' }),
+      'studio.upload.errors.unsupportedFormat:{"fileName":"vector.svg"}',
+    ],
+    ['queue-rejected without reason', new StudioUploadError('queue-rejected'), 'studio.upload.errors.queueRejected'],
+  ])('translates %s through the catalog', (_label, error, expected) => {
+    expect(formatStudioUploadError(error, t)).toBe(expected);
+  });
+
+  it('passes a background rejection reason through verbatim', () => {
+    const error = new StudioUploadError('queue-rejected', { reason: 'Queue unavailable' });
+    expect(formatStudioUploadError(error, t)).toBe('Queue unavailable');
+    expect(t).not.toHaveBeenCalled();
+  });
+
+  it('translates partial batch failures with the file name, reason, and counts', () => {
+    const error = new BatchUploadError(
+      { fileName: 'page2.png', reason: 'Port disconnected', queuedCount: 1, totalCount: 2 },
+      [1],
+    );
+    expect(formatStudioUploadError(error, t)).toBe(
+      'studio.upload.errors.queueFailed:{"fileName":"page2.png","reason":"Port disconnected","queued":1,"total":2}',
+    );
+  });
+
+  it('falls back to the translated reason when a partial batch failure has no reason', () => {
+    const error = new BatchUploadError(
+      { fileName: 'page2.png', reason: '', queuedCount: 1, totalCount: 2 },
+      [1],
+    );
+    expect(formatStudioUploadError(error, t)).toBe(
+      'studio.upload.errors.queueFailed:{"fileName":"page2.png","reason":"studio.upload.errors.queueRejected","queued":1,"total":2}',
+    );
+  });
+
+  it('falls back to the error message or upload fallback key for unknown errors', () => {
+    expect(formatStudioUploadError(new Error('boom'), t)).toBe('boom');
+    expect(formatStudioUploadError('not an error', t)).toBe('studio.app.uploadErrorFallback');
   });
 });
 

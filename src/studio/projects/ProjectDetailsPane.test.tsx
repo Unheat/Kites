@@ -465,6 +465,123 @@ describe('ProjectDetailsPane story context', () => {
     expect(container.textContent).not.toContain('Tone / style directive');
   });
 
+  it('keeps the Saved confirmation when the dashboard refreshes the project prop after save', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Old note.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    const textarea = container.querySelector('textarea[aria-label="Story so far"]') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(textarea, 'Hero is a knight.');
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Save story context',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveButton.click();
+    });
+    await waitForText(container, 'Saved');
+
+    const refreshedProject = (await db.projectFolders.get(projectId))!;
+    expect(refreshedProject.storyContext).toBe('Hero is a knight.');
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={refreshedProject}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain('Saved');
+    expect(container.textContent).not.toContain('Save story context');
+  });
+
+  it('clears the Saved confirmation when another writer changes the project story context', async () => {
+    const projectId = (await db.projectFolders.add({
+      title: 'Chapter 1',
+      timestamp: NOW,
+      isFavorite: false,
+      storyContext: 'Old note.',
+    }))!;
+    const project = (await db.projectFolders.get(projectId))!;
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_message: any, callback: (response: unknown) => void) => {
+          callback({ ...DEFAULT_POPUP_STATE, storyContextFeatureEnabled: true, customApis: [] });
+        }),
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={project}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    const textarea = container.querySelector('textarea[aria-label="Story so far"]') as HTMLTextAreaElement;
+    await act(async () => {
+      typeInto(textarea, 'Hero is a knight.');
+    });
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Save story context',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveButton.click();
+    });
+    await waitForText(container, 'Saved');
+
+    await act(async () => {
+      root!.render(
+        <ProjectDetailsPane
+          project={{ ...project, storyContext: 'Villain is a duke.' }}
+          onOpenStudio={vi.fn()}
+          onAddFromLibrary={vi.fn()}
+          onBatchExport={vi.fn()}
+        />,
+      );
+    });
+    await flush();
+
+    const refreshedTextarea = container.querySelector('textarea[aria-label="Story so far"]') as HTMLTextAreaElement;
+    expect(refreshedTextarea.value).toBe('Villain is a duke.');
+    expect(container.textContent).not.toContain('Saved');
+  });
+
   it('hides the Story context section when the feature toggle is off', async () => {
     const projectId = (await db.projectFolders.add({
       title: 'Chapter 1',
