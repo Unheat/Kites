@@ -5,6 +5,22 @@ import { executeWorkersAI, resetWorkersAiInFlightForTesting, getActiveWorkersAiI
 import { ProviderRouteConfig } from '../src/config/providers';
 import { OpenAIChatRequest } from '../src/types';
 
+/** Stubs fetch to return a 200 body that emits one chunk, then aborts when the adapter timer fires. */
+function stubBodyReadAbort(): void {
+  globalThis.fetch = vi.fn().mockImplementation((_url: string, init: any) => {
+    const signal: AbortSignal = init.signal;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"partial":'));
+        signal.addEventListener('abort', () => {
+          controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      },
+    });
+    return Promise.resolve(new Response(stream, { status: 200 }));
+  });
+}
+
 describe('Adapter Suite: Retry-After and Payload Parsing', () => {
   it('parses delta-seconds Retry-After headers', () => {
     expect(parseRetryAfter('120')).toBe(120);
@@ -135,7 +151,35 @@ describe('Gemini Adapter Unit Tests', () => {
     expect(res.success).toBe(false);
     expect(res.statusCode).toBe(400);
     expect(res.isTerminalRefusal).toBe(true);
-    expect(res.error).toContain('safety policy');
+    expect(res.error).toBe('Generation refused by safety policy');
+    expect(res.error).not.toContain('SAFETY');
+  });
+
+  it('returns a generic message for candidate content safety refusals', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          candidates: [{ finishReason: 'SAFETY' }],
+        }),
+        { status: 200 }
+      );
+    });
+
+    const res = await executeGemini(geminiRoute, sampleRequest, 'key', 2000);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(400);
+    expect(res.isTerminalRefusal).toBe(true);
+    expect(res.error).toBe('Generation refused by safety policy');
+    expect(res.error).not.toContain('SAFETY');
+  });
+
+  it('returns 408 when the timeout aborts during the response body read', async () => {
+    stubBodyReadAbort();
+
+    const res = await executeGemini(geminiRoute, sampleRequest, 'key', 20);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(408);
+    expect(res.error).toContain('timeout after 20ms');
   });
 
   it('rejects thought-only responses with no final translation text', async () => {
@@ -254,6 +298,17 @@ describe('OpenAI-Compatible Adapter Unit Tests', () => {
     expect(res.success).toBe(false);
     expect(res.statusCode).toBe(400);
     expect(res.isTerminalRefusal).toBe(true);
+    expect(res.error).toBe('Generation refused by safety policy');
+    expect(res.error).not.toContain('Safety policy violation');
+  });
+
+  it('returns 408 when the timeout aborts during the response body read', async () => {
+    stubBodyReadAbort();
+
+    const res = await executeOpenAICompatible(groqRoute, sampleRequest, 'secret', 20);
+    expect(res.success).toBe(false);
+    expect(res.statusCode).toBe(408);
+    expect(res.error).toBe('Timeout after 20ms');
   });
 });
 
@@ -560,5 +615,23 @@ describe('Upstream Error Evidence', () => {
     const res = await executeGemini(errorGeminiRoute, request, 'secret', 2000);
     expect(res.errorClass).toBe('daily');
     expect(res.retryAfterSeconds).toBeUndefined();
+  });
+
+  it('honors a bounded retry-in hint from a Gemini 429 body when Retry-After is absent', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            message:
+              'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 30. Please retry in 42.7s',
+          },
+        }),
+        { status: 429 }
+      )
+    );
+
+    const res = await executeGemini(errorGeminiRoute, request, 'secret', 2000);
+    expect(res.errorClass).toBe('unknown');
+    expect(res.retryAfterSeconds).toBe(43);
   });
 });

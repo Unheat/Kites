@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SharedPoolDO } from '../src/durable/SharedPoolDO';
 import { PROVIDER_ROUTES } from '../src/config/providers';
+import { executeWorkersAI, resetWorkersAiInFlightForTesting } from '../src/adapters/workers-ai';
 import { Env, OpenAIChatRequest } from '../src/types';
 import { RealSqlStorage } from './helpers/sqliteStore';
 import { POOL_WATERFALL_LEGACY_MS } from '../../src/shared/translation/poolContract';
@@ -136,6 +137,91 @@ describe('SharedPoolDO all-down behavior', () => {
       skipped: PROVIDER_ROUTES.length,
       cause: 'cooling_down',
     });
+  });
+
+  it('returns a generic message for terminal safety refusals without provider text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  refusal: 'Provider-specific refusal: cannot translate this panel',
+                },
+                finish_reason: 'content_filter',
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const pool = createPool(configuredEnv('server error') as Partial<Env>);
+
+    const result = await pool.handleTranslation('refusal-user', request);
+    expect(result.status).toBe(400);
+    const error = (result.body as any).error;
+    expect(error.code).toBe('content_filter');
+    expect(error.message).toBe('Generation refused by safety policy');
+    expect(error.message).not.toContain('Provider-specific');
+    expect(error.message).not.toContain('Groq');
+  });
+
+  it('does not consume the emergency route rate budget on a capacity reject', async () => {
+    const cfRoute = PROVIDER_ROUTES.find((route) => route.id === 'cf-granite-4-micro')!;
+    const savedRpd = cfRoute.rpdLimit;
+    cfRoute.rpdLimit = 1;
+
+    let releaseA: () => void = () => {};
+    let releaseB: () => void = () => {};
+    const hangingAi = {
+      run: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseA = () => resolve({ response: '{"b0":"a"}' });
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseB = () => resolve({ response: '{"b0":"b"}' });
+            })
+        ),
+    };
+
+    // Fill both Workers AI concurrency slots so the adapter rejects with isCapacityReject.
+    const fillA = executeWorkersAI(cfRoute, request, hangingAi, 5000);
+    const fillB = executeWorkersAI(cfRoute, request, hangingAi, 5000);
+
+    try {
+      stubErrorFetch(500, 'server error');
+      const pool = createPool(configuredEnv('server error') as Partial<Env>);
+
+      const first = await pool.handleTranslation('capacity-user-1', request);
+      const second = await pool.handleTranslation('capacity-user-2', request);
+
+      expect(first.status).toBe(502);
+      expect(second.status).toBe(502);
+      for (const result of [first, second]) {
+        const cfAttempt = result.providerMetadata?.attempts.find(
+          (attempt) => attempt.routeId === 'cf-granite-4-micro'
+        );
+        expect(cfAttempt?.errorType).toBe('capacity_reject');
+      }
+    } finally {
+      releaseA();
+      releaseB();
+      await Promise.all([fillA, fillB]);
+      cfRoute.rpdLimit = savedRpd;
+      resetWorkersAiInFlightForTesting();
+    }
   });
 
   it('reports the shared account cooldown for auth failures with account evidence', async () => {

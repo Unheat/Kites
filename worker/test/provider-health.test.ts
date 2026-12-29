@@ -170,13 +170,14 @@ describe('provider health verdicts', () => {
     }
   });
 
-  it('gives the probe enough output budget for a reasoning backend', async () => {
-    // A router can pick a backend that spends the whole completion budget thinking; 256 tokens
-    // produced content "null" with finish_reason=length on openrouter/free. The probe therefore asks
-    // for more than the ~60 tokens the answer needs.
-    let sentMaxTokens = 0;
+  it('probes each route with the same output budget live traffic grants', async () => {
+    // Live traffic grants the 1024-token answer ceiling to plain routes and adds 1024 reasoning
+    // tokens for thinking routes. A smaller probe-only cap truncated reasoning backends and
+    // reported invalid_output for a route that serves real traffic.
+    const sentMaxTokensByModel: Record<string, number> = {};
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body?: string }) => {
-      sentMaxTokens = JSON.parse(init.body ?? '{}').max_tokens;
+      const sent = JSON.parse(init.body ?? '{}');
+      sentMaxTokensByModel[sent.model] = sent.max_tokens;
       return new Response(
         JSON.stringify({
           choices: [{ index: 0, message: { role: 'assistant', content: '{"b0":"Hello.","b1":"Thank you!"}' }, finish_reason: 'stop' }],
@@ -185,9 +186,11 @@ describe('provider health verdicts', () => {
       );
     }) as unknown as typeof fetch);
 
-    await handleProviderHealth(makeRequest('diag-token', '203.0.113.44', '?route=typhoon-30b-a3b'), makeEnv(), 'req-budget', {});
+    await handleProviderHealth(makeRequest('diag-token', '203.0.113.44', '?route=typhoon-30b-a3b'), makeEnv(), 'req-budget-plain', {});
+    await handleProviderHealth(makeRequest('diag-token', '203.0.113.45', '?route=groq-gpt-oss-120b'), makeEnv(), 'req-budget-thinking', {});
 
-    expect(sentMaxTokens).toBeGreaterThanOrEqual(512);
+    expect(sentMaxTokensByModel['typhoon-v2.5-30b-a3b-instruct']).toBe(1024);
+    expect(sentMaxTokensByModel['openai/gpt-oss-120b']).toBe(2048);
   });
 
   it('retries once when a 200 answer is unusable, so one unlucky backend is not a broken route', async () => {
