@@ -50,13 +50,14 @@ distance; releasing the pointer while pinned keeps the minimum width.
   4 failed | 33 passed (37): missing helper export (`expected undefined to be 0.35`) and the three
   pin/pointer-release tests collapsed under the old code (`expected '' to be '240px'` / `'200px'`).
 - GREEN targeted: same command → 2 files passed, 37 tests passed.
-- Full `npm test` (Node v22.23.5, macOS arm64): 191 files, 4441 tests passed.
+- Full `npm test` (Node v22.23.5, macOS arm64, head `640227ab6` after merging `origin/main`
+  `e0e7ca52`): 191 files, 4442 tests passed.
 - `npm run lint`: 0 errors, 93 warnings (baseline).
 - `npm run docs:check`: undocumented 798 (baseline 880, delta -82); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (baseline 117, new 0, removed 0).
 - `npm run docs:api`: exit 0. `npm run build`: exit 0. `npm run e2e:check`: OK — 10 registered
   tests follow the e2e convention.
-- `npm run e2e`: 3/3 passed (smoke-load 2.1s, gg-translate 14.0s, settings-matrix 34.5s).
+- `npm run e2e`: 3/3 passed (smoke-load 1.7s, gg-translate 13.9s, settings-matrix 32.5s).
 - Judge gates (swe-workflow manual mode, Capy read-only subagents): judge-plan round 1 rejected
   on a right-side test coordinate (clientX 1040 gave rawWidth 216, above the 200px minimum);
   fixed to clientX 1100 (rawWidth 156, overshoot 44 < 70) and accepted in round 2 (4/4 checks).
