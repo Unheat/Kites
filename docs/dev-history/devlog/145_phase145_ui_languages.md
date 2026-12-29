@@ -1,7 +1,7 @@
 # Devlog 145: UI languages — Japanese, Korean, Spanish, Brazilian Portuguese, Indonesian
 
 - **Date:** 2026-12-28
-- **Feature/Task:** KITE-101 on base `7bbdc326`, rebased onto `0d9d05d0` (PR against `main`).
+- **Feature/Task:** KITE-101 on base `7bbdc326`, rebased onto `a99e6c82` (PR against `main`).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -35,9 +35,10 @@ browser-locale normalization and tests, without touching translation engines or 
    `in*`→`id`; unknown locales still fall back to `en`.
 2. **Runtime registration** — `src/shared/i18n/index.ts` imports the five catalogs and registers
    them in `RESOURCES`; `supportedLngs` derives from `UI_LANGUAGES`.
-3. **Catalogs** — `src/locales/{ja,ko,es,pt-BR,id}.json` each carry 1314 leaf keys in `en.json`
+3. **Catalogs** — `src/locales/{ja,ko,es,pt-BR,id}.json` each carry 1323 leaf keys in `en.json`
    order with placeholder and `<Trans>` tag parity, including the story-context keys added in
-   `aafd79fe`. Plural keys keep both `_one` and `_other` forms (Spanish and Portuguese use distinct
+   `aafd79fe` and the nine `studio.layout.*` keys added in `a99e6c82` (PR #155). Plural keys keep
+   both `_one` and `_other` forms (Spanish and Portuguese use distinct
    forms; Japanese, Korean and Indonesian repeat the single form). Authored in
    `.workflow/i18n-parts/<lang>/01..06` and assembled by `.workflow/assemble-catalogs.mjs`
    (gitignored scratch), which fails on missing/extra keys or placeholder/tag drift.
@@ -60,17 +61,17 @@ browser-locale normalization and tests, without touching translation engines or 
 
 ## Evidence
 
-- RED baseline `b0dd7932` (pre-rebase `c69bd47d`): targeted 7-file run → 7 files failed, 51 tests
+- RED baseline `8820593d` (pre-rebase `c69bd47d`): targeted 7-file run → 7 files failed, 51 tests
   failed, 210 passed.
 - GREEN targeted: same 7 files → 7 passed, 282 tests passed.
-- `npm test`: 181 files, 4265 tests passed.
+- `npm test`: 182 files, 4312 tests passed.
 - `npm run lint`: 0 errors, 93 warnings.
 - `npm run build`: exit 0.
 - `npm run docs:check`: undocumented 794 (baseline 880, delta -86); shape violations 0; legacy
   param-tag-missing 118 on 117 symbols (new 0, removed 5).
 - `npm run docs:api`: exit 0.
 - `npm run e2e:check`: OK — 10 registered tests follow the e2e convention.
-- `npm run e2e`: 3/3 passed (smoke-load 2.6s, gg-translate 14.3s, settings-matrix 36.0s).
+- `npm run e2e`: 3/3 passed (smoke-load 2.8s, gg-translate 14.0s, settings-matrix 32.9s).
 - Renders: 22 PNGs at 320px in `~/.capy/artifacts/captain-kites/renders/KITE-101/` —
   `language-dropdown-{light,dark}.png` (all nine options), `settings-{ja,ko,es,pt-BR,id}-{light,dark}.png`
   and `home-{ja,ko,es,pt-BR,id}-{light,dark}.png`; all inspected. The first render pass exposed the
