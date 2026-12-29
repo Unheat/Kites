@@ -46,16 +46,17 @@ composite label must not say the same thing twice ("Free · no quota" → "no qu
    is unchanged: Google Translate shows `no quota`, local rows show
    `[WEBGPU] ~2 GB · no quota`.
 7. **Queue** — `settings.queue.maxCapacity` → `Max Capacity` (vi `Dung lượng tối đa`,
-   zh-CN `最大容量`); `maxCapacityAria` stays for the slider's accessible name.
-8. **Story context** — `popup.storyContext.featureLabel` → `Enabled` (vi `Đã bật`,
-   zh-CN `已启用`); added `popup.storyContext.featureToggleAria` (`Enable Story context`,
+   zh-CN `最大容量`); the slider's overriding `aria-label` (`settings.queue.maxCapacityAria`)
+   is removed so the visible `<label htmlFor="max-queue-capacity">` names it.
+8. **Story context** — `popup.storyContext.featureLabel` → `Enable` (vi `Bật`,
+   zh-CN `启用`); added `popup.storyContext.featureToggleAria` (`Enable Story context`,
    vi `Bật Bối cảnh truyện`, zh-CN `启用故事背景`) for the switch's `aria-label` in
    `StoryContextSection.tsx`.
 9. **Studio** — `studio.modals.exportTranscript.combined` → `Combined` (vi `Kết hợp`,
    zh-CN `合并`); `studio.tools.pageInfo.boldEnabled` → `Bold`, `regularUnbold` → `Regular`,
    `labels.inpaintOff` → `Off` (vi/zh-CN updated).
-10. **Catalogs** — `src/locales/{en,vi,zh-CN}.json` keep exact key parity at 1311 leaf keys
-    (was 1314; four unused keys removed, one added). KITE-101's ja/ko/es/pt-BR/id catalogs
+10. **Catalogs** — `src/locales/{en,vi,zh-CN}.json` keep exact key parity at 1310 leaf keys
+    (was 1314; five unused keys removed, one added). KITE-101's ja/ko/es/pt-BR/id catalogs
     are not added here.
 11. **Tests** — RED commit `24b8c250` updated `EngineSelectionPanel.test.tsx`,
     `SettingsView.test.tsx`, `StoryContextPanel.test.tsx`, `PageInfoSettings.test.tsx` and
@@ -84,13 +85,20 @@ composite label must not say the same thing twice ("Free · no quota" → "no qu
   light/dark) in `~/.capy/artifacts/captain-kites/renders/KITE-102/`; all inspected. The
   Language section shows only the heading and select, the engine list shows `no quota` and
   `· no quota`, Reading shows `Auto-delete` and the unlabeled Sound select, Advanced shows
-  `Max Capacity`, and Story context shows `Enabled`.
+  `Max Capacity`, and Story context shows `Enable`.
+
+## Roadblocks
+
+Judge-pr round 1 rejected two items: `Enabled` was a state claim while the switch defaults
+off (fixed to the imperative `Enable`), and the queue slider's `aria-label`
+(`Max queue capacity`) no longer contained the visible `Max Capacity` label text (fixed by
+dropping the overriding `aria-label` and removing `settings.queue.maxCapacityAria`).
 
 ## Decision
 
 One label per meaning: when a section heading already names the only control, the control
 takes its accessible name from the heading (`aria-label`, `role="group"` + `aria-pressed`)
 instead of a second visible label. Composite labels keep only the distinguishing word
-(`no quota`, `Auto-delete`, `Max Capacity`, `Enabled`, `Combined`, `Bold`, `Regular`, `Off`).
+(`no quota`, `Auto-delete`, `Max Capacity`, `Enable`, `Combined`, `Bold`, `Regular`, `Off`).
 Explanatory parentheticals that add information (`Off (Original B&W)`, `Global (All Bubbles)`)
 and self-contained Studio tool-panel labels stay; they are reported, not changed.

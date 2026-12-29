@@ -525,7 +525,6 @@ export default function SettingsView({
                   <input
                     id="max-queue-capacity"
                     type="range"
-                    aria-label={t('settings.queue.maxCapacityAria')}
                     aria-valuetext={t('settings.queue.valueOfMax', { value: concurrency })}
                     min="1"
                     max="5"

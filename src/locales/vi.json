@@ -85,7 +85,7 @@
     },
     "storyContext": {
       "title": "Bối cảnh truyện",
-      "featureLabel": "Đã bật",
+      "featureLabel": "Bật",
       "featureToggleAria": "Bật Bối cảnh truyện",
       "help": "Bối cảnh chương trực tiếp: ghi chú Tóm tắt đến giờ của bạn cùng các trang đã dịch trước đó, chỉ gửi tới các Custom API đã bật. Bảng thuật ngữ được ưu tiên khi có xung đột.",
       "unavailable": "Bối cảnh chương trực tiếp không khả dụng trong trình duyệt này.",
@@ -258,7 +258,6 @@
       "title": "Hàng đợi",
       "maxCapacity": "Dung lượng tối đa",
       "maxCapacityHint": "Số ảnh tối đa được phép trong hàng đợi dịch. Xử lý tuần tự để ổn định GPU.",
-      "maxCapacityAria": "Dung lượng hàng đợi tối đa",
       "valueOfMax": "{{value}} / 5"
     },
     "engines": {

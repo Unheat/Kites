@@ -85,7 +85,7 @@
     },
     "storyContext": {
       "title": "Story context",
-      "featureLabel": "Enabled",
+      "featureLabel": "Enable",
       "featureToggleAria": "Enable Story context",
       "help": "Live chapter context: your Story so far note plus previous translated pages, sent only to Custom APIs that opted in. Glossary wins on conflicts.",
       "unavailable": "Live chapter context is unavailable in this browser.",
@@ -258,7 +258,6 @@
       "title": "Queue",
       "maxCapacity": "Max Capacity",
       "maxCapacityHint": "Maximum images allowed in translation queue. Processed sequentially for GPU stability.",
-      "maxCapacityAria": "Max queue capacity",
       "valueOfMax": "{{value}} of 5"
     },
     "engines": {

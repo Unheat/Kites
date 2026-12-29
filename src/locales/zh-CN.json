@@ -85,7 +85,7 @@
     },
     "storyContext": {
       "title": "故事背景",
-      "featureLabel": "已启用",
+      "featureLabel": "启用",
       "featureToggleAria": "启用故事背景",
       "help": "实时章节背景：你的“目前剧情”笔记加上之前已翻译的页面，仅发送给已选择启用的自定义 API。发生冲突时以术语表为准。",
       "unavailable": "此浏览器不支持实时章节背景。",
@@ -258,7 +258,6 @@
       "title": "队列",
       "maxCapacity": "最大容量",
       "maxCapacityHint": "翻译队列中允许的最大图片数。按顺序处理以保证 GPU 稳定。",
-      "maxCapacityAria": "最大队列容量",
       "valueOfMax": "{{value}} / 5"
     },
     "engines": {

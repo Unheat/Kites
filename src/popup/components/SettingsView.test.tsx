@@ -244,7 +244,10 @@ describe('SettingsView', () => {
     const slider = container.querySelector<HTMLInputElement>(
       '#settings-panel-advanced input[type="range"]'
     );
-    expect(slider?.getAttribute('aria-label')).toBe('Max queue capacity');
+    const label = container.querySelector('label[for="max-queue-capacity"]');
+    expect(slider?.id).toBe('max-queue-capacity');
+    expect(label?.textContent).toBe('Max Capacity');
+    expect(slider?.getAttribute('aria-label')).toBeNull();
     expect(slider?.getAttribute('aria-valuetext')).toBe(
       `${DEFAULT_POPUP_STATE.concurrency} of 5`
     );
@@ -923,7 +926,7 @@ describe('SettingsView Story context placement', () => {
     const toggle = advanced.querySelector<HTMLButtonElement>('#story-context-feature-toggle');
     expect(toggle).not.toBeNull();
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
-    expect(advanced.querySelector('#story-context-feature-label')?.textContent).toBe('Enabled');
+    expect(advanced.querySelector('#story-context-feature-label')?.textContent).toBe('Enable');
     expect(advanced.textContent).not.toContain('Enable Story context');
     expect(advanced.querySelector('textarea[aria-label="Chapter story context"]')).toBeNull();
 
