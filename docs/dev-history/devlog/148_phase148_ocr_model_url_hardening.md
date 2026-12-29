@@ -59,7 +59,7 @@ make the architecture table and tier size estimates match the registry.
    with HTTP 429; the primary path is what CI must prove reachable.
 7. **Tests** — `ocrRegistry.test.ts` pins all 30 URLs to the literal commit and mirror snapshot;
    `OnnxModelCache.test.ts` covers primary failure → mirror, retry-before-fallback, all-candidates
-   failure, no fallback on success, and monotonic progress across a partial primary; 
+   failure, no fallback on success, and monotonic progress across a partial primary;
    `OcrCacheManager.test.ts` covers mirror fallback on `getModelBuffer`, no-cache fetch, and
    `downloadModelWithProgress` (cache stays keyed by primary URL). `StudioEngineSelector.test.tsx`
    updates its rendered size assertion to `~139 MB` after merging main's ordering test.
