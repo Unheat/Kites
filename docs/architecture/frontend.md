@@ -59,7 +59,11 @@ extension, not by per-symbol docs.
   the draft, and calls `chrome.sidePanel.open({ windowId })` from the click gesture; an
   already-open panel is told the target through a runtime message. The popup stays the toolbar
   entry (`action.default_popup: popup.html`); `sidepanel.html` loads the same popup app, widens the
-  320px popup column to a centered 480px column, and hides the button. Saving or cancelling in the
+  320px popup column to a centered 480px column, and hides the button. The shared footer also carries
+  an icon-only **Open in sidebar** button beside **Open Edit Studio** on Home, Batch and Settings:
+  it points the panel back at plain `sidepanel.html` through `chrome.sidePanel.setOptions`, calls
+  `chrome.sidePanel.open({ windowId })`, closes the popup, and is hidden inside the side panel or
+  when `chrome.sidePanel.open` is unavailable. Saving or cancelling in the
   side panel clears the draft and closes the panel (`chrome.sidePanel.close({ windowId })`, falling
   back to `window.close()` or the API list); validation failures keep the panel open with the error
   and draft intact, and a manual close leaves the autosaved draft for the next open. Storage helpers

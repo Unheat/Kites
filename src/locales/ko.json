@@ -36,7 +36,9 @@
       "cropTitle": "화면의 만화 패널, 캔버스 또는 동영상 위로 사각형을 드래그하여 번역합니다",
       "cropLabel": "영역 캡처 및 번역",
       "openStudio": "편집 스튜디오 열기",
-      "openStudioTitle": "새 탭에서 만화 편집 스튜디오 열기"
+      "openStudioTitle": "새 탭에서 만화 편집 스튜디오 열기",
+      "openInSidebar": "사이드바에서 열기",
+      "openInSidebarTitle": "브라우저 사이드 패널에서 Kites를 열어 탐색하는 동안 계속 열려 있게 합니다"
     },
     "engineDropdown": {
       "gpuOffTitle": "활성 모델의 GPU 가속이 꺼져 있습니다",

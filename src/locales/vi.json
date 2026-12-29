@@ -36,7 +36,9 @@
       "cropTitle": "Kéo một hình chữ nhật trên bất kỳ khung truyện, canvas hoặc video trên màn hình để dịch",
       "cropLabel": "Cắt & Dịch vùng",
       "openStudio": "Mở Edit Studio",
-      "openStudioTitle": "Mở trình biên tập truyện tranh trong tab mới"
+      "openStudioTitle": "Mở trình biên tập truyện tranh trong tab mới",
+      "openInSidebar": "Mở trong thanh bên",
+      "openInSidebarTitle": "Mở Kites trong thanh bên của trình duyệt để nó luôn mở khi bạn duyệt web"
     },
     "engineDropdown": {
       "gpuOffTitle": "Tăng tốc GPU đang tắt cho mô hình hiện tại",

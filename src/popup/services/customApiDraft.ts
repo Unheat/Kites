@@ -17,7 +17,7 @@ export const CUSTOM_API_DRAFT_SAVE_DELAY_MS = 250;
 export const OPEN_CUSTOM_API_SIDEPANEL_MESSAGE = 'OPEN_CUSTOM_API_SIDEPANEL';
 
 /** Extension-relative document that hosts the browser side panel UI. */
-const SIDE_PANEL_DOCUMENT = 'sidepanel.html';
+export const SIDE_PANEL_DOCUMENT = 'sidepanel.html';
 
 /** Maximum custom prompt length accepted by the form and saved configuration. */
 const CUSTOM_PROMPT_MAX_LENGTH = 4000;

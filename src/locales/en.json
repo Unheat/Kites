@@ -36,7 +36,9 @@
       "cropTitle": "Drag a rectangle across any on-screen manga panel, canvas, or video to translate it",
       "cropLabel": "Crop & Translate Area",
       "openStudio": "Open Edit Studio",
-      "openStudioTitle": "Open manga editing studio in a new tab"
+      "openStudioTitle": "Open manga editing studio in a new tab",
+      "openInSidebar": "Open in sidebar",
+      "openInSidebarTitle": "Open Kites in the browser side panel so it stays open while you browse"
     },
     "engineDropdown": {
       "gpuOffTitle": "GPU Acceleration is off for active model",

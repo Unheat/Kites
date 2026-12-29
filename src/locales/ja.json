@@ -36,7 +36,9 @@
       "cropTitle": "画面上の漫画パネル、キャンバス、動画の上をドラッグして範囲を選択し翻訳します",
       "cropLabel": "範囲を切り取って翻訳",
       "openStudio": "編集スタジオを開く",
-      "openStudioTitle": "新しいタブで漫画編集スタジオを開く"
+      "openStudioTitle": "新しいタブで漫画編集スタジオを開く",
+      "openInSidebar": "サイドバーで開く",
+      "openInSidebarTitle": "ブラウザのサイドパネルで Kites を開き、閲覧中も開いたままにします"
     },
     "engineDropdown": {
       "gpuOffTitle": "アクティブなモデルの GPU アクセラレーションがオフです",

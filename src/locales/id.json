@@ -36,7 +36,9 @@
       "cropTitle": "Seret persegi panjang di atas panel manga, kanvas, atau video di layar untuk menerjemahkannya",
       "cropLabel": "Potong & Terjemahkan Area",
       "openStudio": "Buka Studio Edit",
-      "openStudioTitle": "Buka studio pengeditan manga di tab baru"
+      "openStudioTitle": "Buka studio pengeditan manga di tab baru",
+      "openInSidebar": "Buka di sidebar",
+      "openInSidebarTitle": "Buka Kites di panel samping browser agar tetap terbuka saat Anda menjelajah"
     },
     "engineDropdown": {
       "gpuOffTitle": "Akselerasi GPU nonaktif untuk model aktif",
