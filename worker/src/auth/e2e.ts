@@ -9,6 +9,7 @@
  */
 
 import { Env } from '../types';
+import { constantTimeTokenMatches } from '../security/token-match';
 import { IAuthProviderVerifier, VerifiedIdentity } from './types';
 
 /** Canonical provider id for the staging machine credential. */
@@ -29,29 +30,6 @@ export function isE2eAuthEnabled(env: Env): boolean {
     typeof env.E2E_BEARER_TOKEN === 'string' &&
     env.E2E_BEARER_TOKEN.trim() !== ''
   );
-}
-
-/**
- * Compares two strings in constant time by digesting both to fixed-length SHA-256 output first,
- * so neither input length nor the first differing byte leaks through comparison timing.
- *
- * @param provided - Token supplied by the caller.
- * @param expected - Configured secret token.
- * @returns True when both strings are identical.
- */
-async function constantTimeEqual(provided: string, expected: string): Promise<boolean> {
-  const encoder = new TextEncoder();
-  const [providedDigest, expectedDigest] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
-    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
-  ]);
-  const a = new Uint8Array(providedDigest);
-  const b = new Uint8Array(expectedDigest);
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
 }
 
 /**
@@ -87,7 +65,7 @@ export class E2eBearerVerifier implements IAuthProviderVerifier {
       throw new Error('E2E authentication is not enabled in this environment');
     }
     const expected = (env.E2E_BEARER_TOKEN as string).trim();
-    const matches = await constantTimeEqual(token.trim(), expected);
+    const matches = await constantTimeTokenMatches(token.trim(), expected);
     if (!matches) {
       throw new Error('Invalid E2E bearer token');
     }
