@@ -10,17 +10,49 @@
  * - Generic sanitized error responses (never echoes raw internal exception messages)
  */
 
-import { Env } from '../types';
+import { Env, QuotaPolicy } from '../types';
 import { authManager } from '../auth/manager';
 import { hashUserSubject } from '../auth/google';
 import { ipRateLimiter } from '../security/rate-limiter';
+import { constantTimeTokenMatches } from '../security/token-match';
 import { AuthTransientError, ServerConfigurationError } from '../security/errors';
 import { errorResponse } from './response';
 
 export const MAX_AUTH_HEADER_LENGTH = 4096;
 
+/** Requests per hour granted to the production deploy smoke identity. */
+export const DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR = 5;
+
+/** Rolling hourly quota policy for the deploy smoke identity's own bucket. */
+export const DEPLOY_SMOKE_QUOTA_POLICY: QuotaPolicy = {
+  limit: DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR,
+  windowMs: 60 * 60 * 1000,
+  attemptLimit: DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR,
+  attemptFlushEvery: 1,
+  period: 'hour',
+};
+
+/** Namespaced subject hashed into the deploy smoke quota bucket. */
+export const DEPLOY_SMOKE_SUBJECT = 'deploy-smoke:production';
+
 export interface AuthSuccess {
   userHash: string;
+  /** Present when the caller authenticated with the production deploy smoke token. */
+  quotaPolicy?: QuotaPolicy;
+}
+
+/**
+ * Reports whether this deployment is production.
+ *
+ * Staging and any other named environment fail closed for the deploy smoke token. Undefined keeps
+ * the historical production config (which sets no environment variable) working; an explicit
+ * `production` value is accepted too.
+ *
+ * @param env - Worker environment bindings.
+ * @returns True when the deploy smoke token may be accepted.
+ */
+export function isProductionEnvironment(env: Env): boolean {
+  return env.ENVIRONMENT === undefined || env.ENVIRONMENT === 'production';
 }
 
 export interface AuthFailure {
@@ -122,6 +154,18 @@ export async function authenticateProtectedRequest(
         { ...cors, 'X-Request-Id': requestId }
       ),
     };
+  }
+
+  // 3b. Production-only deploy smoke token: constant-time match, own hourly quota bucket.
+  const deploySmokeToken = env.DEPLOY_SMOKE_TOKEN;
+  if (
+    typeof deploySmokeToken === 'string' &&
+    deploySmokeToken.length > 0 &&
+    isProductionEnvironment(env) &&
+    (await constantTimeTokenMatches(token, deploySmokeToken))
+  ) {
+    const userHash = await hashUserSubject(DEPLOY_SMOKE_SUBJECT, env.JWT_SALT);
+    return { userHash, quotaPolicy: DEPLOY_SMOKE_QUOTA_POLICY };
   }
 
   // 4. Verify Token & Compute Privacy-Preserving User Hash

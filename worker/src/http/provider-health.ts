@@ -23,6 +23,7 @@ import { ipRateLimiter } from '../security/rate-limiter';
 import { buildSchema } from '../../../src/shared/translation/keyedJson';
 import { outputBudgetForRoute } from '../../../src/shared/translation/poolContract';
 import { deriveExpectedKeys, validateCompletion } from '../routing/validation';
+import { constantTimeTokenMatches } from '../security/token-match';
 
 /**
  * Per-route probe budget. Generous on purpose: cold-start reasoning models on free tiers
@@ -277,25 +278,6 @@ async function probeRoute(route: ProviderRouteConfig, env: Env): Promise<KeyProb
 }
 
 /**
- * Constant-length token comparison. Digests both inputs so the comparison cost does not
- * depend on where the submitted token first diverges.
- *
- * @param provided - Token supplied by the caller.
- * @param expected - Configured diagnostic token from the Worker secret.
- * @returns True when the tokens are identical.
- */
-async function tokenMatches(provided: string, expected: string): Promise<boolean> {
-  const encoder = new TextEncoder();
-  const [providedDigest, expectedDigest] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
-    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
-  ]);
-  const a = new Uint8Array(providedDigest);
-  const b = new Uint8Array(expectedDigest);
-  return a.every((byte, index) => byte === b[index]);
-}
-
-/**
  * Handle GET /internal/provider-health.
  *
  * Inert unless PROVIDER_HEALTH_TOKEN is set. Callers pass the token in `x-provider-health-token`.
@@ -342,7 +324,7 @@ export async function handleProviderHealth(
     return limited;
   }
 
-  if (!(await tokenMatches(provided, expected))) {
+  if (!(await constantTimeTokenMatches(provided, expected))) {
     return jsonResponse({ error: { message: 'Unauthorized', code: 'invalid_token' } }, 401, headers);
   }
 

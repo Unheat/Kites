@@ -51,7 +51,9 @@ export async function handleQuota(
   const poolStub = env.SHARED_POOL.get(poolId) as unknown as SharedPoolDO;
 
   try {
-    const quota = await poolStub.getQuota(authResult.userHash);
+    const quota = authResult.quotaPolicy
+      ? await poolStub.getQuota(authResult.userHash, authResult.quotaPolicy)
+      : await poolStub.getQuota(authResult.userHash);
     const headers: Record<string, string> = {
       ...cors,
       'Cache-Control': 'no-store',
@@ -119,12 +121,20 @@ export async function handleCompletions(
   const waterfallBudgetMs = resolveWaterfallBudgetMs(sanitizedRequest.client_timeout_ms);
 
   try {
-    const result = await poolStub.handleTranslation(
-      authResult.userHash,
-      sanitizedRequest,
-      requestId,
-      waterfallBudgetMs
-    );
+    const result = authResult.quotaPolicy
+      ? await poolStub.handleTranslation(
+          authResult.userHash,
+          sanitizedRequest,
+          requestId,
+          waterfallBudgetMs,
+          authResult.quotaPolicy
+        )
+      : await poolStub.handleTranslation(
+          authResult.userHash,
+          sanitizedRequest,
+          requestId,
+          waterfallBudgetMs
+        );
     const headers = buildMetadataHeaders(result, requestId, cors);
     return jsonResponse(result.body, result.status, headers);
   } catch (err: unknown) {

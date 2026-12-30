@@ -9,11 +9,11 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
-import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, TranslationQuotaInfo, TranslationResult } from '../types';
+import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, QuotaPolicy, TranslationQuotaInfo, TranslationResult } from '../types';
 import { PROVIDER_ROUTES } from '../config/providers';
 import { dispatchAdapter } from '../adapters/dispatch';
 import { TERMINAL_SAFETY_REFUSAL_MESSAGE, type AdapterExecutionResult } from '../adapters/openai-compatible';
-import { QuotaAccountingService } from './quotaService';
+import { DEFAULT_QUOTA_POLICY, QuotaAccountingService } from './quotaService';
 import { DurableSqlStore } from './quotaStore';
 import { CircuitBreakerService } from '../routing/circuitBreaker';
 import { buildPoolSkipLog, resolvePoolFailure, type PoolSkipEvidence } from '../routing/poolFailure';
@@ -46,9 +46,15 @@ export class SharedPoolDO extends DurableObject<Env> {
     this.quotaService.loadPersistedState(this.store);
   }
 
-  /** Read-only user quota query. */
-  async getQuota(userHash: string): Promise<TranslationQuotaInfo> {
-    return this.quotaService.getQuota(userHash, this.store);
+  /**
+   * Read-only user quota query.
+   *
+   * @param userHash - Quota bucket key.
+   * @param quotaPolicy - Optional policy for non-default buckets.
+   * @returns Remaining allowance, limit, and reset timestamp.
+   */
+  async getQuota(userHash: string, quotaPolicy?: QuotaPolicy): Promise<TranslationQuotaInfo> {
+    return this.quotaService.getQuota(userHash, this.store, Date.now(), quotaPolicy ?? DEFAULT_QUOTA_POLICY);
   }
 
   /**
@@ -58,15 +64,18 @@ export class SharedPoolDO extends DurableObject<Env> {
    * @param rawRequest - Validated chat request.
    * @param requestId - Correlation id for logs.
    * @param waterfallBudgetMs - Total budget across provider attempts; defaults to the legacy 12.5 s for older clients.
+   * @param quotaPolicy - Optional policy for non-default quota buckets.
    */
   async handleTranslation(
     userHash: string,
     rawRequest: OpenAIChatRequest,
     requestId?: string,
-    waterfallBudgetMs: number = POOL_WATERFALL_LEGACY_MS
+    waterfallBudgetMs: number = POOL_WATERFALL_LEGACY_MS,
+    quotaPolicy?: QuotaPolicy
   ): Promise<TranslationResult> {
     const now = Date.now();
     const correlationId = requestId || crypto.randomUUID();
+    const policy = quotaPolicy ?? DEFAULT_QUOTA_POLICY;
 
     let expectedKeys: string[];
     try {
@@ -79,7 +88,7 @@ export class SharedPoolDO extends DurableObject<Env> {
     }
 
     const structuredRequest = ensureRequestResponseFormat(rawRequest, expectedKeys);
-    const reservation = this.quotaService.reserveQuota(userHash, this.store, now);
+    const reservation = this.quotaService.reserveQuota(userHash, this.store, now, policy);
     if (!reservation.allowed || !reservation.token) {
       return {
         status: reservation.statusCode || 429,
@@ -200,7 +209,7 @@ export class SharedPoolDO extends DurableObject<Env> {
           return {
             status: 400,
             body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
-            quota: this.quotaService.getQuota(userHash, this.store),
+            quota: this.quotaService.getQuota(userHash, this.store, Date.now(), policy),
             providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
           };
         }
@@ -256,7 +265,7 @@ export class SharedPoolDO extends DurableObject<Env> {
             return {
               status: 400,
               body: { error: { message: TERMINAL_SAFETY_REFUSAL_MESSAGE, type: 'invalid_request_error', code: 'content_filter' } },
-              quota: this.quotaService.getQuota(userHash, this.store),
+              quota: this.quotaService.getQuota(userHash, this.store, Date.now(), policy),
               providerMetadata: { routeId: route.id, model: route.modelName, attempts, totalAttempts: attempts.length },
             };
           }
@@ -313,7 +322,7 @@ export class SharedPoolDO extends DurableObject<Env> {
             cause,
           },
         },
-        quota: this.quotaService.getQuota(userHash, this.store),
+        quota: this.quotaService.getQuota(userHash, this.store, Date.now(), policy),
         providerMetadata: { attempts, totalAttempts: attempts.length },
         retryAfterSeconds,
       };

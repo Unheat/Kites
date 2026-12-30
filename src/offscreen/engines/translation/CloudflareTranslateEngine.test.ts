@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
 import {
   CloudflareTranslateEngine,
@@ -68,6 +70,32 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     expect(body.response_format.json_schema.name).toBe('translation_response');
     expect(body.response_format.json_schema.strict).toBe(true);
     expect(body.response_format.json_schema.schema.properties).toHaveProperty('b0');
+  });
+
+  it('sends the same HTTP request shape as scripts/ops/worker-deploy-smoke.mjs', async () => {
+    const scriptUrl = pathToFileURL(
+      path.resolve(process.cwd(), 'scripts/ops/worker-deploy-smoke.mjs')
+    ).href;
+    const smokeScript = (await import(/* @vite-ignore */ scriptUrl)) as {
+      buildChatRequestBody: () => Record<string, unknown>;
+      buildChatHeaders: (token: string) => Record<string, string>;
+    };
+    (globalThis as any).__KITES_TEST_ID_TOKEN__ = 'smoke-token';
+    try {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: '{"b0":"Hello.","b1":"Thank you!"}' }, finish_reason: 'stop' }],
+        }), { status: 200 })
+      );
+
+      await engine.translate(['こんにちは。', 'ありがとう！'], 'ja', 'en');
+
+      const [, init] = fetchSpy.mock.calls[0];
+      expect(JSON.parse(String(init?.body))).toEqual(smokeScript.buildChatRequestBody());
+      expect(init?.headers).toEqual(smokeScript.buildChatHeaders('smoke-token'));
+    } finally {
+      delete (globalThis as any).__KITES_TEST_ID_TOKEN__;
+    }
   });
 
   it('announces the 30 s client timeout and lets a 20 s reply finish', async () => {

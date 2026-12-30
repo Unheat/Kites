@@ -15,6 +15,7 @@
 | **Validate Model Registry URLs** | [`.github/workflows/validate-model-registry.yml`](../../.github/workflows/validate-model-registry.yml) | push/PR, weekly (Sun 00:00 UTC) | Headless check that every external model URL in the OCR/inpaint/bubble/color registries resolves |
 | **Release Notes Check** | [`.github/workflows/release-notes.yml`](../../.github/workflows/release-notes.yml) | release published/edited | Re-validates the published title and body against the release-note template and version |
 | **Worker Provider Key Health** | [`.github/workflows/worker-key-health.yml`](../../.github/workflows/worker-key-health.yml) | push to `main` touching the provider catalog/probe/workflow, weekly (Mon 03:00 UTC), manual dispatch | Probes every production provider credential through the live Worker and fails when one is rejected |
+| **Worker Deploy Smoke (Production)** | [`.github/workflows/worker-deploy-smoke.yml`](../../.github/workflows/worker-deploy-smoke.yml) | manual dispatch, every 6 hours (`0 */6 * * *`) | Runs the extension HTTP contract against production with the production-only `DEPLOY_SMOKE_TOKEN`; fails on a broken deploy, smoke quota bucket, or provider credential |
 
 All workflows install pinned Node (`.nvmrc`, currently 22.23) with `npm ci`.
 
@@ -77,6 +78,26 @@ Worker secrets are write-only, so the only proof a provider key is alive is lett
   Never print the value into a log, commit, or chat transcript. A missing GitHub secret is CI wiring, not a dead credential: the job fails immediately saying so.
 - **Fork safety:** the job runs only on `Unheat/Kites`, because forks cannot read these secrets.
 
+## 4.2 Worker Production Deploy Smoke (`worker-deploy-smoke.yml`)
+
+A deploy can answer `/health` and still break real traffic (auth, quota response, provider waterfall, or keyed-JSON output). This workflow exercises the deployed production Worker with the same HTTP request shape the extension sends.
+
+- **Production-only token:** `DEPLOY_SMOKE_TOKEN` is a Worker secret on `kites-translate-pool`. When configured and `ENVIRONMENT` is unset or `production`, `Authorization: Bearer <token>` is compared in constant time (SHA-256 digests) and mapped to its own quota bucket with a 5-requests/hour cap on successes and attempts, separate from every Google user's 100/day bucket. In staging (`ENVIRONMENT=staging`) or any other named environment the token is ignored and the request falls through to Google verification (401). No new route or WAF rule is involved: the token uses the existing `/v1/quota` and `/v1/chat/completions` routes.
+- **Script:** `npm run worker:smoke:prod` runs `scripts/ops/worker-deploy-smoke.mjs` (Node built-ins only; no dependency install needed):
+  1. `GET /health` → 200 with `status: "ok"`.
+  2. `GET /v1/quota` with `Authorization: Bearer` → 200 with numeric `remaining`, `limit`, `resetsAt`, and `limit === 5` proving the smoke bucket.
+  3. `POST /v1/chat/completions` with the extension headers (`Content-Type: application/json`, `Authorization: Bearer`, `HTTP-Referer: https://kites.ai`, `X-Title: Kites Manga Translator`) and body (`model: "kites-translation"`, structured `messages` with a `SOURCE:` keyed-JSON block, `temperature: 0`, `max_tokens`, `stream: false`, `client_timeout_ms: 30000`, `response_format` from `createJsonSchemaResponseFormat(buildSchema(2))`). `CloudflareTranslateEngine.test.ts` asserts this request shape equals the engine's captured fetch request. Only the public response contract is asserted: 200 plus `choices[0].message.content` parsing to a JSON object with exactly the schema keys as non-empty strings.
+  4. Optional `GET /internal/provider-health` when `PROVIDER_HEALTH_TOKEN` is set → 200 with `summary.broken === 0`; skipped when the secret is absent.
+  The script prints `PASS`/`FAIL` lines, redacts token values from diagnostics, and exits non-zero on any failure. `KITES_WORKER_BASE_URL` overrides the production origin for local testing.
+- **Repository secret:** `DEPLOY_SMOKE_TOKEN` in GitHub Actions must hold the **same** value as the production Worker secret of that name; `PROVIDER_HEALTH_TOKEN` is shared with section 4.1. Both are write-only, so setting or rotating means generating one value and storing it twice without printing it:
+  ```bash
+  openssl rand -hex 32 | npx wrangler versions secret put DEPLOY_SMOKE_TOKEN --cwd worker
+  npx wrangler versions deploy <version-id>@100% --cwd worker -y
+  gh secret set DEPLOY_SMOKE_TOKEN --repo Unheat/Kites
+  ```
+  Never print the value into a log, commit, or chat transcript. A missing GitHub secret is CI wiring, not a dead credential: the job fails immediately saying so.
+- **Fork safety:** the job runs only on `Unheat/Kites`, because forks cannot read these secrets. Scheduled runs execute from the default branch.
+
 ## 5. Release Process (Extension)
 
 The runbook and single validated publish command live in [releasing.md](releasing.md). Version bumps
@@ -93,7 +114,7 @@ Never deploy directly to production users (AGENTS.md §10). The promotion ladder
 1. **Local verification** — run `npm --prefix worker test` and the worker TypeScript check. CI runs both without live credentials.
 2. **Isolated staging** — after deployment authorization, `npx wrangler deploy --env staging --cwd worker`. The explicit staging configuration names a separate Worker and its own Durable Object binding; verify the deployed namespace is distinct before stateful tests. Configure staging secrets separately. A deploy command does not itself run end-to-end tests. Protect the staging endpoint before testing it.
 3. **Version candidate** — `npx wrangler versions upload --cwd worker` uploads a candidate without promoting live traffic. Existing encrypted secrets on the same Worker can be retained; separate staging does not inherit them. **Workers implementing Durable Objects do not receive ordinary version URLs under the current platform rules.** A version upload is not a promise of a runnable preview URL. For adapter checks using existing server secrets, a separately authorized diagnostic build can be included at 0% traffic and targeted with a version override. This changes deployment configuration and is not an isolated sandbox. Restrict it to verified developer authentication, fixed synthetic fixtures, no normal translation routes, and no production Durable Object calls. Inspect actual bindings/exposure and remove the diagnostic version after use.
-4. **Production** — only after tests and staging/preview checks pass, with explicit promotion authorization: `npm --prefix worker run deploy` (or `npx wrangler versions deploy`). Deploy the backward-compatible worker before publishing client hardening.
+4. **Production** — only after tests and staging/preview checks pass, with explicit promotion authorization: `npm --prefix worker run deploy` (or `npx wrangler versions deploy`). Deploy the backward-compatible worker before publishing client hardening. After promotion, dispatch `worker-deploy-smoke.yml` (or run `npm run worker:smoke:prod` with the production token) to verify the live routes (section 4.2).
 
 Provider checks are opt-in: `npm --prefix worker run test:providers -- --run --route=<route-id>` sends one synthetic request using environment credentials and consumes provider allowance. Without `--run`, the script only lists the catalog. Never commit credentials, log raw responses, infer live model health from invalid local keys, or run paid probes without a budget decision.
 

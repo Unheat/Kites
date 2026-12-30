@@ -1,0 +1,55 @@
+# Production deploy smoke for the translation Worker.
+#
+# Runs the same extension HTTP contract (headers + keyed-JSON chat body) against
+# https://api.12094852.xyz using the production-only DEPLOY_SMOKE_TOKEN secret, which maps to its own
+# 5-requests/hour quota bucket. The optional provider-health check runs when PROVIDER_HEALTH_TOKEN
+# is configured and fails when any provider credential is reported broken.
+#
+# Each run spends one keyed-JSON translation from the smoke bucket plus one small request per
+# catalog route when the provider-health secret is present.
+
+name: Worker Deploy Smoke (Production)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 6 hours, on the hour (UTC).
+    - cron: '0 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-deploy-smoke
+  cancel-in-progress: false
+
+jobs:
+  deploy-smoke:
+    name: Smoke production Worker routes
+    runs-on: ubuntu-latest
+    # Forks cannot read this repository's secrets; skipping beats a red X nobody can fix.
+    if: github.repository == 'Unheat/Kites'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Verify DEPLOY_SMOKE_TOKEN secret
+        env:
+          DEPLOY_SMOKE_TOKEN: ${{ secrets.DEPLOY_SMOKE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_SMOKE_TOKEN}" ]; then
+            echo "::error::Missing repository secret DEPLOY_SMOKE_TOKEN. It must equal the production Worker secret of the same name; see docs/development/ci-cd.md section 4.2."
+            exit 1
+          fi
+
+      - name: Run production deploy smoke
+        env:
+          DEPLOY_SMOKE_TOKEN: ${{ secrets.DEPLOY_SMOKE_TOKEN }}
+          PROVIDER_HEALTH_TOKEN: ${{ secrets.PROVIDER_HEALTH_TOKEN }}
+        run: npm run worker:smoke:prod
