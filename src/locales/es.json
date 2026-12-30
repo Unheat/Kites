@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "Pool compartido en la nube",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate, los modelos WebGPU y las API personalizadas no usan tu cuota de Cloud Pass.",
       "quotaLeft": "{{remaining}} / {{total}} traducciones restantes",
       "leftCompact": "{{remaining}} / {{total}} restantes",
@@ -61,7 +60,6 @@
       "signOutFailed": "Error al cerrar sesión",
       "userAlt": "Usuario",
       "googleUser": "Usuario de Google",
-      "active": "Activo",
       "signingOut": "Cerrando sesión...",
       "signOut": "Cerrar sesión",
       "connecting": "Conectando...",

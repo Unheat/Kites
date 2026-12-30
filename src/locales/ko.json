@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "클라우드 공유 풀",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate, WebGPU 모델, 사용자 지정 API는 Cloud Pass 할당량을 사용하지 않습니다.",
       "quotaLeft": "남은 번역 {{remaining}} / {{total}}회",
       "leftCompact": "{{remaining}} / {{total}} 남음",
@@ -61,7 +60,6 @@
       "signOutFailed": "로그아웃에 실패했습니다",
       "userAlt": "사용자",
       "googleUser": "Google 사용자",
-      "active": "활성",
       "signingOut": "로그아웃 중...",
       "signOut": "로그아웃",
       "connecting": "연결 중...",

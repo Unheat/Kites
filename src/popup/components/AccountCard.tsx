@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Trans } from 'react-i18next';
 import type { UserAccountInfo } from '../../shared/types';
-import { LogOut, Sparkles, CheckCircle2 } from 'lucide-react';
+import { LogOut, Sparkles } from 'lucide-react';
 import HelpTooltip from './HelpTooltip';
 import { usePopupState } from '../services/PopupStateContext';
 import {
@@ -99,15 +99,10 @@ export const AccountCard: React.FC<AccountCardProps> = ({
 
     return (
       <div className="p-2.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
-            <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
-              {t('popup.cloudPass.title')}
-            </span>
-          </div>
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--color-editorial)] bg-[var(--color-editorial)]/10 border border-[var(--color-editorial)]/20 px-1.5 py-0.5 rounded flex-shrink-0">
-            {t('popup.cloudPass.badge')}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
+          <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
+            {t('popup.cloudPass.title')}
           </span>
         </div>
 
@@ -133,11 +128,6 @@ export const AccountCard: React.FC<AccountCardProps> = ({
               {userAccount.email}
             </div>
           </div>
-
-          <span className="flex items-center gap-1 text-[10px] font-medium text-[var(--color-success)] bg-emerald-500/10 px-1.5 py-0.5 rounded flex-shrink-0">
-            <CheckCircle2 className="w-3 h-3" />
-            {t('popup.cloudPass.active')}
-          </span>
         </div>
 
         <div className="pt-1 flex items-center justify-between gap-2">
@@ -196,15 +186,10 @@ export const AccountCard: React.FC<AccountCardProps> = ({
 
   return (
     <div className="p-2.5 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
-            {t('popup.cloudPass.title')}
-          </span>
-        </div>
-        <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--color-editorial)] bg-[var(--color-editorial)]/10 border border-[var(--color-editorial)]/20 px-1.5 py-0.5 rounded flex-shrink-0">
-          {t('popup.cloudPass.badge')}
+      <div className="flex items-center gap-1.5 min-w-0">
+        <Sparkles className="w-3.5 h-3.5 text-[var(--color-editorial)] flex-shrink-0" />
+        <span className="text-xs font-semibold tracking-wide uppercase text-[var(--color-ink)] truncate">
+          {t('popup.cloudPass.title')}
         </span>
       </div>
 

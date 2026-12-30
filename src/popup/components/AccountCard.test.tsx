@@ -67,7 +67,8 @@ describe('AccountCard Cloud Pass scope', () => {
     const { container, root } = await renderAccountCard({ activeEngineId: 'cloudflare-translate' });
 
     expect(container.textContent).toContain('Cloud Shared Pool');
-    expect(container.textContent).toContain('Kites Cloud Pass');
+    expect(container.textContent).not.toContain('Kites Cloud Pass');
+    expect(container.textContent).not.toContain('Active');
     expect(container.textContent).toContain('42 / 100 translations left');
     expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
     expect(container.textContent).toContain('Manga Reader');
@@ -151,7 +152,7 @@ describe('AccountCard Cloud Pass scope', () => {
     });
 
     expect(container.textContent).toContain('Cloud Shared Pool');
-    expect(container.textContent).toContain('Kites Cloud Pass');
+    expect(container.textContent).not.toContain('Kites Cloud Pass');
     expect(container.textContent).toContain('Sign in with Google');
     expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
 
@@ -195,7 +196,9 @@ describe('AccountCard Cloud Pass scope', () => {
       );
     });
 
-    expect(container.textContent).toContain('Kites Cloud Pass');
+    expect(container.textContent).toContain('Cloud Shared Pool');
+    expect(container.textContent).not.toContain('Kites Cloud Pass');
+    expect(container.textContent).toContain('42 / 100 translations left');
     expect(container.textContent).toContain('Sign out');
 
     await act(async () => {
