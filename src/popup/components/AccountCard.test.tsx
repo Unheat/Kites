@@ -69,13 +69,18 @@ describe('AccountCard Cloud Pass scope', () => {
     expect(container.textContent).toContain('Cloud Shared Pool');
     expect(container.textContent).toContain('Kites Cloud Pass');
     expect(container.textContent).toContain('42 / 100 translations left');
-    expect(container.textContent).toContain('Quota applies only to Cloud Shared Pool translations.');
+    expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
     expect(container.textContent).toContain('Manga Reader');
     expect(container.textContent).toContain('reader@example.com');
     expect(container.textContent).toContain('Sign out');
 
-    const tooltip = container.querySelector('[role="tooltip"]');
-    expect(tooltip?.textContent).toContain('do not use your Cloud Pass quota');
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(1);
+    const quotaLabel = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent?.trim() === '42 / 100 translations left'
+    );
+    const quotaRow = quotaLabel?.parentElement;
+    expect(quotaRow?.querySelector('[role="button"]')?.textContent?.trim()).toBe('?');
+    expect(quotaRow?.querySelector('[role="tooltip"]')?.textContent).toContain('do not use your Cloud Pass quota');
 
     await act(async () => {
       root.unmount();
@@ -89,6 +94,7 @@ describe('AccountCard Cloud Pass scope', () => {
     expect(container.textContent).toContain('Cloud Shared Pool — 42 / 100 left');
     expect(container.textContent).not.toContain('translations left');
     expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
     expect(container.textContent).not.toContain('Sign out');
     expect(container.textContent).not.toContain('reader@example.com');
 
@@ -107,6 +113,7 @@ describe('AccountCard Cloud Pass scope', () => {
     expect(container.textContent).toContain('Cloud Shared Pool — 100 free/day');
     expect(container.textContent).not.toContain('translations left');
     expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
 
     const signInButton = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Sign in'
@@ -135,7 +142,16 @@ describe('AccountCard Cloud Pass scope', () => {
     expect(container.textContent).toContain('Cloud Shared Pool');
     expect(container.textContent).toContain('Kites Cloud Pass');
     expect(container.textContent).toContain('Sign in with Google');
-    expect(container.textContent).toContain('Quota applies only to Cloud Shared Pool translations.');
+    expect(container.textContent).not.toContain('Quota applies only to Cloud Shared Pool translations.');
+
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(1);
+    const unlockText = Array.from(container.querySelectorAll('strong')).find(
+      (strong) => strong.textContent?.includes('100 free cloud translations/day')
+    );
+    expect(unlockText?.parentElement?.querySelector('[role="button"]')?.textContent?.trim()).toBe('?');
+    expect(unlockText?.parentElement?.querySelector('[role="tooltip"]')?.textContent).toContain(
+      'do not use your Cloud Pass quota'
+    );
 
     await act(async () => {
       root.unmount();
@@ -148,6 +164,7 @@ describe('AccountCard Cloud Pass scope', () => {
 
     expect(container.textContent).toContain('Cloud Shared Pool — 42 / 100 left');
     expect(container.textContent).not.toContain('Sign out');
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
 
     await act(async () => {
       root.unmount();
