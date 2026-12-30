@@ -138,7 +138,7 @@ other AI tools.
    npm run docs:check # Documentation gate
    npm run build     # Verify TypeScript types and production bundle
    ```
-   *(If modifying the translation worker, also run `npm run worker:test`)*
+   *(If modifying the translation worker, also run `npm run worker:test` — it runs both the Node Vitest suite and the workerd/Miniflare Durable Object suite.)*
 2. **Push your branch and open a PR** using the [Pull Request Template](.github/pull_request_template.md).
 3. **Fill out the template completely:**
    - Include a brief summary of what changed and why.

@@ -63,6 +63,15 @@ The queue admission, auto-translate retry, page-rail freshness, Referer scope, a
 
 Use the supported `npm test` command. Bare `npx vitest run` also discovers archived engines under `archive/`; those preserved tests refer to removed dependencies and old import paths and are not part of the active source suite.
 
+### Worker runtime tests (Node + workerd)
+
+The translation worker (`worker/`) has two layers:
+
+- `npm --prefix worker test` — Node Vitest suite against the SQLite shim (`worker/test/*.test.ts`).
+- `npm --prefix worker run test:workerd` — boots the bundled worker inside workerd via Miniflare with SQLite-backed `SharedPoolDO` (`worker/test/workerd/*.test.ts`): fresh WITHOUT ROWID schema, legacy rowid migration, quota RPC accounting, and 401 auth paths.
+
+Both run in CI's `Test and Typecheck Translation Worker` job alongside `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit`. The workerd layer exists because Node SQLite arrays hide runtime cursor semantics; the 1.6.0 `SQLITE_LOCKED` migration failure only reproduced under workerd. `@cloudflare/vitest-pool-workers` is not used because it peer-depends on vitest `^4.1.0` while the worker uses vitest `^5.1.2`.
+
 ---
 
 ## Tier 2: Browser End-to-End Tests (`npm run e2e`)
