@@ -14,7 +14,7 @@ Closes #
 - [ ] Documentation gate passes (`npm run docs:check`) and architecture docs match the change
 - [ ] Production build succeeds (`npm run build`)
 - [ ] Linter passes (`npm run lint`)
-- [ ] (If touching backend worker) Worker checks pass (`npm run worker:test`)
+- [ ] (If touching backend worker) Worker checks pass (`npm run worker:test` — Node + workerd suites)
 - [ ] Manual test in browser or Studio with sample manga panels
 
 ## Screenshots / Demo

@@ -24,6 +24,8 @@ jobs:
         run: npm ci --prefix worker
       - name: Run Worker Tests
         run: npm --prefix worker test
+      - name: Run Worker Workerd Tests
+        run: npm --prefix worker run test:workerd
       - name: Typecheck Worker
         run: npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit
 
