@@ -17,7 +17,7 @@
  * identity, and rollback-safe cache cloning.
  */
 
-import { QuotaPolicy, TranslationQuotaInfo, UserQuotaRecord } from '../types';
+import { TranslationQuotaInfo, UserQuotaRecord } from '../types';
 import {
   DurableSqlStore,
   initQuotaDatabase,
@@ -37,6 +37,26 @@ export const GLOBAL_ATTEMPT_FLUSH_EVERY = 256;
 /** Failed attempts per user-row write. A successful commit always flushes the row. */
 export const USER_ATTEMPT_FLUSH_EVERY = 24;
 const MAX_CACHE_ENTRIES = 5000;
+
+/**
+ * Rolling quota window applied to one user bucket.
+ *
+ * The default policy is the 100-success / 250-attempt rolling day for Google users. A dedicated
+ * policy lets a narrow operational identity (the production deploy smoke token) use its own
+ * bucket and hourly cap without changing any Google user's allowance.
+ */
+export interface QuotaPolicy {
+  /** Successful translations allowed per rolling window. */
+  limit: number;
+  /** Rolling window length in milliseconds. */
+  windowMs: number;
+  /** Total attempts allowed per rolling window. */
+  attemptLimit: number;
+  /** Persist the user attempt snapshot after this many attempts. */
+  attemptFlushEvery: number;
+  /** Human-readable window unit used in quota error messages. */
+  period: 'day' | 'hour';
+}
 
 /** Default rolling quota policy for Google-authenticated users. */
 export const DEFAULT_QUOTA_POLICY: QuotaPolicy = {

@@ -5,7 +5,8 @@ import {
   DEPLOY_SMOKE_QUOTA_POLICY,
   DEPLOY_SMOKE_SUBJECT,
   isProductionEnvironment,
-} from '../src/http/auth-guard';
+  resetDeploySmokeRateLimitForTesting,
+} from '../src/security/deploy-smoke';
 import { hashUserSubject } from '../src/auth/google';
 import { authManager } from '../src/auth/manager';
 import { ipRateLimiter } from '../src/security/rate-limiter';
@@ -90,6 +91,7 @@ describe('Production deploy smoke token authentication', () => {
     vi.restoreAllMocks();
     tokenCache.clear();
     ipRateLimiter.cleanup(Date.now() + 1000 * 60 * 60);
+    resetDeploySmokeRateLimitForTesting();
     mockDO = {
       handleTranslation: vi.fn().mockResolvedValue({
         status: 200,
@@ -127,10 +129,14 @@ describe('Production deploy smoke token authentication', () => {
   });
 
   it('treats only production (unset or explicit) as eligible for the deploy smoke token', () => {
-    expect(isProductionEnvironment({} as Env)).toBe(true);
-    expect(isProductionEnvironment({ ENVIRONMENT: 'production' } as Env)).toBe(true);
-    expect(isProductionEnvironment({ ENVIRONMENT: 'staging' } as Env)).toBe(false);
-    expect(isProductionEnvironment({ ENVIRONMENT: 'development' } as Env)).toBe(false);
+    const env = (overrides: Record<string, unknown> = {}): Env => ({
+      SHARED_POOL: {} as any,
+      ...overrides,
+    });
+    expect(isProductionEnvironment(env())).toBe(true);
+    expect(isProductionEnvironment(env({ ENVIRONMENT: 'production' }))).toBe(true);
+    expect(isProductionEnvironment(env({ ENVIRONMENT: 'staging' }))).toBe(false);
+    expect(isProductionEnvironment(env({ ENVIRONMENT: 'development' }))).toBe(false);
   });
 
   it('maps the smoke token to its own 5/hour quota bucket on GET /v1/quota', async () => {
@@ -235,6 +241,45 @@ describe('Production deploy smoke token authentication', () => {
     expect(response.status).toBe(401);
     expect(verifySpy).toHaveBeenCalledTimes(1);
     expect(mockDO.getQuota).not.toHaveBeenCalled();
+  });
+
+  it('rate-limits the smoke identity to 5 authenticated requests per rolling hour across IPs', async () => {
+    const verifySpy = vi.spyOn(authManager, 'verifyToken');
+
+    for (let index = 0; index < 5; index += 1) {
+      const response = await handleHttpRequest(
+        new Request('https://api.12094852.xyz/v1/quota', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${SMOKE_TOKEN}`,
+            'cf-connecting-ip': `203.0.113.${70 + index}`,
+          },
+        }),
+        makeEnv(),
+        dummyCtx
+      );
+      expect(response.status).toBe(200);
+    }
+
+    const blocked = await handleHttpRequest(
+      new Request('https://api.12094852.xyz/v1/quota', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${SMOKE_TOKEN}`,
+          'cf-connecting-ip': '203.0.113.99',
+        },
+      }),
+      makeEnv(),
+      dummyCtx
+    );
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Retry-After')).toBeDefined();
+    const body = (await blocked.json()) as any;
+    expect(body.error.code).toBe('rate_limit_error');
+    expect(body.error.message).toContain('Deploy smoke rate limit exceeded');
+    expect(mockDO.getQuota).toHaveBeenCalledTimes(5);
+    expect(verifySpy).not.toHaveBeenCalled();
   });
 
   it('does not accept any smoke token when DEPLOY_SMOKE_TOKEN is not configured', async () => {

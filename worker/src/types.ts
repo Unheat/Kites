@@ -72,26 +72,6 @@ export interface UserQuotaRecord {
   attemptCount: number;
 }
 
-/**
- * Rolling quota window applied to one user bucket.
- *
- * The default policy is the 100-success / 250-attempt rolling day for Google users. A dedicated
- * policy lets a narrow operational identity (the production deploy smoke token) use its own
- * bucket and hourly cap without changing any Google user's allowance.
- */
-export interface QuotaPolicy {
-  /** Successful translations allowed per rolling window. */
-  limit: number;
-  /** Rolling window length in milliseconds. */
-  windowMs: number;
-  /** Total attempts allowed per rolling window. */
-  attemptLimit: number;
-  /** Persist the user attempt snapshot after this many attempts. */
-  attemptFlushEvery: number;
-  /** Human-readable window unit used in quota error messages. */
-  period: 'day' | 'hour';
-}
-
 export interface ProviderCircuitState {
   state: 'CLOSED' | 'OPEN' | 'HALF-OPEN';
   cooldownUntil: number;
@@ -165,12 +145,5 @@ export interface Env {
   HMS_API_KEY?: string;
   /** Enables GET /internal/provider-health. Unset means the route answers 404. */
   PROVIDER_HEALTH_TOKEN?: string;
-  /**
-   * Deployment environment name. Staging sets `staging`; undefined or `production` is treated as
-   * production. The deploy smoke token is only accepted in production.
-   */
-  ENVIRONMENT?: string;
-  /** Production-only bearer token accepted on protected routes for deploy smoke checks. */
-  DEPLOY_SMOKE_TOKEN?: string;
   [key: string]: any;
 }

@@ -2,16 +2,21 @@
 #
 # Runs the same extension HTTP contract (headers + keyed-JSON chat body) against
 # https://api.12094852.xyz using the production-only DEPLOY_SMOKE_TOKEN secret, which maps to its own
-# 5-requests/hour quota bucket. The optional provider-health check runs when PROVIDER_HEALTH_TOKEN
-# is configured and fails when any provider credential is reported broken.
+# 5-requests/hour quota bucket. The provider-health check runs with PROVIDER_HEALTH_TOKEN by default
+# (schedule and manual dispatch); dispatch can set run_provider_health=false to skip it.
 #
 # Each run spends one keyed-JSON translation from the smoke bucket plus one small request per
-# catalog route when the provider-health secret is present.
+# catalog route when provider health runs.
 
 name: Worker Deploy Smoke (Production)
 
 on:
   workflow_dispatch:
+    inputs:
+      run_provider_health:
+        description: 'Also call /internal/provider-health and fail when any provider credential is broken'
+        type: boolean
+        default: true
   schedule:
     # Every 6 hours, on the hour (UTC).
     - cron: '0 */6 * * *'
@@ -38,18 +43,23 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
-      - name: Verify DEPLOY_SMOKE_TOKEN secret
+      - name: Verify required secrets
         env:
           DEPLOY_SMOKE_TOKEN: ${{ secrets.DEPLOY_SMOKE_TOKEN }}
+          PROVIDER_HEALTH_TOKEN: ${{ secrets.PROVIDER_HEALTH_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${DEPLOY_SMOKE_TOKEN}" ]; then
             echo "::error::Missing repository secret DEPLOY_SMOKE_TOKEN. It must equal the production Worker secret of the same name; see docs/development/ci-cd.md section 4.2."
             exit 1
           fi
+          if [ -z "${PROVIDER_HEALTH_TOKEN}" ]; then
+            echo "::error::Missing repository secret PROVIDER_HEALTH_TOKEN. It must equal the production Worker secret of the same name; see docs/development/ci-cd.md section 4.1."
+            exit 1
+          fi
 
       - name: Run production deploy smoke
         env:
           DEPLOY_SMOKE_TOKEN: ${{ secrets.DEPLOY_SMOKE_TOKEN }}
-          PROVIDER_HEALTH_TOKEN: ${{ secrets.PROVIDER_HEALTH_TOKEN }}
+          PROVIDER_HEALTH_TOKEN: ${{ (github.event_name != 'workflow_dispatch' || inputs.run_provider_health) && secrets.PROVIDER_HEALTH_TOKEN || '' }}
         run: npm run worker:smoke:prod

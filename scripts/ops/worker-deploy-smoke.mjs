@@ -13,7 +13,8 @@
  * Environment:
  *   DEPLOY_SMOKE_TOKEN     required; production-only Worker secret accepted on protected routes
  *   PROVIDER_HEALTH_TOKEN  optional; enables the /internal/provider-health check
- *   KITES_WORKER_BASE_URL  optional; defaults to https://api.12094852.xyz
+ *   WORKER_URL             optional; defaults to https://api.12094852.xyz
+ *   ALLOW_NON_PROD=1       required to target any host other than api.12094852.xyz
  *
  * Exits non-zero when any check fails. Never prints token values.
  */
@@ -24,13 +25,16 @@ import { pathToFileURL } from 'node:url';
 /** Production Worker origin. */
 export const DEFAULT_WORKER_BASE_URL = 'https://api.12094852.xyz';
 
+/** Hostname of the production Worker custom domain. */
+export const PRODUCTION_WORKER_HOST = 'api.12094852.xyz';
+
 /** Virtual model accepted by the Worker. */
 export const CLOUDFLARE_TRANSLATE_MODEL = 'kites-translation';
 
 /** Matches POOL_CLIENT_TIMEOUT_MS in src/shared/translation/poolContract.ts. */
 export const POOL_CLIENT_TIMEOUT_MS = 30_000;
 
-/** Matches DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR in worker/src/http/auth-guard.ts. */
+/** Matches DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR in worker/src/security/deploy-smoke.ts. */
 export const DEPLOY_SMOKE_HOURLY_LIMIT = 5;
 
 /** Request headers matching CloudflareTranslateEngine.requestLlm. */
@@ -241,6 +245,20 @@ async function readJson(response, label) {
 }
 
 /**
+ * Reports whether a base URL points at the production Worker custom domain.
+ *
+ * @param {string} baseUrl - Worker origin to inspect.
+ * @returns {boolean} True when the URL is valid and uses the production host.
+ */
+export function isProductionHost(baseUrl) {
+  try {
+    return new URL(baseUrl).hostname === PRODUCTION_WORKER_HOST;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Checks the public keyed-JSON chat completion response contract.
  *
  * @param {any} body - Parsed response body.
@@ -250,6 +268,9 @@ async function readJson(response, label) {
 export function assertChatResponse(body, expectedKeys = Object.keys(SMOKE_SOURCE)) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new Error('chat completion response body is not a JSON object');
+  }
+  if (body.object !== 'chat.completion') {
+    throw new Error('chat completion response is not an OpenAI chat.completion object');
   }
   if (!Array.isArray(body.choices) || body.choices.length === 0) {
     throw new Error('chat completion response has no choices');
@@ -290,6 +311,7 @@ export function assertChatResponse(body, expectedKeys = Object.keys(SMOKE_SOURCE
  * @param {string} options.deploySmokeToken - Production-only deploy smoke token.
  * @param {string} [options.providerHealthToken] - Optional diagnostic token for provider health.
  * @param {string} [options.baseUrl] - Worker origin override.
+ * @param {boolean} [options.allowNonProd] - Explicit override for non-production hosts.
  * @param {typeof fetch} [options.fetchImpl] - Fetch implementation for tests.
  * @param {(line: string) => void} [options.log] - Success/info logger.
  * @param {(line: string) => void} [options.logError] - Failure logger.
@@ -299,6 +321,7 @@ export async function runDeploySmoke({
   deploySmokeToken,
   providerHealthToken = '',
   baseUrl = DEFAULT_WORKER_BASE_URL,
+  allowNonProd = process.env.ALLOW_NON_PROD === '1',
   fetchImpl = fetch,
   log = console.log,
   logError = console.error,
@@ -307,6 +330,12 @@ export async function runDeploySmoke({
     throw new Error('DEPLOY_SMOKE_TOKEN is required for the production deploy smoke.');
   }
   const origin = String(baseUrl).replace(/\/+$/, '');
+  if (!isProductionHost(origin) && !allowNonProd) {
+    throw new Error(
+      `Refusing to run the production deploy smoke against non-production host ${origin}; ` +
+        'set ALLOW_NON_PROD=1 to override.'
+    );
+  }
   const secrets = [deploySmokeToken, providerHealthToken].filter(Boolean);
   const checks = [];
 
@@ -365,9 +394,13 @@ export async function runDeploySmoke({
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
     await assertStatus(response, 200, '/v1/chat/completions', secrets);
+    const remaining = response.headers.get('x-ratelimit-remaining');
+    if (remaining === null || !/^\d+$/.test(remaining)) {
+      throw new Error('/v1/chat/completions response is missing a numeric X-RateLimit-Remaining header');
+    }
     const body = await readJson(response, '/v1/chat/completions');
     const keys = assertChatResponse(body);
-    return `keys=${keys.join(',')}`;
+    return `keys=${keys.join(',')} remaining=${remaining}`;
   });
 
   if (providerHealthToken) {
@@ -392,18 +425,22 @@ export async function runDeploySmoke({
     log('SKIP provider-health: PROVIDER_HEALTH_TOKEN is not set');
   }
 
-  return { ok: checks.every((check) => check.ok), checks };
+  const ok = checks.every((check) => check.ok);
+  const passed = checks.filter((check) => check.ok).length;
+  log(`SUMMARY ${passed}/${checks.length} checks passed (${ok ? 'PASS' : 'FAIL'})`);
+  return { ok, checks };
 }
 
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
-  const baseUrl = process.env.KITES_WORKER_BASE_URL || DEFAULT_WORKER_BASE_URL;
+  const baseUrl = process.env.WORKER_URL || DEFAULT_WORKER_BASE_URL;
   try {
     const result = await runDeploySmoke({
       deploySmokeToken: process.env.DEPLOY_SMOKE_TOKEN || '',
       providerHealthToken: process.env.PROVIDER_HEALTH_TOKEN || '',
       baseUrl,
+      allowNonProd: process.env.ALLOW_NON_PROD === '1',
     });
     if (!result.ok) {
       process.exitCode = 1;

@@ -9,11 +9,11 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
-import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, QuotaPolicy, TranslationQuotaInfo, TranslationResult } from '../types';
+import { Env, OpenAIChatRequest, ProviderAttemptLog, ProviderMetadata, TranslationQuotaInfo, TranslationResult } from '../types';
 import { PROVIDER_ROUTES } from '../config/providers';
 import { dispatchAdapter } from '../adapters/dispatch';
 import { TERMINAL_SAFETY_REFUSAL_MESSAGE, type AdapterExecutionResult } from '../adapters/openai-compatible';
-import { DEFAULT_QUOTA_POLICY, QuotaAccountingService } from './quotaService';
+import { DEFAULT_QUOTA_POLICY, QuotaAccountingService, type QuotaPolicy } from './quotaService';
 import { DurableSqlStore } from './quotaStore';
 import { CircuitBreakerService } from '../routing/circuitBreaker';
 import { buildPoolSkipLog, resolvePoolFailure, type PoolSkipEvidence } from '../routing/poolFailure';

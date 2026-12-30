@@ -10,12 +10,14 @@ interface SmokeScriptModule {
     deploySmokeToken: string;
     providerHealthToken?: string;
     baseUrl?: string;
+    allowNonProd?: boolean;
     log?: (line: string) => void;
     logError?: (line: string) => void;
   }) => Promise<{
     ok: boolean;
     checks: Array<{ name: string; ok: boolean; detail?: string; error?: string }>;
   }>;
+  isProductionHost: (baseUrl: string) => boolean;
   assertChatResponse: (body: unknown) => string[];
 }
 
@@ -36,9 +38,31 @@ interface TestServer {
   close: () => Promise<void>;
 }
 
-function json(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
+function json(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+): void {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
   res.end(JSON.stringify(body));
+}
+
+function chatResponse(content = '{"b0":"Hello.","b1":"Thank you!"}'): Record<string, unknown> {
+  return {
+    id: 'chatcmpl-smoke',
+    object: 'chat.completion',
+    created: 1700000000,
+    model: 'smoke-model',
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content },
+        finish_reason: 'stop',
+      },
+    ],
+    usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
+  };
 }
 
 function startServer(
@@ -83,20 +107,7 @@ function happyHandler(request: RecordedRequest, res: http.ServerResponse): void 
     return;
   }
   if (request.url === '/v1/chat/completions') {
-    json(res, 200, {
-      id: 'chatcmpl-smoke',
-      object: 'chat.completion',
-      created: 1700000000,
-      model: 'smoke-model',
-      choices: [
-        {
-          index: 0,
-          message: { role: 'assistant', content: '{"b0":"Hello.","b1":"Thank you!"}' },
-          finish_reason: 'stop',
-        },
-      ],
-      usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
-    });
+    json(res, 200, chatResponse(), { 'X-RateLimit-Remaining': '4' });
     return;
   }
   if (request.url === '/internal/provider-health') {
@@ -132,6 +143,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
       deploySmokeToken: 'smoke-token',
       providerHealthToken: 'diag-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: (line) => logs.push(line),
       logError: (line) => errors.push(line),
     });
@@ -145,6 +157,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
       'provider-health',
     ]);
     expect(logs.some((line) => line.startsWith('PASS chat-completions'))).toBe(true);
+    expect(logs).toContain('SUMMARY 4/4 checks passed (PASS)');
 
     expect(server.requests.map((request) => `${request.method} ${request.url}`)).toEqual([
       'GET /health',
@@ -201,6 +214,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     const result = await script.runDeploySmoke({
       deploySmokeToken: 'smoke-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: (line) => logs.push(line),
       logError: () => {},
     });
@@ -209,14 +223,37 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     expect(result.checks.map((check) => check.name)).toEqual(['health', 'quota', 'chat-completions']);
     expect(server.requests.map((request) => request.url)).not.toContain('/internal/provider-health');
     expect(logs.some((line) => line.startsWith('SKIP provider-health'))).toBe(true);
+    expect(logs).toContain('SUMMARY 3/3 checks passed (PASS)');
+  });
+
+  it('refuses a non-production host unless allowNonProd is enabled', async () => {
+    const server = await withServer();
+
+    await expect(
+      script.runDeploySmoke({
+        deploySmokeToken: 'smoke-token',
+        baseUrl: server.url,
+        allowNonProd: false,
+        log: () => {},
+        logError: () => {},
+      })
+    ).rejects.toThrow('Refusing to run the production deploy smoke against non-production host');
+
+    expect(server.requests).toEqual([]);
+  });
+
+  it('recognizes only the production custom domain as a production host', () => {
+    expect(script.isProductionHost('https://api.12094852.xyz')).toBe(true);
+    expect(script.isProductionHost('https://api.12094852.xyz/v1/chat/completions')).toBe(true);
+    expect(script.isProductionHost('https://kites-translate-pool-staging.workers.dev')).toBe(false);
+    expect(script.isProductionHost('http://127.0.0.1:8787')).toBe(false);
+    expect(script.isProductionHost('not a url')).toBe(false);
   });
 
   it('fails when a chat completion does not return keyed JSON matching the request schema', async () => {
     const server = await withServer((request, res) => {
       if (request.url === '/v1/chat/completions') {
-        json(res, 200, {
-          choices: [{ index: 0, message: { role: 'assistant', content: 'I cannot translate this.' }, finish_reason: 'stop' }],
-        });
+        json(res, 200, chatResponse('I cannot translate this.'), { 'X-RateLimit-Remaining': '4' });
         return;
       }
       happyHandler(request, res);
@@ -225,6 +262,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     const result = await script.runDeploySmoke({
       deploySmokeToken: 'smoke-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: () => {},
       logError: () => {},
     });
@@ -238,9 +276,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
   it('fails when chat completions drops a schema key or returns prose-shaped keys', async () => {
     const server = await withServer((request, res) => {
       if (request.url === '/v1/chat/completions') {
-        json(res, 200, {
-          choices: [{ index: 0, message: { role: 'assistant', content: '{"b0":"Hello."}' }, finish_reason: 'stop' }],
-        });
+        json(res, 200, chatResponse('{"b0":"Hello."}'), { 'X-RateLimit-Remaining': '4' });
         return;
       }
       happyHandler(request, res);
@@ -249,6 +285,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     const result = await script.runDeploySmoke({
       deploySmokeToken: 'smoke-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: () => {},
       logError: () => {},
     });
@@ -256,6 +293,55 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     expect(result.ok).toBe(false);
     const chat = result.checks.find((check) => check.name === 'chat-completions');
     expect(chat?.error).toContain('keys mismatch');
+  });
+
+  it('fails when chat completions is missing the X-RateLimit-Remaining header', async () => {
+    const server = await withServer((request, res) => {
+      if (request.url === '/v1/chat/completions') {
+        json(res, 200, chatResponse());
+        return;
+      }
+      happyHandler(request, res);
+    });
+
+    const result = await script.runDeploySmoke({
+      deploySmokeToken: 'smoke-token',
+      baseUrl: server.url,
+      allowNonProd: true,
+      log: () => {},
+      logError: () => {},
+    });
+
+    expect(result.ok).toBe(false);
+    const chat = result.checks.find((check) => check.name === 'chat-completions');
+    expect(chat?.error).toContain('X-RateLimit-Remaining');
+  });
+
+  it('fails when chat completions is not an OpenAI chat.completion body', async () => {
+    const server = await withServer((request, res) => {
+      if (request.url === '/v1/chat/completions') {
+        json(
+          res,
+          200,
+          { choices: [{ message: { role: 'assistant', content: '{"b0":"Hello.","b1":"Thank you!"}' } }] },
+          { 'X-RateLimit-Remaining': '4' }
+        );
+        return;
+      }
+      happyHandler(request, res);
+    });
+
+    const result = await script.runDeploySmoke({
+      deploySmokeToken: 'smoke-token',
+      baseUrl: server.url,
+      allowNonProd: true,
+      log: () => {},
+      logError: () => {},
+    });
+
+    expect(result.ok).toBe(false);
+    const chat = result.checks.find((check) => check.name === 'chat-completions');
+    expect(chat?.error).toContain('chat.completion');
   });
 
   it('fails when /v1/quota is not on the deploy smoke hourly bucket', async () => {
@@ -270,6 +356,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     const result = await script.runDeploySmoke({
       deploySmokeToken: 'smoke-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: () => {},
       logError: () => {},
     });
@@ -292,6 +379,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
       deploySmokeToken: 'smoke-token',
       providerHealthToken: 'diag-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: () => {},
       logError: () => {},
     });
@@ -314,6 +402,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     const result = await script.runDeploySmoke({
       deploySmokeToken: 'super-secret-smoke-token',
       baseUrl: server.url,
+      allowNonProd: true,
       log: () => {},
       logError: (line) => errors.push(line),
     });
@@ -329,6 +418,7 @@ describe('worker-deploy-smoke script HTTP contract', () => {
       script.runDeploySmoke({
         deploySmokeToken: '',
         baseUrl: 'http://127.0.0.1:9',
+        allowNonProd: true,
         log: () => {},
         logError: () => {},
       })
@@ -338,11 +428,28 @@ describe('worker-deploy-smoke script HTTP contract', () => {
   it('exits non-zero from the CLI when DEPLOY_SMOKE_TOKEN is missing', () => {
     const result = spawnSync(process.execPath, ['scripts/ops/worker-deploy-smoke.mjs'], {
       cwd: repoRoot,
-      env: { ...process.env, DEPLOY_SMOKE_TOKEN: '', PROVIDER_HEALTH_TOKEN: '' },
+      env: { ...process.env, DEPLOY_SMOKE_TOKEN: '', PROVIDER_HEALTH_TOKEN: '', WORKER_URL: '' },
       encoding: 'utf8',
     });
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('DEPLOY_SMOKE_TOKEN is required');
+  });
+
+  it('exits non-zero from the CLI when WORKER_URL points at a non-production host without ALLOW_NON_PROD=1', () => {
+    const result = spawnSync(process.execPath, ['scripts/ops/worker-deploy-smoke.mjs'], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        DEPLOY_SMOKE_TOKEN: 'smoke-token',
+        PROVIDER_HEALTH_TOKEN: '',
+        WORKER_URL: 'http://127.0.0.1:9',
+        ALLOW_NON_PROD: '',
+      },
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Refusing to run the production deploy smoke against non-production host');
   });
 });
