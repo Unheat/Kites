@@ -869,12 +869,20 @@ describe('SettingsView', () => {
 
     const reading = container.querySelector('#settings-panel-reading') as HTMLElement;
     const headings = Array.from(reading.querySelectorAll('h3')).map((heading) => heading.textContent);
-    expect(headings).toEqual(['Selection', 'Floating Controls', 'History', 'Sound']);
+    expect(headings).toEqual(['Selection', 'Floating Controls', 'History']);
     expect(reading.textContent).not.toContain('Manual Selection Method');
     expect(reading.querySelector('label[for="history-retention"]')?.textContent).toBe('Auto-delete');
     expect(reading.textContent).not.toContain('Auto-delete History');
     expect(reading.textContent).not.toContain('Sound Effects');
-    expect(reading.querySelector('#sfx-policy')?.getAttribute('aria-label')).toBe('Sound');
+    const soundLabel = reading.querySelector<HTMLLabelElement>('label[for="sfx-policy"]');
+    const sfxSelect = reading.querySelector<HTMLSelectElement>('#sfx-policy');
+    expect(soundLabel?.textContent).toBe('Sound');
+    expect(soundLabel?.control).toBe(sfxSelect);
+    expect(sfxSelect?.getAttribute('aria-label')).toBeNull();
+    expect(sfxSelect?.getAttribute('aria-describedby')).toBe('sfx-policy-description');
+    expect(reading.querySelector('#sfx-policy-description')?.textContent).toContain(
+      'Sound effects stay as drawn.'
+    );
     expect(reading.textContent).toContain('Keyboard Shortcuts');
 
     await act(async () => {
