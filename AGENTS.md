@@ -67,7 +67,6 @@ Docs start at **[`docs/README.md`](docs/README.md)**; the rulebook is **[`docs/d
 
 *   Engine/shared utilities are documented at symbol level (rigid TSDoc; `npm run docs:api`); frontend layers get a brief architecture page only.
 *   Verification gate: `npm run docs:check` and `npm run docs:api` must pass like `npm test`.
-*   `fullplan.md` and similar: never summarize or shorten when updating; keep the plan accurate.
 
 ## 6. Testing Strategy
 

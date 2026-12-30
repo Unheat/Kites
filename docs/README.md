@@ -100,9 +100,10 @@ Command list lives in `package.json`; the verification gate is documented in [CO
 
 - [`devlog/`](dev-history/devlog/) — dated phase logs; the record of what changed and what was
   measured. Start with [how to write a devlog](dev-history/devlog/how_to_write_devlog.md).
-- [`plans/`](dev-history/plans/) — finished or superseded implementation plans (bubble detection and
-  typesetting upgrade, typesetting/text post-processing, Studio V2 editor port, reader/Studio runtime
-  improvement).
+- [`plans/`](dev-history/plans/) — finished, superseded or archived implementation plans (bubble
+  detection and typesetting upgrade, typesetting/text post-processing, Studio V2 editor port,
+  reader/Studio runtime improvement, and the archived initial-demo-phase
+  [`fullplan.md`](dev-history/plans/fullplan.md)).
 - [`audits/`](dev-history/audits/) — dated audits and coverage snapshots
   (community pool, documentation coverage 2026-10-28, UI and UX audits).
 - [`research/`](dev-history/research/) — donor and upstream research (Cotrans flow, Kites flow
@@ -110,6 +111,7 @@ Command list lives in `package.json`; the verification gate is documented in [CO
 - [`receipts/`](dev-history/receipts/) — generated validation receipts and screenshots.
 
 Current behaviour is documented in [architecture/](#architecture); a devlog or plan describes the
-state at the time it was written and does not override those pages.
-
-[`fullplan.md`](fullplan.md) is the project scope and phase roadmap.
+state at the time it was written and does not override those pages. Current guides, subsystem docs
+and history live in [`development/`](development/), [`architecture/`](architecture/) and
+[`dev-history/`](dev-history/); the initial-demo roadmap is archived at
+[`dev-history/plans/fullplan.md`](dev-history/plans/fullplan.md) and is not maintained.

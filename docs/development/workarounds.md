@@ -111,7 +111,7 @@ This document preserves the complete technical background, rationale, and implem
 **Related Devlog:** [`040_phase40_codebase_audit_hotkey_closures_and_inpaint_masking.md`](../dev-history/devlog/040_phase40_codebase_audit_hotkey_closures_and_inpaint_masking.md)
 
 * **Preserve the Polygon-Only Engine Contract via Mask Connected-Component Extraction:**
-  Per ADR-002 and fullplan Section F, all inpainting engines receive text polygons only (`maskPolygons: Point2D[][]`). For user-drawn inpaint brush strokes in Studio, never fill a blanket rectangle `fillRect(0, 0, w, h)` across the whole padded crop.
+  Per ADR-002, all inpainting engines receive text polygons only (`maskPolygons: Point2D[][]`). For user-drawn inpaint brush strokes in Studio, never fill a blanket rectangle `fillRect(0, 0, w, h)` across the whole padded crop.
 * **Extract stroke bounding polygons from the mask alpha channel:**
   Export the stroke raster via `brushEngine.getDabCanvas()` into `maskCanvas` offset by crop bounds. In offscreen `handleStudioInpaint`, parse the mask raster through `extractMaskPolygons()` to extract padded 4-point bounding polygons wrapping only the drawn stroke blobs. This confines inpainting strictly to brushed pixels and preserves context across the rest of the patch.
 

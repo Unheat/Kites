@@ -39,12 +39,11 @@ docs/
   decisions/              ← ADRs (ADR-NNN-title.md)
   dev-history/
     devlog/               ← chronological NNN_phaseNNN_topic.md (append-only)
-    plans/                ← finished or superseded implementation plans
+    plans/                ← finished, superseded or archived plans (includes the archived fullplan.md from the initial demo phase)
     audits/               ← dated audits and coverage snapshots
     research/             ← donor/upstream research and flow maps
     receipts/             ← generated validation receipts and screenshots
   development/            ← guides only: setup, testing, CI, standards, workarounds
-  fullplan.md             ← project scope and phase roadmap (living)
   kites-workflow.json     ← source for the interactive map
   workflow.html           ← generated interactive map artifact (also deployed to site/pipeline)
   api-undocumented-baseline.json ← coverage ratchet input for npm run docs:check
