@@ -35,7 +35,7 @@
     "test:visual:pipeline": "tsx src/test/pipelineVisualTest.ts",
     "test:visual:koharu": "tsx src/test/pipelineVisualKoharuExactTest.ts",
     "test:pipeline:smoke": "tsx src/test/pipelineSmokeMatrix.ts",
-    "worker:test": "npm --prefix worker test",
+    "worker:test": "npm --prefix worker test && npm --prefix worker run test:workerd",
     "worker:probe": "npm run test:providers --prefix worker --",
     "worker:deploy": "npm run deploy --prefix worker",
     "validate:urls": "node scripts/validate-model-urls.mjs",

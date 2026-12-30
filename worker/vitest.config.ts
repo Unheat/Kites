@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    exclude: ['**/node_modules/**', 'test/workerd/**'],
     clearMocks: true,
     restoreMocks: true,
   },

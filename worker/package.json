@@ -8,11 +8,14 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts",
     "test:providers": "npx tsx scripts/probe-providers.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
