@@ -8,8 +8,9 @@ import {
   USER_ATTEMPT_FLUSH_EVERY,
   USER_WINDOW_DURATION_MS,
 } from '../src/durable/quotaService';
-import { DurableSqlStore } from '../src/durable/quotaStore';
+import { DurableSqlStore, loadDailyAttempts, queryUserRecord } from '../src/durable/quotaStore';
 import { RealSqlStorage } from './helpers/sqliteStore';
+import { WorkerdSqlStorage } from './helpers/workerdSqlStore';
 
 describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
   let store: RealSqlStorage;
@@ -486,6 +487,113 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     expect(committed.resetsAt).toBe(commitNow + USER_WINDOW_DURATION_MS);
     // The old success was not charged to the new window.
     expect(quotaService.getQuota(user, store, commitNow).remaining).toBe(MAX_USER_QUOTA);
+  });
+
+  it.each([
+    {
+      label: 'with attempt_count present',
+      userColumns: `user_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, used_count INTEGER NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0`,
+      userInsert: `INSERT INTO user_quotas VALUES ('legacy-rowid-user', 1700000000000, 7, 9)`,
+      expectedAttemptCount: 9,
+    },
+    {
+      label: 'lacking attempt_count',
+      userColumns: `user_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, used_count INTEGER NOT NULL`,
+      userInsert: `INSERT INTO user_quotas VALUES ('legacy-rowid-user', 1700000000000, 7)`,
+      expectedAttemptCount: 7,
+    },
+  ])(
+    'migrates legacy rowid tables $label under workerd cursor locking',
+    ({ userColumns, userInsert, expectedAttemptCount }) => {
+      const cursorStore = new WorkerdSqlStorage();
+      cursorStore.db.exec(`
+        CREATE TABLE user_quotas (${userColumns});
+        CREATE TABLE global_daily_counts (
+          day_key TEXT PRIMARY KEY,
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          success_count INTEGER NOT NULL DEFAULT 0
+        );
+      `);
+      cursorStore.db.exec(userInsert);
+      cursorStore.db.exec(`INSERT INTO global_daily_counts VALUES ('2023-11-14', 1234, 5)`);
+
+      expect(() => quotaService.initSchema(cursorStore)).not.toThrow();
+
+      const tables = cursorStore.sql
+        .exec(
+          `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('user_quotas', 'global_daily_counts') ORDER BY name`
+        )
+        .toArray() as Array<{ name: string; sql: string }>;
+      expect(tables.map((table) => table.name)).toEqual(['global_daily_counts', 'user_quotas']);
+      for (const table of tables) {
+        expect(table.sql.toUpperCase()).toContain('WITHOUT ROWID');
+      }
+      expect(
+        cursorStore.sql
+          .exec(
+            `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('user_quotas', 'global_daily_counts')`
+          )
+          .toArray()
+      ).toEqual([]);
+
+      const migratedUserRow = cursorStore.db
+        .prepare('SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+        .get('legacy-rowid-user') as any;
+      expect(migratedUserRow.window_start).toBe(1700000000000);
+      expect(migratedUserRow.used_count).toBe(7);
+      expect(migratedUserRow.attempt_count).toBe(expectedAttemptCount);
+      const globalRow = cursorStore.db
+        .prepare('SELECT attempt_count, success_count FROM global_daily_counts WHERE day_key = ?')
+        .get('2023-11-14') as any;
+      expect(globalRow.attempt_count).toBe(1234);
+      expect(globalRow.success_count).toBe(5);
+
+      // A second init and the DO constructor's persisted-state load must run on a clean cursor.
+      expect(() => quotaService.initSchema(cursorStore)).not.toThrow();
+      expect(() => quotaService.loadPersistedState(cursorStore, 1700000000000)).not.toThrow();
+    }
+  );
+
+  it('drains the loadDailyAttempts cursor before returning', () => {
+    const cursorStore = new WorkerdSqlStorage();
+    cursorStore.db.exec(`
+      CREATE TABLE global_daily_counts (
+        day_key TEXT PRIMARY KEY,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        success_count INTEGER NOT NULL DEFAULT 0
+      ) WITHOUT ROWID;
+    `);
+    cursorStore.db.exec(`INSERT INTO global_daily_counts VALUES ('2026-12-30', 321, 0)`);
+
+    expect(loadDailyAttempts(cursorStore.sql, '2026-12-30')).toBe(321);
+    // Another statement must succeed: the read cursor was drained before returning.
+    const next = cursorStore.sql.exec(`SELECT 1 AS ok`).toArray() as Array<{ ok: number }>;
+    expect(next[0].ok).toBe(1);
+    expect(loadDailyAttempts(cursorStore.sql, 'missing-day')).toBe(0);
+    expect((cursorStore.sql.exec(`SELECT 2 AS ok`).toArray() as Array<{ ok: number }>)[0].ok).toBe(2);
+  });
+
+  it('drains the queryUserRecord cursor before returning', () => {
+    const cursorStore = new WorkerdSqlStorage();
+    cursorStore.db.exec(`
+      CREATE TABLE user_quotas (
+        user_hash TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        used_count INTEGER NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0
+      ) WITHOUT ROWID;
+    `);
+    cursorStore.db.exec(`INSERT INTO user_quotas VALUES ('cursor-user', 1700000000000, 12, 15)`);
+
+    expect(queryUserRecord(cursorStore.sql, 'cursor-user')).toEqual({
+      windowStart: 1700000000000,
+      usedCount: 12,
+      attemptCount: 15,
+    });
+    // Another statement must succeed: the read cursor was drained before returning.
+    expect((cursorStore.sql.exec(`SELECT 1 AS ok`).toArray() as Array<{ ok: number }>)[0].ok).toBe(1);
+    expect(queryUserRecord(cursorStore.sql, 'missing-user')).toBeNull();
+    expect((cursorStore.sql.exec(`SELECT 2 AS ok`).toArray() as Array<{ ok: number }>)[0].ok).toBe(2);
   });
 
   it('commits a success without wrapping the single upsert in a transaction', () => {

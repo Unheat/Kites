@@ -3,6 +3,10 @@
  *
  * Encapsulates all SQL execution, PRAGMA schema inspection, column migrations,
  * and persistence statements for user quotas and daily global counts.
+ *
+ * Every `sql.exec(...)` cursor is materialized with `.toArray()` before another statement runs:
+ * an unconsumed workerd `SqlStorageCursor` keeps the SQLite statement active, so the next
+ * statement (including migration DDL inside `transactionSync`) throws SQLITE_LOCKED.
  */
 
 import { UserQuotaRecord } from '../types';
@@ -20,11 +24,8 @@ export interface DurableSqlStore {
  * @returns True when the table is a WITHOUT ROWID table.
  */
 function tableUsesWithoutRowid(sql: any, tableName: string): boolean {
-  const rows = sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, tableName);
-  for (const row of rows) {
-    return /\bWITHOUT\s+ROWID\b/i.test(String(row.sql ?? ''));
-  }
-  return false;
+  const rows = sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, tableName).toArray();
+  return rows.some((row: any) => /\bWITHOUT\s+ROWID\b/i.test(String(row.sql ?? '')));
 }
 
 /**
@@ -60,28 +61,16 @@ export function initQuotaDatabase(
   `);
 
   // Migrate user_quotas if attempt_count column is missing
-  const userCols = sql.exec(`PRAGMA table_info(user_quotas);`);
-  let hasAttempt = false;
-  for (const col of userCols) {
-    if (col.name === 'attempt_count') {
-      hasAttempt = true;
-      break;
-    }
-  }
+  const userCols = sql.exec(`PRAGMA table_info(user_quotas);`).toArray();
+  const hasAttempt = userCols.some((col: any) => col.name === 'attempt_count');
   if (!hasAttempt) {
     sql.exec(`ALTER TABLE user_quotas ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0;`);
     sql.exec(`UPDATE user_quotas SET attempt_count = used_count WHERE attempt_count = 0;`);
   }
 
   // Migrate global_daily_counts if attempt_count column is missing
-  const globalCols = sql.exec(`PRAGMA table_info(global_daily_counts);`);
-  let hasGlobalAttempt = false;
-  for (const col of globalCols) {
-    if (col.name === 'attempt_count') {
-      hasGlobalAttempt = true;
-      break;
-    }
-  }
+  const globalCols = sql.exec(`PRAGMA table_info(global_daily_counts);`).toArray();
+  const hasGlobalAttempt = globalCols.some((col: any) => col.name === 'attempt_count');
   if (!hasGlobalAttempt) {
     sql.exec(`ALTER TABLE global_daily_counts ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0;`);
   }
@@ -128,26 +117,23 @@ export function initQuotaDatabase(
  * Preloads today's persisted global attempt count from SQLite.
  */
 export function loadDailyAttempts(sql: any, dayKey: string): number {
-  const cursor = sql.exec(`SELECT attempt_count FROM global_daily_counts WHERE day_key = ?`, dayKey);
-  for (const row of cursor) {
-    return Number(row.attempt_count) || 0;
-  }
-  return 0;
+  const rows = sql.exec(`SELECT attempt_count FROM global_daily_counts WHERE day_key = ?`, dayKey).toArray();
+  if (rows.length === 0) return 0;
+  return Number(rows[0].attempt_count) || 0;
 }
 
 /**
  * Queries user quota record from SQLite. Fails closed (bubbles error) on query failure.
  */
 export function queryUserRecord(sql: any, userHash: string): UserQuotaRecord | null {
-  const cursor = sql.exec(`SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?`, userHash);
-  for (const row of cursor) {
-    return {
-      windowStart: Number(row.window_start),
-      usedCount: Number(row.used_count),
-      attemptCount: Number(row.attempt_count),
-    };
-  }
-  return null;
+  const rows = sql.exec(`SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?`, userHash).toArray();
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  return {
+    windowStart: Number(row.window_start),
+    usedCount: Number(row.used_count),
+    attemptCount: Number(row.attempt_count),
+  };
 }
 
 /**
