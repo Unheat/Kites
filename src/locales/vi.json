@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "Cloud Shared Pool",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "Hạn mức chỉ áp dụng cho bản dịch qua Cloud Shared Pool.",
       "quotaScopeTooltip": "Google Translate, mô hình WebGPU và API tùy chỉnh không dùng hạn mức Cloud Pass của bạn.",
       "quotaLeft": "Còn {{remaining}} / {{total}} lượt dịch",
       "leftCompact": "còn {{remaining}} / {{total}}",

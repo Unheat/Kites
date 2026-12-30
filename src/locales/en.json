@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "Cloud Shared Pool",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "Quota applies only to Cloud Shared Pool translations.",
       "quotaScopeTooltip": "Google Translate, WebGPU models, and custom APIs do not use your Cloud Pass quota.",
       "quotaLeft": "{{remaining}} / {{total}} translations left",
       "leftCompact": "{{remaining}} / {{total}} left",

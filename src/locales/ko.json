@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "클라우드 공유 풀",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "할당량은 클라우드 공유 풀 번역에만 적용됩니다.",
       "quotaScopeTooltip": "Google Translate, WebGPU 모델, 사용자 지정 API는 Cloud Pass 할당량을 사용하지 않습니다.",
       "quotaLeft": "남은 번역 {{remaining}} / {{total}}회",
       "leftCompact": "{{remaining}} / {{total}} 남음",

@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "Pool Bersama Cloud",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "Kuota hanya berlaku untuk terjemahan Pool Bersama Cloud.",
       "quotaScopeTooltip": "Google Translate, model WebGPU, dan API kustom tidak menggunakan kuota Cloud Pass Anda.",
       "quotaLeft": "Sisa {{remaining}} / {{total}} terjemahan",
       "leftCompact": "Sisa {{remaining}} / {{total}}",

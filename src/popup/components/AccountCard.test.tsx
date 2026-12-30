@@ -79,8 +79,19 @@ describe('AccountCard Cloud Pass scope', () => {
       (span) => span.textContent?.trim() === '42 / 100 translations left'
     );
     const quotaRow = quotaLabel?.parentElement;
-    expect(quotaRow?.querySelector('[role="button"]')?.textContent?.trim()).toBe('?');
+    const trigger = quotaRow?.querySelector<HTMLElement>('[role="button"]');
+    expect(trigger?.textContent?.trim()).toBe('?');
+    expect(trigger?.getAttribute('aria-label')).toBeTruthy();
     expect(quotaRow?.querySelector('[role="tooltip"]')?.textContent).toContain('do not use your Cloud Pass quota');
+
+    await act(async () => {
+      trigger?.focus();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      trigger?.blur();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
 
     await act(async () => {
       root.unmount();

@@ -42,7 +42,8 @@ extension, not by per-symbol docs.
   `cloudflare-translate` (Cloud Shared Pool) engine. The Engines tab shows the full account card
   only while Cloud Shared Pool is selected and collapses it to a one-line summary otherwise; the
   engine dropdown repeats the quota inline on the Cloud Shared Pool row and labels the no-quota
-  engines.
+  engines. Quota scope is stated once by the `?` tooltip inline with the quota number, not by a
+  separate visible hint line.
 - **Floating controls**: Settings → Reading → **Floating Controls** renders two uniform cards
   (Translate Button, Open Reader Pill) from the shared `ON_PAGE_FLOATING_CONTROLS` catalog. Each
   card has a name, help hint, live preview tile (the single identity icon, showing the control at

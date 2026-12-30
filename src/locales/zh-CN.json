@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "云端共享池",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "配额仅适用于云端共享池翻译。",
       "quotaScopeTooltip": "Google Translate、WebGPU 模型和自定义 API 不会使用你的 Cloud Pass 配额。",
       "quotaLeft": "剩余 {{remaining}} / {{total}} 次翻译",
       "leftCompact": "剩余 {{remaining}} / {{total}}",

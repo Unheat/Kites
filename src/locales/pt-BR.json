@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "Pool compartilhado na nuvem",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "A cota se aplica apenas às traduções do pool compartilhado na nuvem.",
       "quotaScopeTooltip": "Google Translate, modelos WebGPU e APIs personalizadas não usam sua cota do Cloud Pass.",
       "quotaLeft": "{{remaining}} / {{total}} traduções restantes",
       "leftCompact": "{{remaining}} / {{total}} restantes",
