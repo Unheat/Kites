@@ -1,4 +1,4 @@
-# Devlog 162: Staging-only e2e machine credential, staging gate, and Worker smoke workflow
+# Devlog 163: Staging-only e2e machine credential, staging gate, and Worker smoke workflow
 
 - **Date:** 2026-12-30
 - **Feature/Task:** KITE-140 (lane KITE-140), starting from `80ed663e`, rebased onto `173dc7a5` (includes the KITE-138 hotfix devlog 161 and KITE-141 production deploy smoke).
