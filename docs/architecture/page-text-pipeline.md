@@ -79,11 +79,18 @@ recognize ─ prepareLines ─ assign owner per line ─ merge within a bucket �
 
 | Rule | Catches | Preservation |
 |---|---|---|
-| Lexicon | kana onomatopoeia that is a dictionary word (±1 glyph) | sound-effect |
+| Lexicon | exact dictionary kana onomatopoeia everywhere; ±1-glyph truncated/embedded match only outside balloons (`inBubble` false or unknown) | sound-effect |
 | CJK/Korean shout | short action lettering, interjections, repeated sounds | sound-effect |
 | Bare fragment | ≤ 2 CJK glyphs without sentence punctuation | fragment |
 | Display lettering | glyph size ≥ 2.5× body glyph-size baseline, single line or short stacked, no prose punctuation | display-lettering |
 | Latin noise | short digit-bearing or 1–2 letter debris (`S1PA`, `ww`, `IM一`) | fragment |
+
+`OcrManager` passes the block's balloon ownership (`inBubble`) and source line count (`lineCount`)
+to the classifier. The lexicon rule uses `inBubble` to veto its approximate matches: a balloon-owned
+block is dialogue context, where a stray glyph (or a neighbouring bubble's fragment) can turn
+ordinary speech such as `がんぐっ` into an embedded dictionary form. Exact matches (`ドン`, `ゴゴゴ`,
+`ドドド`, `がん`, `んぐんぐ`) stay sound effects in and out of balloons, and repeated-sound lettering
+such as `ゴゴゴゴ` is still caught by the shout rule.
 
 Preservation is a pair: a preserved region is **never erased and never drawn**. Studio honours the
 same pair through the persisted `isArtwork` flag.
@@ -96,6 +103,7 @@ same pair through the persisted `isArtwork` flag.
 | one sentence translated twice | `applyComponentOwnership`, shared-owner side-by-side merge | majority owner wins; 1:1 welds stay split |
 | balloon cut in the wrong direction | `flowCells` stage selection | necks first, bisectors only when the neck split is not a real partition |
 | artwork erased, or translation over untouched art | artwork classifier + preserve pair | preserved ⇒ no mask, no draw |
+| a dialogue bubble kept as sound-effect artwork | artwork classifier + ownership `inBubble` | balloon-owned blocks match the lexicon exactly; ±1 tolerance is for free-standing lettering |
 | paid to translate ink nobody paints | `isPreservedArtwork` (`shared/sfx/sfxPolicy.ts`) | preserved artwork is excluded from the translation payload in both the page pipeline and Studio |
 | a page of only ellipses retries every fallback engine | `returnedPageUntranslated` + `isDeterministicPassthrough` | deterministic passthroughs are not evidence of an untranslated page |
 | erased area with no text | mask scope (`rawPolygons`) | masks come from region polygons; anything the recognizer did not polygonise is out of scope |

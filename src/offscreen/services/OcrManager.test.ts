@@ -374,7 +374,7 @@ describe('OcrManager', () => {
 
     it('keeps a merged dialogue bubble translatable when a stray glyph forms an embedded lexicon hit', async () => {
       // Measured page: んぐっ (113x276) and a stray が (113x110) from the neighbouring narration
-      // bubble are owned by the same balloon and merge to "がんぐっ" (lines=2, inBubble=true). The
+      // bubble land in one ownership bucket and merge to "がんぐっ" (lines=2, inBubble=true). The
       // merged text must stay dialogue: its only lexicon hit is the embedded がん inside speech.
       installEngine(['んぐっ', 'が'], [
         [{ x: 100, y: 100 }, { x: 213, y: 100 }, { x: 213, y: 376 }, { x: 100, y: 376 }],
