@@ -336,30 +336,35 @@ export default function SettingsView({
             />
           </SettingsSection>
 
-          <SettingsSection title={t('settings.sound.title')}>
-            <div className="flex min-h-8 items-center gap-1.5">
-              <select
-                id="sfx-policy"
-                aria-label={t('settings.sound.title')}
-                aria-describedby="sfx-policy-description"
-                value={state.sfxPolicy ?? DEFAULT_SFX_POLICY}
-                onChange={(e) => updateState({ sfxPolicy: e.target.value as SfxPolicyId })}
-                className={SETTINGS_SELECT_CLASS}
-              >
-                {SFX_POLICIES.map((policy) => (
-                  <option key={policy.id} value={policy.id}>
-                    {t(`catalog.sfx.${policy.id}.label`, { defaultValue: policy.label })}
-                  </option>
-                ))}
-              </select>
-              <FieldHint id="sfx-policy-description">
-                {activeSfxPolicy
-                  ? t(`catalog.sfx.${activeSfxPolicy.id}.description`, {
-                      defaultValue: activeSfxPolicy.description,
-                    })
-                  : undefined}
-              </FieldHint>
-            </div>
+          <SettingsSection>
+            <SettingsRow
+              label={t('settings.sound.title')}
+              htmlFor="sfx-policy"
+              hint={
+                <FieldHint id="sfx-policy-description">
+                  {activeSfxPolicy
+                    ? t(`catalog.sfx.${activeSfxPolicy.id}.description`, {
+                        defaultValue: activeSfxPolicy.description,
+                      })
+                    : undefined}
+                </FieldHint>
+              }
+              control={
+                <select
+                  id="sfx-policy"
+                  aria-describedby="sfx-policy-description"
+                  value={state.sfxPolicy ?? DEFAULT_SFX_POLICY}
+                  onChange={(e) => updateState({ sfxPolicy: e.target.value as SfxPolicyId })}
+                  className={SETTINGS_SELECT_CLASS}
+                >
+                  {SFX_POLICIES.map((policy) => (
+                    <option key={policy.id} value={policy.id}>
+                      {t(`catalog.sfx.${policy.id}.label`, { defaultValue: policy.label })}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
           </SettingsSection>
 
           <SettingsSection>
