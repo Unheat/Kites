@@ -24,9 +24,9 @@ Production 1.6.0 answered every `/v1/chat/completions` and `/v1/quota` with 500 
 ## Evidence
 
 - RED `80ed663e` (pre-fix): `npm --prefix worker run test:workerd` -> 3 files, 1 failed | 6 passed; legacy migration test failed with worker log `"error":"database table is locked: SQLITE_LOCKED"` (`quota_query_failed`, HTTP 500 vs expected 200).
-- GREEN on fixed code: `npm --prefix worker run test:workerd` -> 3 files / 7 tests passed; `npm --prefix worker test` -> 14 files / 226 tests passed; `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` -> exit 0.
-- Mutation check: restoring the full pre-fix `quotaStore.ts` or the PRAGMA table_info early `break` fails the migration test with `SQLITE_LOCKED`; restoring the fix returns 7/7 green. Reverting only `tableUsesWithoutRowid` to `for...of` early return passes because the 1-row cursor is closed; recorded for accuracy.
-- Root checks: `npm run docs:check`, `npm run docs:api`.
+- GREEN on rebased `87243f5c` (KITE-138 hotfix): `npm --prefix worker run test:workerd` -> 3 files / 7 tests passed; `npm --prefix worker test` -> 14 files / 230 tests passed (the original 226 plus KITE-138's 4 cursor-aware tests); `npm --prefix worker exec -- tsc --project worker/tsconfig.json --noEmit` -> exit 0.
+- Mutation check on the rebased hotfix: restoring the full pre-fix `quotaStore.ts` or the PRAGMA table_info early `break` fails the migration test with `SQLITE_LOCKED` (HTTP 500 `quota_query_failed`); restoring the fix returns 7/7 green. Reverting only `tableUsesWithoutRowid` to `for...of` early return passes because the 1-row cursor is closed; recorded for accuracy.
+- Root checks: `npm run docs:check` unchanged (798 undocumented, 0 shape violations); `npm run docs:api` exit 0; `npm run lint` 0 errors / 93 baseline warnings; `npm test` 191 files / 4442 tests passed; `npm run build` exit 0.
 
 ## Decision
 
