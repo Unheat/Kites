@@ -39,7 +39,7 @@ docs/
   decisions/              ← ADRs (ADR-NNN-title.md)
   dev-history/
     devlog/               ← chronological NNN_phaseNNN_topic.md (append-only)
-    plans/                ← finished, superseded or archived plans (includes the archived fullplan.md from the initial demo phase)
+    plans/                ← finished or superseded implementation plans
     audits/               ← dated audits and coverage snapshots
     research/             ← donor/upstream research and flow maps
     receipts/             ← generated validation receipts and screenshots
