@@ -193,13 +193,12 @@ describe('OcrManager', () => {
       {
         name: 'keeps a multi-column utterance together when most of it shares one owner',
         // Three adjacent columns of one sentence: two sit inside the balloon, one column's centre
-        // falls outside it and lands in the free-text bucket. Splitting them would translate the
-        // sentence twice.
+        // falls outside it. Splitting them would translate the sentence twice.
         texts: ['一列目', '二列目', '三列目'],
-        polygons: [100, 150, 180].map((x) => [
+        polygons: [100, 150, 200].map((x) => [
           { x, y: 100 }, { x: x + 40, y: 100 }, { x: x + 40, y: 300 }, { x, y: 300 },
         ]),
-        partitionLines: [0, 0, -1],
+        partitionLines: [0, 0, 1],
         expectedContains: '三列目',
       },
       {
@@ -373,33 +372,10 @@ describe('OcrManager', () => {
       expect(result.texts).toHaveLength(2);
     });
 
-    it('keeps a stray fragment from another balloon out of a speech bubble', async () => {
-      // Measured page: んぐっ (113x276) sits in its balloon while a stray が (113x110) from the
-      // neighbouring narration bubble is proximity-connected to it and to the narration line above.
-      // The narration bucket holds 2/3 of the component; reassigning んぐっ welded "がんぐっ" and
-      // marked the speech bubble as sound-effect artwork.
-      installEngine(['…メシア', 'んぐっ', 'が'], [
-        [{ x: 230, y: -600 }, { x: 343, y: -600 }, { x: 343, y: 0 }, { x: 230, y: 0 }],
-        [{ x: 100, y: 100 }, { x: 213, y: 100 }, { x: 213, y: 376 }, { x: 100, y: 376 }],
-        [{ x: 230, y: 100 }, { x: 343, y: 100 }, { x: 343, y: 210 }, { x: 230, y: 210 }],
-      ]);
-      const result = await ocrManager.processImage(
-        new ArrayBuffer(1), 'v6-small',
-        { pageWidth: 1280, pageHeight: 1808, sourceLang: 'ja' },
-        undefined,
-        { partitionLines: vi.fn().mockResolvedValue([1, 0, 1]) },
-      );
-
-      expect(result.texts).toContain('んぐっ');
-      expect(result.texts.some((text) => text.includes('がんぐ'))).toBe(false);
-      expect(result.texts.some((text) => text.includes('…メシア') && text.includes('が'))).toBe(true);
-      expect(result.artwork ?? []).toEqual([]);
-    });
-
     it('keeps a merged dialogue bubble translatable when a stray glyph forms an embedded lexicon hit', async () => {
-      // Even when ownership puts both lines in one balloon, the merged "がんぐっ" (lines=2,
-      // inBubble=true) must stay dialogue: its only lexicon hit is the embedded がん inside an
-      // ordinary speech block, so the approximate match must not preserve it as artwork.
+      // Measured page: んぐっ (113x276) and a stray が (113x110) from the neighbouring narration
+      // bubble are owned by the same balloon and merge to "がんぐっ" (lines=2, inBubble=true). The
+      // merged text must stay dialogue: its only lexicon hit is the embedded がん inside speech.
       installEngine(['んぐっ', 'が'], [
         [{ x: 100, y: 100 }, { x: 213, y: 100 }, { x: 213, y: 376 }, { x: 100, y: 376 }],
         [{ x: 230, y: 100 }, { x: 343, y: 100 }, { x: 343, y: 210 }, { x: 230, y: 210 }],

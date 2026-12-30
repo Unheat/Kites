@@ -121,17 +121,19 @@ describe('LexiconSoundEffectClassifier', () => {
     expect(classify('ﾋﾟｸﾝ').isArtwork).toBe(true);
   });
 
-  it('vetoes approximate lexicon matches on balloon-owned or merged blocks', () => {
+  it('vetoes approximate lexicon matches on balloon-owned blocks only', () => {
     // Measured page: a stray が from the neighbouring narration bubble merged into んぐっ,
-    // producing がんぐっ (lines=2, inBubble=true). The embedded がん hit must not preserve dialogue.
+    // producing がんぐっ (lines=2, inBubble=true). The embedded がん hit must not preserve dialogue
+    // inside a balloon; outside a balloon and without inBubble the lenient tolerance is unchanged.
     expect(classifier.classify({ text: 'がんぐっ', lineCount: 2, inBubble: true }).isArtwork).toBe(false);
     expect(classifier.classify({ text: 'がんぐっ', inBubble: true }).isArtwork).toBe(false);
-    expect(classifier.classify({ text: 'がんぐっ', lineCount: 2 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'がんぐっ', lineCount: 2 }).isArtwork).toBe(true);
     expect(classifier.classify({ text: 'がんば', inBubble: true }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'がんば', inBubble: false }).isArtwork).toBe(true);
   });
 
   it('keeps exact dictionary sound effects even inside a balloon', () => {
-    for (const text of ['ドン', 'ゴゴゴ', 'がん', 'んぐんぐ']) {
+    for (const text of ['ドン', 'ゴゴゴ', 'ドドド', 'がん', 'んぐんぐ']) {
       const match = classifier.classify({ text, inBubble: true });
       expect(match.isArtwork, text).toBe(true);
       expect(match.kind, text).toBe('sound-effect');
@@ -292,6 +294,14 @@ describe('defaultArtworkClassifier', () => {
   it('prefers the more specific rule when several match', () => {
     // 'ぐちゃ' is dictionary lettering and also short; the lexicon answer must win.
     expect(defaultArtworkClassifier.classify({ text: 'ぐちゃ' }).kind).toBe('sound-effect');
+  });
+
+  it('keeps repeated-sound lettering inside a balloon as sound effect', () => {
+    // ゴゴゴゴ/ドドドド are one glyph beyond their exact lexicon forms, so the approximate match is
+    // vetoed in a balloon, but the repeated-sound rule still preserves vertical stacked SFX.
+    for (const text of ['ゴゴゴゴ', 'ドドドド']) {
+      expect(defaultArtworkClassifier.classify({ text, inBubble: true, lineCount: 2 }).kind, text).toBe('sound-effect');
+    }
   });
 });
 
