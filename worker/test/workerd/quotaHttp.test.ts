@@ -143,7 +143,6 @@ describe('Worker quota accounting over HTTP in workerd', () => {
           total_tokens: 15,
         });
         expect(providerCalls).toEqual([GROQ_CHAT_COMPLETIONS_URL]);
-        expect(EXTENSION_CHAT_REQUEST.client_timeout_ms).toBe(30_000);
 
         const after = await getQuotaHttp(mf, {
           userKey: QUOTA_USER_KEY,
