@@ -1,7 +1,7 @@
-# Devlog 161: Worker workerd-level tests for Durable Object SQLite migration and quota
+# Devlog 162: Worker workerd-level tests for Durable Object SQLite migration and quota
 
 - **Date:** 2026-12-30
-- **Feature/Task:** KITE-139 workerd test layer, starting from `80ed663e` (rebased onto KITE-138 hotfix once merged).
+- **Feature/Task:** KITE-139 workerd test layer, starting from `80ed663e` (rebased onto `87243f5c`, the KITE-138 hotfix).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
