@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "Cloud Shared Pool",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate, mô hình WebGPU và API tùy chỉnh không dùng hạn mức Cloud Pass của bạn.",
       "quotaLeft": "Còn {{remaining}} / {{total}} lượt dịch",
       "leftCompact": "còn {{remaining}} / {{total}}",
@@ -61,7 +60,6 @@
       "signOutFailed": "Đăng xuất thất bại",
       "userAlt": "Người dùng",
       "googleUser": "Người dùng Google",
-      "active": "Đang hoạt động",
       "signingOut": "Đang đăng xuất...",
       "signOut": "Đăng xuất",
       "connecting": "Đang kết nối...",

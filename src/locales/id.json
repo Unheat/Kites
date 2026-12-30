@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "Pool Bersama Cloud",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate, model WebGPU, dan API kustom tidak menggunakan kuota Cloud Pass Anda.",
       "quotaLeft": "Sisa {{remaining}} / {{total}} terjemahan",
       "leftCompact": "Sisa {{remaining}} / {{total}}",
@@ -61,7 +60,6 @@
       "signOutFailed": "Gagal keluar",
       "userAlt": "Pengguna",
       "googleUser": "Pengguna Google",
-      "active": "Aktif",
       "signingOut": "Sedang keluar...",
       "signOut": "Keluar",
       "connecting": "Menghubungkan...",

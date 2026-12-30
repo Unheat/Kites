@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "云端共享池",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate、WebGPU 模型和自定义 API 不会使用你的 Cloud Pass 配额。",
       "quotaLeft": "剩余 {{remaining}} / {{total}} 次翻译",
       "leftCompact": "剩余 {{remaining}} / {{total}}",
@@ -61,7 +60,6 @@
       "signOutFailed": "退出登录失败",
       "userAlt": "用户",
       "googleUser": "Google 用户",
-      "active": "已激活",
       "signingOut": "正在退出...",
       "signOut": "退出登录",
       "connecting": "正在连接...",

@@ -52,7 +52,6 @@
     },
     "cloudPass": {
       "title": "クラウド共有プール",
-      "badge": "Kites Cloud Pass",
       "quotaScopeTooltip": "Google Translate、WebGPU モデル、カスタム API は Cloud Pass のクォータを使用しません。",
       "quotaLeft": "残り {{remaining}} / {{total}} 回の翻訳",
       "leftCompact": "残り {{remaining}} / {{total}}",
@@ -61,7 +60,6 @@
       "signOutFailed": "サインアウトに失敗しました",
       "userAlt": "ユーザー",
       "googleUser": "Google ユーザー",
-      "active": "アクティブ",
       "signingOut": "サインアウト中...",
       "signOut": "サインアウト",
       "connecting": "接続中...",
