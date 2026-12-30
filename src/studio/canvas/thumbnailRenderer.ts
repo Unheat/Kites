@@ -34,7 +34,7 @@ function toSafeBlob(blob: unknown): Blob {
  * @param blob - Image raster blob.
  * @returns Resolves with loaded HTMLImageElement.
  */
-function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
+export function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   const safeBlob = toSafeBlob(blob);
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(safeBlob);
@@ -58,9 +58,9 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
  *
  * @param tree - Page layer tree.
  * @param hasTextBlocks - Whether the page has persisted text blocks.
- * @returns True when the base blob can be used directly as the thumbnail.
+ * @returns True when the base blob can be used directly as the rendered page.
  */
-function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boolean): boolean {
+export function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boolean): boolean {
   if (hasTextBlocks) return false;
   if (tree.layers.some((layer) => layer.kind === 'image' && layer.visible)) return false;
   const visibleRasters = tree.layers.filter((layer) => layer.kind === 'raster' && layer.visible);
