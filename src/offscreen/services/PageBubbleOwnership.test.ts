@@ -60,6 +60,17 @@ describe('resolveLineBuckets', () => {
     expect(balloons).toHaveLength(1);
   });
 
+  it('keeps distinct overlapping balloon proposals as separate identities', () => {
+    // Two YOLO proposals can overlap on a page. One proposal's centre sitting inside the other's
+    // box does not make them one balloon: centre containment is the heuristic-tier chamber rule,
+    // where a shared proposal is absent.
+    const wide = box(100, 100, 260, 400);
+    const part = box(120, 150, 90, 300);
+    const { buckets, balloons } = resolveLineBuckets(geometry([wide, part], [wide, part]));
+    expect(buckets).toEqual([0, 1]);
+    expect(balloons).toEqual([wide, part]);
+  });
+
   it('puts lines with no balloon evidence in the free-text bucket', () => {
     const { buckets } = resolveLineBuckets(geometry([null, null], [null, null]));
     expect(buckets).toEqual([FREE_TEXT_BUCKET, FREE_TEXT_BUCKET]);

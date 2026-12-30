@@ -120,6 +120,24 @@ describe('LexiconSoundEffectClassifier', () => {
   it('normalizes halfwidth katakana through NFKC before lookup', () => {
     expect(classify('ﾋﾟｸﾝ').isArtwork).toBe(true);
   });
+
+  it('vetoes approximate lexicon matches on balloon-owned or merged blocks', () => {
+    // Measured page: a stray が from the neighbouring narration bubble merged into んぐっ,
+    // producing がんぐっ (lines=2, inBubble=true). The embedded がん hit must not preserve dialogue.
+    expect(classifier.classify({ text: 'がんぐっ', lineCount: 2, inBubble: true }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'がんぐっ', inBubble: true }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'がんぐっ', lineCount: 2 }).isArtwork).toBe(false);
+    expect(classifier.classify({ text: 'がんば', inBubble: true }).isArtwork).toBe(false);
+  });
+
+  it('keeps exact dictionary sound effects even inside a balloon', () => {
+    for (const text of ['ドン', 'ゴゴゴ', 'がん', 'んぐんぐ']) {
+      const match = classifier.classify({ text, inBubble: true });
+      expect(match.isArtwork, text).toBe(true);
+      expect(match.kind, text).toBe('sound-effect');
+    }
+    expect(classifier.classify({ text: 'んぐっ!!', inBubble: true }).isArtwork).toBe(false);
+  });
 });
 
 describe('BareFragmentArtworkClassifier', () => {
