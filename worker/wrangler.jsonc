@@ -9,6 +9,12 @@
   "compatibility_date": "2024-09-23",
   "compatibility_flags": ["nodejs_compat"],
 
+  // wrangler vars are not inherited by environments: set ENVIRONMENT in both the top-level
+  // (production) and env.staging blocks. An unset value is treated as production (fail closed).
+  "vars": {
+    "ENVIRONMENT": "production"
+  },
+
   "routes": [
     {
       "pattern": "api.12094852.xyz",
@@ -56,6 +62,9 @@
       "workers_dev": true,
       "preview_urls": true,
       "routes": [],
+      "vars": {
+        "ENVIRONMENT": "staging"
+      },
       "durable_objects": {
         "bindings": [
           {

@@ -16,6 +16,7 @@
 | **Release Notes Check** | [`.github/workflows/release-notes.yml`](../../.github/workflows/release-notes.yml) | release published/edited | Re-validates the published title and body against the release-note template and version |
 | **Worker Provider Key Health** | [`.github/workflows/worker-key-health.yml`](../../.github/workflows/worker-key-health.yml) | push to `main` touching the provider catalog/probe/workflow, weekly (Mon 03:00 UTC), manual dispatch | Probes every production provider credential through the live Worker and fails when one is rejected |
 | **Worker Deploy Smoke (Production)** | [`.github/workflows/worker-deploy-smoke.yml`](../../.github/workflows/worker-deploy-smoke.yml) | manual dispatch (optional `run_provider_health`), every 6 hours (`0 */6 * * *`) | Runs the extension HTTP contract against production with the production-only `DEPLOY_SMOKE_TOKEN`; fails on a broken deploy, smoke quota bucket, or provider credential |
+| **Worker Staging E2E** | [`.github/workflows/worker-e2e.yml`](../../.github/workflows/worker-e2e.yml) | push/PR to `main` touching `worker/**`, `scripts/ops/worker-smoke.mjs` or the workflow; manual dispatch | Deploys staging when Cloudflare secrets exist and runs the staging smoke with the staging-only e2e bearer token |
 
 All workflows install pinned Node (`.nvmrc`, currently 22.23) with `npm ci`.
 
@@ -97,6 +98,16 @@ A deploy can answer `/health` and still break real traffic (auth, quota response
   ```
   Never print the value into a log, commit, or chat transcript. A missing GitHub secret is CI wiring, not a dead credential: the job fails immediately saying so.
 - **Fork safety:** the job runs only on `Unheat/Kites`, because forks cannot read these secrets. Scheduled runs execute from the default branch.
+
+## 4.3 Worker Staging E2E (`worker-e2e.yml`)
+
+Runs `scripts/ops/worker-smoke.mjs` against the staging Worker (`kites-translate-pool-staging`). Staging requires a credential on every route; the e2e machine token `E2E_BEARER_TOKEN` is a staging Worker secret and a GitHub Actions secret, and is never set on production (it is a 401 there). The job:
+
+- installs Node 22 and `npm ci --prefix worker`;
+- runs `npx wrangler deploy --env staging` only when `secrets.CLOUDFLARE_API_TOKEN` is set, using `secrets.CLOUDFLARE_ACCOUNT_ID`, then waits 10 seconds for edge propagation so the first smoke request does not hit a previous version's isolate;
+- runs `node scripts/ops/worker-smoke.mjs` with `WORKER_URL=${{ vars.STAGING_WORKER_URL }}` and `E2E_BEARER_TOKEN=${{ secrets.E2E_BEARER_TOKEN }}`. An empty `STAGING_WORKER_URL` repository variable fails the step with an explicit message instead of skipping.
+
+The smoke sends the extension's real HTTP headers and keyed-JSON chat body, asserts the public response contract (`/health`, `/v1/quota` shape, OpenAI-shaped completion with valid keyed JSON and a decremented `X-RateLimit-Remaining`, follow-up quota matching, bad bearer 401, malformed body 400), prints PASS/FAIL with HTTP statuses and exits non-zero on any failure. It refuses the production host `api.12094852.xyz` unless `ALLOW_PROD=1`, supports optional `CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET`, and never prints the token. Rotating the token means writing one new value to both the staging Worker secret (`npx wrangler secret put E2E_BEARER_TOKEN --env staging --cwd worker`) and the GitHub secret (`gh secret set E2E_BEARER_TOKEN --repo Unheat/Kites`) from stdin; never print or commit it. The workflow skips forks because they cannot read these secrets.
 
 ## 5. Release Process (Extension)
 

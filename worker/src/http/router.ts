@@ -16,6 +16,7 @@
 
 import { Env } from '../types';
 import { sanitizeClientError } from '../security/errors';
+import { authenticateProtectedRequest } from './auth-guard';
 import { buildCorsHeaders, handleCorsPreflight } from './cors';
 import { handleCompletions, handleHealth, handleQuota } from './handlers';
 import { handleProviderHealth } from './provider-health';
@@ -47,27 +48,49 @@ export async function handleHttpRequest(
     const url = new URL(request.url);
     const clientIp = request.headers.get('cf-connecting-ip') || 'unknown';
 
-    // 2. Health check
+    // 2. Staging gate: staging refuses every route without a valid credential. The protected API
+    // routes authenticate inside their handlers; every other route (health, provider-health,
+    // unknown paths) is gated here. Production and unset ENVIRONMENT skip this, keeping /health
+    // public exactly as before.
+    if (env.ENVIRONMENT === 'staging') {
+      const authenticatesInHandler =
+        (url.pathname === '/v1/quota' && request.method === 'GET') ||
+        (url.pathname === '/v1/chat/completions' && request.method === 'POST');
+      if (!authenticatesInHandler) {
+        const authResult = await authenticateProtectedRequest(
+          request,
+          env,
+          clientIp,
+          cors,
+          serverRequestId
+        );
+        if ('response' in authResult) {
+          return authResult.response;
+        }
+      }
+    }
+
+    // 3. Health check
     if (url.pathname === '/health' && request.method === 'GET') {
       return await handleHealth(request, env, cors, serverRequestId);
     }
 
-    // 3. User quota check
+    // 4. User quota check
     if (url.pathname === '/v1/quota' && request.method === 'GET') {
       return await handleQuota(request, env, cors, serverRequestId, clientIp);
     }
 
-    // 4. Chat translation endpoint
+    // 5. Chat translation endpoint
     if (url.pathname === '/v1/chat/completions' && request.method === 'POST') {
       return await handleCompletions(request, env, cors, serverRequestId, clientIp);
     }
 
-    // 5. Internal credential health probe (inert unless PROVIDER_HEALTH_TOKEN is set)
+    // 6. Internal credential health probe (inert unless PROVIDER_HEALTH_TOKEN is set)
     if (url.pathname === '/internal/provider-health' && request.method === 'GET') {
       return await handleProviderHealth(request, env, serverRequestId, cors);
     }
 
-    // 6. 404 Fallback: Do not reflect raw pathname in error text
+    // 7. 404 Fallback: Do not reflect raw pathname in error text
     return errorResponse(
       'Resource not found',
       404,

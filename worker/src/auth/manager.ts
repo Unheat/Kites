@@ -8,9 +8,16 @@
 import { Env } from '../types';
 import { IAuthProviderVerifier, VerifiedIdentity } from './types';
 import { GoogleAuthVerifier } from './google';
+import { E2eBearerVerifier, isE2eAuthEnabled } from './e2e';
+
+interface ConditionalVerifier {
+  isEnabled: (env: Env) => boolean;
+  verifier: IAuthProviderVerifier;
+}
 
 export class AuthManager {
   private verifiers: IAuthProviderVerifier[] = [];
+  private conditionalVerifiers: ConditionalVerifier[] = [];
 
   /**
    * Register a new authentication provider verifier strategy.
@@ -22,6 +29,32 @@ export class AuthManager {
   register(verifier: IAuthProviderVerifier): this {
     this.verifiers.push(verifier);
     return this;
+  }
+
+  /**
+   * Register a verifier that is active only for environments matching the predicate.
+   * Production and unset environments never resolve verifiers whose predicate is false.
+   *
+   * @param isEnabled - Predicate evaluated against the current env on each verification.
+   * @param verifier - Auth provider verifier implementation to register conditionally.
+   * @returns This AuthManager instance for method chaining.
+   */
+  registerWhen(isEnabled: (env: Env) => boolean, verifier: IAuthProviderVerifier): this {
+    this.conditionalVerifiers.push({ isEnabled, verifier });
+    return this;
+  }
+
+  /**
+   * Resolve the active verifier chain for one environment.
+   *
+   * @param env - Worker environment bindings.
+   * @returns Always-on verifiers followed by conditional verifiers enabled for this env.
+   */
+  private resolveVerifiers(env: Env): IAuthProviderVerifier[] {
+    const active = this.conditionalVerifiers
+      .filter((entry) => entry.isEnabled(env))
+      .map((entry) => entry.verifier);
+    return active.length === 0 ? this.verifiers : [...this.verifiers, ...active];
   }
 
   /**
@@ -39,7 +72,7 @@ export class AuthManager {
     }
 
     const trimmed = token.trim();
-    const verifier = this.verifiers.find((v) => v.canHandle(trimmed));
+    const verifier = this.resolveVerifiers(env).find((v) => v.canHandle(trimmed));
     if (!verifier) {
       throw new Error('Unsupported authentication provider or malformed token');
     }
@@ -47,6 +80,8 @@ export class AuthManager {
   }
 }
 
-// Pre-configured singleton instance
+// Pre-configured singleton instance. The e2e machine credential is active only in staging with
+// a non-empty secret; production resolves only the Google verifier.
 export const authManager = new AuthManager()
-  .register(new GoogleAuthVerifier());
+  .register(new GoogleAuthVerifier())
+  .registerWhen(isE2eAuthEnabled, new E2eBearerVerifier());

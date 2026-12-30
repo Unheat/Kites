@@ -143,6 +143,17 @@ export interface Env {
   GROQ_API_KEY?: string;
   TYPHOON_API_KEY?: string;
   HMS_API_KEY?: string;
+  /**
+   * Deployment environment marker set by wrangler `vars`: `production` at the top level and
+   * `staging` under `env.staging`. Unset is treated as production (fail closed).
+   */
+  ENVIRONMENT?: 'production' | 'staging';
+  /**
+   * Staging-only machine bearer token for the headless worker smoke. Registered as an auth
+   * provider only when `ENVIRONMENT === 'staging'` and this secret is non-empty; production
+   * never accepts it.
+   */
+  E2E_BEARER_TOKEN?: string;
   /** Enables GET /internal/provider-health. Unset means the route answers 404. */
   PROVIDER_HEALTH_TOKEN?: string;
   [key: string]: any;
