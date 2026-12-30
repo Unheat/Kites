@@ -80,13 +80,6 @@ export const AccountCard: React.FC<AccountCardProps> = ({
 
   const quotaRemaining = userAccount?.quotaRemaining ?? CLOUD_PASS_DAILY_QUOTA;
 
-  const scopeHint = (
-    <div className="flex items-start gap-1 text-[10px] text-[var(--color-muted)] leading-snug">
-      <span>{t('popup.cloudPass.quotaScopeHint')}</span>
-      <HelpTooltip size="sm" width={200} content={t('popup.cloudPass.quotaScopeTooltip')} />
-    </div>
-  );
-
   if (userAccount?.signedIn) {
     const initials = (userAccount.name || userAccount.email || 'U')
       .slice(0, 1)
@@ -147,9 +140,10 @@ export const AccountCard: React.FC<AccountCardProps> = ({
           </span>
         </div>
 
-        <div className="pt-1 flex items-center justify-between">
-          <span className="text-[10px] text-[var(--color-muted)] font-medium">
-            {formatCloudQuota(userAccount.quotaRemaining, t)}
+        <div className="pt-1 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-[10px] text-[var(--color-muted)] font-medium min-w-0">
+            <span>{formatCloudQuota(userAccount.quotaRemaining, t)}</span>
+            <HelpTooltip size="sm" width={200} content={t('popup.cloudPass.quotaScopeTooltip')} />
           </span>
           <button
             type="button"
@@ -161,8 +155,6 @@ export const AccountCard: React.FC<AccountCardProps> = ({
             <span>{isLoading ? t('popup.cloudPass.signingOut') : t('popup.cloudPass.signOut')}</span>
           </button>
         </div>
-
-        {scopeHint}
 
         {error && (
           <div className="text-[11px] text-[var(--color-danger)] bg-red-500/10 px-2 py-1 rounded">
@@ -216,13 +208,14 @@ export const AccountCard: React.FC<AccountCardProps> = ({
         </span>
       </div>
 
-      <p className="text-[11px] text-[var(--color-muted)] leading-relaxed">
+      <div className="text-[11px] text-[var(--color-muted)] leading-relaxed">
         <Trans
           i18nKey="popup.cloudPass.signInUnlock"
           values={{ total: CLOUD_PASS_DAILY_QUOTA }}
           components={{ strong: <strong className="text-[var(--color-ink)]" /> }}
-        />
-      </p>
+        />{' '}
+        <HelpTooltip size="sm" width={200} content={t('popup.cloudPass.quotaScopeTooltip')} />
+      </div>
 
       <button
         type="button"
@@ -251,8 +244,6 @@ export const AccountCard: React.FC<AccountCardProps> = ({
         </svg>
         <span>{isLoading ? t('popup.cloudPass.connectingGoogle') : t('popup.cloudPass.signInWithGoogle')}</span>
       </button>
-
-      {scopeHint}
 
       {error && (
         <div className="text-[11px] text-red-500 bg-red-500/10 px-2 py-1 rounded">

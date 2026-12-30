@@ -53,7 +53,6 @@
     "cloudPass": {
       "title": "クラウド共有プール",
       "badge": "Kites Cloud Pass",
-      "quotaScopeHint": "クォータはクラウド共有プールの翻訳にのみ適用されます。",
       "quotaScopeTooltip": "Google Translate、WebGPU モデル、カスタム API は Cloud Pass のクォータを使用しません。",
       "quotaLeft": "残り {{remaining}} / {{total}} 回の翻訳",
       "leftCompact": "残り {{remaining}} / {{total}}",
