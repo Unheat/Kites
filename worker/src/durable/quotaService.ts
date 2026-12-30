@@ -38,12 +38,42 @@ export const GLOBAL_ATTEMPT_FLUSH_EVERY = 256;
 export const USER_ATTEMPT_FLUSH_EVERY = 24;
 const MAX_CACHE_ENTRIES = 5000;
 
+/**
+ * Rolling quota window applied to one user bucket.
+ *
+ * The default policy is the 100-success / 250-attempt rolling day for Google users. A dedicated
+ * policy lets a narrow operational identity (the production deploy smoke token) use its own
+ * bucket and hourly cap without changing any Google user's allowance.
+ */
+export interface QuotaPolicy {
+  /** Successful translations allowed per rolling window. */
+  limit: number;
+  /** Rolling window length in milliseconds. */
+  windowMs: number;
+  /** Total attempts allowed per rolling window. */
+  attemptLimit: number;
+  /** Persist the user attempt snapshot after this many attempts. */
+  attemptFlushEvery: number;
+  /** Human-readable window unit used in quota error messages. */
+  period: 'day' | 'hour';
+}
+
+/** Default rolling quota policy for Google-authenticated users. */
+export const DEFAULT_QUOTA_POLICY: QuotaPolicy = {
+  limit: MAX_USER_QUOTA,
+  windowMs: USER_WINDOW_DURATION_MS,
+  attemptLimit: MAX_USER_DAILY_ATTEMPTS,
+  attemptFlushEvery: USER_ATTEMPT_FLUSH_EVERY,
+  period: 'day',
+};
+
 export interface ReservationToken {
   id: string;
   userHash: string;
   windowStart: number;
   dayKey: string;
   createdAt: number;
+  policy: QuotaPolicy;
 }
 
 export interface QuotaReservationResult {
@@ -134,24 +164,37 @@ export class QuotaAccountingService {
     return null;
   }
 
-  /** Read-only query for user quota with active reservations subtracted. */
-  getQuota(userHash: string, store: DurableSqlStore, now = Date.now()): TranslationQuotaInfo {
+  /**
+   * Read-only query for user quota with active reservations subtracted.
+   *
+   * @param userHash - Stable per-user bucket key.
+   * @param store - Durable SQL store.
+   * @param now - Clock used for window expiry.
+   * @param policy - Rolling window policy for this bucket.
+   * @returns Remaining allowance, limit, and reset timestamp.
+   */
+  getQuota(
+    userHash: string,
+    store: DurableSqlStore,
+    now = Date.now(),
+    policy: QuotaPolicy = DEFAULT_QUOTA_POLICY
+  ): TranslationQuotaInfo {
     this.checkAndRotateDay(store, now);
     const record = this.getUserRecord(userHash, store);
     const inFlight = this.userReservationCounts.get(userHash) || 0;
 
-    if (!record || now >= record.windowStart + USER_WINDOW_DURATION_MS) {
+    if (!record || now >= record.windowStart + policy.windowMs) {
       return {
-        remaining: Math.max(0, MAX_USER_QUOTA - inFlight),
-        limit: MAX_USER_QUOTA,
-        resetsAt: now + USER_WINDOW_DURATION_MS,
+        remaining: Math.max(0, policy.limit - inFlight),
+        limit: policy.limit,
+        resetsAt: now + policy.windowMs,
       };
     }
 
     return {
-      remaining: Math.max(0, MAX_USER_QUOTA - record.usedCount - inFlight),
-      limit: MAX_USER_QUOTA,
-      resetsAt: record.windowStart + USER_WINDOW_DURATION_MS,
+      remaining: Math.max(0, policy.limit - record.usedCount - inFlight),
+      limit: policy.limit,
+      resetsAt: record.windowStart + policy.windowMs,
     };
   }
 
@@ -159,12 +202,18 @@ export class QuotaAccountingService {
    * Atomically reserves a quota ticket. Attempt counts and the global admission count live in memory
    * and are flushed in bounded batches; a successful commit always writes the user row.
    *
-   * @param userHash - Stable per-Google-account hash.
+   * @param userHash - Stable per-account hash.
    * @param store - Durable SQL store.
    * @param now - Clock used for the rolling window and UTC day key.
+   * @param policy - Rolling window policy for this bucket.
    * @returns Admission decision, quota snapshot, and a settlement token when allowed.
    */
-  reserveQuota(userHash: string, store: DurableSqlStore, now = Date.now()): QuotaReservationResult {
+  reserveQuota(
+    userHash: string,
+    store: DurableSqlStore,
+    now = Date.now(),
+    policy: QuotaPolicy = DEFAULT_QUOTA_POLICY
+  ): QuotaReservationResult {
     this.checkAndRotateDay(store, now);
 
     if (this.globalDailyAttempts >= CONSERVATIVE_GLOBAL_DAILY_CAP) {
@@ -173,7 +222,7 @@ export class QuotaAccountingService {
         statusCode: 429,
         errorCode: 'global_daily_exhausted',
         errorMessage: 'Global translation pool daily quota exhausted. Resets at 00:00 UTC.',
-        quota: { remaining: 0, limit: MAX_USER_QUOTA, resetsAt: nextUtcMidnightMs(now) },
+        quota: { remaining: 0, limit: policy.limit, resetsAt: nextUtcMidnightMs(now) },
       };
     }
 
@@ -182,7 +231,7 @@ export class QuotaAccountingService {
     let usedCount = 0;
     let attemptCount = 0;
 
-    if (existingRecord && now < existingRecord.windowStart + USER_WINDOW_DURATION_MS) {
+    if (existingRecord && now < existingRecord.windowStart + policy.windowMs) {
       windowStart = existingRecord.windowStart;
       usedCount = existingRecord.usedCount;
       attemptCount = existingRecord.attemptCount;
@@ -192,24 +241,25 @@ export class QuotaAccountingService {
     }
 
     const currentReservations = this.userReservationCounts.get(userHash) || 0;
+    const windowResetsAt = windowStart + policy.windowMs;
 
-    if (attemptCount >= MAX_USER_DAILY_ATTEMPTS) {
+    if (attemptCount >= policy.attemptLimit) {
       return {
         allowed: false,
         statusCode: 429,
         errorCode: 'attempt_limit_exceeded',
-        errorMessage: `User daily translation attempt limit reached (${MAX_USER_DAILY_ATTEMPTS}/day). Resets at ${new Date(windowStart + USER_WINDOW_DURATION_MS).toISOString()}`,
-        quota: { remaining: 0, limit: MAX_USER_QUOTA, resetsAt: windowStart + USER_WINDOW_DURATION_MS },
+        errorMessage: `User ${policy.period === 'day' ? 'daily' : 'hourly'} translation attempt limit reached (${policy.attemptLimit}/${policy.period}). Resets at ${new Date(windowResetsAt).toISOString()}`,
+        quota: { remaining: 0, limit: policy.limit, resetsAt: windowResetsAt },
       };
     }
 
-    if (usedCount + currentReservations >= MAX_USER_QUOTA) {
+    if (usedCount + currentReservations >= policy.limit) {
       return {
         allowed: false,
         statusCode: 429,
         errorCode: 'quota_exhausted',
-        errorMessage: `User 24-hour quota exceeded (100/day limit). Resets at ${new Date(windowStart + USER_WINDOW_DURATION_MS).toISOString()}`,
-        quota: { remaining: 0, limit: MAX_USER_QUOTA, resetsAt: windowStart + USER_WINDOW_DURATION_MS },
+        errorMessage: `User ${policy.period === 'day' ? '24-hour' : 'hourly'} quota exceeded (${policy.limit}/${policy.period} limit). Resets at ${new Date(windowResetsAt).toISOString()}`,
+        quota: { remaining: 0, limit: policy.limit, resetsAt: windowResetsAt },
       };
     }
 
@@ -222,7 +272,7 @@ export class QuotaAccountingService {
     const nextPendingGlobal = this.pendingGlobalAttempts + 1;
     const nextPendingUser = (this.pendingUserAttempts.get(userHash) ?? 0) + 1;
     const shouldFlushGlobal = nextPendingGlobal >= GLOBAL_ATTEMPT_FLUSH_EVERY;
-    const shouldFlushUser = nextPendingUser >= USER_ATTEMPT_FLUSH_EVERY;
+    const shouldFlushUser = nextPendingUser >= policy.attemptFlushEvery;
 
     if (shouldFlushGlobal || shouldFlushUser) {
       // Persist before mutating memory so a failed write leaves the in-memory counters untouched.
@@ -246,6 +296,7 @@ export class QuotaAccountingService {
       windowStart,
       dayKey: this.currentUtcDay,
       createdAt: now,
+      policy,
     };
     this.activeReservations.set(token.id, token);
 
@@ -253,9 +304,9 @@ export class QuotaAccountingService {
       allowed: true,
       token,
       quota: {
-        remaining: Math.max(0, MAX_USER_QUOTA - usedCount - (currentReservations + 1)),
-        limit: MAX_USER_QUOTA,
-        resetsAt: windowStart + USER_WINDOW_DURATION_MS,
+        remaining: Math.max(0, policy.limit - usedCount - (currentReservations + 1)),
+        limit: policy.limit,
+        resetsAt: windowResetsAt,
       },
     };
   }
@@ -301,13 +352,13 @@ export class QuotaAccountingService {
     this.setCachedRecord(token.userHash, clonedRecord);
 
     const remainingReservations = this.userReservationCounts.get(token.userHash) || 0;
-    const windowResetAt = currentRecord.windowStart + USER_WINDOW_DURATION_MS;
+    const windowResetAt = currentRecord.windowStart + token.policy.windowMs;
     return {
-      remaining: Math.max(0, MAX_USER_QUOTA - nextUsedCount - remainingReservations),
-      limit: MAX_USER_QUOTA,
+      remaining: Math.max(0, token.policy.limit - nextUsedCount - remainingReservations),
+      limit: token.policy.limit,
       // If the window expired during inference (with or without a newer reservation), report a
       // reset one window from now rather than a timestamp in the past. Accounting is unchanged.
-      resetsAt: now >= windowResetAt ? now + USER_WINDOW_DURATION_MS : windowResetAt,
+      resetsAt: now >= windowResetAt ? now + token.policy.windowMs : windowResetAt,
     };
   }
 

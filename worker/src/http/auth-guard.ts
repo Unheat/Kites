@@ -11,9 +11,11 @@
  */
 
 import { Env } from '../types';
+import type { QuotaPolicy } from '../durable/quotaService';
 import { authManager } from '../auth/manager';
 import { hashUserSubject } from '../auth/google';
 import { ipRateLimiter } from '../security/rate-limiter';
+import { authenticateDeploySmokeToken } from '../security/deploy-smoke';
 import { AuthTransientError, ServerConfigurationError } from '../security/errors';
 import { errorResponse } from './response';
 
@@ -21,6 +23,8 @@ export const MAX_AUTH_HEADER_LENGTH = 4096;
 
 export interface AuthSuccess {
   userHash: string;
+  /** Present when the caller authenticated with the production deploy smoke token. */
+  quotaPolicy?: QuotaPolicy;
 }
 
 export interface AuthFailure {
@@ -122,6 +126,29 @@ export async function authenticateProtectedRequest(
         { ...cors, 'X-Request-Id': requestId }
       ),
     };
+  }
+
+  // 3b. Production-only deploy smoke token: constant-time match, own hourly quota bucket.
+  const deploySmoke = await authenticateDeploySmokeToken(token, env);
+  if (deploySmoke.kind === 'rate_limited') {
+    return {
+      response: errorResponse(
+        'Deploy smoke rate limit exceeded.',
+        429,
+        'rate_limit_error',
+        'rate_limit_error',
+        {
+          ...cors,
+          'X-Request-Id': requestId,
+          ...(deploySmoke.retryAfterSeconds
+            ? { 'Retry-After': String(deploySmoke.retryAfterSeconds) }
+            : {}),
+        }
+      ),
+    };
+  }
+  if (deploySmoke.kind === 'match') {
+    return { userHash: deploySmoke.userHash, quotaPolicy: deploySmoke.quotaPolicy };
   }
 
   // 4. Verify Token & Compute Privacy-Preserving User Hash

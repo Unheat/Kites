@@ -37,6 +37,7 @@
     "test:pipeline:smoke": "tsx src/test/pipelineSmokeMatrix.ts",
     "worker:test": "npm --prefix worker test",
     "worker:probe": "npm run test:providers --prefix worker --",
+    "worker:smoke:prod": "node scripts/ops/worker-deploy-smoke.mjs",
     "worker:deploy": "npm run deploy --prefix worker",
     "validate:urls": "node scripts/validate-model-urls.mjs",
     "docs:api": "typedoc",
