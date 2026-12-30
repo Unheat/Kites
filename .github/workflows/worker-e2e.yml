@@ -49,6 +49,12 @@ jobs:
         working-directory: worker
         run: npx wrangler deploy --env staging
 
+      # A fresh deploy can briefly serve a mix of old and new isolates. Give the edge time to
+      # converge before the smoke runs so the first request does not hit a previous version.
+      - name: Wait for Staging Deploy Propagation
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: sleep 10
+
       - name: Smoke Test Staging Worker
         env:
           WORKER_URL: ${{ vars.STAGING_WORKER_URL }}
