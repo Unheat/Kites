@@ -1,7 +1,7 @@
 # Devlog 162: Staging-only e2e machine credential, staging gate, and Worker smoke workflow
 
 - **Date:** 2026-12-30
-- **Feature/Task:** KITE-140 (lane KITE-140), starting from `80ed663e`, rebased onto `87243f5c` (includes the KITE-138 hotfix, devlog 161).
+- **Feature/Task:** KITE-140 (lane KITE-140), starting from `80ed663e`, rebased onto `173dc7a5` (includes the KITE-138 hotfix devlog 161 and KITE-141 production deploy smoke).
 - **Status:** Completed on a PR against `main`.
 
 ## Objective
@@ -23,11 +23,12 @@ Let headless CI smoke the staging Worker (`kites-translate-pool-staging`) withou
 - GREEN `41eec7cc`: `npm --prefix worker test` -> 15 files / 245 tests passed (19 new); worker `tsc --noEmit` -> exit 0.
 - Root checks after the smoke/docs commit: `npm test` 191 files / 4442 tests passed; `npm run lint` 0 errors / 93 warnings (baseline); `npm run docs:check` exit 0; `npm run docs:api` exit 0; `npm run e2e:check` 10 registered tests OK; `npm run build` exit 0.
 - Staging deploy (branch without the KITE-138 fix, fresh WITHOUT ROWID tables): `GET /health` without auth -> 401, with the e2e token -> 200; `/v1/quota` with a bad token -> 401; `node scripts/ops/worker-smoke.mjs` -> 6/6 PASS (HTTP 200/200/200/200/401/400).
-- Live staging proof after rebasing onto `87243f5c` (KITE-138 merged), staging URL `https://kites-translate-pool-staging.andangtruong085.workers.dev`:
-  1. Fixed branch deployed (version `227f5d7f`): `worker-smoke.mjs` 6/6 PASS (200/200/200/200/401/400).
-  2. Staging DO seeded with the pre-#182 legacy rowid schema via a temporary uncommitted staging-only deploy (version `33898ca6`; the staging DO had already been migrated to WITHOUT ROWID, unlike production's legacy state), then `quotaStore.ts` reverted to `80ed663e` and deployed (version `a752de7e`).
-  3. Pre-fix smoke FAILED 3/6: `/v1/quota` -> HTTP 500 `quota_query_failed` (`Failed querying quota from translation pool`), `/v1/chat/completions` -> HTTP 500 `internal_error` (`Internal translation pool error occurred`), follow-up `/v1/quota` -> HTTP 500; `wrangler tail` showed `database table is locked: SQLITE_LOCKED` at `src/durable/quotaStore.ts:94:11` through `transactionSync`/`initQuotaDatabase`/`new SharedPoolDO`, and the handler log `{"event":"internal_error","requestId":"...","code":"quota_query_failed","error":"database table is locked: SQLITE_LOCKED"}`.
-  4. Fixed branch redeployed (version `18e3894e`): the DO migrated the legacy tables and `worker-smoke.mjs` 6/6 PASS again (200/200/200/200/401/400); staging left on the fixed version, production untouched.
+- Live staging proof on final head `e7411c4c` (rebased onto `173dc7a5`), staging URL `https://kites-translate-pool-staging.andangtruong085.workers.dev`:
+  1. Fixed branch deployed by the new workflow (run 52708923314 -> version `ca9c2b0e`): `worker-smoke.mjs` 6/6 PASS (200/200/200/200/401/400); the workflow waits 10 s after deploy for edge propagation.
+  2. Staging DO seeded with the pre-#182 legacy rowid schema via a temporary uncommitted staging-only deploy (version `43fb0cef`; the staging DO had already been migrated to WITHOUT ROWID, unlike production's legacy state), then `worker/src/durable/quotaStore.ts` reverted to `80ed663e` (only that file) and deployed (version `4aa2ffff`).
+  3. Pre-fix smoke FAILED 3/6: `/v1/quota` -> HTTP 500 `quota_query_failed` (`Failed querying quota from translation pool`), `/v1/chat/completions` -> HTTP 500 `internal_error` (`Internal translation pool error occurred`), follow-up `/v1/quota` -> HTTP 500; `wrangler tail` showed `database table is locked: SQLITE_LOCKED` at `src/durable/quotaStore.ts:94:11` through `transactionSync` (`SharedPoolDO.ts:39:73`) / `quotaService.ts:101:54` / `initQuotaDatabase` / `new SharedPoolDO`, and the handler log `{"event":"internal_error","requestId":"...","code":"quota_query_failed","error":"database table is locked: SQLITE_LOCKED"}`.
+  4. Fixed branch restored and redeployed (version `d4129182`): the DO migrated the legacy tables and `worker-smoke.mjs` 6/6 PASS again (200/200/200/200/401/400); staging is left on the fixed version, production untouched.
+- Rebased onto `173dc7a5` (KITE-141): reused the shared `constantTimeTokenMatches` helper for the e2e token and kept both docs sections (production deploy smoke §4.2 and staging e2e §4.3); the new `ENVIRONMENT` vars make KITE-141's staging-ignore rule for `DEPLOY_SMOKE_TOKEN` true on both deployments.
 
 ## Decision
 
