@@ -1,3 +1,5 @@
+> **Archived:** This is the roadmap from the initial app/demo phase, kept for history and no longer maintained. Current docs live in [`docs/development/`](../../development/), [`docs/architecture/`](../../architecture/) and [`docs/dev-history/devlog/`](../devlog/).
+
 # Full Stack Spatial Image & Manga Translator (Personal Project Plan)
 
 ## Current implementation overlay — 2026-10-30
