@@ -1,4 +1,4 @@
-# Devlog 165: Composite translated pages in Studio ZIP/CBZ batch export
+# Devlog 166: Composite translated pages in Studio ZIP/CBZ batch export
 
 - **Date:** 2026-12-30
 - **Feature/Task:** KITE-149 / GitHub #195 — exported Studio projects had empty dialogue boxes.
