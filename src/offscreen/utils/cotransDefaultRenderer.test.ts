@@ -468,6 +468,36 @@ describe('renderRegionDefault options', () => {
     });
   });
 
+  it('keeps contour positioned baselines aligned when a blank line separates paragraphs', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = { ...region(200, 200, 16, '', 'Hello\n\nWorld'), fixed: true, typesetMode: 'contour' as const };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16);
+    expect(result).not.toBeNull();
+    expect(result!.lines).toEqual(['Hello', 'World']);
+    expect(result!.lineCount).toBe(2);
+    expect(result!.positionedLines).toBeDefined();
+    expect(result!.positionedLines!.length).toBe(2);
+    expect(result!.positionedLines!.map((line) => line.text)).toEqual(['Hello', 'World']);
+    fills.forEach((fill, index) => {
+      expect(fill.y).toBeCloseTo(result!.positionedLines![index].baseline!, 4);
+      expect(fill.baseline).toBe('alphabetic');
+    });
+    expect(result!.lineSpacing).toBeCloseTo(
+      (result!.positionedLines![1].y - result!.positionedLines![0].y) / result!.fontSize, 4);
+    expect(result!.lineSpacing).toBeGreaterThan(2);
+  });
+
+  it.each(['contour', 'simple'] as const)('honors the min font size override for fixed %s regions', (typesetMode) => {
+    const metadata = { ...region(110, 90, 16, '', 'This is a much longer translation for a fixed contour box'), fixed: true, typesetMode };
+    const defaultResult = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16);
+    const overrideResult = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16,
+      undefined, 'sans-serif', false, undefined, 'en', undefined, 18);
+    expect(defaultResult).not.toBeNull();
+    expect(overrideResult).not.toBeNull();
+    expect(defaultResult!.fontSize).toBeLessThan(18);
+    expect(overrideResult!.fontSize).toBeGreaterThanOrEqual(18);
+  });
+
   it('renders bold text when isBold is set', () => {
     const { ctx, fills } = recordingCtx();
     const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
