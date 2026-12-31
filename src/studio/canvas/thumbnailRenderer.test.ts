@@ -229,6 +229,88 @@ describe('thumbnailRenderer', () => {
     vi.unstubAllGlobals();
   });
 
+  it('restores persisted typography styles for composited thumbnails', async () => {
+    const rawBlob = new NodeBlob(['raw'], { type: 'image/png' }) as unknown as Blob;
+    const cleanBlob = new NodeBlob(['clean'], { type: 'image/png' }) as unknown as Blob;
+    const imageId = (await db.images.add({
+      jobId: 8,
+      rawImageBlob: rawBlob,
+      translatedImageBlob: cleanBlob,
+    }))!;
+    const charStyles = [{ bold: true }, null, { italic: true, color: '#123456' }];
+    await db.textBlocks.add({
+      id: 12,
+      imageId,
+      originalText: '元',
+      translatedText: 'Styled',
+      lines: ['Styled'],
+      posX: 10,
+      posY: 20,
+      width: 60,
+      height: 30,
+      fontSize: 14,
+      fontFamily: 'Arial',
+      color: '#000000',
+      isGradient: true,
+      color2: '#ff0000',
+      gradientAngle: 45,
+      shadowDistance: 8,
+      shadowAngle: 30,
+      shadowBlur: 5,
+      shadowColor: '#112233',
+      backgroundFill: '#ffffff',
+      backgroundPadding: 6,
+      backgroundBorderRadius: 4,
+      letterSpacing: 2,
+      uppercase: true,
+      charStyles,
+      strokeWidth: 0,
+      strokeColor2: '#00ff00',
+      isStrokeGradient: true,
+    });
+    await db.pageLayers.put({
+      imageId,
+      updatedAt: 1,
+      tree: {
+        version: 1,
+        layers: [
+          { id: BACKGROUND_LAYER_ID, kind: 'background', name: 'Original Scan', visible: true, locked: true, opacity: 1, blendMode: 'normal' },
+          { id: RASTER_LAYER_ID, kind: 'raster', name: 'Cleaned Background', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+          { id: textLayerId('12'), kind: 'text', name: 'Styled', refId: '12', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+        ],
+      },
+    });
+    stubThumbnailEnvironment();
+    stubImageLoading();
+    const renderTextSpy = vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+
+    const url = await getTranslatedPageThumbnailUrl(8);
+
+    expect(url).toContain('blob:mock-');
+    expect(renderTextSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        id: '12',
+        isGradient: true,
+        color2: '#ff0000',
+        gradientAngle: 45,
+        shadowDistance: 8,
+        shadowAngle: 30,
+        shadowBlur: 5,
+        shadowColor: '#112233',
+        backgroundFill: '#ffffff',
+        backgroundPadding: 6,
+        backgroundBorderRadius: 4,
+        letterSpacing: 2,
+        uppercase: true,
+        charStyles,
+        strokeWidth: 0,
+        strokeColor2: '#00ff00',
+        isStrokeGradient: true,
+      })
+    );
+  });
+
   it.each([
     ['raster opacity below 1', { rasterOpacity: 0.5, rasterBlend: 'normal' as const, backgroundAbove: false }],
     ['non-normal raster blend mode', { rasterOpacity: 1, rasterBlend: 'multiply' as const, backgroundAbove: false }],

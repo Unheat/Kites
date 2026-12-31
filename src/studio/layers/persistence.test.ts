@@ -145,6 +145,84 @@ describe('page layer persistence', () => {
     expect(hydrated[0].imageBitmap).toMatchObject({ width: 30, height: 40 });
   });
 
+  it('round-trips every editable typography, background, casing and warp style through save and restore', async () => {
+    const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
+    const image = await addPage(jobId);
+    const charStyles = [
+      { bold: true, color: '#123456' },
+      null,
+      { italic: true, fontSize: 20, strokeWidth: 3 },
+    ];
+    const quadPoints = [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+      { x: 5, y: 6 },
+      { x: 7, y: 8 },
+    ] as TextObject['quadPoints'];
+    const styled = textObject('styled-1', {
+      text: 'Styled text',
+      lines: ['Styled text'],
+      color2: '#ff0000',
+      isGradient: true,
+      gradientAngle: 45,
+      strokeColor2: '#00ff00',
+      isStrokeGradient: true,
+      strokeWidth: 0,
+      strokeBlur: 3,
+      shadowDistance: 8,
+      shadowAngle: 30,
+      shadowBlur: 5,
+      shadowColor: '#112233',
+      uppercase: true,
+      lowercase: false,
+      letterSpacing: 2,
+      backgroundFill: '#ffffff',
+      backgroundPadding: 6,
+      backgroundBorderRadius: 4,
+      charStyles,
+      isVertical: true,
+      warpPreset: 'arch',
+      warpBend: 0.7,
+      quadPoints,
+    });
+
+    await savePageRecords(
+      image.id!,
+      new Blob(['clean-v2'], { type: 'image/png' }),
+      [styled],
+      createDefaultLayerTree({ textObjects: [styled] })
+    );
+
+    const blocks = await db.textBlocks.where({ imageId: image.id }).toArray();
+    expect(blocks).toHaveLength(1);
+    const [restored] = blocks.map((block) => restoreTextObject(block));
+    expect(restored).toMatchObject({
+      id: 'styled-1',
+      color2: '#ff0000',
+      isGradient: true,
+      gradientAngle: 45,
+      strokeColor2: '#00ff00',
+      isStrokeGradient: true,
+      strokeWidth: 0,
+      strokeBlur: 3,
+      shadowDistance: 8,
+      shadowAngle: 30,
+      shadowBlur: 5,
+      shadowColor: '#112233',
+      uppercase: true,
+      lowercase: false,
+      letterSpacing: 2,
+      backgroundFill: '#ffffff',
+      backgroundPadding: 6,
+      backgroundBorderRadius: 4,
+      charStyles,
+      isVertical: true,
+      warpPreset: 'arch',
+      warpBend: 0.7,
+      quadPoints,
+    });
+  });
+
   it('keeps text layer customizations across save and reload', async () => {
     const jobId = (await db.translationJobs.add({ timestamp: 1, status: 'completed' }))!;
     const image = await addPage(jobId);

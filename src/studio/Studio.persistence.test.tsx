@@ -7,6 +7,7 @@ import { db } from '../db';
 import { Studio } from './Studio';
 import { requestStudioColorize, requestStudioOcr } from './bridge/offscreenStudioBridge';
 import { createDefaultLayerTree } from './layers/tree';
+import { TextRenderer } from './canvas/TextRenderer';
 import { studioStore } from './state/studioStore';
 import { studioUndoStack } from './state/undoStack';
 import type { TextObject } from './types';
@@ -21,10 +22,19 @@ vi.mock('./bridge/offscreenStudioBridge', () => ({
   requestStudioColorize: vi.fn(),
 }));
 vi.mock('./tools/ColorSettings', () => ({
-  ColorSettings: ({ onColorize }: { onColorize?: () => void }) => (
-    <button type="button" onClick={onColorize}>
-      Colorize test
-    </button>
+  ColorSettings: ({
+    onColorize,
+    isPageColorized,
+  }: {
+    onColorize?: () => void;
+    isPageColorized?: boolean;
+  }) => (
+    <>
+      <button type="button" onClick={onColorize}>
+        Colorize test
+      </button>
+      <span data-testid="page-colorized">{String(Boolean(isPageColorized))}</span>
+    </>
   ),
 }));
 const thumbnailHarness = vi.hoisted(() => ({ invalidateJobThumbnail: vi.fn() }));
@@ -70,9 +80,53 @@ function stubCanvasContext(): void {
   );
 }
 
+function stubFullCanvasContext(): void {
+  const context = {
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    font: '',
+    letterSpacing: '0px',
+    textAlign: 'center',
+    textBaseline: 'middle',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    miterLimit: 10,
+    strokeStyle: '#000000',
+    fillStyle: '#000000',
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    scale: vi.fn(),
+    clearRect: vi.fn(),
+    drawImage: vi.fn(),
+    fillText: vi.fn(),
+    strokeText: vi.fn(),
+    measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+    getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
+    putImageData: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    (() => context) as unknown as HTMLCanvasElement['getContext']
+  );
+}
+
 function mockCanvasToBlob(blob: Blob | null): void {
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback: BlobCallback) => {
     callback(blob);
+  });
+}
+
+function mockCanvasToBlobByCanvas(blobs: { working: Blob; composite: Blob }): void {
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+    this: HTMLCanvasElement,
+    callback: BlobCallback
+  ) {
+    callback(this === workingCanvas ? blobs.working : blobs.composite);
   });
 }
 
@@ -228,6 +282,55 @@ describe('Studio raster persistence', () => {
     expect(storedBlocks.map((block) => block.translatedText)).toEqual(['Fresh translation']);
     expect(onTranslatedImageBlobUpdated).toHaveBeenCalledWith(jobId, retranslatedBlob);
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(jobId);
+  });
+
+  it('clears colorTier and colorized state when retranslating a colorized page, and undo restores it', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'manga-colorization-v2' });
+    const onTranslatedImageBlobUpdated = vi.fn();
+    const retranslatedBlob = new NodeBlob(['retranslated-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubCanvasContext();
+    mockCanvasToBlob(retranslatedBlob);
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(
+        <Studio
+          jobId={jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onTranslatedImageBlobUpdated={onTranslatedImageBlobUpdated}
+        />
+      );
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('true');
+      });
+    });
+
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(await stored?.translatedImageBlob?.text()).toBe('retranslated-raster');
+      });
+    });
+
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+    expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('false');
+
+    await act(async () => {
+      buttonByText('Undo').click();
+    });
+    expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('true');
   });
 
   it('persists the colorized raster and color tier together', async () => {
@@ -643,6 +746,96 @@ describe('Studio raster persistence', () => {
     expect((await db.translationJobs.get(pageA.jobId))?.colorTier).toBe('manga-colorization-v2');
     expect(await (await db.images.get(pageB.imageId))?.translatedImageBlob?.text()).toBe('old-raster');
     expect((await db.translationJobs.get(pageB.jobId))?.colorTier).toBe('none');
+  });
+  it('refreshes bakedImageBlob with the composited page when saving', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'none' });
+    const onSave = vi.fn(async () => {});
+    const savedCleanBlob = new NodeBlob(['saved-clean'], { type: 'image/png' }) as unknown as Blob;
+    const bakedBlob = new NodeBlob(['baked-page'], { type: 'image/png' }) as unknown as Blob;
+    stubFullCanvasContext();
+    mockCanvasToBlobByCanvas({ working: savedCleanBlob, composite: bakedBlob });
+    vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+    const textObjects = [textObject('t-1', 'Saved text')];
+    const tree = createDefaultLayerTree({ textObjects });
+
+    await act(async () => {
+      root.render(
+        <Studio
+          jobId={jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={textObjects}
+          initialLayerTree={tree}
+          onSave={onSave}
+        />
+      );
+    });
+    await act(async () => {
+      buttonByText('Save to DB').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(await stored?.bakedImageBlob?.text()).toBe('baked-page');
+      });
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toBe(savedCleanBlob);
+  });
+
+  it('refreshes bakedImageBlob with the retranslated composite', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'manga-colorization-v2' });
+    const retranslatedBlob = new NodeBlob(['retranslated-raster'], { type: 'image/png' }) as unknown as Blob;
+    const retranslatedBakedBlob = new NodeBlob(['retranslated-baked'], { type: 'image/png' }) as unknown as Blob;
+    stubFullCanvasContext();
+    mockCanvasToBlobByCanvas({ working: retranslatedBlob, composite: retranslatedBakedBlob });
+    vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      root.render(pageElement(jobId, vi.fn()));
+    });
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(await stored?.bakedImageBlob?.text()).toBe('retranslated-baked');
+      });
+    });
+
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('retranslated-raster');
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+  });
+
+  it('refreshes bakedImageBlob with the colorized composite', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'none' });
+    const colorizedBlob = new NodeBlob(['colorized-raster'], { type: 'image/png' }) as unknown as Blob;
+    const colorizedBakedBlob = new NodeBlob(['colorized-baked'], { type: 'image/png' }) as unknown as Blob;
+    stubFullCanvasContext();
+    mockCanvasToBlobByCanvas({ working: colorizedBlob, composite: colorizedBakedBlob });
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(pageElement(jobId, vi.fn()));
+    });
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        const stored = await db.images.get(imageId);
+        expect(await stored?.bakedImageBlob?.text()).toBe('colorized-baked');
+      });
+    });
+
+    expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('colorized-raster');
   });
 });
 

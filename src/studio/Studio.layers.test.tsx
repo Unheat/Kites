@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Studio } from './Studio';
 import { studioStore } from './state/studioStore';
 import { studioUndoStack } from './state/undoStack';
-import { BACKGROUND_LAYER_ID, createDefaultLayerTree, findLayer, imageLayerId, setLayerOpacity, textLayerId } from './layers/tree';
+import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, createDefaultLayerTree, findLayer, imageLayerId, moveLayer, renameLayer, setLayerOpacity, textLayerId } from './layers/tree';
 import type { ImageLayer, TextObject } from './types';
 
 vi.mock('./canvas/StudioCanvas', () => ({ StudioCanvas: () => null }));
@@ -189,6 +189,151 @@ describe('Studio layer integration', () => {
     ]);
     expect(studioStore.getState().textObjects.map((obj) => obj.id)).toEqual(['b-1']);
     expect(studioStore.getState().imageLayers).toEqual([]);
+  });
+
+  it('restores a deleted text layer with its custom name and order on undo', () => {
+    const textObjects = [textObject('t-1', 'First'), textObject('t-2', 'Second')];
+    let tree = createDefaultLayerTree({ textObjects });
+    tree = moveLayer(tree, textLayerId('t-1'), 1);
+    tree = renameLayer(tree, textLayerId('t-1'), 'Custom Name');
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={textObjects} initialLayerTree={tree} />
+      );
+    });
+
+    const deleteButton = container.querySelector<HTMLButtonElement>('button[aria-label="Delete Custom Name"]');
+    expect(deleteButton).not.toBeNull();
+    act(() => deleteButton!.click());
+    expect(findLayer(studioStore.getState().layerTree, textLayerId('t-1'))).toBeUndefined();
+
+    act(() => buttonByText('Undo').click());
+
+    const restoredTree = studioStore.getState().layerTree;
+    expect(restoredTree.layers.map((layer) => layer.id)).toEqual([
+      BACKGROUND_LAYER_ID,
+      textLayerId('t-1'),
+      RASTER_LAYER_ID,
+      textLayerId('t-2'),
+    ]);
+    expect(findLayer(restoredTree, textLayerId('t-1'))?.name).toBe('Custom Name');
+  });
+
+  it('restores a deleted sticker layer with its custom name and order on undo', () => {
+    const textObjects = [textObject('t-1', 'Text')];
+    const sticker: ImageLayer = {
+      id: 'sticker-1',
+      name: 'Star',
+      src: 'blob:sticker-1',
+      blob: new Blob(['sticker'], { type: 'image/png' }),
+      x: 4,
+      y: 5,
+      width: 6,
+      height: 7,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    let tree = createDefaultLayerTree({ textObjects, imageLayers: [sticker] });
+    tree = moveLayer(tree, imageLayerId('sticker-1'), 1);
+    tree = renameLayer(tree, imageLayerId('sticker-1'), 'Custom Sticker');
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={textObjects} initialLayerTree={tree} />
+      );
+    });
+
+    const deleteButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Delete Custom Sticker"]'
+    );
+    expect(deleteButton).not.toBeNull();
+    act(() => deleteButton!.click());
+    expect(studioStore.getState().imageLayers).toEqual([]);
+    expect(findLayer(studioStore.getState().layerTree, imageLayerId('sticker-1'))).toBeUndefined();
+
+    act(() => buttonByText('Undo').click());
+
+    const restoredTree = studioStore.getState().layerTree;
+    expect(restoredTree.layers.map((layer) => layer.id)).toEqual([
+      BACKGROUND_LAYER_ID,
+      imageLayerId('sticker-1'),
+      RASTER_LAYER_ID,
+      textLayerId('t-1'),
+    ]);
+    expect(findLayer(restoredTree, imageLayerId('sticker-1'))?.name).toBe('Custom Sticker');
+    expect(studioStore.getState().imageLayers.map((layer) => layer.id)).toEqual(['sticker-1']);
+  });
+
+  it('revokes uploaded sticker object URLs when switching pages', () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const pageA = [textObject('a-1', 'Page A')];
+    const treeA = createDefaultLayerTree({ textObjects: pageA });
+    act(() => {
+      root.render(
+        <Studio originalImage={null} cleanedImage={null} initialTextObjects={pageA} initialLayerTree={treeA} />
+      );
+    });
+    const uploaded: ImageLayer = {
+      id: 'sticker-upload',
+      src: 'blob:uploaded-1',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    act(() => studioStore.setState({ imageLayers: [uploaded] }));
+
+    const pageB = [textObject('b-1', 'Page B')];
+    act(() => {
+      root.render(
+        <Studio
+          originalImage={null}
+          cleanedImage={null}
+          initialTextObjects={pageB}
+          initialLayerTree={createDefaultLayerTree({ textObjects: pageB })}
+        />
+      );
+    });
+
+    expect(revokeSpy).toHaveBeenCalledWith('blob:uploaded-1');
+  });
+
+  it('revokes uploaded sticker object URLs when Studio unmounts', () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const page = [textObject('a-1', 'Page')];
+    act(() => {
+      root.render(
+        <Studio
+          originalImage={null}
+          cleanedImage={null}
+          initialTextObjects={page}
+          initialLayerTree={createDefaultLayerTree({ textObjects: page })}
+        />
+      );
+    });
+    const uploaded: ImageLayer = {
+      id: 'sticker-upload',
+      src: 'blob:uploaded-2',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    act(() => studioStore.setState({ imageLayers: [uploaded] }));
+
+    act(() => root.unmount());
+
+    expect(revokeSpy).toHaveBeenCalledWith('blob:uploaded-2');
+    root = createRoot(container);
   });
 
   it('restores sticker opacity when undoing an ImageLayerSettings change', () => {

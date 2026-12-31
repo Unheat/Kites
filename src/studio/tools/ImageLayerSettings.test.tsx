@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImageLayerSettings } from './ImageLayerSettings';
 import { studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
+import { createDefaultLayerTree } from '../layers/tree';
 import type { ImageLayer } from '../types';
 
 let container: HTMLDivElement;
@@ -64,14 +65,54 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  studioStore.setState({ imageLayers: [], selectedImageLayerId: null });
+  studioStore.setState({
+    imageLayers: [],
+    selectedImageLayerId: null,
+    activeJobId: null,
+    layerTree: createDefaultLayerTree(),
+  });
   studioUndoStack.clear();
 });
 
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+interface DeferredImageInstance {
+  onload: (() => void) | null;
+  onerror: ((error: unknown) => void) | null;
+  naturalWidth: number;
+  naturalHeight: number;
+  src: string;
+}
+
+function stubDeferredImages(): DeferredImageInstance[] {
+  const instances: DeferredImageInstance[] = [];
+  class DeferredImage implements DeferredImageInstance {
+    onload: (() => void) | null = null;
+    onerror: ((error: unknown) => void) | null = null;
+    naturalWidth = 40;
+    naturalHeight = 30;
+    width = 40;
+    height = 30;
+    src = '';
+    constructor() {
+      instances.push(this);
+    }
+  }
+  vi.stubGlobal('Image', DeferredImage);
+  return instances;
+}
+
+function stubUploadUrls() {
+  let counter = 0;
+  const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:upload-${++counter}`);
+  const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  return { createSpy, revokeSpy };
+}
 
 describe('ImageLayerSettings page upload', () => {
   it('keeps the multi-file page input and adds a folder input', () => {
@@ -287,5 +328,106 @@ describe('ImageLayerSettings sticker undo', () => {
       studioUndoStack.undo({ applyImageLayers: (layers) => studioStore.setState({ imageLayers: layers }) });
     });
     expect(studioStore.getState().imageLayers).toEqual([layer]);
+  });
+});
+
+describe('ImageLayerSettings sticker upload', () => {
+  function stickerInput(): HTMLInputElement {
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('Missing sticker input');
+    return input;
+  }
+
+  it('appends stickers from live store state when two uploads resolve out of order', async () => {
+    const images = stubDeferredImages();
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => ++now);
+    stubUploadUrls();
+    studioStore.setState({ activeJobId: 1, imageLayers: [], layerTree: createDefaultLayerTree() });
+    renderSettings();
+
+    await selectFiles(stickerInput(), [new File(['a'], 'alpha.png', { type: 'image/png' })]);
+    await selectFiles(stickerInput(), [new File(['b'], 'beta.png', { type: 'image/png' })]);
+    expect(images).toHaveLength(2);
+
+    act(() => images[1].onload?.());
+    act(() => images[0].onload?.());
+
+    const layers = studioStore.getState().imageLayers;
+    expect(layers.map((layer) => layer.name)).toEqual(['beta', 'alpha']);
+    expect(studioStore.getState().layerTree.layers.filter((layer) => layer.kind === 'image')).toHaveLength(2);
+  });
+
+  it('aborts a sticker upload after a page switch and revokes its object URL', async () => {
+    const images = stubDeferredImages();
+    const { createSpy, revokeSpy } = stubUploadUrls();
+    studioStore.setState({ activeJobId: 1, imageLayers: [], layerTree: createDefaultLayerTree() });
+    renderSettings();
+
+    await selectFiles(stickerInput(), [new File(['a'], 'alpha.png', { type: 'image/png' })]);
+    const pageBSticker: ImageLayer = {
+      id: 'b-sticker',
+      name: 'Page B',
+      src: 'blob:page-b',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    studioStore.setState({
+      activeJobId: 2,
+      imageLayers: [pageBSticker],
+      layerTree: createDefaultLayerTree({ imageLayers: [pageBSticker] }),
+    });
+
+    act(() => images[0].onload?.());
+
+    expect(studioStore.getState().imageLayers.map((layer) => layer.id)).toEqual(['b-sticker']);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:upload-1');
+  });
+
+  it('revokes the uploaded object URL when sticker decoding fails', async () => {
+    const images = stubDeferredImages();
+    const { revokeSpy } = stubUploadUrls();
+    studioStore.setState({ activeJobId: 1, imageLayers: [], layerTree: createDefaultLayerTree() });
+    renderSettings();
+
+    await selectFiles(stickerInput(), [new File(['a'], 'broken.png', { type: 'image/png' })]);
+    act(() => images[0].onerror?.(new Error('decode failed')));
+
+    expect(studioStore.getState().imageLayers).toEqual([]);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:upload-1');
+  });
+
+  it('revokes the deleted sticker object URL', () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const layer: ImageLayer = {
+      id: 'sticker-1',
+      src: 'blob:sticker-delete',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      opacity: 1,
+      flipH: false,
+      flipV: false,
+    };
+    studioStore.setState({
+      imageLayers: [layer],
+      selectedImageLayerId: layer.id,
+      layerTree: createDefaultLayerTree({ imageLayers: [layer] }),
+    });
+    renderSettings();
+
+    const deleteButton = container.querySelector<HTMLButtonElement>('button[title="Delete sticker"]')!;
+    act(() => deleteButton.click());
+
+    expect(revokeSpy).toHaveBeenCalledWith('blob:sticker-delete');
   });
 });

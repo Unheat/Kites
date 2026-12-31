@@ -5,6 +5,8 @@ import { readPsd } from 'ag-psd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, type TextBlock } from '../../db';
 import { triggerBrowserDownload } from '../../shared/utils/download';
+import { TextRenderer } from '../canvas/TextRenderer';
+import { WarpMesh } from '../canvas/WarpMesh';
 import {
   BACKGROUND_LAYER_ID,
   RASTER_LAYER_ID,
@@ -488,6 +490,86 @@ describe('batchExport', () => {
       expect(await readZipText(zip, `001.${extension}`)).toBe(`composited:${mimeType}`);
     }
   );
+
+  it('composites persisted typography and warp styles restored from text blocks', async () => {
+    const rawBlob = imageBlob('raw');
+    const cleanBlob = imageBlob('clean-plate');
+    const charStyles = [{ bold: true, color: '#123456' }, null, { italic: true, fontSize: 20 }];
+    const quadPoints = [
+      { x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }, { x: 7, y: 8 },
+    ] as NonNullable<TextBlock['quadPoints']>;
+    const { projectId } = await seedProjectPage({
+      rawBlob,
+      cleanBlob,
+      textBlocks: [
+        helloBlock({
+          textObjectId: 'styled-1',
+          translatedText: 'Styled',
+          lines: ['Styled'],
+          isGradient: true,
+          color2: '#ff0000',
+          gradientAngle: 45,
+          shadowDistance: 8,
+          shadowAngle: 30,
+          shadowBlur: 5,
+          shadowColor: '#112233',
+          backgroundFill: '#ffffff',
+          backgroundPadding: 6,
+          backgroundBorderRadius: 4,
+          letterSpacing: 2,
+          uppercase: true,
+          charStyles,
+          strokeWidth: 0,
+          strokeColor2: '#00ff00',
+          isStrokeGradient: true,
+          strokeBlur: 3,
+          warpPreset: 'arch',
+          warpBend: 0.7,
+          quadPoints,
+        }),
+      ],
+    });
+    stubExportEnvironment({
+      blobLabels: new Map([
+        [rawBlob.size, 'raw'],
+        [cleanBlob.size, 'clean'],
+      ]),
+    });
+    const renderTextSpy = vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+    const renderWarpSpy = vi.spyOn(WarpMesh, 'renderWarpedMesh').mockImplementation(() => {});
+
+    await exportProjectBundle(projectId, 'images');
+
+    expect(renderTextSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        id: 'styled-1',
+        isGradient: true,
+        color2: '#ff0000',
+        gradientAngle: 45,
+        shadowDistance: 8,
+        shadowAngle: 30,
+        shadowBlur: 5,
+        shadowColor: '#112233',
+        backgroundFill: '#ffffff',
+        backgroundPadding: 6,
+        backgroundBorderRadius: 4,
+        letterSpacing: 2,
+        uppercase: true,
+        charStyles,
+        strokeWidth: 0,
+        strokeColor2: '#00ff00',
+        isStrokeGradient: true,
+        strokeBlur: 3,
+        warpPreset: 'arch',
+        warpBend: 0.7,
+        quadPoints,
+      })
+    );
+    expect(renderWarpSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), quadPoints);
+    const { zip } = await readDownloadedZip();
+    expect(await readZipText(zip, '001.png')).toBe('composited:image/png');
+  });
 
   it('leaves the PSD export path unchanged with editable text and clean-plate layers', async () => {
     const rawBlob = imageBlob('raw');
