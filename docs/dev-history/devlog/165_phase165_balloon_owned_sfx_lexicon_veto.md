@@ -40,3 +40,9 @@ Balloon ownership is dialogue context for approximate lexicon matching. Exact di
 - **Merge/ownership fix** — making component ownership adopt only free-text lines and keeping distinct proposals separate fixed the reported weld in a reproducer, but the owner judged the merge heuristic at its limit and chose the classifier-side lever; those changes and reproducers were reverted.
 - **`lineCount >= 2` veto** — would flip vertical SFX read as two merged lines (`ゴゴゴゴ`, `ドドド`) to dialogue; gating on `inBubble` alone fixes the measured block.
 - **Narrowing `embedded` to noise-only glyphs** — would stop `がんぐ` matching `がん`, but changes free-standing OCR tolerance that existing tests pin (`あばき`, `ばきあ`, `おぽっフ`, `ぐちゃ`); the context veto keeps that behavior unchanged outside balloons.
+
+## Limitation
+
+- The text-only rules cannot separate the measured false positive from real SFX: a 3-glyph dialogue block containing a 2-glyph lexicon form (`がんぐ`, `がんば`) has the same shape as the measured real SFX `おぽふ` (from `おぽっフ`) and `ぐちゃ` — 2 of 3 glyphs matched, and `がんぐ` and `ぐちゃ` even share the same extra glyph `ぐ`. Raising the coverage bar or narrowing the ±1 tolerance only swaps false positives for false negatives (those real SFX would be translated).
+- Residual after this PR: short free-text (non-balloon) dialogue containing a 2-glyph lexicon form can still be preserved as artwork, and on the measured page the merged text is still `がんぐっ` (the stray `が` stays in the source sent to translation) because merge/ownership is unchanged.
+- Closing those needs either a merge/ownership fix or a trained classifier; deliberately out of scope here.
