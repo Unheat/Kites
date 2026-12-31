@@ -63,7 +63,7 @@ function contains(a: BoxRect, b: BoxRect): boolean {
  * @param pageHeight - Page height used to reject page-background segmentation leaks.
  * @returns True when the contour is drawable and is not a leaked page-background component.
  */
-function isUsableContourBox(
+export function isUsableContourBox(
   contour: Point2D[] | undefined,
   pageWidth: number,
   pageHeight: number

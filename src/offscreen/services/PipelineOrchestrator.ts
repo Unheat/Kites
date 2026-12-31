@@ -375,6 +375,8 @@ export class PipelineOrchestrator {
         bakedBlob,
         config,
         totalPipelineStart,
+        pageWidth,
+        pageHeight,
       });
       return bakedBase64;
     } catch (error) {

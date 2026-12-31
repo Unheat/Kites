@@ -5,6 +5,7 @@ import type { Point2D } from '../../../shared/utils/geometry';
 import type { PositionedLine } from '../../utils/contourTypeset';
 import { getRenderedBlockGeometry, type RenderedBlockInfo } from '../../utils/canvasTypesetting';
 import type { BubbleGeometry } from '../../engines/bubble/BaseBubbleEngine';
+import { isUsableContourBox } from '../BubbleLayoutService';
 import type { OcrResult } from '../../engines/ocr/BaseOcrEngine';
 import type { PipelineConfig } from './PipelineContext';
 import { sendRuntimeMessageSafely } from './PipelinePage';
@@ -48,6 +49,10 @@ export interface BuildTextBlocksInput {
   renderInfoByOcrIndex: ReadonlyMap<number, RenderedBlockInfo>;
   /** Parsed run configuration. */
   config: PipelineConfig;
+  /** Page width used to reject leaked raw chamber contours. */
+  pageWidth: number;
+  /** Page height used to reject leaked raw chamber contours. */
+  pageHeight: number;
 }
 
 /**
@@ -80,6 +85,10 @@ export interface PersistCompletedPageInput {
   config: PipelineConfig;
   /** Start timestamp used for duration logging and job metadata. */
   totalPipelineStart: number;
+  /** Page width used to reject leaked raw chamber contours. */
+  pageWidth: number;
+  /** Page height used to reject leaked raw chamber contours. */
+  pageHeight: number;
 }
 
 /**
@@ -132,12 +141,14 @@ function hasDrawableContour(contourPoints?: Point2D[]): contourPoints is Point2D
  * Resolves the stored contour for one OCR region.
  *
  * Prefers the layout solver's contour, then converts the raw chamber contour into box-local
- * coordinates when no detailed contour exists.
+ * coordinates when no detailed contour exists and the raw contour is not a page-background leak.
  *
  * @param ocrResult - OCR result carrying detailed contour points.
  * @param bubbleGeometry - Region geometry with page-space contours.
  * @param index - OCR index of the region.
  * @param activeBox - Final persisted box.
+ * @param pageWidth - Page width used to reject leaked raw chamber contours.
+ * @param pageHeight - Page height used to reject leaked raw chamber contours.
  * @returns Box-local contour points or undefined.
  */
 function resolvePersistedContour(
@@ -145,11 +156,13 @@ function resolvePersistedContour(
   bubbleGeometry: BubbleGeometry | undefined,
   index: number,
   activeBox: { x: number; y: number },
+  pageWidth: number,
+  pageHeight: number,
 ): Point2D[] | undefined {
   const detailedContour = ocrResult.contourPoints?.[index];
   if (detailedContour) return detailedContour;
   const chamberContour = bubbleGeometry?.contours?.[index];
-  if (!chamberContour) return undefined;
+  if (!chamberContour || !isUsableContourBox(chamberContour, pageWidth, pageHeight)) return undefined;
   return chamberContour.map((point) => ({
     x: point.x - activeBox.x,
     y: point.y - activeBox.y,
@@ -190,7 +203,14 @@ function buildTextBlockRow(index: number, input: BuildTextBlocksInput): TextBloc
   const fontSize = renderInfo?.fontSize
     ?? (ocrResult.fontSizes ? ocrResult.fontSizes[index] : undefined)
     ?? Math.max(FALLBACK_PERSISTED_FONT_SIZE, Math.floor(Math.min(activeBox.w, activeBox.h)));
-  const contour = resolvePersistedContour(ocrResult, bubbleGeometry, index, activeBox);
+  const contour = resolvePersistedContour(
+    ocrResult,
+    bubbleGeometry,
+    index,
+    activeBox,
+    input.pageWidth,
+    input.pageHeight,
+  );
   const hasContour = hasDrawableContour(contour);
   const hasBubble = Boolean(
     bubbleGeometry
@@ -303,6 +323,8 @@ export async function persistCompletedPage(params: PersistCompletedPageInput): P
     bakedBlob,
     config,
     totalPipelineStart,
+    pageWidth,
+    pageHeight,
   } = params;
 
   // Save back to DB (Dashboard gets the clean image, not the baked one).
@@ -322,6 +344,8 @@ export async function persistCompletedPage(params: PersistCompletedPageInput): P
     bubbleSkipped,
     renderInfoByOcrIndex,
     config,
+    pageWidth,
+    pageHeight,
   });
 
   // Clear stale text blocks from any prior run on this image to prevent duplicate rows.
