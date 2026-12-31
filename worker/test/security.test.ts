@@ -181,6 +181,22 @@ describe('Edge Security & Anti-Abuse Controls', () => {
       }
     });
 
+    it('rejects invalid UTF-8 bytes with InvalidJsonError instead of an internal error', async () => {
+      const request = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x22, 0x7d]),
+      });
+
+      try {
+        await readBoundedJsonBody(request);
+        expect.fail('Should have thrown InvalidJsonError');
+      } catch (err: unknown) {
+        expect(err).toBeInstanceOf(InvalidJsonError);
+        expect((err as Error).message).toBe('Invalid JSON request body');
+      }
+    });
+
     it('successfully parses valid JSON within limits', async () => {
       const payload = { model: 'kites-translation', messages: [{ role: 'user', content: 'test' }] };
       const request = new Request('https://api.12094852.xyz/v1/chat/completions', {

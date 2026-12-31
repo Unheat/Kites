@@ -596,6 +596,53 @@ describe('Production QuotaAccountingService & Real SQLite Migrations', () => {
     expect((cursorStore.sql.exec(`SELECT 2 AS ok`).toArray() as Array<{ ok: number }>)[0].ok).toBe(2);
   });
 
+  it('keeps two concurrent first-time reservations in one window after a cache eviction', () => {
+    quotaService.initSchema(store);
+    const t0 = 1700000000000;
+    const user = 'evicted-concurrent-first-reservation';
+    const first = quotaService.reserveQuota(user, store, t0);
+    expect(first.allowed).toBe(true);
+
+    // Evict the first-time record while the first reservation is still in flight.
+    for (let i = 0; i < 5000; i++) {
+      const filler = quotaService.reserveQuota(`concurrent-eviction-filler-${i}`, store, t0 + i + 1);
+      expect(filler.allowed).toBe(true);
+      quotaService.releaseReservation(filler.token!);
+    }
+    expect((quotaService as any).userQuotaCache.has(user)).toBe(false);
+
+    const second = quotaService.reserveQuota(user, store, t0 + 2);
+    expect(second.allowed).toBe(true);
+    expect(second.token!.windowStart).toBe(t0);
+
+    quotaService.commitSuccess(first.token!, store, t0 + 3);
+    quotaService.commitSuccess(second.token!, store, t0 + 4);
+
+    const row = store.db
+      .prepare('SELECT window_start, used_count, attempt_count FROM user_quotas WHERE user_hash = ?')
+      .get(user) as any;
+    expect(row.window_start).toBe(t0);
+    expect(row.used_count).toBe(2);
+    expect(row.attempt_count).toBe(2);
+    expect(quotaService.getQuota(user, store, t0 + 5).remaining).toBe(MAX_USER_QUOTA - 2);
+  });
+
+  it('deletes per-user reservation count entries once all reservations settle', () => {
+    quotaService.initSchema(store);
+    const now = 1700000000000;
+    const first = quotaService.reserveQuota('count-settle-user', store, now);
+    const second = quotaService.reserveQuota('count-settle-user', store, now + 1);
+    quotaService.releaseReservation(first.token!);
+    expect((quotaService as any).userReservationCounts.get('count-settle-user')).toBe(1);
+    quotaService.commitSuccess(second.token!, store, now + 2);
+    expect((quotaService as any).userReservationCounts.has('count-settle-user')).toBe(false);
+
+    const released = quotaService.reserveQuota('count-release-user', store, now + 3);
+    quotaService.releaseReservation(released.token!);
+    expect((quotaService as any).userReservationCounts.has('count-release-user')).toBe(false);
+    expect((quotaService as any).userReservationCounts.size).toBe(0);
+  });
+
   it('commits a success without wrapping the single upsert in a transaction', () => {
     quotaService.initSchema(store);
     const now = 1700000000000;

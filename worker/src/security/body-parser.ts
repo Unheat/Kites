@@ -20,7 +20,7 @@ import { InvalidJsonError, PayloadTooLargeError } from './errors';
  * @param maxBytes - Maximum allowed payload size in bytes (defaults to MAX_POOL_REQUEST_BYTES = 32768).
  * @returns Parsed JSON body as unknown object.
  * @throws PayloadTooLargeError if body exceeds maxBytes.
- * @throws InvalidJsonError if body is empty or contains malformed JSON.
+ * @throws InvalidJsonError if body is empty, contains invalid UTF-8, or contains malformed JSON.
  */
 export async function readBoundedJsonBody(
   request: Request,
@@ -77,7 +77,12 @@ export async function readBoundedJsonBody(
     offset += chunk.byteLength;
   }
 
-  const rawText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(combined);
+  let rawText: string;
+  try {
+    rawText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(combined);
+  } catch {
+    throw new InvalidJsonError('Invalid JSON request body');
+  }
 
   // 3. Safe JSON parsing with sanitized error reporting
   try {

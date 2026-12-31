@@ -620,6 +620,24 @@ describe('Upstream Error Evidence', () => {
     expect(res.error).toContain('invalid JSON body');
   });
 
+  it('returns 502 invalid provider body for invalid UTF-8 success bodies', async () => {
+    const invalidUtf8 = new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]);
+
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(invalidUtf8, { status: 200 }));
+    const openAi = await executeOpenAICompatible(errorRoute, request, 'secret', 2000);
+    expect(openAi.success).toBe(false);
+    expect(openAi.statusCode).toBe(502);
+    expect(openAi.error).toContain('invalid JSON body');
+    expect(openAi.error).not.toContain('connection error');
+
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(invalidUtf8, { status: 200 }));
+    const gemini = await executeGemini(errorGeminiRoute, request, 'secret', 2000);
+    expect(gemini.success).toBe(false);
+    expect(gemini.statusCode).toBe(502);
+    expect(gemini.error).toContain('invalid JSON body');
+    expect(gemini.error).not.toContain('connection error');
+  });
+
   it('classifies Gemini 429 bodies and does not force a 60s Retry-After', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: { message: 'Daily limit reached' } }), { status: 429 })

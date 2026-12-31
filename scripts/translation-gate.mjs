@@ -300,6 +300,9 @@ function record() {
  * Checks the diff, the receipt freshness, and the per-combo comparison.
  */
 function check() {
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new Error(`--tolerance must be a non-negative number, got "${flags.get('tolerance')}".`);
+  }
   const changed = changedFiles();
   const touched = changed.filter(isPipelinePath);
   if (touched.length === 0) {
@@ -353,7 +356,7 @@ function check() {
     const referenceHigh = reference.failedMax ?? reference.failed;
     const delta = entry.failed - referenceHigh;
     const rateDelta = delta / entry.slots;
-    const regressed = delta > 0 && rateDelta > REGRESSION_RATE_TOLERANCE;
+    const regressed = delta > tolerance && rateDelta > REGRESSION_RATE_TOLERANCE;
     const verdict = regressed
       ? 'REGRESSED'
       : entry.failed <= (reference.failedMin ?? reference.failed)
@@ -369,7 +372,7 @@ function check() {
     if (regressed) {
       problems.push(
         `${combo}: ${entry.failed}/${entry.slots} failed vs baseline ${bandText} ` +
-        `(+${delta}, ${pct}; the reference build never exceeded the band, so this is not sampling noise)`
+        `(+${delta}, ${pct}; tolerance +${tolerance} slot(s); the reference build never exceeded the band, so this is not sampling noise)`
       );
     }
   }
@@ -380,7 +383,10 @@ function check() {
       'Either fix the change, or record a deliberately accepted trade-off in the receipt and say so in the PR.'
     );
   }
-  console.log(`translation gate: passed (baseline is the measured noise band; rate floor ${(REGRESSION_RATE_TOLERANCE * 100).toFixed(0)}%).`);
+  console.log(
+    `translation gate: passed (baseline is the measured noise band; tolerance +${tolerance} slot(s), ` +
+    `rate floor ${(REGRESSION_RATE_TOLERANCE * 100).toFixed(0)}%).`
+  );
 }
 
 try {

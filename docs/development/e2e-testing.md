@@ -22,8 +22,9 @@ cannot reintroduce a silent pass.
 | `npm run e2e:list` | Print the registry, including requirements that would skip a test. |
 | `npm run e2e:check` | Enforce this convention. Runs in CI and before the browser suite in pre-push. |
 
-The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.config.ts` or
-`package.json`. Pass `--no-build` only when you deliberately want to test an existing build.
+The runner rebuilds `dist/` once when it is missing or older than `src/`, `vite.config.ts`,
+`manifest.json` or `package.json`. Pass `--no-build` only when you deliberately want to test an
+existing build.
 
 **Headless by default.** Every e2e launch runs in Chrome's new headless mode (the full Chrome
 binary, which loads unpacked extensions since Chrome 112), so the suite does not open a visible
