@@ -228,9 +228,10 @@ budget constants.
 8. **Transport (`requestLlm`).** Sampling: temperature 0.7, `top_p` 0.8, `top_k` 20,
    `presence_penalty` 1.5 (measured echo-suppression lever: 0 → 75 % of short-line slots came back
    unchanged, 1.5 → 41.7 %, 2.0 → 59.4 %). Streaming is requested so the `ProgressWatchdog` sees
-   per-token progress: 15 s of token silence (`WEBLLM_IDLE_DEADLINE_MS`) or a 120 s ceiling
+   per-token progress: a 30 s first-token window (`WEBLLM_FIRST_TOKEN_MS`, covering prompt prefill),
+   15 s of token silence (`WEBLLM_IDLE_DEADLINE_MS`) or a 120 s ceiling
    (`WEBLLM_MAX_GENERATION_MS`) triggers `interruptGenerate()`. Abort signals map to the same
-   interrupt.
+   interrupt. All tiers' bounds are specified in [llm-timeouts.md](llm-timeouts.md).
 9. **Slot validation and recovery.** A slot that returns its source text unchanged counts as failed.
    Failed slots get a recovery pass: one line per request (`WEBLLM_RECOVERY_SEGMENT_LIMIT` = 1) with
    a budget of 8 requests per `translate()` call (`WEBLLM_RECOVERY_REQUEST_BUDGET`) at temperature
