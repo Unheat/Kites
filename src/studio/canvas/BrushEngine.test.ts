@@ -279,3 +279,77 @@ describe('BrushEngine Bounding Calculations', () => {
     expect(corner[2]).toBeLessThan(50);
   });
 });
+
+/** Reads one pixel from a canvas context as an RGBA tuple. */
+function pixelAt(ctx: CanvasRenderingContext2D, x: number, y: number): number[] {
+  return Array.from(ctx.getImageData(x, y, 1, 1).data);
+}
+
+describe('BrushEngine stroke lifecycle and pattern paint', () => {
+  it('resets stroke bounds after endStroke so stale bounds cannot be finalized twice', () => {
+    const engine = new BrushEngine();
+    engine.init(200, 200);
+    engine.beginStroke({ x: 100, y: 100 }, { shape: 'circle', size: 20, feather: 0 });
+    const finalized = engine.endStroke(0);
+    expect(finalized.width).toBeGreaterThan(0);
+    expect(finalized.height).toBeGreaterThan(0);
+
+    expect(engine.getStrokeBoundingBox(0)).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    expect(engine.endStroke(0)).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+  });
+
+  it('cancelStroke clears drawing state and the accumulated dab mask', () => {
+    const engine = new BrushEngine();
+    engine.init(100, 100);
+    engine.beginStroke({ x: 50, y: 50 }, { shape: 'circle', size: 20, feather: 0 });
+    engine.extendStroke({ x: 70, y: 70 }, { shape: 'circle', size: 20, feather: 0 });
+
+    engine.cancelStroke();
+
+    expect(engine.getIsDrawing()).toBe(false);
+    expect(engine.getStrokeBoundingBox(0)).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    const dabCtx = engine.getDabCanvas()!.getContext('2d')!;
+    expect(pixelAt(dabCtx, 50, 50)[3]).toBe(0);
+    expect(pixelAt(dabCtx, 70, 70)[3]).toBe(0);
+  });
+
+  it('paints pattern tiles scaled by patternScale and anchored to image coordinates', () => {
+    const target = document.createElement('canvas');
+    target.width = 100;
+    target.height = 100;
+    const ctx = target.getContext('2d')!;
+    ctx.fillStyle = '#0000ff';
+    ctx.fillRect(0, 0, 100, 100);
+
+    // 2px tile: left column red, right column green.
+    const tile = document.createElement('canvas');
+    tile.width = 2;
+    tile.height = 2;
+    const tileCtx = tile.getContext('2d')!;
+    tileCtx.fillStyle = '#ff0000';
+    tileCtx.fillRect(0, 0, 1, 2);
+    tileCtx.fillStyle = '#00ff00';
+    tileCtx.fillRect(1, 0, 1, 2);
+
+    const engine = new BrushEngine();
+    engine.init(100, 100);
+    engine.saveSnapshot(ctx);
+    const options = {
+      shape: 'circle' as const,
+      size: 20,
+      feather: 0,
+      paintMode: 'pattern' as const,
+      patternImage: tile,
+      patternScale: 2,
+    };
+    engine.beginStroke({ x: 32, y: 32 }, options);
+    engine.applyPaint(ctx, options);
+
+    // Bbox starts at x=18. With scale 2, tile column = floor(x / 2) % 2:
+    // x=23 -> column 1 (green), x=25 -> column 0 (red). Without origin anchoring
+    // the tile restarts at bbox x=18 and x=23 would be red instead.
+    expect(pixelAt(ctx, 23, 32).slice(0, 3)).toEqual([0, 255, 0]);
+    expect(pixelAt(ctx, 25, 32).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(pixelAt(ctx, 23, 32)[3]).toBe(255);
+  });
+});

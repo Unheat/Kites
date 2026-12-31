@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TypographySettings } from './TypographySettings';
 import { extractTypographyStyle, studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
+import { createDefaultLayerTree, findLayer, textLayerId } from '../layers/tree';
 import { measureDefaultLayout } from '../../offscreen/utils/cotransDefaultRenderer';
 import type { TextObject } from '../types';
 
@@ -263,6 +264,20 @@ describe('TypographySettings editing intent and reflow', () => {
       studioUndoStack.undo({ applyTextObjects: (objects) => studioStore.setState({ textObjects: objects }) });
     });
     expect(studioStore.getState().textObjects[0]).toEqual(original);
+  });
+
+  it('mirrors pasted opacity onto the text layer node', async () => {
+    const first = makeObject('first');
+    studioStore.setState({
+      textObjects: [first],
+      selectedTextId: 'first',
+      layerTree: createDefaultLayerTree({ textObjects: [first] }),
+      clipboardStyle: { opacity: 0.4 },
+    });
+    await render();
+    await click('Paste Style');
+    expect(studioStore.getState().textObjects[0].opacity).toBe(0.4);
+    expect(findLayer(studioStore.getState().layerTree, textLayerId('first'))?.opacity).toBe(0.4);
   });
 
   it('commits a text-edit undo entry on blur', async () => {
