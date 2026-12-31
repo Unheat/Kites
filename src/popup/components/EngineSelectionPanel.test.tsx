@@ -763,7 +763,7 @@ describe('Engine selection and rendering options', () => {
       trigger.click();
     });
     const colorizer = Array.from(
-      container.querySelectorAll<HTMLElement>('#manga-colorization-options > div > div[role="button"]')
+      container.querySelectorAll<HTMLElement>('#manga-colorization-options > div > div > div[role="button"]')
     ).find((option) => option.textContent?.includes('Manga Colorizer (AI)'))!;
     await act(async () => {
       colorizer.click();
@@ -801,7 +801,7 @@ describe('Engine selection and rendering options', () => {
       trigger.click();
     });
     const optionNames = Array.from(
-      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div[role="button"]')
+      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div > div[role="button"]')
     ).map((option) => option.querySelector('span')?.textContent?.trim());
 
     expect(optionNames).toEqual([
@@ -846,7 +846,7 @@ describe('Engine selection and rendering options', () => {
       trigger.click();
     });
     const medium = Array.from(
-      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div[role="button"]')
+      container.querySelectorAll<HTMLElement>('#ocr-engine-options > div > div > div[role="button"]')
     ).find((option) => option.textContent?.includes('PaddleOCR v6 Medium'))!;
     await act(async () => {
       medium.click();
@@ -1139,6 +1139,152 @@ describe('Model deletion and download progress', () => {
     });
     expect(updateState).toHaveBeenCalledWith({ activeOcrId: DEFAULT_OCR_TIER_ID });
     expect(container.textContent).toContain('Deleted PaddleOCR v6 Medium. Download it again to use it.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('cancels OCR tier deletion without selecting the tier or closing the menu', async () => {
+    mockModelMessages({ statuses: { 'v6-medium': true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="OCR engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>('[aria-label="Delete PaddleOCR v6 Medium"]')!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Cancel'
+    )!;
+    expect(confirmDelete.closest('[role="button"]')).toBeNull();
+    await act(async () => {
+      cancel.click();
+    });
+
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === 'Delete')).toBe(false);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('deletes a non-active OCR tier without selecting it', async () => {
+    mockModelMessages({ statuses: { 'v6-medium': true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="OCR engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>('[aria-label="Delete PaddleOCR v6 Medium"]')!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    await act(async () => {
+      confirmDelete.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const deleteCalls = (chrome.runtime.sendMessage as any).mock.calls.filter(
+      ([message]: [any]) => message.type === 'DELETE_MODEL'
+    );
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0][0]).toEqual({
+      type: 'DELETE_MODEL',
+      target: 'background',
+      source: 'popup',
+      request: true,
+      payload: { modelId: 'v6-medium', category: 'ocr' },
+    });
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('cancels color tier deletion without selecting the tier or closing the menu', async () => {
+    mockModelMessages({ statuses: { 'manga-colorization-v2': true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Manga colorization"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>('[aria-label="Delete Manga Colorizer (AI)"]')!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Cancel'
+    )!;
+    expect(confirmDelete.closest('[role="button"]')).toBeNull();
+    await act(async () => {
+      cancel.click();
+    });
+
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === 'Delete')).toBe(false);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('deletes a non-active color tier without selecting it', async () => {
+    mockModelMessages({ statuses: { 'manga-colorization-v2': true } });
+    const updateState = vi.fn();
+    const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Manga colorization"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>('[aria-label="Delete Manga Colorizer (AI)"]')!.click();
+    });
+    const confirmDelete = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete'
+    )!;
+    await act(async () => {
+      confirmDelete.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const deleteCalls = (chrome.runtime.sendMessage as any).mock.calls.filter(
+      ([message]: [any]) => message.type === 'DELETE_MODEL'
+    );
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0][0]).toEqual({
+      type: 'DELETE_MODEL',
+      target: 'background',
+      source: 'popup',
+      request: true,
+      payload: { modelId: 'manga-colorization-v2', category: 'color' },
+    });
+    expect(updateState).not.toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
 
     await act(async () => {
       root.unmount();
