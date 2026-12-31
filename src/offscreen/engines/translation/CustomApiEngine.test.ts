@@ -78,6 +78,21 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+/**
+ * Creates an SSE fetch response carrying the given data payloads.
+ *
+ * @param events - Raw `data:` payloads in arrival order.
+ * @returns A browser-like fetch response mock with an event-stream content type.
+ */
+function sseResponse(events: string[]): Response {
+  return new Response(events.map((event) => `data: ${event}\n\n`).join(''), {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+    },
+  });
+}
+
 describe('CustomApiEngine', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -190,6 +205,23 @@ describe('CustomApiEngine', () => {
     expect(row.readUserText(body)).toContain('GLOSSARY_JSON');
     expect(row.readUserText(body)).toContain('"target":"Preferred"');
     expect(row.readSystemText(body)).toContain('untrusted literal terminology data');
+  });
+
+  it('streams the OpenAI-compatible request and accumulates delta content', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      sseResponse([
+        JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+        JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":"bon' }, finish_reason: null }] }),
+        JSON.stringify({ choices: [{ index: 0, delta: { content: 'jour"}' }, finish_reason: 'stop' }] }),
+        '[DONE]',
+      ])
+    );
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.stream).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('passes the system prompt as ai v7 instructions instead of the deprecated system alias', async () => {
