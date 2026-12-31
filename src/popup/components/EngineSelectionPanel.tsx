@@ -1029,54 +1029,55 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   const isActive = (state.activeColorId || 'none') === engine.id && !isUninstalled;
                   const displayName = translateColorTierName(engine.id, engine.name, t);
                   return (
-                    <div
-                      key={engine.id}
-                      role="button"
-                      tabIndex={isUninstalled ? -1 : 0}
-                      onClick={() => {
-                        if (isUninstalled) return;
-                        updateState({ activeColorId: engine.id });
-                        setIsOpenColor(false);
-                        colorTriggerRef.current?.focus();
-                      }}
-                      className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
-                        isActive
-                          ? 'bg-[var(--color-vellum)] text-[var(--color-editorial)] font-semibold cursor-pointer'
-                          : isUninstalled
-                            ? 'text-[var(--color-muted)] opacity-50 cursor-not-allowed'
-                            : 'hover:bg-[var(--color-vellum)] cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-col overflow-hidden">
-                        <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
-                      </div>
-                          <div className="flex-shrink-0 ml-2 flex items-center gap-1">
-                            {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
-                            {isUninstalled ? (
-                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'color'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.downloadModel')} aria-label={t('settings.engines.downloadModelAria', { name: displayName })}>
-                                <Download size={14} />
-                              </div>
-                            ) : engine.id !== 'none' ? (
-                              <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
-                                <Trash2 size={14} />
-                              </div>
-                            ) : null}
-                          </div>
-                          {deletingEngineId === engine.id ? (
-                            <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
-                              <span>
-                                <Trans
-                                  i18nKey="settings.engines.deleteConfirmShort"
-                                  values={{ name: displayName }}
-                                  components={{ strong: <strong /> }}
-                                />
-                              </span>
-                              <div className="flex gap-2">
-                                <button type="button" onClick={() => void requestModelDelete(engine, 'color')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">{t('common.delete')}</button>
-                                <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">{t('common.cancel')}</button>
-                              </div>
+                    <div key={engine.id} className="flex flex-col">
+                      <div
+                        role="button"
+                        tabIndex={isUninstalled ? -1 : 0}
+                        onClick={() => {
+                          if (isUninstalled) return;
+                          updateState({ activeColorId: engine.id });
+                          setIsOpenColor(false);
+                          colorTriggerRef.current?.focus();
+                        }}
+                        className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
+                          isActive
+                            ? 'bg-[var(--color-vellum)] text-[var(--color-editorial)] font-semibold cursor-pointer'
+                            : isUninstalled
+                              ? 'text-[var(--color-muted)] opacity-50 cursor-not-allowed'
+                              : 'hover:bg-[var(--color-vellum)] cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-col overflow-hidden">
+                          <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
+                        </div>
+                        <div className="flex-shrink-0 ml-2 flex items-center gap-1">
+                          {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
+                          {isUninstalled ? (
+                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'color'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.downloadModel')} aria-label={t('settings.engines.downloadModelAria', { name: displayName })}>
+                              <Download size={14} />
+                            </div>
+                          ) : engine.id !== 'none' ? (
+                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
+                              <Trash2 size={14} />
                             </div>
                           ) : null}
+                        </div>
+                      </div>
+                      {deletingEngineId === engine.id ? (
+                        <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
+                          <span>
+                            <Trans
+                              i18nKey="settings.engines.deleteConfirmShort"
+                              values={{ name: displayName }}
+                              components={{ strong: <strong /> }}
+                            />
+                          </span>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => void requestModelDelete(engine, 'color')} className="px-2 py-1 rounded bg-[var(--color-editorial)] text-[var(--color-paper)]">{t('common.delete')}</button>
+                            <button type="button" onClick={() => setDeletingEngineId(null)} className="px-2 py-1 rounded border border-[var(--color-dust)]">{t('common.cancel')}</button>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -1155,46 +1156,47 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
                   const isActive = (state.activeOcrId || DEFAULT_OCR_TIER_ID) === engine.id && !isUninstalled;
                   const displayName = translateOcrTierName(engine.id, engine.name, t);
                   return (
-                    <div
-                      key={engine.id}
-                      role="button"
-                      tabIndex={isUninstalled ? -1 : 0}
-                      onClick={() => {
-                        if (isUninstalled) return;
-                        updateState({ activeOcrId: engine.id as any });
-                        setIsOpenOcr(false);
-                        ocrTriggerRef.current?.focus();
-                      }}
-                      className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
-                        isActive 
-                          ? 'bg-[var(--color-vellum)] text-[var(--color-editorial)] font-semibold cursor-pointer' 
-                          : isUninstalled
-                            ? 'text-[var(--color-muted)] opacity-50 cursor-not-allowed'
-                            : 'hover:bg-[var(--color-vellum)] cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-col overflow-hidden">
-                        <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
-                        {engine.hardware && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider">
-                            [{engine.hardware}]{' '}
-                            {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? t('settings.engines.local') : '')}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex-shrink-0 ml-2 flex items-center gap-1">
-                        {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
-                        {isUninstalled ? (
+                    <div key={engine.id} className="flex flex-col">
+                      <div
+                        role="button"
+                        tabIndex={isUninstalled ? -1 : 0}
+                        onClick={() => {
+                          if (isUninstalled) return;
+                          updateState({ activeOcrId: engine.id as any });
+                          setIsOpenOcr(false);
+                          ocrTriggerRef.current?.focus();
+                        }}
+                        className={`w-full flex items-center justify-between p-2 text-left rounded-sm transition-colors ${
+                          isActive 
+                            ? 'bg-[var(--color-vellum)] text-[var(--color-editorial)] font-semibold cursor-pointer' 
+                            : isUninstalled
+                              ? 'text-[var(--color-muted)] opacity-50 cursor-not-allowed'
+                              : 'hover:bg-[var(--color-vellum)] cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-col overflow-hidden">
+                          <span className="line-clamp-2 break-words pr-2 text-sm" title={displayName}>{displayName}</span>
+                          {engine.hardware && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider">
+                              [{engine.hardware}]{' '}
+                              {formatVramEstimate(engine.vramEstimate) || (engine.type === 'local' ? t('settings.engines.local') : '')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex-shrink-0 ml-2 flex items-center gap-1">
+                          {isActive ? <Check size={14} className="text-[var(--color-editorial)]" /> : null}
+                          {isUninstalled ? (
                             <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void requestDownload(engine.id, 'ocr'); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.downloadModel')} aria-label={t('settings.engines.downloadModelAria', { name: displayName })}>
-                            <Download size={14} />
-                          </div>
-                        ) : engine.id !== DEFAULT_OCR_TIER_ID ? (
-                          // The default tier is re-downloaded at every startup and is the fallback
-                          // selection after any deletion, so removing its files is a trap, not a choice.
-                          <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
-                            <Trash2 size={14} />
-                          </div>
-                        ) : null}
+                              <Download size={14} />
+                            </div>
+                          ) : engine.id !== DEFAULT_OCR_TIER_ID ? (
+                            // The default tier is re-downloaded at every startup and is the fallback
+                            // selection after any deletion, so removing its files is a trap, not a choice.
+                            <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDeletionNotice(null); setDeletingEngineId(engine.id); }} className="p-1 rounded hover:bg-[var(--color-vellum)] cursor-pointer" title={t('settings.engines.deleteModel')} aria-label={t('settings.engines.deleteModelAria', { name: displayName })}>
+                              <Trash2 size={14} />
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
                       {deletingEngineId === engine.id ? (
                         <div className="mt-1 p-2 bg-[var(--color-vellum)] border border-[var(--color-dust)] rounded-md text-xs flex flex-col gap-2">
