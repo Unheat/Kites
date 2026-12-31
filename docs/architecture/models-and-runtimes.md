@@ -170,6 +170,7 @@ graph TD
   - **Google AI Studio:** Gemma 4 26B / 31B.
   - **OpenRouter Free:** routed free model.
   - **Cloudflare Workers AI:** Granite 4.0 Micro (emergency).
+- Streaming transport with commit-on-first-chunk. `CloudflareTranslateEngine` requests SSE by default under a 100 s first-token / 35 s idle / 120 s ceiling `ProgressWatchdog` and names the bound that fired in `CloudflarePoolTimeoutError`; only non-empty content or reasoning deltas count as progress, and only `delta.content` accumulates. The Worker streams provider SSE (OpenAI-compatible, Gemini, Workers AI) through a 95 s waterfall with a 60 s per-route first-chunk EMA budget, 30 s idle and 115 s stream ceiling, retries once non-streaming under a 90 s fallback when streaming is rejected, commits the response to the first route that forwards content or reasoning, and settles quota exactly once (commit with final usage or estimate on success, release on error or disconnect). Thinking routes get 2048 reasoning tokens on top of the 1024 answer budget (3072 hard cap), and the provider-health probe runs at 60 s. Released clients keep the legacy non-streaming path. See [llm-timeouts.md](llm-timeouts.md) and [devlog 174](../dev-history/devlog/174_phase174_pool_streaming_timeouts.md).
 
 ### 3. Custom API & Google Translate
 - Direct user-configured endpoints supporting OpenAI GPT-4o, Anthropic Claude 3.5 Sonnet, and Google Gemini 1.5 Pro.

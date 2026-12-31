@@ -37,9 +37,14 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     // 1. Retry-After header takes highest precedence
     expect(calculateRouteCooldown(429, 'unknown', 15)).toBe(15_000);
 
-    // 2. HTTP 408 Timeout: short 5s on first failure, 15s on consecutive
+    // 2. HTTP 408 Timeout: escalating ladder across consecutive timeouts, clamped at 300s
     expect(calculateRouteCooldown(408, 'unknown', undefined, 1)).toBe(5_000);
     expect(calculateRouteCooldown(408, 'unknown', undefined, 2)).toBe(15_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 3)).toBe(30_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 4)).toBe(60_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 5)).toBe(120_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 6)).toBe(300_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 9)).toBe(300_000);
 
     // 3. HTTP 429: burst 2s cooldown if error explicitly specifies per-second/concurrency
     expect(calculateRouteCooldown(429, 'burst')).toBe(2_000);
@@ -243,6 +248,11 @@ describe('Production CircuitBreakerService and ErrorTaxonomy', () => {
     const after = service.getCircuit(testRoute.id, t0 + 2000);
     expect(after.consecutiveFailures).toBe(1);
     expect(after.cooldownUntil).toBe(t0 + 2000 + 10_000);
+  });
+
+  it('sizes the HALF-OPEN probe lease above the 60 s streamed per-route first-chunk cap', () => {
+    expect(MAX_TIMEOUT_MS).toBe(60_000);
+    expect(HALF_OPEN_PROBE_LEASE_MS).toBe(62_000);
   });
 
   it('expires a stale HALF-OPEN probe lease instead of wedging the route', () => {
@@ -517,7 +527,7 @@ describe('Production LatencyHealthTracker and Workload Buckets', () => {
     tracker.recordSuccess(trackerRoute.id, 1100, 30, undefined, now + 1000);
     tracker.recordSuccess(trackerRoute.id, 1050, 30, undefined, now + 2000);
 
-    // Once trained, calculateTimeout reflects bucket EWMA + 2*deviation (clamped [2000, 6000])
+    // Legacy path: once trained, calculateTimeout reflects bucket EWMA + 2*deviation (clamped [2000, 12000])
     const timeout = tracker.calculateTimeout(trackerRoute, 30, now + 3000);
     expect(timeout).toBeGreaterThanOrEqual(MIN_TIMEOUT_MS);
     expect(timeout).toBeLessThanOrEqual(MAX_TIMEOUT_MS);
@@ -556,5 +566,123 @@ describe('Production LatencyHealthTracker and Workload Buckets', () => {
     const staleNow = now + 2 * 3600_000;
     tracker.calculateTimeout(trackerRoute, 30, staleNow);
     expect(stats.buckets.small.sampleCount).toBe(2); // Decayed back to warm-up
+  });
+
+  it('gives a cold streamed route the full 60 s first-chunk cap while legacy keeps route defaults', () => {
+    const tracker = new LatencyHealthTracker();
+    expect(tracker.calculateTimeout(trackerRoute, 30, undefined, true)).toBe(60_000);
+    expect(tracker.calculateTimeout(trackerRoute, 100, undefined, true)).toBe(60_000);
+    expect(tracker.calculateTimeout(trackerRoute, 300, undefined, true)).toBe(60_000);
+
+    // Legacy non-streaming path is unchanged: warm-up uses route defaultTimeoutMs.
+    expect(tracker.calculateTimeout(trackerRoute, 30)).toBe(3500);
+    expect(tracker.calculateTimeout(trackerRoute, 100)).toBe(3500);
+    expect(tracker.calculateTimeout(trackerRoute, 300)).toBe(3500);
+  });
+
+  it('computes the streamed budget from the first TTFT sample with the 25% margin floor', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    tracker.recordSuccess(trackerRoute.id, 30_000, 30, undefined, now);
+    // EWMA 30 s, MAD 0 -> 30 + max(0, 7.5) + 0.5 = 38 s
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 1000, true)).toBe(38_000);
+
+    // Uniform samples keep MAD at 0, so the 25% proportional floor still holds.
+    tracker.recordSuccess(trackerRoute.id, 10_000, 100, undefined, now + 2000);
+    expect(tracker.calculateTimeout(trackerRoute, 100, now + 3000, true)).toBe(13_000);
+    tracker.recordSuccess(trackerRoute.id, 10_000, 100, undefined, now + 4000);
+    expect(tracker.calculateTimeout(trackerRoute, 100, now + 5000, true)).toBe(13_000);
+  });
+
+  it('doubles the streamed budget after a timeout, caps it at 60 s, and resets on success', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    tracker.recordSuccess(trackerRoute.id, 30_000, 30, undefined, now);
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 1000, true)).toBe(38_000);
+
+    // Cut at the 38 s budget: EWMA becomes 38 s, predicted doubles to 76 s -> capped at 60 s.
+    tracker.recordTimeout(trackerRoute.id, 30, 38_000, now + 2000);
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 3000, true)).toBe(60_000);
+
+    // A success clears the timeout streak: EWMA 38*0.7 + 35*0.3 = 37.1 s,
+    // MAD 0.3*3 s = 0.9 s -> 37.1 + max(2.7, 9.275) + 0.5 = 46.875 s.
+    tracker.recordSuccess(trackerRoute.id, 35_000, 30, undefined, now + 4000);
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 5000, true)).toBe(46_875);
+  });
+
+  it('escalates repeated streamed timeouts up to the 60 s cap and keeps a cold timeout at 60 s', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    // Cold route timed out at the 60 s cap stays at the cap.
+    tracker.recordTimeout(trackerRoute.id, 30, 60_000, now);
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 1000, true)).toBe(60_000);
+
+    // Repeated timeouts double 13 s -> 26 s -> 52 s -> capped 60 s.
+    const fresh = new LatencyHealthTracker();
+    fresh.recordSuccess(trackerRoute.id, 10_000, 30, undefined, now);
+    expect(fresh.calculateTimeout(trackerRoute, 30, now + 1000, true)).toBe(13_000);
+    fresh.recordTimeout(trackerRoute.id, 30, 13_000, now + 2000);
+    expect(fresh.calculateTimeout(trackerRoute, 30, now + 3000, true)).toBe(26_000);
+    fresh.recordTimeout(trackerRoute.id, 30, 26_000, now + 4000);
+    expect(fresh.calculateTimeout(trackerRoute, 30, now + 5000, true)).toBe(52_000);
+    fresh.recordTimeout(trackerRoute.id, 30, 52_000, now + 6000);
+    expect(fresh.calculateTimeout(trackerRoute, 30, now + 7000, true)).toBe(60_000);
+  });
+
+  it('learns streamed TTFT per workload bucket independently', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    tracker.recordSuccess(trackerRoute.id, 30_000, 30, undefined, now);
+
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 1000, true)).toBe(38_000);
+    expect(tracker.calculateTimeout(trackerRoute, 100, now + 1000, true)).toBe(60_000);
+    expect(tracker.calculateTimeout(trackerRoute, 300, now + 1000, true)).toBe(60_000);
+  });
+
+  it('resets a stale streamed bucket back to the 60 s no-data cap after an hour', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    tracker.recordSuccess(trackerRoute.id, 30_000, 30, undefined, now);
+    tracker.recordTimeout(trackerRoute.id, 30, 38_000, now + 1000);
+    expect(tracker.calculateTimeout(trackerRoute, 30, now + 2000, true)).toBe(60_000);
+
+    const staleNow = now + 1000 + 60 * 60 * 1000 + 1;
+    expect(tracker.calculateTimeout(trackerRoute, 30, staleNow, true)).toBe(60_000);
+
+    const bucket = tracker.getStats(trackerRoute.id).buckets.small;
+    expect(bucket.sampleCount).toBe(0);
+    expect(bucket.ewmaLatencyMs).toBe(0);
+    expect(bucket.meanDeviationMs).toBe(0);
+    expect(bucket.consecutiveTimeouts).toBe(0);
+    expect(bucket.lastSampleAt).toBe(0);
+
+    // Fresh observations relearn from scratch.
+    tracker.recordSuccess(trackerRoute.id, 5_000, 30, undefined, staleNow + 1000);
+    expect(tracker.calculateTimeout(trackerRoute, 30, staleNow + 2000, true)).toBe(6_750);
+  });
+
+  it('keeps the legacy non-streaming path clamped to [2 s, 12 s]', () => {
+    const tracker = new LatencyHealthTracker();
+    const now = 1700000000000;
+
+    // Before 3 samples the legacy path returns the route default.
+    tracker.recordSuccess(trackerRoute.id, 20_000, 300, undefined, now);
+    tracker.recordSuccess(trackerRoute.id, 20_000, 300, undefined, now + 1000);
+    expect(tracker.calculateTimeout(trackerRoute, 300, now + 2000)).toBe(3500);
+
+    // Three slow samples clamp to the 12 s legacy ceiling even though MAX_TIMEOUT_MS is 60 s.
+    tracker.recordSuccess(trackerRoute.id, 20_000, 300, undefined, now + 2000);
+    expect(tracker.calculateTimeout(trackerRoute, 300, now + 3000)).toBe(12_000);
+
+    // Fast samples clamp to the 2 s floor.
+    tracker.recordSuccess('fast-legacy', 100, 30, undefined, now);
+    tracker.recordSuccess('fast-legacy', 100, 30, undefined, now + 1000);
+    tracker.recordSuccess('fast-legacy', 100, 30, undefined, now + 2000);
+    expect(tracker.calculateTimeout({ ...trackerRoute, id: 'fast-legacy' }, 30, now + 3000)).toBe(2_000);
   });
 });

@@ -73,10 +73,16 @@ export const COOLDOWN_AUTH_MS = 15 * 60_000;
 export const COOLDOWN_REQUEST_REJECTED_MS = 5 * 60_000;
 /** Explicit account-scope exhaustion: do not spend calls on the credential for an hour. */
 export const COOLDOWN_ACCOUNT_MS = 60 * 60_000;
+/**
+ * Escalating 408 cooldown ladder across consecutive timeouts.
+ *
+ * A dead route is probed rarely instead of consuming the 95 s waterfall on every request.
+ */
+export const TIMEOUT_COOLDOWN_STEPS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000] as const;
 /** First gateway/connection timeout. */
-export const COOLDOWN_TIMEOUT_FIRST_MS = 5_000;
-/** Consecutive gateway/connection timeout. */
-export const COOLDOWN_TIMEOUT_CONSECUTIVE_MS = 15_000;
+export const COOLDOWN_TIMEOUT_FIRST_MS = TIMEOUT_COOLDOWN_STEPS_MS[0];
+/** Second consecutive gateway/connection timeout. */
+export const COOLDOWN_TIMEOUT_CONSECUTIVE_MS = TIMEOUT_COOLDOWN_STEPS_MS[1];
 /** Fallback when a cooldown step is somehow unavailable. */
 export const COOLDOWN_DEFAULT_MS = 30_000;
 /** Hard ceiling for an upstream `Retry-After`, so a bad header cannot bench a route indefinitely. */
@@ -176,9 +182,13 @@ export function calculateRouteCooldown(
     return COOLDOWN_ACCOUNT_MS;
   }
 
-  // 3. Gateway / connection timeout.
+  // 3. Gateway / connection timeout: escalating ladder across consecutive timeouts.
   if (statusCode === 408) {
-    return consecutiveFailures <= 1 ? COOLDOWN_TIMEOUT_FIRST_MS : COOLDOWN_TIMEOUT_CONSECUTIVE_MS;
+    const stepIdx = Math.min(
+      Math.max(0, consecutiveFailures - 1),
+      TIMEOUT_COOLDOWN_STEPS_MS.length - 1
+    );
+    return TIMEOUT_COOLDOWN_STEPS_MS[stepIdx] ?? COOLDOWN_TIMEOUT_CONSECUTIVE_MS;
   }
 
   // 4. Authentication rejection: 15 minutes for the route. Account evidence additionally sets the

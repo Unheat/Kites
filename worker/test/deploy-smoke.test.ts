@@ -27,7 +27,7 @@ const EXTENSION_HEADERS = {
   'X-Title': 'Kites Manga Translator',
 };
 
-/** Real extension request body for two keyed slots, mirroring CloudflareTranslateEngine. */
+/** Legacy non-streaming extension body for two keyed slots, exercising the released-client path (streaming shape is pinned in worker-deploy-smoke-script.test.ts). */
 function extensionChatBody() {
   return {
     model: 'kites-translation',

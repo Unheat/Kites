@@ -15,6 +15,7 @@
  */
 
 import { createJsonSchemaResponseFormat } from '../../../shared/translation/poolContract';
+import { readSseEvents } from '../../../shared/translation/sse';
 import type { StructuredOutputModeId } from '../../../shared/customApi';
 
 /** Maximum characters of an upstream error message kept for logs and UI error copy. */
@@ -22,9 +23,6 @@ const ERROR_DETAIL_CLIP_CHARS = 300;
 
 /** HTTP statuses an endpoint uses to reject a streaming request rather than the request itself. */
 const STREAMING_REJECTION_STATUSES: ReadonlySet<number> = new Set([400, 404, 422, 501]);
-
-/** Prefix of an SSE payload line. */
-const SSE_DATA_PREFIX = 'data:';
 
 /** SSE payload that terminates an OpenAI-shaped chat-completions stream. */
 const SSE_DONE = '[DONE]';
@@ -238,23 +236,13 @@ export async function parseStructuredChatStream(
   stream: ReadableStream<Uint8Array>,
   onProgress?: () => void
 ): Promise<StructuredChatReply> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
   let text = '';
   let finishReason: string | undefined;
-  let finished = false;
-  let dataLines: string[] = [];
 
-  const flushEvent = (): void => {
-    if (dataLines.length === 0) return;
-    const payload = dataLines.join('\n').trim();
-    dataLines = [];
-    if (!payload) return;
-    if (payload === SSE_DONE) {
-      finished = true;
-      return;
-    }
+  for await (const event of readSseEvents(stream)) {
+    const payload = event.data.trim();
+    if (!payload) continue;
+    if (payload === SSE_DONE) break;
 
     let chunk: unknown;
     try {
@@ -269,10 +257,10 @@ export async function parseStructuredChatStream(
         finish_reason?: unknown;
       }>;
     } | null)?.choices?.[0];
-    if (!choice) return;
+    if (!choice) continue;
     if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason;
     const delta = choice.delta;
-    if (!delta) return;
+    if (!delta) continue;
 
     let progressed = false;
     if (typeof delta.content === 'string' && delta.content.length > 0) {
@@ -284,69 +272,6 @@ export async function parseStructuredChatStream(
     );
     if (hasReasoning) progressed = true;
     if (progressed) onProgress?.();
-  };
-
-  const handleLine = (rawLine: string): void => {
-    const withoutCr = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-    const line = withoutCr.charCodeAt(0) === 0xfeff ? withoutCr.slice(1) : withoutCr;
-    if (line === '') {
-      flushEvent();
-      return;
-    }
-    if (line.startsWith(':')) return;
-    if (!line.startsWith(SSE_DATA_PREFIX)) return;
-    const value = line.slice(SSE_DATA_PREFIX.length);
-    dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
-  };
-
-  const nextLineBreak = (input: string, atEof: boolean): { index: number; length: number } | null => {
-    const lf = input.indexOf('\n');
-    const cr = input.indexOf('\r');
-    let index: number;
-    if (lf === -1 && cr === -1) return null;
-    if (lf === -1) index = cr;
-    else if (cr === -1) index = lf;
-    else index = Math.min(lf, cr);
-    if (input[index] === '\r') {
-      // A trailing CR may be the first half of a CRLF split across chunks; wait for more bytes.
-      if (index === input.length - 1 && !atEof) return null;
-      return { index, length: input[index + 1] === '\n' ? 2 : 1 };
-    }
-    return { index, length: 1 };
-  };
-
-  const drainLines = (atEof: boolean): void => {
-    let lineBreak = nextLineBreak(buffer, atEof);
-    while (lineBreak !== null && !finished) {
-      const line = buffer.slice(0, lineBreak.index);
-      buffer = buffer.slice(lineBreak.index + lineBreak.length);
-      handleLine(line);
-      lineBreak = nextLineBreak(buffer, atEof);
-    }
-  };
-
-  try {
-    while (!finished) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      drainLines(false);
-    }
-    if (!finished) {
-      buffer += decoder.decode();
-      drainLines(true);
-      if (!finished) {
-        if (buffer.length > 0) handleLine(buffer);
-        flushEvent();
-      }
-    }
-  } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      // The stream is already closed or errored; releasing the lock is all that remains.
-    }
-    reader.releaseLock();
   }
 
   if (!text.trim()) {

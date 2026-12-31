@@ -249,6 +249,13 @@ describe('Edge Security & Anti-Abuse Controls', () => {
         client_timeout_ms: 30_000,
       });
       expect(sanitized.client_timeout_ms).toBe(30_000);
+      expect(
+        validateChatCompletionRequest({
+          model: 'kites-translation',
+          messages: validMessages,
+          client_timeout_ms: POOL_CLIENT_TIMEOUT_MAX_MS,
+        }).client_timeout_ms
+      ).toBe(120_000);
 
       // Older clients omit the field.
       expect(
@@ -291,14 +298,27 @@ describe('Edge Security & Anti-Abuse Controls', () => {
       ).toThrow(InvalidRequestError);
     });
 
-    it('rejects stream: true and non-boolean stream parameters', () => {
-      expect(() =>
+    it('accepts boolean stream: true and rejects non-boolean stream parameters', () => {
+      expect(
         validateChatCompletionRequest({
           model: 'kites-translation',
           messages: validMessages,
           stream: true,
-        })
-      ).toThrow('Streaming is not supported');
+        }).stream
+      ).toBe(true);
+      expect(
+        validateChatCompletionRequest({
+          model: 'kites-translation',
+          messages: validMessages,
+          stream: false,
+        }).stream
+      ).toBe(false);
+      expect(
+        validateChatCompletionRequest({
+          model: 'kites-translation',
+          messages: validMessages,
+        }).stream
+      ).toBe(false);
 
       expect(() =>
         validateChatCompletionRequest({

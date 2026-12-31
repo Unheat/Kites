@@ -5,17 +5,22 @@ window, an inter-chunk idle window and an absolute ceiling, driven by streamed p
 records the pool's adaptive first-chunk budget, the token budgets each tier enforces, and the edge
 cases the implementation and tests must cover.
 
-**Status:** design agreed 2026-12-31. The WebLLM + Custom API lane has landed (WebLLM 30 s
-first-token / 15 s idle / 120 s ceiling; Custom API SSE 60 s / 30 s / 120 s with a 90 s
-non-streaming fallback; Claude/Gemini AI SDK `streamText` timeouts). The pool streaming lane is
-still pending; until it lands, the Cloud Shared Pool uses the fixed non-streaming path under
-"Current baseline".
+**Status:** design agreed 2026-12-31; both lanes have landed. The WebLLM + Custom API lane landed
+in #214 (WebLLM 30 s first-token / 15 s idle / 120 s ceiling; Custom API SSE 60 s / 30 s / 120 s
+with a 90 s non-streaming fallback; Claude/Gemini AI SDK `streamText` timeouts). The Cloud Shared
+Pool streaming lane is implemented on a PR against `main` (devlog 174): Worker SSE adapters for every route type,
+commit-on-first-chunk Durable Object waterfall, streamed TTFT EMA rules, client
+`ProgressWatchdog` with one legacy fallback, 2048-token reasoning headroom (3072 cap), 60 s
+provider-health probe and the 180 s key-health curl bound. Released clients that do not send
+`stream: true` keep the legacy non-streaming path under "Current baseline".
 
 Companion pages: [Translation waterfall](translation-waterfall.md) (engine chain and WebLLM request
-path), [Backend worker](backend-worker.md) (pool routing, quota and provider waterfall), and
+path), [Backend worker](backend-worker.md) (pool routing, streaming contract, quota and provider
+waterfall), and
 [ADR-016](../decisions/ADR-016-pool-timeout-budget-and-provider-thinking-defaults.md) (the previous
-client-announced pool budget). The pool streaming path follows this document; until it lands, the
-Cloud Shared Pool still uses the fixed non-streaming path described under "Current baseline".
+client-announced pool budget). The pool streaming path follows this document; released clients that
+do not send `stream: true` still use the fixed non-streaming path described under "Current
+baseline".
 
 ## Principles
 
@@ -73,8 +78,8 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
 | --- | --- |
 | WebLLM | `ProgressWatchdog` first-token 30 s (`WEBLLM_FIRST_TOKEN_MS`) → 15 s idle re-armed on every streamed chunk (`WEBLLM_IDLE_DEADLINE_MS`) → 120 s ceiling (`WEBLLM_MAX_GENERATION_MS`); model init is outside the watchdog and prompt prefill is covered by the first-token window; expiry calls `interruptGenerate()` |
 | Custom API | streaming SSE by default under 60 s first-token / 30 s idle / 120 s ceiling (`CUSTOM_API_FIRST_TOKEN_MS`, `CUSTOM_API_IDLE_MS`, `CUSTOM_API_CEILING_MS`); one non-streaming retry under the 90 s `CUSTOM_API_FALLBACK_TIMEOUT_MS` when streaming is rejected with 400/404/422/501; a 200 JSON body is accepted as a normal completion; the fixed 45 s `REQUEST_TIMEOUT_MS` is removed; retry once on 408/429/5xx only before content; AbortError/timeout not retried; Claude/Gemini use AI SDK `streamText` timeouts with a 90 s `generateText` fallback |
-| Pool client | fixed 30 s abort (`POOL_CLIENT_TIMEOUT_MS`), announces `client_timeout_ms: 30000` |
-| Pool worker | waterfall 25 s, per-route timeout 2–12 s (`MAX_TIMEOUT_MS` 12 s), `stream: false`; validator rejects `stream: true` with `stream_not_supported`; provider-health probe 12 s (`PROBE_TIMEOUT_MS`) |
+| Pool client | streams by default (`stream: true`) under 120 s ceiling (`POOL_CLIENT_TIMEOUT_MS`), 100 s first-token (`POOL_CLIENT_FIRST_CHUNK_MS`) and 35 s idle (`POOL_CLIENT_IDLE_MS`), announces `client_timeout_ms: 120000`; a 200 JSON body is accepted as a completion; one legacy non-streaming retry (`stream: false`, `client_timeout_ms: 30000`, 30 s abort) only when an older Worker rejects streaming with 400 `stream_not_supported` |
+| Pool worker | streamed waterfall 95 s (`POOL_STREAM_WATERFALL_MS`), per-route first-chunk EMA 2–60 s (`MAX_TIMEOUT_MS` 60 s; 0 samples → 60 s), 30 s idle (`POOL_STREAM_IDLE_MS`), 115 s stream ceiling (`POOL_STREAM_CEILING_MS`), 90 s non-streaming fallback (`POOL_STREAM_FALLBACK_TIMEOUT_MS`), commit on first content/reasoning chunk, 408 cooldown ladder 5/15/30/60/120/300 s, `HALF_OPEN_PROBE_LEASE_MS` 62 s, provider-health probe 60 s (`PROBE_TIMEOUT_MS`; `worker-key-health.yml` curl `--max-time 180`); a request without `stream: true` keeps the legacy non-streaming path (waterfall 25 s, per-route timeout 2–12 s, probe budget unchanged) |
 
 ## Per-tier notes
 
@@ -145,9 +150,9 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
 - **Client disconnect** aborts the upstream fetch (and the upstream stream reader) and settles the
   reservation.
 - **Legacy non-streaming path** (released clients, no `stream: true`) is unchanged: the EMA uses
-  route defaults before 3 samples (bucket-scaled 0.7× / 1.0× / 1.3× of route `defaultTimeoutMs`,
-  3–12 s), clamped to [2 s, 12 s]; waterfall = client timeout − 5 s, and 12.5 s when
-  `client_timeout_ms` is unannounced.
+  route `defaultTimeoutMs` before 3 samples and `EWMA + 2 × MAD` after, clamped to [2 s, 12 s]
+  (`LEGACY_MAX_TIMEOUT_MS`); waterfall = client timeout − 5 s clamped to [12.5 s, 115 s] (25 s for
+  the released 30 s client), and 12.5 s when `client_timeout_ms` is unannounced.
 
 ### Engine chain (`TranslationManager`)
 
@@ -316,3 +321,5 @@ Not decided:
 - [ADR-011: Community pool validation and health-aware routing](../decisions/ADR-011-community-pool-validation-and-health-routing.md)
 - [Devlog 022: Token-normalized EMA adaptive timeout](../dev-history/devlog/022_phase22_token_normalized_ema_adaptive_timeout.md)
 - [Devlog 131: Pool timeout budget](../dev-history/devlog/131_phase131_pool_timeout_budget.md)
+- [Devlog 173: Two-bound streaming timeouts for WebLLM and Custom API](../dev-history/devlog/173_phase173_two_bound_streaming_timeouts.md)
+- [Devlog 174: Pool streaming timeouts and commit-on-first-chunk waterfall](../dev-history/devlog/174_phase174_pool_streaming_timeouts.md)

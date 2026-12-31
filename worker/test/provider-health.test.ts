@@ -171,9 +171,9 @@ describe('provider health verdicts', () => {
   });
 
   it('probes each route with the same output budget live traffic grants', async () => {
-    // Live traffic grants the 1024-token answer ceiling to plain routes and adds 1024 reasoning
-    // tokens for thinking routes. A smaller probe-only cap truncated reasoning backends and
-    // reported invalid_output for a route that serves real traffic.
+    // Live traffic grants the 1024-token answer ceiling to plain routes and adds 2048 reasoning
+    // tokens for thinking routes (3072 cap). A smaller probe-only cap truncated reasoning
+    // backends and reported invalid_output for a route that serves real traffic.
     const sentMaxTokensByModel: Record<string, number> = {};
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body?: string }) => {
       const sent = JSON.parse(init.body ?? '{}');
@@ -190,7 +190,7 @@ describe('provider health verdicts', () => {
     await handleProviderHealth(makeRequest('diag-token', '203.0.113.45', '?route=groq-gpt-oss-120b'), makeEnv(), 'req-budget-thinking', {});
 
     expect(sentMaxTokensByModel['typhoon-v2.5-30b-a3b-instruct']).toBe(1024);
-    expect(sentMaxTokensByModel['openai/gpt-oss-120b']).toBe(2048);
+    expect(sentMaxTokensByModel['openai/gpt-oss-120b']).toBe(3072);
   });
 
   it('retries once when a 200 answer is unusable, so one unlucky backend is not a broken route', async () => {

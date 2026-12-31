@@ -12,7 +12,10 @@ import { Env, OpenAIChatRequest } from '../types';
 import { readBoundedJsonBody } from '../security/body-parser';
 import { validateChatCompletionRequest } from '../security/request-validator';
 import { sanitizeClientError } from '../security/errors';
-import { resolveWaterfallBudgetMs } from '../../../src/shared/translation/poolContract';
+import {
+  resolveStreamWaterfallBudgetMs,
+  resolveWaterfallBudgetMs,
+} from '../../../src/shared/translation/poolContract';
 import { authenticateProtectedRequest } from './auth-guard';
 import { buildMetadataHeaders, errorResponse, jsonResponse } from './response';
 
@@ -118,7 +121,97 @@ export async function handleCompletions(
   const poolStub = env.SHARED_POOL.get(poolId) as unknown as SharedPoolDO;
 
   // 4. Size the provider waterfall from the client's announced timeout (legacy 12.5 s when absent)
-  const waterfallBudgetMs = resolveWaterfallBudgetMs(sanitizedRequest.client_timeout_ms);
+  const streaming = sanitizedRequest.stream === true;
+  const waterfallBudgetMs = streaming
+    ? resolveStreamWaterfallBudgetMs(sanitizedRequest.client_timeout_ms)
+    : resolveWaterfallBudgetMs(sanitizedRequest.client_timeout_ms);
+
+  if (streaming) {
+    if (request.signal.aborted) {
+      return errorResponse(
+        'Client closed request',
+        499,
+        'client_closed',
+        'invalid_request_error',
+        { ...cors, 'X-Request-Id': requestId }
+      );
+    }
+    const onClientAbort = () => {
+      void poolStub.cancelStreamingTranslation(requestId).catch(() => {});
+    };
+    request.signal.addEventListener('abort', onClientAbort, { once: true });
+    let handedOff = false;
+    try {
+      const doResponse = authResult.quotaPolicy
+        ? await poolStub.handleStreamingTranslation(
+            authResult.userHash,
+            sanitizedRequest,
+            requestId,
+            waterfallBudgetMs,
+            authResult.quotaPolicy
+          )
+        : await poolStub.handleStreamingTranslation(
+            authResult.userHash,
+            sanitizedRequest,
+            requestId,
+            waterfallBudgetMs
+          );
+      const headers = new Headers(doResponse.headers);
+      for (const [name, value] of Object.entries(cors)) headers.set(name, value);
+      headers.set('X-Request-Id', requestId);
+      if (!doResponse.body) {
+        return new Response(null, { status: doResponse.status, headers });
+      }
+      handedOff = true;
+      const reader = doResponse.body.getReader();
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        request.signal.removeEventListener('abort', onClientAbort);
+      };
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const { done, value } = await reader.read();
+            if (done) {
+              cleanup();
+              controller.close();
+              return;
+            }
+            controller.enqueue(value);
+          } catch (err) {
+            cleanup();
+            await reader.cancel(err).catch(() => {});
+            void poolStub.cancelStreamingTranslation(requestId).catch(() => {});
+            controller.error(err);
+          }
+        },
+        async cancel(reason) {
+          cleanup();
+          await reader.cancel(reason).catch(() => {});
+          await poolStub.cancelStreamingTranslation(requestId).catch(() => {});
+        },
+      });
+      return new Response(body, { status: doResponse.status, headers });
+    } catch (err: unknown) {
+      console.error(JSON.stringify({
+        event: 'internal_error',
+        requestId,
+        code: 'internal_error',
+        error: err instanceof Error ? err.message : String(err),
+      }));
+      return errorResponse(
+        'Internal translation pool error occurred',
+        500,
+        'internal_error',
+        'api_error',
+        { ...cors, 'X-Request-Id': requestId }
+      );
+    } finally {
+      if (!handedOff) request.signal.removeEventListener('abort', onClientAbort);
+    }
+  }
 
   try {
     const result = authResult.quotaPolicy
