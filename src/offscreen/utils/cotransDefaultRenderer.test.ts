@@ -473,6 +473,34 @@ describe('renderRegionDefault options', () => {
     expect(fills.every((fill) => fill.font.startsWith('bold '))).toBe(true);
   });
 
+  it('renders italic text when the region requests italic, matching Studio order before bold', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = {
+      ...region(200, 200, 16, '', 'Hello there friend'),
+      fixed: true,
+      typesetMode: 'contour' as const,
+      isItalic: true,
+    };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16, undefined, 'sans-serif', true);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.every((fill) => fill.font.startsWith('italic bold '))).toBe(true);
+  });
+
+  it('measures italic contour layout with the italic face it paints', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = {
+      ...region(200, 200, 16, '', 'Hello there friend'),
+      fixed: true,
+      typesetMode: 'contour' as const,
+      isItalic: true,
+    };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.every((fill) => fill.font.startsWith('italic '))).toBe(true);
+  });
+
   it('uses an explicit frame instead of the destination quad dimensions', () => {
     const metadata = { ...region(200, 200, 16, '', 'Hello there friend'), fixed: true, typesetMode: 'contour' as const };
     const withoutFrame = renderRegionDefault(recordingCtx().ctx, metadata, metadata.polygon, 16)!;

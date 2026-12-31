@@ -187,6 +187,7 @@ function createBubbleLayoutAcceptor(context: {
       config.targetLang,
       config.renderFontMinSize,
       { width: proposed.w, height: proposed.h },
+      config.renderFontItalic,
     );
     const ok = fitted > 0;
     if (import.meta.env.DEV) {
@@ -260,6 +261,7 @@ export function buildTextBlockItems(input: BuildTextBlockItemsInput): TextBlockB
           config.renderFontAlignment && config.renderFontAlignment !== 'auto'
             ? config.renderFontAlignment
             : undefined,
+        isItalic: config.renderFontItalic,
       });
       itemOcrIndices.push(index);
     }
@@ -327,6 +329,7 @@ export function renderPageBlocks(input: RenderPageBlocksInput): RenderedPageBloc
     { width: pageWidth, height: pageHeight },
     config.resolvedFontFamily,
     config.renderFontBold,
+    config.renderFontItalic,
   );
   const renderInfoByOcrIndex = new Map<number, RenderedBlockInfo>();
   for (let position = 0; position < renderInfos.length; position++) {

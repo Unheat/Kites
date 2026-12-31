@@ -121,6 +121,15 @@ describe('casingNormalization', () => {
       expect(capitalizeWord('FBI', false)).toBe('Fbi');
     });
 
+    it('does not uppercase ordinary words that collide with acronym spellings', () => {
+      expect(capitalizeWord('us')).toBe('Us');
+      expect(capitalizeWord('who')).toBe('Who');
+      expect(capitalizeWord('am')).toBe('Am');
+      expect(capitalizeWord('mr')).toBe('Mr');
+      expect(toSentenceCase('Tell us what you saw and am I ok'))
+        .toBe('Tell us what you saw and am I ok');
+    });
+
     it('converts multi-word all-caps strings into natural sentence case', () => {
       expect(toSentenceCase('LOOKS LIKE MOM HIT FINGERNAILS INTO HEAD HUH?'))
         .toBe('Looks like mom hit fingernails into head huh?');
@@ -161,6 +170,12 @@ describe('casingNormalization', () => {
       ['ko', '안녕하세요! 오늘 날씨가 좋네요.'],
     ])('leaves %s sources completely untouched', (lang, text) => {
       expect(normalizeSourceCasingForMt(text, lang)).toBe(text);
+    });
+
+    it('keeps ordinary all-caps words in sentence case instead of treating them as acronyms', () => {
+      expect(normalizeSourceCasingForMt('WHO ARE YOU?', 'en')).toBe('Who are you?');
+      expect(normalizeSourceCasingForMt('TELL US WHAT YOU SAW!', 'en')).toBe('Tell us what you saw!');
+      expect(normalizeSourceCasingForMt('MR SMITH WENT HOME', 'en')).toBe('Mr smith went home');
     });
 
     it('normalizes Cyrillic and French all-caps comic scans', () => {
@@ -240,6 +255,14 @@ describe('casingNormalization', () => {
     it('converts a fully uppercase three-or-more-word target to sentence case', () => {
       expect(normalizeTargetCasing('LOOKS LIKE MOM HIT FINGERNAILS', 'en'))
         .toBe('Looks like mom hit fingernails');
+    });
+
+    it('sentence-cases all-caps targets containing protected acronyms', () => {
+      expect(normalizeTargetCasing('THE FBI AND CIA ARE INVESTIGATING THE UFO.', 'en'))
+        .toBe('The FBI and CIA are investigating the UFO.');
+      expect(normalizeTargetCasing('TELL US WHAT YOU SAW', 'en'))
+        .toBe('Tell us what you saw');
+      expect(normalizeTargetCasing('WHO ARE YOU?', 'en')).toBe('Who are you?');
     });
 
     it('leaves one- and two-word all-caps targets unchanged', () => {

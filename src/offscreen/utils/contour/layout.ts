@@ -1,6 +1,5 @@
 import type { Point2D } from '../../../shared/utils/geometry';
-import { isCjkCatalogFamily } from '../../../shared/fontCatalog';
-import { CJK_FONT_STACK } from '../typesetLayout';
+import { fontSpec } from '../typesetLayout';
 import type {
   WrapContourOptions, WrapContourResult, SegmentTemplate, LineBreakResult,
 } from './types';
@@ -64,21 +63,18 @@ export function wrapTextContour(text: string, contour: Point2D[], ctx: CanvasRen
   const maxFont = options.maxFontSize ? Math.max(minFont, options.maxFontSize) : Math.max(minFont, frame.width);
 
   const family = (fontFamily || 'sans-serif').trim();
-  const baseStack = family.includes(',') ? family
-    : (family.startsWith('"') || family.startsWith("'") ? family : `"${family}"`);
-  // A selected CJK catalog family keeps the same CJK fallback stack as fontSpec() so fit and paint match.
-  const familyStack = isCjkCatalogFamily(family) ? `${baseStack}, ${CJK_FONT_STACK}` : baseStack;
-  const stylePrefix = `${options.isItalic ? 'italic ' : ''}${options.isBold ? 'bold ' : ''}`;
+  // Share fontSpec()'s stack and style so contour fit measures the exact face paint uses.
   // Preserve fractional probe sizes: donor shapes and measures at unrounded f32 sizes.
-  const fontSpec = (size: number): string => `${stylePrefix}${size}px ${familyStack}`;
+  const fontSpecForSize = (size: number): string =>
+    fontSpec(size, family, cleanText, undefined, options.isBold, options.isItalic);
 
   const measureAt = (size: number): ((s: string) => number) => {
-    ctx.font = fontSpec(size);
+    ctx.font = fontSpecForSize(size);
     const cache = options.measureCache;
     return cache ? (s: string) => cache.measure(s) : (s: string) => ctx.measureText(s).width;
   };
   const metricsAt = (size: number): ((s: string) => ResolvedMetrics) => {
-    ctx.font = fontSpec(size);
+    ctx.font = fontSpecForSize(size);
     if (options.measureMetrics) {
       const injected = options.measureMetrics;
       return (s: string) => resolveMetrics(injected(s, size), size);

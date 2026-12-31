@@ -149,6 +149,11 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
   const resultContours: (Point2D[] | undefined)[] = new Array(boxes.length).fill(undefined);
   const skipped: boolean[] = new Array(boxes.length).fill(false);
   const groups = boxes.map((_, index) => [index]);
+  // A contour rejected as a page-background leak must not group, define a box, or reach acceptance.
+  const usableContourAt = (index: number): Point2D[] | undefined => {
+    const contour = contours?.[index];
+    return contour && isUsableContourBox(contour, pageWidth, pageHeight) ? contour : undefined;
+  };
   // True multi-utterance container grouping: identical proposal, high-overlap / nested
   // container, or identical chamber contours. Distinct adjacent bubbles must not be falsely
   // grouped as multi-lobe balloons.
@@ -161,7 +166,7 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
       const a = carriers[i], b = carriers[j];
       const candidate = (proposals[i] && proposals[i] === proposals[j])
         || (a && b && (boxIoU(a, b) >= SHARED_CONTAINER_IOU || contains(a, b) || contains(b, a)))
-        || sameChamberContours(contours?.[i], contours?.[j]);
+        || sameChamberContours(usableContourAt(i), usableContourAt(j));
       if (!candidate) continue;
       const first = groups.find((g) => g.includes(i))!;
       const second = groups.find((g) => g.includes(j))!;
@@ -183,7 +188,7 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
       // `proposals[i]` made heuristic regions (no shared-chamber association) lay text out inside
       // the tight carrier box while still drawing the wide contour around it, pinning layout to the
       // 9px contour floor. Proposals keep driving grouping identity only.
-      const usableContour = isUsableContourBox(contour, pageWidth, pageHeight) ? contour : undefined;
+      const usableContour = usableContourAt(i);
 
       let box: BoxRect;
       let localContour: Point2D[] | undefined = undefined;
@@ -207,9 +212,6 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
       } else {
         const rawBox = computeTypesetBox(boxes[i], carriers[i]!, directions?.[i] === 'v', pageHeight, isAlreadySevered);
         box = pairwiseClampBox(rawBox, boxes[i], boxes, i);
-        localContour = (contour && contour.length >= 3)
-          ? contour.map((p) => ({ x: p.x - box.x, y: p.y - box.y }))
-          : undefined;
       }
 
       if (validBox(box) && accept(i, box, MIN_SHARED_FONT_RATIO, localContour)) {
@@ -235,7 +237,7 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
       h: Math.max(...group.map((i) => carriers[i]!.y + carriers[i]!.h)) - top,
     };
 
-    const sharedContour = group.map((i) => contours?.[i]).find((c) => Boolean(c && c.length >= 4));
+    const sharedContour = group.map((i) => usableContourAt(i)).find((c) => Boolean(c && c.length >= 4));
 
     if (isRectangular || !sharedContour) {
       const subChambers = partitionSharedContainer(container, siblings);
@@ -305,9 +307,10 @@ export function resolveBubbleLayoutsDetailed(input: BubbleLayoutInput): Resolved
           h: Math.min(pageHeight - minY, maxY - minY)
         };
         const box = pairwiseClampBox(contourBox, boxes[dominantIdx], boxes, dominantIdx, undefined, SIBLING_GAP, group);
-        if (validBox(box) && accept(dominantIdx, box, MIN_SHARED_FONT_RATIO)) {
+        const localSharedContour = sharedContour.map((p) => ({ x: p.x - box.x, y: p.y - box.y }));
+        if (validBox(box) && accept(dominantIdx, box, MIN_SHARED_FONT_RATIO, localSharedContour)) {
           result[dominantIdx] = box;
-          resultContours[dominantIdx] = sharedContour.map((p) => ({ x: p.x - box.x, y: p.y - box.y }));
+          resultContours[dominantIdx] = localSharedContour;
           // Absorbed fragments belong to the same speech chamber; suppress their
           // standalone render (previously left undefined and double-rendered on top
           // of the expanded dominant text). Their text stays saved and editable.

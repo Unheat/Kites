@@ -62,6 +62,7 @@ export function polygonCenter(poly: Point2D[]): Point2D {
  * @param height - Destination height in pixels.
  * @param fontFamily - CSS font-family stack.
  * @param isBold - Whether bold font style is applied.
+ * @param isItalic - Whether italic font style is applied.
  * @returns True if all lines fit within the inset rectangle.
  */
 export function defaultLayoutFits(
@@ -70,14 +71,15 @@ export function defaultLayoutFits(
   width: number,
   height: number,
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
-  isBold: boolean = false
+  isBold: boolean = false,
+  isItalic: boolean = false
 ): boolean {
   if (fitted.size <= 0 || fitted.lines.length === 0) return false;
   const insetW = width * (1 - 2 * DEFAULT_FIT_INSET);
   const insetH = height * (1 - 2 * DEFAULT_FIT_INSET);
   const requiredH = fitted.lines.length * fitted.size * DEFAULT_FIT_LINE_HEIGHT;
   if (requiredH > insetH) return false;
-  ctx.font = fontSpec(fitted.size, fontFamily, undefined, undefined, isBold);
+  ctx.font = fontSpec(fitted.size, fontFamily, fitted.lines.join(''), undefined, isBold, isItalic);
   return fitted.lines.every((line) => ctx.measureText(line).width <= insetW);
 }
 

@@ -26,6 +26,49 @@ export const CJK_REGEX = /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\
 export const DEFAULT_FONT_FAMILY = '"Kites Comic", "SVN-Wild Words", "CC Wild Words", "HL-Wild Words", "VNF-Wild Words", "MTO COMIC 1", "SVN-Anime Ace 2.0", "Patrick Hand SC", "Comic Sans MS", "Bangers", sans-serif';
 export const CJK_FONT_STACK = '"Microsoft YaHei Bold", "Microsoft YaHei", "WenQuanYi Micro Hei", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", sans-serif';
 
+/** CSS generic family keywords that must never be quoted as family names. */
+const CSS_GENERIC_FAMILY_KEYWORDS = new Set([
+  'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif',
+  'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong',
+]);
+
+/** A valid unquoted CSS family-name sequence: one or more identifiers separated by spaces. */
+const CSS_UNQUOTED_FAMILY_SEQUENCE = /^-?[A-Za-z_][\w-]*(?:\s+-?[A-Za-z_][\w-]*)*$/;
+
+/**
+ * Normalizes the primary font family for a CSS font stack: preserves comma-separated stacks and
+ * already-quoted names, never quotes CSS generic keywords, and quotes only names that are invalid
+ * unquoted.
+ *
+ * @param fontFamily - Requested font family name or comma-separated stack.
+ * @returns Primary family token safe to embed in a CSS font shorthand.
+ */
+function normalizePrimaryFamily(fontFamily: string): string {
+  const trimmed = fontFamily.trim();
+  if (!trimmed) return 'sans-serif';
+  if (trimmed.includes(',') || trimmed.startsWith('"') || trimmed.startsWith("'")) return trimmed;
+  if (CSS_GENERIC_FAMILY_KEYWORDS.has(trimmed.toLowerCase())) return trimmed;
+  return CSS_UNQUOTED_FAMILY_SEQUENCE.test(trimmed)
+    ? trimmed
+    : `"${trimmed.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Resolves the complete CSS font-family stack shared by fit and paint.
+ *
+ * @param fontFamily - Requested family name or stack.
+ * @param sampleText - Text sample whose CJK presence chooses stack order.
+ * @param customCjk - Optional custom CJK fallback stack override.
+ * @returns Resolved font-family stack.
+ */
+function resolveFontFamilyStack(fontFamily: string, sampleText?: string, customCjk?: string): string {
+  const primary = normalizePrimaryFamily(fontFamily);
+  const isCjk = sampleText ? CJK_REGEX.test(sampleText) : false;
+  const cjkStack = customCjk || CJK_FONT_STACK;
+  const selectedCjkFamily = isCjk && !customCjk && isCjkCatalogFamily(primary);
+  return isCjk && !selectedCjkFamily ? `${cjkStack}, ${primary}` : `${primary}, ${cjkStack}`;
+}
+
 /**
  * Builds a CSS font specification string compatible with CanvasRenderingContext2D.
  * Automatically switches priority between Latin comic fonts and CJK font stacks based on text script.
@@ -37,6 +80,7 @@ export const CJK_FONT_STACK = '"Microsoft YaHei Bold", "Microsoft YaHei", "WenQu
  * @param sampleText - Optional text sample used to detect non-Latin/CJK characters.
  * @param customCjk - Optional custom CJK font stack override.
  * @param isBold - Whether to render text in bold weight (defaults to false).
+ * @param isItalic - Whether to render text italic (defaults to false; prefixed before bold).
  * @returns Formatted CSS font string, e.g. '16px "Comic Sans MS", sans-serif' or 'bold 16px "Comic Sans MS", sans-serif'.
  */
 export function fontSpec(
@@ -44,14 +88,12 @@ export function fontSpec(
   fontFamily: string = DEFAULT_FONT_FAMILY,
   sampleText?: string,
   customCjk?: string,
-  isBold: boolean = false
+  isBold: boolean = false,
+  isItalic: boolean = false
 ): string {
-  const isCjk = sampleText ? CJK_REGEX.test(sampleText) : false;
-  const cjkStack = customCjk || CJK_FONT_STACK;
-  const selectedCjkFamily = isCjk && !customCjk && isCjkCatalogFamily(fontFamily);
-  const family = isCjk && !selectedCjkFamily ? `${cjkStack}, ${fontFamily}` : `${fontFamily}, ${cjkStack}`;
-  const weight = isBold ? 'bold ' : '';
-  return `${weight}${size}px ${family}`;
+  const family = resolveFontFamilyStack(fontFamily, sampleText, customCjk);
+  const style = `${isItalic ? 'italic ' : ''}${isBold ? 'bold ' : ''}`;
+  return `${style}${size}px ${family}`;
 }
 
 const BOX_INSET = 0.05;
@@ -606,7 +648,8 @@ export function fitFontSizeWithLines(
   customCjk?: string,
   isBold: boolean = false,
   measureCache?: MeasureCache,
-  targetLang: string = 'en'
+  targetLang: string = 'en',
+  isItalic: boolean = false
 ): FitFontSizeLayout {
   const inset = boxInset ?? BOX_INSET;
   const maxW = Math.max(10, boxW * (1 - 2 * inset));
@@ -642,7 +685,7 @@ export function fitFontSizeWithLines(
   }
 
   let finalSize = MIN_FONT_SIZE;
-  mCtx.font = fontSpec(MIN_FONT_SIZE, fontFamily, text, customCjk, isBold);
+  mCtx.font = fontSpec(MIN_FONT_SIZE, fontFamily, text, customCjk, isBold, isItalic);
   let finalLines: string[] = wrapText(mCtx, text, maxW, targetLang);
   const consider = (size: number, lines: string[]): void => {
     if (size > finalSize && lines.length > 0) {
@@ -660,7 +703,7 @@ export function fitFontSizeWithLines(
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
     if (mid === 0) break;
-    mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold);
+    mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold, isItalic);
 
     const maxWordWidth = Math.max(
       0,
@@ -719,7 +762,7 @@ export function fitFontSizeWithLines(
     while (floorLo <= floorHi) {
       const mid = Math.floor((floorLo + floorHi) / 2);
       if (mid === 0) break;
-      mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold);
+      mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold, isItalic);
       const lines = reflowText(mCtx, text, maxW, targetLang);
       const lineH = mid * LINE_HEIGHT;
       const allFitW = lines.every((l) => mCtx.measureText(l).width <= maxW + 0.5);
@@ -738,7 +781,7 @@ export function fitFontSizeWithLines(
   if ((!foundClean || cleanBest < 14) && aspectRatio >= TALL_FILL_MIN_ASPECT) {
     const searchCeil = Math.min(effectiveCap, Math.max(finalSize, 36));
     for (let mid = searchCeil; mid >= Math.max(finalSize, MIN_FONT_SIZE); mid--) {
-      mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold);
+      mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold, isItalic);
       const lines = wrapText(mCtx, text, maxW, targetLang);
       const allLinesFitW = lines.every((l) => mCtx.measureText(l).width <= maxW + 0.5);
       if (allLinesFitW && lines.length * mid * LINE_HEIGHT <= maxH) {
@@ -751,7 +794,7 @@ export function fitFontSizeWithLines(
   const isNarrowVertical = (boxH / boxW >= 1.15 || boxH >= 120) && boxH >= 65;
   if (foundClean && (cleanBest >= 14 || !isNarrowVertical)) {
     if (!measureCache) cache.clear();
-    ctx.font = fontSpec(finalSize, fontFamily, text, customCjk, isBold);
+    ctx.font = fontSpec(finalSize, fontFamily, text, customCjk, isBold, isItalic);
     return { size: finalSize, lines: finalLines };
   }
 
@@ -761,7 +804,7 @@ export function fitFontSizeWithLines(
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
     if (mid === 0) break;
-    mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold);
+    mCtx.font = fontSpec(mid, fontFamily, text, customCjk, isBold, isItalic);
     const lines = reflowText(mCtx, text, maxW, targetLang);
     const lineH = mid * LINE_HEIGHT;
     const allLinesFitW = lines.every((l) => mCtx.measureText(l).width <= maxW + 0.5);
@@ -775,7 +818,7 @@ export function fitFontSizeWithLines(
   }
 
   if (!measureCache) cache.clear();
-  ctx.font = fontSpec(finalSize, fontFamily, text, customCjk, isBold);
+  ctx.font = fontSpec(finalSize, fontFamily, text, customCjk, isBold, isItalic);
   return { size: finalSize, lines: finalLines };
 }
 

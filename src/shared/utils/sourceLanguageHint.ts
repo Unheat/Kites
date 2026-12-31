@@ -48,8 +48,11 @@ export interface PageLanguageDecision {
   evidence: PageLanguageEvidence;
 }
 
-/** Hiragana and katakana, including the halfwidth block and the katakana middle dot. */
-const KANA_PATTERN = /[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/g;
+/** Hiragana and katakana, including the halfwidth block; excludes punctuation `゠`/`・`. */
+const KANA_PATTERN = /[\u3040-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\uff66-\uff9f]/g;
+
+/** Every Unicode letter on the page, the denominator for the kana share. */
+const LETTER_PATTERN = /\p{L}/gu;
 
 /** Hiragana only: the block Chinese text does not borrow from, unlike katakana names. */
 const HIRAGANA_PATTERN = /[\u3040-\u309f]/g;
@@ -85,11 +88,13 @@ export function resolvePageSourceLanguage(texts: readonly string[]): PageLanguag
   const hiragana = countMatches(joined, HIRAGANA_PATTERN);
   const hangul = countMatches(joined, HANGUL_PATTERN);
   const han = countMatches(joined, HAN_PATTERN);
+  const letters = countMatches(joined, LETTER_PATTERN);
 
   // Japanese first: kana is decisive once there is evidence it is Japanese text rather than a
   // transcription of a foreign word. Hiragana settles it outright; katakana has to be dense enough
-  // that the page is effectively written in it.
-  const kanaShare = kana / Math.max(1, kana + han);
+  // that the page is effectively written in it. The share is over all page letters, so a Hangul-
+  // dominant page with one stray kana or middle dot cannot outvote its Korean script.
+  const kanaShare = kana / Math.max(1, letters);
   const japaneseEvidence =
     hiragana > 0 || kanaShare >= KATAKANA_SHARE_FOR_JAPANESE;
   if (kana > 0 && kanaShare >= KANA_SHARE_FOR_JAPANESE && japaneseEvidence) {
