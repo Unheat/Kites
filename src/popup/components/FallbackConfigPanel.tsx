@@ -13,12 +13,76 @@ interface FallbackConfigPanelProps {
   onClose: () => void;
 }
 
+/**
+ * Reports whether an active download entry has finished caching its model files.
+ *
+ * @param download - Active download snapshot for one model id.
+ * @returns True when the download completed.
+ */
+function isReadyDownload(download?: { progress?: number; status?: string }): boolean {
+  return download?.status === 'ready' || (download?.progress ?? 0) >= 1;
+}
+
 export default function FallbackConfigPanel({ state, updateState, onClose }: FallbackConfigPanelProps) {
   const { t } = useI18n();
   const [baseEngines, setBaseEngines] = useState<Engine[]>([]);
-  
+
   useEffect(() => {
-    ModelRegistry.getAvailableEngines().then(setBaseEngines);
+    let cancelled = false;
+
+    /**
+     * Marks registry engines whose files are cached or whose download already finished as downloaded.
+     *
+     * @param statuses - Cached model statuses keyed by model id.
+     * @param downloads - Active download snapshots keyed by model id.
+     * @returns Nothing.
+     */
+    const hydrateDownloaded = (
+      statuses: Record<string, boolean> = {},
+      downloads: Record<string, { progress?: number; status?: string }> = {},
+    ): void => {
+      if (cancelled) return;
+      setBaseEngines((prev) => prev.map((engine) => {
+        if (engine.isDownloaded) return engine;
+        return statuses[engine.id] || isReadyDownload(downloads[engine.id])
+          ? { ...engine, isDownloaded: true }
+          : engine;
+      }));
+    };
+
+    ModelRegistry.getAvailableEngines().then((engines) => {
+      if (cancelled) return;
+      setBaseEngines(engines);
+      const modelIds = engines.filter((engine) => engine.hardware === 'WebGPU').map((engine) => engine.id);
+      chrome.runtime.sendMessage(
+        { type: 'GET_MODEL_STATUSES', target: 'background', source: 'popup', request: true, payload: { modelIds } },
+        (response) => {
+          if (cancelled) return;
+          if (chrome.runtime.lastError || response?.status !== 'success') {
+            console.warn('[FallbackConfigPanel] Failed to hydrate model statuses:', chrome.runtime.lastError?.message || response?.error);
+            return;
+          }
+          hydrateDownloaded(response.statuses, response.downloads);
+        },
+      );
+      chrome.runtime.sendMessage(
+        { type: 'GET_ACTIVE_DOWNLOADS', target: 'background', source: 'popup', request: true },
+        (response) => {
+          if (cancelled) return;
+          if (chrome.runtime.lastError) {
+            console.warn('[FallbackConfigPanel] Failed to query active downloads:', chrome.runtime.lastError.message);
+            return;
+          }
+          if (response?.status === 'success' && response.downloads) {
+            hydrateDownloaded({}, response.downloads);
+          }
+        },
+      );
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
   
   const allEngines: Engine[] = [
@@ -38,6 +102,7 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
 
   /**
    * Lists engines available to one fallback row while excluding the primary and other fallback stages.
+   * A stored engine that is currently unavailable stays visible so its row never renders blank.
    *
    * @param index - Index of current fallback row.
    * @returns Selectable engines for the row.
@@ -45,7 +110,12 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
   const getRowEngines = (index: number): Engine[] => {
     const currentId = state.fallbackChain[index];
     const usedIds = new Set([state.activeEngineId, ...state.fallbackChain.filter((_, chainIndex) => chainIndex !== index)]);
-    return availableEngines.filter((engine) => engine.id === currentId || !usedIds.has(engine.id));
+    const rowEngines = availableEngines.filter((engine) => engine.id === currentId || !usedIds.has(engine.id));
+    if (currentId && !rowEngines.some((engine) => engine.id === currentId)) {
+      const storedEngine = allEngines.find((engine) => engine.id === currentId);
+      rowEngines.unshift(storedEngine ?? { id: currentId, name: currentId, type: 'local', isDownloaded: false });
+    }
+    return rowEngines;
   };
 
   const handleUpdateChain = (index: number, newId: string) => {
@@ -60,10 +130,12 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
     updateState({ fallbackChain: newChain });
   };
 
+  const usedEngineIds = new Set([state.activeEngineId, ...state.fallbackChain]);
+  const hasAddableFallback = availableEngines.some((engine) => !usedEngineIds.has(engine.id));
+
   const handleAddFallback = () => {
-    const usedIds = new Set([state.activeEngineId, ...state.fallbackChain]);
-    const nextEngine = availableEngines.find((engine) => engine.id === 'gg-translate' && !usedIds.has(engine.id))
-      || availableEngines.find((engine) => !usedIds.has(engine.id));
+    const nextEngine = availableEngines.find((engine) => engine.id === 'gg-translate' && !usedEngineIds.has(engine.id))
+      || availableEngines.find((engine) => !usedEngineIds.has(engine.id));
     if (nextEngine) updateState({ fallbackChain: [...state.fallbackChain, nextEngine.id] });
   };
 
@@ -147,7 +219,8 @@ export default function FallbackConfigPanel({ state, updateState, onClose }: Fal
         {/* Add Fallback Button */}
         <button
           onClick={handleAddFallback}
-          className="mt-2 w-full py-2 border border-dashed border-[var(--color-dust)] text-[var(--color-muted)] text-xs font-bold rounded-md hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] transition-colors cursor-pointer flex justify-center items-center gap-1"
+          disabled={!hasAddableFallback}
+          className="mt-2 w-full py-2 border border-dashed border-[var(--color-dust)] text-[var(--color-muted)] text-xs font-bold rounded-md hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 flex justify-center items-center gap-1"
         >
           <Plus size={14} /> {t('settings.fallback.add')}
         </button>
