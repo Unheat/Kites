@@ -404,6 +404,51 @@ describe('Canvas Typesetting', () => {
     ]);
     expectQuad(quads[0], quad(fixed.x, fixed.y, fixed.w, fixed.h));
     expectQuad(quads[2], quad(140, 50, 100, 100));
+    // The blocked forward move falls back to translating the opposite free box.
+    expect(quads[1][0].x + 100).toBeLessThanOrEqual(fixed.x);
+    expect(quads[2][0].x - (quads[1][0].x + 100)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('decollides partially overlapping free quads without residual overlap', () => {
+    const blocks: TextBlockItem[] = [
+      { text: 'One!', polygon: quad(50, 50, 100, 80), angle: 0, fontSize: 20 },
+      { text: 'Two!', polygon: quad(110, 50, 100, 80), angle: 0, fontSize: 20 },
+    ];
+    const { quads } = captureDefaultRender(blocks);
+    expect(quads).toHaveLength(2);
+    const boxes = quads.map(points => ({
+      x: points[0].x,
+      y: points[0].y,
+      w: points[1].x - points[0].x,
+      h: points[3].y - points[0].y,
+    }));
+    expect(boxes[0]).toEqual({ x: 50, y: 50, w: 100, h: 80 });
+    expect(boxes[1]).toEqual({ x: 154, y: 50, w: 100, h: 80 });
+    expect(boxes[1].x - (boxes[0].x + boxes[0].w)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('forwards the min font size override to fixed block measurement and render', () => {
+    const box = { x: 50, y: 50, w: 110, h: 90 };
+    const block: TextBlockItem = {
+      text: 'This is a much longer translation for a fixed contour box',
+      polygon: quad(50, 50, 110, 90),
+      typesetBox: box,
+      typesetMode: 'contour',
+      fontSize: 16,
+    };
+    const ctx = createCanvas(500, 500).getContext('2d');
+    const measured = measureBubbleLayoutFontSize(ctx, block, box, 'sans-serif', false, 'en', 18);
+    const withOverride = renderTextBlocksBatch(
+      ctx as unknown as OffscreenCanvasRenderingContext2D,
+      [block], 'en', { width: 500, height: 500 }, 'sans-serif', false, false, 18
+    );
+    const defaultFloor = renderTextBlocksBatch(
+      ctx as unknown as OffscreenCanvasRenderingContext2D,
+      [block], 'en', { width: 500, height: 500 }
+    );
+    expect(measured).toBeGreaterThanOrEqual(18);
+    expect(withOverride[0]!.fontSize).toBe(measured);
+    expect(defaultFloor[0]!.fontSize).toBeLessThan(18);
   });
 
   it('rejects the minimum-font fallback when complete text cannot fit a tiny fixed box', () => {

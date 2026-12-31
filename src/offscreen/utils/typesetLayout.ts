@@ -61,7 +61,7 @@ function normalizePrimaryFamily(fontFamily: string): string {
  * @param customCjk - Optional custom CJK fallback stack override.
  * @returns Resolved font-family stack.
  */
-function resolveFontFamilyStack(fontFamily: string, sampleText?: string, customCjk?: string): string {
+export function resolveFontFamilyStack(fontFamily: string, sampleText?: string, customCjk?: string): string {
   const primary = normalizePrimaryFamily(fontFamily);
   const isCjk = sampleText ? CJK_REGEX.test(sampleText) : false;
   const cjkStack = customCjk || CJK_FONT_STACK;
@@ -291,11 +291,11 @@ export function wrapText(
       }
 
       // Character fallback only for long words (>= 7 letters, min 3 prefix / 3 suffix)
-      let k = curStem.length - 2;
+      let k = curStem.length - 3;
       while (k >= 3 && ctx.measureText(curStem.slice(0, k) + '-').width > maxWidth) {
         k--;
       }
-      if (k < 3 || curStem.length - k < 3) {
+      if (k < 3) {
         break;
       }
       const prefix = curStem.slice(0, k);
@@ -830,11 +830,18 @@ const DECOLLIDE_MARGIN_PX = 4;
 /**
  * Decollides overlapping bounding boxes to prevent neighboring speech bubbles
  * from clipping into each other, preserving nested bubbles while separating adjacent ones.
+ * Boxes are translated apart without resizing, so callers keep fitted dimensions valid;
+ * the forward box moves by the full overlap plus margin unless a blocked check rejects it,
+ * in which case the opposite box moves instead.
  *
  * @param boxes - Array of rectangular boxes with position and dimensions.
+ * @param isBlocked - Optional predicate rejecting a candidate translated box.
  * @returns Array of adjusted bounding boxes with collisions resolved.
  */
-export function decollideBoxes<T extends { x: number; y: number; w: number; h: number }>(boxes: T[]): T[] {
+export function decollideBoxes<T extends { x: number; y: number; w: number; h: number }>(
+  boxes: T[],
+  isBlocked?: (candidate: T) => boolean
+): T[] {
   if (boxes.length <= 1) return boxes;
   const adjusted = boxes.map((b) => ({ ...b }));
 
@@ -858,19 +865,27 @@ export function decollideBoxes<T extends { x: number; y: number; w: number; h: n
         }
 
         if (yOverlap <= xOverlap) {
-          const top = a.y <= b.y ? a : b;
-          const bot = a.y <= b.y ? b : a;
-          const shift = Math.ceil((yOverlap + DECOLLIDE_MARGIN_PX) / 2);
-          top.h = Math.max(10, top.h - shift);
-          bot.y = bot.y + shift;
-          bot.h = Math.max(10, bot.h - shift);
+          const first = a.y <= b.y ? a : b;
+          const second = a.y <= b.y ? b : a;
+          const separation = Math.ceil(yOverlap + DECOLLIDE_MARGIN_PX);
+          const forward = { ...second, y: second.y + separation };
+          if (!isBlocked || !isBlocked(forward)) {
+            second.y = forward.y;
+          } else {
+            const backward = { ...first, y: first.y - separation };
+            if (!isBlocked(backward)) first.y = backward.y;
+          }
         } else {
-          const left = a.x <= b.x ? a : b;
-          const right = a.x <= b.x ? b : a;
-          const shift = Math.ceil((xOverlap + DECOLLIDE_MARGIN_PX) / 2);
-          left.w = Math.max(10, left.w - shift);
-          right.x = right.x + shift;
-          right.w = Math.max(10, right.w - shift);
+          const first = a.x <= b.x ? a : b;
+          const second = a.x <= b.x ? b : a;
+          const separation = Math.ceil(xOverlap + DECOLLIDE_MARGIN_PX);
+          const forward = { ...second, x: second.x + separation };
+          if (!isBlocked || !isBlocked(forward)) {
+            second.x = forward.x;
+          } else {
+            const backward = { ...first, x: first.x - separation };
+            if (!isBlocked(backward)) first.x = backward.x;
+          }
         }
       }
     }

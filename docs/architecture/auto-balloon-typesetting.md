@@ -40,6 +40,6 @@ Non-Western output routing belongs to `renderTextBlocksBatch()` in `canvasTypese
 
 ## 5. Live Bake vs Studio Edits
 
-The live free-region renderer can resize/decollide OCR quads and cap short non-scream text relative to the page dialogue median before invoking this strategy. Fixed bubble layouts bypass those movement operations. Studio Auto Balloon reuses `measureDefaultLayout()` but supplies its own ceiling and style adapter. Studio contour and simple editing are separate branches; their behavior must not be inferred from Auto Balloon's four passes.
+The live free-region renderer can resize/decollide OCR quads and cap short non-scream text relative to the page dialogue median before invoking this strategy. Free-box decollision translates original-size quads apart by a 4px margin (nested boxes skipped) so fitted font sizes stay valid; a move that would enter a fixed box is rejected and the opposite free box moves instead. Fixed bubble layouts bypass those movement operations. Studio Auto Balloon reuses `measureDefaultLayout()` but supplies its own ceiling and style adapter. Studio contour and simple editing are separate branches; their behavior must not be inferred from Auto Balloon's four passes.
 
 For font readiness, final Canvas drawing and persistence caveats, see [Cotrans renderer](cotrans-default-renderer.md) and [Studio architecture](studio-and-typesetting.md).

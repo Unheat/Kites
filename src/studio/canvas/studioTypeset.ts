@@ -1,5 +1,6 @@
 import { measureDefaultLayout } from '../../offscreen/utils/cotransDefaultRenderer';
 import { generateBubbleContour, wrapTextContour, MINIMUM_READABLE_FONT_SIZE } from '../../offscreen/utils/contourTypeset';
+import { resolveFontFamilyStack } from '../../offscreen/utils/typesetLayout';
 import { wrapRectangular } from '../../offscreen/utils/ellipseTypeset';
 import { unwrapSoftLines } from '../../offscreen/utils/typography';
 import type { TypesetMode } from '../../shared/constants';
@@ -491,10 +492,9 @@ export function recalculateBlockTypeset(
       // Generated pipeline text is re-joined from soft line breaks; authored text keeps newlines.
       const sourceText = resolveTypesetSource(text, style);
       const stylePrefix = `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}`;
-      const cleanFamily = (fontFamily || 'sans-serif').trim();
-      const familyStack = cleanFamily.includes(',')
-        ? cleanFamily
-        : (cleanFamily.startsWith('"') || cleanFamily.startsWith("'") ? cleanFamily : `"${cleanFamily}"`);
+      // Shared stack resolver: keeps simple-mode measurement on the same family stack
+      // (generic keywords, CJK fallback order) as the shared renderer and contour fit.
+      const familyStack = resolveFontFamilyStack(fontFamily || 'sans-serif', sourceText);
       // Fractional sizes stay fractional: measurement and paint must share the same
       // font string, otherwise widths measured at a rounded size drift at paint time.
       ctx.font = `${stylePrefix}${fallbackSize}px ${familyStack}`;

@@ -98,6 +98,7 @@ export interface DefaultRenderResult {
  * @param measureCache - Optional per-page measurement cache shared across regions.
  * @param targetLang - Target language code, for hyphenation and wrap rules.
  * @param frame - Explicit inset layout frame. Omitted keeps quad-derived dimensions.
+ * @param minFontSize - Optional minimum font size override for fixed contour/simple strategies.
  * @returns Render info, or null if nothing was drawn.
  */
 export function renderRegionDefault(
@@ -110,7 +111,8 @@ export function renderRegionDefault(
   isBold: boolean = false,
   measureCache?: MeasureCache,
   targetLang: string = 'en',
-  frame?: { width: number; height: number }
+  frame?: { width: number; height: number },
+  minFontSize?: number
 ): DefaultRenderResult | null {
   const [tl, tr, br, bl] = dstPoints;
   const normH = dist({ x: (tl.x + bl.x) / 2, y: (tl.y + bl.y) / 2 }, { x: (tr.x + br.x) / 2, y: (tr.y + br.y) / 2 });
@@ -151,7 +153,7 @@ export function renderRegionDefault(
     ctx,
     {
       fontFamily: fontFamily || DEFAULT_RENDER_FONT_FAMILY,
-      minFontSize: isFixed ? MINIMUM_READABLE_FONT_SIZE : (fontSize > 0 ? fontSize : MINIMUM_READABLE_FONT_SIZE),
+      minFontSize: isFixed ? (minFontSize ?? MINIMUM_READABLE_FONT_SIZE) : (fontSize > 0 ? fontSize : MINIMUM_READABLE_FONT_SIZE),
       maxFontSizeCap,
       targetLang,
       isBold,
@@ -168,8 +170,21 @@ export function renderRegionDefault(
     positionedLines: typesetRes.positionedLines
   };
 
-  const drawableLines = fitted.lines.filter((line) => line.trim());
+  const drawableIndices: number[] = [];
+  fitted.lines.forEach((line, index) => {
+    if (line.trim()) drawableIndices.push(index);
+  });
+  const drawableLines = drawableIndices.map((index) => fitted.lines[index]);
   if (drawableLines.length === 0) return null;
+  // Typesetters emit positioned lines 1:1 with their lines, including blank paragraph
+  // separators that are not painted; keep the surviving baselines aligned by index.
+  const alignedPositioned = fitted.positionedLines
+    ? (fitted.positionedLines.length === fitted.lines.length
+        ? drawableIndices.map((index) => fitted.positionedLines![index])
+        : fitted.positionedLines.length === drawableLines.length
+          ? fitted.positionedLines
+          : undefined)
+    : undefined;
 
   const drawFont = fontSpec(fitted.size, fontFamily, drawableLines.join(''), undefined, isBold, isItalic);
   ctx.save();
@@ -186,7 +201,7 @@ export function renderRegionDefault(
   // Position block:
   // If positionedLines from Koharu contour scanline solver are available, use exact line baselines.
   // Otherwise center block vertically within normV.
-  const hasPositionedLines = Boolean(fitted.positionedLines && fitted.positionedLines.length === drawableLines.length);
+  const hasPositionedLines = Boolean(alignedPositioned && alignedPositioned.length === drawableLines.length);
   const startY = (normV - totalBlockHeight) / 2;
 
   // Rigid affine transform: unit vector along top edge, unit vector along left edge.
@@ -214,13 +229,13 @@ export function renderRegionDefault(
       } else if (region.alignment === 'right') {
         lineX += maxLineWidth - widths[i];
       }
-      if (hasPositionedLines && fitted.positionedLines?.[i]) {
-        lineX = fitted.positionedLines[i].x + (fitted.positionedLines[i].width - widths[i]) / 2;
+      if (hasPositionedLines && alignedPositioned?.[i]) {
+        lineX = alignedPositioned[i].x + (alignedPositioned[i].width - widths[i]) / 2;
       }
       if (!hasPositionedLines && tl.x + lineX < 4) {
         lineX = 4 - tl.x;
       }
-      const positioned = hasPositionedLines ? fitted.positionedLines?.[i] : undefined;
+      const positioned = hasPositionedLines ? alignedPositioned?.[i] : undefined;
       const lineY = positioned?.baseline ?? positioned?.y ?? startY + i * lineStep;
       ctx.textBaseline = positioned?.baseline !== undefined ? 'alphabetic' : 'top';
       ctx.strokeText(drawableLines[i], lineX, lineY);
@@ -234,13 +249,13 @@ export function renderRegionDefault(
     } else if (region.alignment === 'right') {
       lineX += maxLineWidth - widths[i];
     }
-    if (hasPositionedLines && fitted.positionedLines?.[i]) {
-      lineX = fitted.positionedLines[i].x + (fitted.positionedLines[i].width - widths[i]) / 2;
+    if (hasPositionedLines && alignedPositioned?.[i]) {
+      lineX = alignedPositioned[i].x + (alignedPositioned[i].width - widths[i]) / 2;
     }
     if (!hasPositionedLines && tl.x + lineX < 4) {
       lineX = 4 - tl.x;
     }
-    const positioned = hasPositionedLines ? fitted.positionedLines?.[i] : undefined;
+    const positioned = hasPositionedLines ? alignedPositioned?.[i] : undefined;
     const lineY = positioned?.baseline ?? positioned?.y ?? startY + i * lineStep;
     ctx.textBaseline = positioned?.baseline !== undefined ? 'alphabetic' : 'top';
     ctx.fillText(drawableLines[i], lineX, lineY);
@@ -248,8 +263,8 @@ export function renderRegionDefault(
 
   ctx.restore();
 
-  const measuredLineStep = hasPositionedLines && fitted.positionedLines!.length > 1
-    ? fitted.positionedLines![1].y - fitted.positionedLines![0].y
+  const measuredLineStep = hasPositionedLines && alignedPositioned!.length > 1
+    ? alignedPositioned![1].y - alignedPositioned![0].y
     : lineStep;
-  return { fontSize: fitted.size, lineCount: drawableLines.length, lines: drawableLines, lineSpacing: measuredLineStep / fitted.size, positionedLines: hasPositionedLines ? fitted.positionedLines : undefined };
+  return { fontSize: fitted.size, lineCount: drawableLines.length, lines: drawableLines, lineSpacing: measuredLineStep / fitted.size, positionedLines: hasPositionedLines ? alignedPositioned : undefined };
 }

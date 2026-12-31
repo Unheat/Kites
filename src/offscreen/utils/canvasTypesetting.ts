@@ -568,6 +568,7 @@ function sampleQuadBackground(ctx: OffscreenCanvasRenderingContext2D, quad: Poin
  * @param fontFamily - CSS font-family stack to render and measure with.
  * @param isBold - Whether to render with the bold face.
  * @param isItalic - Whether to render with the italic face.
+ * @param minFontSize - Optional minimum font size override for fixed contour/simple blocks.
  * @returns Per-block render info aligned with `blocks` (null for skipped blocks).
  */
 export function renderTextBlocksBatch(
@@ -577,7 +578,8 @@ export function renderTextBlocksBatch(
   imageBounds?: RenderImageBounds,
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
   isBold: boolean = false,
-  isItalic: boolean = false
+  isItalic: boolean = false,
+  minFontSize?: number
 ): (RenderedBlockInfo | null)[] {
   if (!blocks || blocks.length === 0) return [];
 
@@ -603,7 +605,7 @@ export function renderTextBlocksBatch(
   const orientation = LANGUAGE_ORIENTATION_PRESETS[langKey] || 'h';
 
   if (orientation === 'h') {
-    return renderTextBlocksDefault(ctx, coloredBlocks, bounds.width, bounds.height, fontFamily, isBold, targetLang, isItalic);
+    return renderTextBlocksDefault(ctx, coloredBlocks, bounds.width, bounds.height, fontFamily, isBold, targetLang, isItalic, minFontSize);
   }
   return renderTextBlocksLegacy(ctx, coloredBlocks, targetLang, bounds, fontFamily, isBold, isItalic);
 }
@@ -620,6 +622,7 @@ export function renderTextBlocksBatch(
  * @param isBold - Whether to render text in bold weight.
  * @param targetLang - Target language code for hyphenation and typesetting rules.
  * @param isItalic - Whether to render text italic.
+ * @param minFontSize - Optional minimum font size override for fixed contour/simple blocks.
  * @returns Per-block render info aligned with `blocks` (null for skipped blocks).
  */
 function renderTextBlocksDefault(
@@ -630,7 +633,8 @@ function renderTextBlocksDefault(
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
   isBold: boolean = false,
   targetLang: string = 'en',
-  isItalic: boolean = false
+  isItalic: boolean = false,
+  minFontSize?: number
 ): (RenderedBlockInfo | null)[] {
   const results: (RenderedBlockInfo | null)[] = blocks.map(() => null);
   // WORKAROUND: [Tall strip font floor inflation] -> on extreme tall strips the Cotrans
@@ -714,7 +718,7 @@ function renderTextBlocksDefault(
       const { dstPoints, fontSize: targetFontSize } = fixed
         ? { dstPoints: poly, fontSize: bubbleLayoutFontTarget(b) }
         : resizeRegionToFontSize(region, pageWidth, pageHeight);
-      if (fixed && measureBubbleLayoutFontSize(ctx, b, b.typesetBox!, fontFamily, isBold, targetLang, undefined, undefined, blockItalic) === 0) continue;
+      if (fixed && measureBubbleLayoutFontSize(ctx, b, b.typesetBox!, fontFamily, isBold, targetLang, minFontSize, undefined, blockItalic) === 0) continue;
       const wordCount = translation.split(/\s+/).filter(Boolean).length;
       if (wordCount >= 2) {
         // Same quad dims renderRegionDefault will lay out against (edge midpoints).
@@ -737,12 +741,17 @@ function renderTextBlocksDefault(
 
   // XianScan decollision (decollision.ts port): nudge overlapping destination quads
   // apart before baseline + render. Translation only — quad dimensions are unchanged,
-  // so every font fit computed above remains valid. Nested boxes (>50% containment)
-  // are skipped by decollideBoxes itself, so bubbles-in-bubbles are not pushed.
-  // Only free boxes participate. Fixed/free overlaps can remain; the caller must
-  // reject conflicting layouts before rendering, never repair them by moving a box.
+  // so every font fit computed above remains valid. decollideBoxes separates the
+  // original-size boxes by a 4px margin and skips nested boxes (>50% containment), so
+  // bubbles-in-bubbles are not pushed. Only free boxes participate. A move that would
+  // enter a fixed box is rejected; the opposite free box moves instead, so fixed/free
+  // overlaps themselves can remain and the caller must reject those before rendering.
   const freePlans = planned.filter(p => !p.fixed);
   if (freePlans.length > 1) {
+    const fixedBoxes = planned.filter(p => p.fixed).map(p => {
+      const [tl, tr, , bl] = p.dstPoints;
+      return { x: tl.x, y: tl.y, w: tr.x - tl.x, h: bl.y - tl.y };
+    });
     const aabbs = freePlans.map(p => {
       const xs = p.dstPoints.map(pt => pt.x);
       const ys = p.dstPoints.map(pt => pt.y);
@@ -750,21 +759,14 @@ function renderTextBlocksDefault(
       const y = Math.min(...ys);
       return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
     });
-    const adjusted = decollideBoxes(aabbs);
+    const adjusted = decollideBoxes(aabbs, candidate => fixedBoxes.some(fixed =>
+      candidate.x < fixed.x + fixed.w && candidate.x + candidate.w > fixed.x
+      && candidate.y < fixed.y + fixed.h && candidate.y + candidate.h > fixed.y));
     freePlans.forEach((p, k) => {
       const dx = adjusted[k].x - aabbs[k].x;
       const dy = adjusted[k].y - aabbs[k].y;
       if (dx !== 0 || dy !== 0) {
-        // Free-box decollision translates the original-size quad, not the shrunken
-        // adjusted AABB. Test that actual destination before accepting its movement.
-        const moved = { ...aabbs[k], x: aabbs[k].x + dx, y: aabbs[k].y + dy };
-        const hitsFixed = planned.some(fixedPlan => {
-          if (!fixedPlan.fixed) return false;
-          const [tl, tr, , bl] = fixedPlan.dstPoints;
-          return moved.x < tr.x && moved.x + moved.w > tl.x
-            && moved.y < bl.y && moved.y + moved.h > tl.y;
-        });
-        if (!hitsFixed) p.dstPoints = p.dstPoints.map(pt => ({ x: pt.x + dx, y: pt.y + dy }));
+        p.dstPoints = p.dstPoints.map(pt => ({ x: pt.x + dx, y: pt.y + dy }));
       }
     });
   }
@@ -787,7 +789,7 @@ function renderTextBlocksDefault(
       const [qtl, qtr, qbr, qbl] = plan.dstPoints;
       const frameWidth = Math.hypot((qtr.x + qbr.x) / 2 - (qtl.x + qbl.x) / 2, (qtr.y + qbr.y) / 2 - (qtl.y + qbl.y) / 2);
       const frameHeight = Math.hypot((qbl.x + qbr.x) / 2 - (qtl.x + qtr.x) / 2, (qbl.y + qbr.y) / 2 - (qtl.y + qtr.y) / 2);
-      const info = renderRegionDefault(ctx, plan.region, plan.dstPoints, plan.targetFontSize, baselineCap, fontFamily, isBold, pageMeasureCache, targetLang, { width: frameWidth, height: frameHeight });
+      const info = renderRegionDefault(ctx, plan.region, plan.dstPoints, plan.targetFontSize, baselineCap, fontFamily, isBold, pageMeasureCache, targetLang, { width: frameWidth, height: frameHeight }, minFontSize);
       if (info) {
         results[plan.index] = {
           fontSize: info.fontSize,
