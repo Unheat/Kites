@@ -11,6 +11,9 @@ const dbMock = vi.hoisted(() => {
   return { sortBy, equals, where };
 });
 const thumbnailMock = vi.hoisted(() => vi.fn(async () => null as string | null));
+const exportMock = vi.hoisted(() => ({
+  exportProjectBundle: vi.fn(async (_projectId: number, _format: string) => {}),
+}));
 
 vi.mock('../../db', () => ({
   db: { translationJobs: { where: dbMock.where } },
@@ -18,6 +21,10 @@ vi.mock('../../db', () => ({
 
 vi.mock('../canvas/thumbnailRenderer', () => ({
   getTranslatedPageThumbnailUrl: thumbnailMock,
+}));
+
+vi.mock('../export/batchExport', () => ({
+  exportProjectBundle: exportMock.exportProjectBundle,
 }));
 
 import { PageRail } from './PageRail';
@@ -36,6 +43,8 @@ beforeEach(() => {
   dbMock.sortBy.mockReset();
   dbMock.sortBy.mockResolvedValue([]);
   thumbnailMock.mockClear();
+  exportMock.exportProjectBundle.mockReset();
+  exportMock.exportProjectBundle.mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -160,6 +169,39 @@ describe('PageRail freshness', () => {
     const addButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Add pages'))!;
     act(() => addButton.click());
     expect(onOpenAddFromLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a dismissible alert when Export All fails', async () => {
+    dbMock.sortBy.mockResolvedValueOnce([
+      { id: 11, timestamp: 0, pageName: 'Cover', status: 'completed' },
+    ]);
+    exportMock.exportProjectBundle.mockRejectedValueOnce(new Error('disk full'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderRail(0);
+    await waitForQueryCount(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    const exportButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Export All'
+    )!;
+    act(() => exportButton.click());
+    const zipButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Standard ZIP'
+    )!;
+    await act(async () => {
+      zipButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('disk full');
+    expect(consoleError).toHaveBeenCalledWith('[PageRail] Export failed:', expect.any(Error));
+
+    act(() => alert!.querySelector('button')!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    consoleError.mockRestore();
   });
 
   it('cancels an in-flight load on unmount', async () => {

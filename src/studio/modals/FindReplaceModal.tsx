@@ -18,41 +18,29 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
   const [wholeWord, setWholeWord] = useState(false);
   const [replacedCount, setReplacedCount] = useState<number | null>(null);
 
-  const matchingIndices = useMemo(() => {
-    if (!searchTerm.trim()) return [];
-
-    return textObjects
-      .map((obj, index) => {
-        let text = obj.text;
-        let query = searchTerm;
-        if (!matchCase) {
-          text = text.toLowerCase();
-          query = query.toLowerCase();
-        }
-
-        let isMatch = false;
-        if (wholeWord) {
-          const regex = new RegExp(`\\b${escapeRegExp(query)}\\b`, matchCase ? 'g' : 'gi');
-          isMatch = regex.test(obj.text);
-        } else {
-          isMatch = text.includes(query);
-        }
-
-        return isMatch ? index : -1;
-      })
-      .filter((idx) => idx !== -1);
+  // Counts replaced occurrences rather than matching bubbles, so a bubble containing the term
+  // twice reports two matches and two replacements, matching what Replace All actually changes.
+  const matchCount = useMemo(() => {
+    if (!searchTerm.trim()) return 0;
+    const flags = matchCase ? 'g' : 'gi';
+    const pattern = wholeWord
+      ? new RegExp(`\\b${escapeRegExp(searchTerm)}\\b`, flags)
+      : new RegExp(escapeRegExp(searchTerm), flags);
+    return textObjects.reduce((total, obj) => total + (obj.text.match(pattern)?.length ?? 0), 0);
   }, [textObjects, searchTerm, matchCase, wholeWord]);
 
   const handleReplaceAll = () => {
-    if (!searchTerm.trim() || matchingIndices.length === 0) return;
+    if (!searchTerm.trim() || matchCount === 0) return;
 
     const previousObjects = [...textObjects];
+    let replacedOccurrences = 0;
     const updatedObjects = textObjects.map((obj) => {
       let flags = 'g';
       if (!matchCase) flags += 'i';
       const pattern = wholeWord
         ? new RegExp(`\\b${escapeRegExp(searchTerm)}\\b`, flags)
         : new RegExp(escapeRegExp(searchTerm), flags);
+      replacedOccurrences += obj.text.match(pattern)?.length ?? 0;
 
       return applyTextObjectUpdates(obj, {
         text: obj.text.replace(pattern, replaceTerm),
@@ -70,7 +58,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
       },
     });
 
-    setReplacedCount(matchingIndices.length);
+    setReplacedCount(replacedOccurrences);
   };
 
   return (
@@ -105,7 +93,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
               />
               {searchTerm && (
                 <span className="absolute right-3 top-2.5 text-xs text-slate-400">
-                  {t('studio.modals.findReplace.matchCount', { count: matchingIndices.length })}
+                  {t('studio.modals.findReplace.matchCount', { count: matchCount })}
                 </span>
               )}
             </div>
@@ -163,11 +151,11 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({ onClose }) =
           </button>
           <button
             onClick={handleReplaceAll}
-            disabled={!searchTerm.trim() || matchingIndices.length === 0}
+            disabled={!searchTerm.trim() || matchCount === 0}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#d23360] text-white hover:bg-[#bb2952] disabled:opacity-40 disabled:pointer-events-none transition shadow-sm"
           >
             <Replace className="w-3.5 h-3.5" />
-            {t('studio.modals.findReplace.replaceAll', { count: matchingIndices.length })}
+            {t('studio.modals.findReplace.replaceAll', { count: matchCount })}
           </button>
         </div>
       </div>

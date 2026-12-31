@@ -828,6 +828,7 @@
         "generatingPsd": "Menghasilkan PSD Berlapis...",
         "exportedPsd": "PSD Berlapis berhasil diekspor!",
         "exportPsdFailed": "Gagal mengekspor PSD",
+        "exportImageFailed": "Gagal mengekspor gambar",
         "copiedImage": "Gambar penuh disalin ke papan klip!",
         "copyImageFailed": "Tidak dapat menyalin gambar ke papan klip",
         "savedChanges": "Perubahan disimpan ke pustaka!",
@@ -918,7 +919,8 @@
         "empty": "Tidak ada halaman tersedia di pustaka yang cocok dengan filter.",
         "selectedCount_one": "{{count}} halaman dipilih",
         "selectedCount_other": "{{count}} halaman dipilih",
-        "addToProject": "Tambah ke Proyek"
+        "addToProject": "Tambah ke Proyek",
+        "addFailed": "Gagal menambahkan halaman ke proyek."
       },
       "appearance": {
         "title": "Tampilan Editor",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "Konteks cerita akan dikirim ke: {{engines}}.",
         "enginesNone": "Belum ada API Kustom yang mengaktifkan konteks cerita — aktifkan di pengaturan API.",
         "saveStoryContext": "Simpan konteks cerita",
+        "storyContextSaveFailed": "Gagal menyimpan konteks cerita.",
         "openInStudio": "Buka di Studio",
         "addPagesFromLibrary": "Tambah Halaman dari Pustaka",
         "exportPackage": "Ekspor Paket",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "Pustaka proyek tidak dapat dibaca.",
         "preparingExport": "Menyiapkan bundel ekspor...",
         "exportFailed": "Ekspor gagal",
+        "createFailed": "Gagal membuat proyek.",
+        "renameFailed": "Gagal mengganti nama proyek.",
+        "deleteFailed": "Gagal menghapus proyek.",
         "dismissExportError": "Tutup galat ekspor",
         "dismiss": "Tutup",
         "loadingProjects": "Memuat proyek…",

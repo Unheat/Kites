@@ -53,14 +53,15 @@ export const ExportTranscriptModal: React.FC<ExportTranscriptModalProps> = ({ on
     }
 
     if (format === 'separate') {
+      const formatLine = (text: string, index: number) =>
+        includeIndices
+          ? t('studio.modals.exportTranscript.indexedLine', { index, text })
+          : text;
       const origList = textObjects
-        .map((obj, i) => t('studio.modals.exportTranscript.indexedLine', {
-          index: i + 1,
-          text: obj.originalText || t('studio.modals.exportTranscript.none'),
-        }))
+        .map((obj, i) => formatLine(obj.originalText || t('studio.modals.exportTranscript.none'), i + 1))
         .join('\n');
       const transList = textObjects
-        .map((obj, i) => t('studio.modals.exportTranscript.indexedLine', { index: i + 1, text: obj.text }))
+        .map((obj, i) => formatLine(obj.text, i + 1))
         .join('\n');
       return `${t('studio.modals.exportTranscript.originalSection')}\n${origList}\n\n${t('studio.modals.exportTranscript.translatedSection')}\n${transList}`;
     }

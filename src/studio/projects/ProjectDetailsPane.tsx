@@ -66,6 +66,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     linesPerPage: number;
   } | null>(null);
   const [isSavingStoryContext, setIsSavingStoryContext] = useState(false);
+  const [storyContextError, setStoryContextError] = useState<string | null>(null);
   const [storyContextFeatureEnabled, setStoryContextFeatureEnabled] = useState(false);
   const [storyContextEngines, setStoryContextEngines] = useState<string[]>([]);
   const [storyContextBudget, setStoryContextBudget] = useState(STORY_CONTEXT_DEFAULT_TOKEN_BUDGET);
@@ -100,6 +101,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
     setMaxPagesDraft(incoming.maxPages);
     setLinesPerPageDraft(incoming.linesPerPage);
     setStoryContextSaved(false);
+    setStoryContextError(null);
   }, [
     project?.id,
     project?.storyContext,
@@ -202,6 +204,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
   const handleSaveStoryContext = async (): Promise<void> => {
     if (!project?.id || isSavingStoryContext) return;
     setIsSavingStoryContext(true);
+    setStoryContextError(null);
     try {
       const normalizedStoryContext = normalizeStoryContextNote(storyContextDraft);
       const normalizedMaxPages = clampStoryContextMaxPages(maxPagesDraft);
@@ -220,6 +223,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
       setMaxPagesDraft(normalizedMaxPages);
       setLinesPerPageDraft(normalizedLinesPerPage);
       setStoryContextSaved(true);
+    } catch (err) {
+      console.error('[ProjectDetailsPane] Failed saving story context:', err);
+      setStoryContextError(
+        err instanceof Error ? err.message : t('studio.projects.details.storyContextSaveFailed')
+      );
     } finally {
       setIsSavingStoryContext(false);
     }
@@ -235,13 +243,17 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
         return;
       }
 
+      // Never leave the previous project's cover displayed while this project loads.
+      setCoverUrl(null);
+
       const pStats = await getProjectStats(project.id);
       if (isCancelled) return;
       setStats(pStats);
 
-      // Load cover thumbnail
+      // Load cover thumbnail; a pinned cover only applies while it is still a member page.
       const coverTargetId = project.coverJobId;
       let targetJob = coverTargetId ? await db.translationJobs.get(coverTargetId) : null;
+      if (targetJob && targetJob.folderId !== project.id) targetJob = null;
       if (!targetJob) {
         targetJob = await db.translationJobs
           .where('folderId')
@@ -406,6 +418,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
             onChange={(e) => {
               setStoryContextDraft(e.target.value.slice(0, MAX_STORY_CONTEXT_CHARS));
               setStoryContextSaved(false);
+              setStoryContextError(null);
             }}
             rows={5}
             maxLength={MAX_STORY_CONTEXT_CHARS}
@@ -427,6 +440,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
                   onChange={(e) => {
                     setMaxPagesDraft(Number(e.target.value));
                     setStoryContextSaved(false);
+                    setStoryContextError(null);
                   }}
                   className="w-full p-1.5 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 focus:border-[#e85c82] focus:outline-none"
                 >
@@ -443,6 +457,7 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
                   onChange={(e) => {
                     setLinesPerPageDraft(Number(e.target.value));
                     setStoryContextSaved(false);
+                    setStoryContextError(null);
                   }}
                   className="w-full p-1.5 text-xs bg-[#12141c] border border-[#262a3b] rounded-lg text-slate-200 focus:border-[#e85c82] focus:outline-none"
                 >
@@ -477,6 +492,11 @@ export const ProjectDetailsPane: React.FC<ProjectDetailsPaneProps> = ({
           >
             {isSavingStoryContext ? t('studio.common.saving') : storyContextSaved ? t('studio.common.saved') : t('studio.projects.details.saveStoryContext')}
           </button>
+          {storyContextError && (
+            <p role="alert" className="text-[0.65rem] leading-relaxed text-red-300">
+              {storyContextError}
+            </p>
+          )}
         </div>
         )}
       </div>

@@ -828,6 +828,7 @@
         "generatingPsd": "Generating Layered PSD...",
         "exportedPsd": "Exported Layered PSD successfully!",
         "exportPsdFailed": "Failed to export PSD",
+        "exportImageFailed": "Failed to export image",
         "copiedImage": "Full image copied to clipboard!",
         "copyImageFailed": "Could not copy image to clipboard",
         "savedChanges": "Saved changes to library!",
@@ -918,7 +919,8 @@
         "empty": "No available pages in library matching filters.",
         "selectedCount_one": "{{count}} page selected",
         "selectedCount_other": "{{count}} pages selected",
-        "addToProject": "Add to Project"
+        "addToProject": "Add to Project",
+        "addFailed": "Failed to add pages to the project."
       },
       "appearance": {
         "title": "Editor Appearance",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "Story context will be sent to: {{engines}}.",
         "enginesNone": "No Custom API has story context enabled yet — enable it in the API settings.",
         "saveStoryContext": "Save story context",
+        "storyContextSaveFailed": "Failed to save story context.",
         "openInStudio": "Open in Studio",
         "addPagesFromLibrary": "Add Pages from Library",
         "exportPackage": "Export Package",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "The project library could not be read.",
         "preparingExport": "Preparing export bundle...",
         "exportFailed": "Export failed",
+        "createFailed": "Failed to create project.",
+        "renameFailed": "Failed to rename project.",
+        "deleteFailed": "Failed to delete project.",
         "dismissExportError": "Dismiss export error",
         "dismiss": "Dismiss",
         "loadingProjects": "Loading projects…",

@@ -828,6 +828,7 @@
         "generatingPsd": "正在生成分层 PSD...",
         "exportedPsd": "已成功导出分层 PSD！",
         "exportPsdFailed": "导出 PSD 失败",
+        "exportImageFailed": "导出图片失败",
         "copiedImage": "完整图片已复制到剪贴板！",
         "copyImageFailed": "无法将图片复制到剪贴板",
         "savedChanges": "已将更改保存到图库！",
@@ -918,7 +919,8 @@
         "empty": "图库中没有符合筛选条件的可用页面。",
         "selectedCount_one": "已选择 {{count}} 个页面",
         "selectedCount_other": "已选择 {{count}} 个页面",
-        "addToProject": "添加到项目"
+        "addToProject": "添加到项目",
+        "addFailed": "无法将页面添加到项目。"
       },
       "appearance": {
         "title": "编辑器外观",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "故事背景将发送到：{{engines}}。",
         "enginesNone": "尚无自定义 API 启用故事背景 — 请在 API 设置中启用。",
         "saveStoryContext": "保存故事背景",
+        "storyContextSaveFailed": "保存故事背景失败。",
         "openInStudio": "在工作室中打开",
         "addPagesFromLibrary": "从图库添加页面",
         "exportPackage": "导出包",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "无法读取项目图库。",
         "preparingExport": "正在准备导出包...",
         "exportFailed": "导出失败",
+        "createFailed": "创建项目失败。",
+        "renameFailed": "重命名项目失败。",
+        "deleteFailed": "删除项目失败。",
         "dismissExportError": "关闭导出错误",
         "dismiss": "关闭",
         "loadingProjects": "正在加载项目…",

@@ -828,6 +828,7 @@
         "generatingPsd": "Generando PSD por capas...",
         "exportedPsd": "¡PSD por capas exportado correctamente!",
         "exportPsdFailed": "Error al exportar PSD",
+        "exportImageFailed": "Error al exportar la imagen",
         "copiedImage": "¡Imagen completa copiada al portapapeles!",
         "copyImageFailed": "No se pudo copiar la imagen al portapapeles",
         "savedChanges": "¡Cambios guardados en la biblioteca!",
@@ -918,7 +919,8 @@
         "empty": "No hay páginas disponibles en la biblioteca que coincidan con los filtros.",
         "selectedCount_one": "{{count}} página seleccionada",
         "selectedCount_other": "{{count}} páginas seleccionadas",
-        "addToProject": "Añadir al proyecto"
+        "addToProject": "Añadir al proyecto",
+        "addFailed": "No se pudieron añadir páginas al proyecto."
       },
       "appearance": {
         "title": "Apariencia del editor",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "El contexto de la historia se enviará a: {{engines}}.",
         "enginesNone": "Ninguna API personalizada tiene el contexto de la historia activado todavía — actívalo en la configuración de la API.",
         "saveStoryContext": "Guardar contexto de la historia",
+        "storyContextSaveFailed": "No se pudo guardar el contexto de la historia.",
         "openInStudio": "Abrir en Studio",
         "addPagesFromLibrary": "Añadir páginas desde la biblioteca",
         "exportPackage": "Exportar paquete",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "No se pudo leer la biblioteca de proyectos.",
         "preparingExport": "Preparando paquete de exportación...",
         "exportFailed": "Error de exportación",
+        "createFailed": "No se pudo crear el proyecto.",
+        "renameFailed": "No se pudo renombrar el proyecto.",
+        "deleteFailed": "No se pudo eliminar el proyecto.",
         "dismissExportError": "Descartar error de exportación",
         "dismiss": "Descartar",
         "loadingProjects": "Cargando proyectos…",

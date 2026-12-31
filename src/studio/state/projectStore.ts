@@ -1,4 +1,4 @@
-import { db, deleteJobs, type ProjectFolder } from '../../db';
+import { db, deleteJobs, type ProjectFolder, type TranslationJob } from '../../db';
 import { t } from '../../shared/i18n';
 import { notifyProjectLibraryChanged } from '../../shared/libraryRevision';
 import {
@@ -169,7 +169,37 @@ export async function deleteProject(projectId: number, cascadeDeleteJobs = false
 }
 
 /**
+ * Chooses the cover job for a project after membership changed: keeps the pinned cover when it
+ * is still a member, otherwise falls back to the first remaining member in custom order (then
+ * the first remaining member row).
+ *
+ * @param project - Project row carrying the previous cover and custom order.
+ * @param customOrder - Custom order after the membership change.
+ * @param remainingMembers - Actual member job rows that remain in the project.
+ * @returns Job ID to pin as cover, or undefined when the project has no members left.
+ */
+function resolveProjectCoverId(
+  project: ProjectFolder,
+  customOrder: number[],
+  remainingMembers: TranslationJob[]
+): number | undefined {
+  const remainingIds = new Set(
+    remainingMembers.map((member) => member.id).filter((id): id is number => id !== undefined)
+  );
+  if (project.coverJobId !== undefined && remainingIds.has(project.coverJobId)) {
+    return project.coverJobId;
+  }
+  const orderedCover = customOrder.find((id) => remainingIds.has(id));
+  if (orderedCover !== undefined) return orderedCover;
+  return remainingMembers[0]?.id;
+}
+
+/**
  * Associates an array of translation jobs with a project folder.
+ *
+ * Existing members keep their order. New jobs are appended after the highest current
+ * `projectOrder` so removals never cause order collisions, and jobs moved from another project
+ * are also removed from that source project's custom order and cover.
  *
  * @param projectId - Target project ID.
  * @param jobIds - Array of job primary keys to adopt into this project.
@@ -182,24 +212,54 @@ export async function addJobsToProject(projectId: number, jobIds: number[]): Pro
   if (!project) return;
 
   const currentMembers = await db.translationJobs.where('folderId').equals(projectId).toArray();
-  let nextOrder = currentMembers.length;
+  const memberIds = new Set(
+    currentMembers.map((member) => member.id).filter((id): id is number => id !== undefined)
+  );
+  const addedJobIds = Array.from(new Set(jobIds.filter((id) => !memberIds.has(id))));
+  let nextOrder =
+    currentMembers.reduce((max, member) => Math.max(max, member.projectOrder ?? -1), -1) + 1;
+
+  const movedJobs = addedJobIds.length > 0
+    ? await db.translationJobs.where('id').anyOf(addedJobIds).toArray()
+    : [];
+  const sourceProjectIds = new Set(
+    movedJobs
+      .map((job) => job.folderId)
+      .filter((folderId): folderId is number => typeof folderId === 'number' && folderId !== projectId)
+  );
 
   await db.transaction('rw', db.translationJobs, db.projectFolders, async () => {
-    for (const jobId of jobIds) {
+    for (const jobId of addedJobIds) {
       await db.translationJobs.update(jobId, {
         folderId: projectId,
         projectOrder: nextOrder++,
       });
     }
 
+    const movedSet = new Set(addedJobIds);
+    for (const sourceProjectId of sourceProjectIds) {
+      const source = await db.projectFolders.get(sourceProjectId);
+      if (!source) continue;
+      const remainingMembers = await db.translationJobs
+        .where('folderId')
+        .equals(sourceProjectId)
+        .toArray();
+      const remainingOrder = (source.customOrder ?? []).filter((id) => !movedSet.has(id));
+      await db.projectFolders.update(sourceProjectId, {
+        customOrder: remainingOrder,
+        coverJobId: resolveProjectCoverId(source, remainingOrder, remainingMembers),
+        updatedAt: Date.now(),
+      });
+    }
+
     const baseOrder = project.customOrder?.length
       ? project.customOrder
       : currentMembers.map((m) => m.id!).filter((id): id is number => id !== undefined);
-    const newOrder = [...baseOrder, ...jobIds.filter((id) => !baseOrder.includes(id))];
+    const newOrder = [...baseOrder, ...addedJobIds.filter((id) => !baseOrder.includes(id))];
     await db.projectFolders.update(projectId, {
       customOrder: newOrder,
       updatedAt: Date.now(),
-      coverJobId: project.coverJobId ?? jobIds[0],
+      coverJobId: project.coverJobId ?? addedJobIds[0],
     });
   });
 
@@ -228,15 +288,17 @@ export async function removeJobsFromProject(jobIds: number[]): Promise<void> {
 
     for (const projectId of affectedProjects) {
       const proj = await db.projectFolders.get(projectId);
-      if (proj && proj.customOrder) {
-        const filteredOrder = proj.customOrder.filter((id) => !jobIds.includes(id));
-        const newCover = proj.coverJobId && jobIds.includes(proj.coverJobId) ? filteredOrder[0] : proj.coverJobId;
-        await db.projectFolders.update(projectId, {
-          customOrder: filteredOrder,
-          coverJobId: newCover,
-          updatedAt: Date.now(),
-        });
-      }
+      if (!proj) continue;
+      const remainingMembers = await db.translationJobs
+        .where('folderId')
+        .equals(projectId)
+        .toArray();
+      const filteredOrder = (proj.customOrder ?? []).filter((id) => !jobIds.includes(id));
+      await db.projectFolders.update(projectId, {
+        customOrder: filteredOrder,
+        coverJobId: resolveProjectCoverId(proj, filteredOrder, remainingMembers),
+        updatedAt: Date.now(),
+      });
     }
   });
 

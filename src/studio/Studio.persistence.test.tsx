@@ -839,6 +839,160 @@ describe('Studio raster persistence', () => {
 
     expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('colorized-raster');
   });
+
+  it('keeps the colorized state and colorTier when undoing a recolorize and saving', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'manga-colorization-v2' });
+    const onSave = vi.fn(async () => {});
+    const recolorizedBlob = new NodeBlob(['recolorized-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubFullCanvasContext();
+    mockCanvasToBlob(recolorizedBlob);
+    vi.spyOn(TextRenderer, 'renderText').mockImplementation(() => {});
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(
+        <Studio
+          jobId={jobId}
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+          onSave={onSave}
+        />
+      );
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('true');
+      });
+    });
+
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('recolorized-raster');
+      });
+    });
+
+    await act(async () => {
+      buttonByText('Undo').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+      });
+    });
+    expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('true');
+
+    await act(async () => {
+      buttonByText('Save to DB').click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(onSave).toHaveBeenCalledTimes(1);
+      });
+    });
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('manga-colorization-v2');
+  });
+
+  it('persists retranslate undo and redo to the stored page', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'manga-colorization-v2' });
+    const retranslatedBlob = new NodeBlob(['retranslated-raster'], { type: 'image/png' }) as unknown as Blob;
+    const onTranslatedImageBlobUpdated = vi.fn();
+    stubCanvasContext();
+    mockCanvasToBlob(retranslatedBlob);
+    vi.mocked(requestStudioOcr).mockResolvedValue({
+      inpaintedImage: document.createElement('img'),
+      textObjects: [textObject('new-1', 'Fresh translation')],
+    });
+
+    await act(async () => {
+      root.render(pageElement(jobId, onTranslatedImageBlobUpdated));
+    });
+    await act(async () => {
+      buttonByText('Retranslate').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await db.textBlocks.where({ imageId }).count()).toBe(1);
+        expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+      });
+    });
+    expect(await db.pageLayers.get(imageId)).toBeDefined();
+
+    await act(async () => {
+      buttonByText('Undo').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+        expect(onTranslatedImageBlobUpdated).toHaveBeenCalledTimes(2);
+      });
+    });
+    expect(await db.textBlocks.where({ imageId }).count()).toBe(0);
+    expect(await db.pageLayers.get(imageId)).toBeUndefined();
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('manga-colorization-v2');
+    const restoredBlob = onTranslatedImageBlobUpdated.mock.calls[1][1] as Blob;
+    expect(await restoredBlob.text()).toBe('old-raster');
+
+    await act(async () => {
+      buttonByText('Redo').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('retranslated-raster');
+      });
+    });
+    expect(await db.textBlocks.where({ imageId }).count()).toBe(1);
+    expect(await db.pageLayers.get(imageId)).toBeDefined();
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+  });
+
+  it('persists colorize undo and redo to the stored page', async () => {
+    const { jobId, imageId } = await seedPage({ colorTier: 'none' });
+    const colorizedBlob = new NodeBlob(['colorized-raster'], { type: 'image/png' }) as unknown as Blob;
+    stubCanvasContext();
+    mockCanvasToBlob(colorizedBlob);
+    vi.mocked(requestStudioColorize).mockResolvedValue(document.createElement('img'));
+
+    await act(async () => {
+      studioStore.setState({ activeTool: 'color' });
+      root.render(pageElement(jobId, vi.fn()));
+    });
+    await act(async () => {
+      buttonByText('Colorize test').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect((await db.translationJobs.get(jobId))?.colorTier).toBe('manga-colorization-v2');
+      });
+    });
+
+    await act(async () => {
+      buttonByText('Undo').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('old-raster');
+      });
+    });
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('none');
+    expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('false');
+
+    await act(async () => {
+      buttonByText('Redo').click();
+    });
+    await act(async () => {
+      await vi.waitFor(async () => {
+        expect(await (await db.images.get(imageId))?.translatedImageBlob?.text()).toBe('colorized-raster');
+      });
+    });
+    expect((await db.translationJobs.get(jobId))?.colorTier).toBe('manga-colorization-v2');
+    expect(container.querySelector('[data-testid="page-colorized"]')?.textContent).toBe('true');
+  });
 });
 
 describe('Studio save failure reporting', () => {
@@ -1060,5 +1214,41 @@ describe('Studio save failure reporting', () => {
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(pageA.jobId);
     expect(container.querySelector('[role="status"]')?.textContent ?? '').not.toContain('Saved changes to library!');
     expect(buttonByText('Save to DB').disabled).toBe(false);
+  });
+});
+
+describe('Studio image export failure reporting', () => {
+  it('shows an error toast when encoding the exported image fails', async () => {
+    stubFullCanvasContext();
+    mockCanvasToBlob(null);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await act(async () => {
+      root.render(
+        <Studio
+          originalImage={document.createElement('img')}
+          cleanedImage={document.createElement('img')}
+          initialTextObjects={[]}
+          initialLayerTree={createDefaultLayerTree()}
+        />
+      );
+    });
+
+    await act(async () => {
+      buttonByText('Export').click();
+    });
+    await act(async () => {
+      buttonByText('Download PNG').click();
+    });
+
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="status"]')?.textContent ?? '').toContain(
+          'Failed to encode canvas to blob'
+        );
+      });
+    });
+    expect(consoleError).toHaveBeenCalledWith('[Studio] Image export failed:', expect.any(Error));
+    consoleError.mockRestore();
   });
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Search, Check, Layers, Image as ImageIcon, Plus } from 'lucide-react';
+import { X, Search, Check, Layers, Image as ImageIcon, Plus, AlertCircle } from 'lucide-react';
 import { useI18n } from '../../shared/i18n';
 import { db, type TranslationJob } from '../../db';
 import { addJobsToProject } from '../state/projectStore';
@@ -29,6 +29,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showUnassignedOnly, setShowUnassignedOnly] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -50,6 +51,7 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
       if (!isCancelled) {
         setItems(results);
         setSelectedIds(new Set());
+        setAddError(null);
       }
     };
 
@@ -108,12 +110,16 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
     );
     if (visibleIds.length === 0) return;
     setIsSubmitting(true);
+    setAddError(null);
     try {
       await addJobsToProject(projectId, visibleIds);
       if (onJobsAdded) onJobsAdded();
       onClose();
     } catch (err) {
       console.error('[AddFromLibrary] Failed adding jobs:', err);
+      setAddError(
+        err instanceof Error ? err.message : t('studio.modals.addFromLibrary.addFailed')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -173,6 +179,24 @@ export const AddFromLibraryModal: React.FC<AddFromLibraryModalProps> = ({
             </button>
           </div>
         </div>
+
+        {addError && (
+          <div
+            role="alert"
+            className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-red-500/40 bg-[#2a1218] px-3 py-2 text-xs text-red-200"
+          >
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span className="flex-1 min-w-0 break-words">{addError}</span>
+            <button
+              type="button"
+              onClick={() => setAddError(null)}
+              aria-label={t('studio.shell.dismissMessage')}
+              className="text-xs font-semibold text-red-300 hover:text-white cursor-pointer"
+            >
+              {t('studio.projects.dashboard.dismiss')}
+            </button>
+          </div>
+        )}
 
         {/* Items Grid */}
         <div className="flex-1 overflow-y-auto p-4">

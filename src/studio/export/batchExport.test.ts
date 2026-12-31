@@ -14,7 +14,7 @@ import {
   textLayerId,
 } from '../layers/tree';
 import type { PageLayerTree } from '../layers/types';
-import { exportProjectBundle } from './batchExport';
+import { exportProjectBundle, generateComicInfoXml } from './batchExport';
 
 vi.mock('../../shared/utils/download', () => ({
   triggerBrowserDownload: vi.fn(),
@@ -602,5 +602,22 @@ describe('batchExport', () => {
     );
     const textLayer = (psd.children ?? []).find((layer) => layer.name === 'Hello');
     expect(textLayer?.text?.text).toBe('Hello');
+  });
+});
+
+describe('generateComicInfoXml', () => {
+  it('escapes XML special characters so titles keep ComicInfo.xml well-formed', () => {
+    const title = 'Tom & Jerry <3 "quoted" \'apos\'';
+    const xml = generateComicInfoXml(title, 2);
+
+    expect(xml).toContain(
+      '<Title>Tom &amp; Jerry &lt;3 &quot;quoted&quot; &apos;apos&apos;</Title>'
+    );
+    expect(xml).toContain('<Series>Tom &amp; Jerry &lt;3 &quot;quoted&quot; &apos;apos&apos;</Series>');
+    const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+    expect(parsed.querySelector('parsererror')).toBeNull();
+    expect(parsed.querySelector('Title')?.textContent).toBe(title);
+    expect(parsed.querySelector('Series')?.textContent).toBe(title);
+    expect(parsed.querySelector('PageCount')?.textContent).toBe('2');
   });
 });

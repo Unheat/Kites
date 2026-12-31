@@ -828,6 +828,7 @@
         "generatingPsd": "Đang tạo PSD nhiều lớp...",
         "exportedPsd": "Đã xuất PSD nhiều lớp thành công!",
         "exportPsdFailed": "Không thể xuất PSD",
+        "exportImageFailed": "Không thể xuất ảnh",
         "copiedImage": "Đã sao chép toàn bộ ảnh vào bảng nhớ tạm!",
         "copyImageFailed": "Không thể sao chép ảnh vào bảng nhớ tạm",
         "savedChanges": "Đã lưu thay đổi vào thư viện!",
@@ -918,7 +919,8 @@
         "empty": "Không có trang khả dụng trong thư viện khớp bộ lọc.",
         "selectedCount_one": "Đã chọn {{count}} trang",
         "selectedCount_other": "Đã chọn {{count}} trang",
-        "addToProject": "Thêm vào dự án"
+        "addToProject": "Thêm vào dự án",
+        "addFailed": "Không thể thêm trang vào dự án."
       },
       "appearance": {
         "title": "Giao diện trình chỉnh sửa",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "Bối cảnh truyện sẽ được gửi đến: {{engines}}.",
         "enginesNone": "Chưa có Custom API nào bật bối cảnh truyện — hãy bật trong cài đặt API.",
         "saveStoryContext": "Lưu bối cảnh truyện",
+        "storyContextSaveFailed": "Không thể lưu bối cảnh truyện.",
         "openInStudio": "Mở trong Studio",
         "addPagesFromLibrary": "Thêm trang từ thư viện",
         "exportPackage": "Xuất gói",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "Không thể đọc thư viện dự án.",
         "preparingExport": "Đang chuẩn bị gói xuất...",
         "exportFailed": "Xuất thất bại",
+        "createFailed": "Không thể tạo dự án.",
+        "renameFailed": "Không thể đổi tên dự án.",
+        "deleteFailed": "Không thể xóa dự án.",
         "dismissExportError": "Đóng lỗi xuất",
         "dismiss": "Đóng",
         "loadingProjects": "Đang tải dự án…",

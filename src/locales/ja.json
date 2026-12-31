@@ -828,6 +828,7 @@
         "generatingPsd": "レイヤー PSD を生成中...",
         "exportedPsd": "レイヤー PSD をエクスポートしました！",
         "exportPsdFailed": "PSD のエクスポートに失敗しました",
+        "exportImageFailed": "画像のエクスポートに失敗しました",
         "copiedImage": "画像全体をクリップボードにコピーしました！",
         "copyImageFailed": "画像をクリップボードにコピーできませんでした",
         "savedChanges": "変更をライブラリに保存しました！",
@@ -918,7 +919,8 @@
         "empty": "フィルターに一致する利用可能なページはライブラリにありません。",
         "selectedCount_one": "{{count}} ページを選択中",
         "selectedCount_other": "{{count}} ページを選択中",
-        "addToProject": "プロジェクトに追加"
+        "addToProject": "プロジェクトに追加",
+        "addFailed": "ページをプロジェクトに追加できませんでした。"
       },
       "appearance": {
         "title": "エディターの外観",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "ストーリーコンテキストの送信先：{{engines}}。",
         "enginesNone": "ストーリーコンテキストが有効なカスタム API はまだありません — API 設定で有効にしてください。",
         "saveStoryContext": "ストーリーコンテキストを保存",
+        "storyContextSaveFailed": "ストーリーコンテキストの保存に失敗しました。",
         "openInStudio": "Studio で開く",
         "addPagesFromLibrary": "ライブラリからページを追加",
         "exportPackage": "パッケージをエクスポート",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "プロジェクトライブラリを読み込めませんでした。",
         "preparingExport": "エクスポートバンドルを準備中...",
         "exportFailed": "エクスポートに失敗しました",
+        "createFailed": "プロジェクトの作成に失敗しました。",
+        "renameFailed": "プロジェクト名を変更できませんでした。",
+        "deleteFailed": "プロジェクトの削除に失敗しました。",
         "dismissExportError": "エクスポートエラーを閉じる",
         "dismiss": "閉じる",
         "loadingProjects": "プロジェクトを読み込み中…",

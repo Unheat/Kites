@@ -124,6 +124,19 @@ describe('Find and replace layout routing', () => {
     expect(studioUndoStack.canUndo()).toBe(false);
   });
 
+  it('counts occurrences rather than bubbles when one bubble repeats the term', () => {
+    studioStore.setState({ textObjects: [{ ...baseBox, text: 'cat and cat' }], globalTypesetMode: 'simple' });
+    const { find, replace, replaceAll } = renderModal();
+    act(() => fillInput(find, 'cat'));
+    expect(container.textContent).toContain('2 matches');
+    expect(replaceAll().textContent).toContain('Replace All (2)');
+
+    act(() => fillInput(replace, 'dog'));
+    act(() => replaceAll().click());
+    expect(studioStore.getState().textObjects[0].text).toBe('dog and dog');
+    expect(container.textContent).toContain('Replaced 2 occurrences.');
+  });
+
   it('shows the plural replaced count banner, pushes an undo entry, and clears the banner on edit', () => {
     studioStore.setState({
       textObjects: [{ ...baseBox, id: 'a', text: 'hello' }, { ...baseBox, id: 'b', text: 'hello' }],

@@ -29,13 +29,21 @@ import {
   Check,
   PanelLeftClose,
 } from 'lucide-react';
-import { db } from '../db';
+import { db, type TranslationJob } from '../db';
 import { useI18n } from '../shared/i18n';
 import { ensureFontsRegistered } from '../shared/fontLibrary';
 import { invalidateJobThumbnail } from './canvas/thumbnailRenderer';
 import { studioStore, useStudioStore } from './state/studioStore';
 import { resolveStudioOperationOverrides } from './state/studioRouteSettings';
 import { studioUndoStack } from './state/undoStack';
+import {
+  getPersistedUndoState,
+  persistedJobFields,
+  registerPersistedUndoState,
+  restorePersistedPageState,
+  type PersistedPageState,
+  type PersistedUndoState,
+} from './state/aiUndoPersistence';
 import { requestStudioOcr, requestStudioColorize } from './bridge/offscreenStudioBridge';
 import {
   renderFullCompositeCanvas,
@@ -65,7 +73,7 @@ import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, sync
 import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
 import { decodeImageLayerBitmaps, imageLayersFromTree, revokeImageLayerObjectUrl, textObjectToTextBlock } from './layers/persistence';
 import type { PageLayerTree } from './layers/types';
-import type { BoundedDirtyRectPatch, ImageLayer, StudioTool, TextObject } from './types';
+import type { BoundedDirtyRectPatch, ImageLayer, StudioTool, TextObject, UndoAction } from './types';
 
 export interface StudioProps {
   jobId?: number;
@@ -531,8 +539,31 @@ export const Studio: React.FC<StudioProps> = ({
     });
   };
 
+  // Retranslate and Colorize persist immediately, so undoing or redoing them must rewrite the
+  // stored raster, text blocks, layer tree and job metadata too; otherwise navigating away or
+  // reloading restores the undone operation.
+  const applyPersistedUndoState = (action: UndoAction | null, side: 'before' | 'after') => {
+    if (!action) return;
+    const targetJobId = jobIdRef.current;
+    if (targetJobId === undefined) return;
+    const persistedState = getPersistedUndoState(action, side);
+    if (!persistedState) return;
+    void restorePersistedPageState(targetJobId, persistedState)
+      .then(() => {
+        const restoredBlob = persistedState.image?.translatedImageBlob;
+        if (restoredBlob) onTranslatedImageBlobUpdated?.(targetJobId, restoredBlob);
+        refreshPagePreview(targetJobId);
+      })
+      .catch((err) => {
+        console.error('[Studio] Failed to persist undo state:', err);
+        if (jobIdRef.current === targetJobId) {
+          setToastMessage(t('studio.shell.toast.saveFailed'));
+        }
+      });
+  };
+
   const handleUndo = () => {
-    studioUndoStack.undo({
+    const action = studioUndoStack.undo({
       applyRasterPatch: (patch: BoundedDirtyRectPatch) => {
         const canvas = getWorkingCanvas();
         const ctx = canvas?.getContext('2d');
@@ -545,10 +576,11 @@ export const Studio: React.FC<StudioProps> = ({
         setIsPageColorized(isColorized);
       },
     });
+    applyPersistedUndoState(action, 'before');
   };
 
   const handleRedo = () => {
-    studioUndoStack.redo({
+    const action = studioUndoStack.redo({
       applyRasterPatch: (patch: BoundedDirtyRectPatch) => {
         const canvas = getWorkingCanvas();
         const ctx = canvas?.getContext('2d');
@@ -561,6 +593,7 @@ export const Studio: React.FC<StudioProps> = ({
         setIsPageColorized(isColorized);
       },
     });
+    applyPersistedUndoState(action, 'after');
   };
 
   const handleZoomPreset = (preset: '100%' | 'fitWidth' | 'fitHeight' | 'fitWindow') => {
@@ -595,21 +628,26 @@ export const Studio: React.FC<StudioProps> = ({
   };
 
   const handleExportImage = async (format: 'png' | 'jpeg' = 'png') => {
-    const bgCanvas = getWorkingCanvas();
-    const compositeCanvas = renderFullCompositeCanvas(
-      imageWidth,
-      imageHeight,
-      bgCanvas,
-      originalImage,
-      viewMode,
-      imageLayers,
-      textObjects,
-      layerTree
-    );
-    const filename = `kites-${getCleanBaseFilename()}-translated.${format === 'jpeg' ? 'jpg' : 'png'}`;
-    await downloadCanvasAsFile(compositeCanvas, filename, format);
-    setToastMessage(t('studio.shell.toast.exportedImage', { format: format.toUpperCase() }));
-    setTimeout(() => setToastMessage(null), 3000);
+    try {
+      const bgCanvas = getWorkingCanvas();
+      const compositeCanvas = renderFullCompositeCanvas(
+        imageWidth,
+        imageHeight,
+        bgCanvas,
+        originalImage,
+        viewMode,
+        imageLayers,
+        textObjects,
+        layerTree
+      );
+      const filename = `kites-${getCleanBaseFilename()}-translated.${format === 'jpeg' ? 'jpg' : 'png'}`;
+      await downloadCanvasAsFile(compositeCanvas, filename, format);
+      setToastMessage(t('studio.shell.toast.exportedImage', { format: format.toUpperCase() }));
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err) {
+      console.error('[Studio] Image export failed:', err);
+      setToastMessage(err instanceof Error ? err.message : t('studio.shell.toast.exportImageFailed'));
+    }
   };
 
   const handleExportPsd = async () => {
@@ -764,6 +802,10 @@ export const Studio: React.FC<StudioProps> = ({
     const ctx = bgCanvas.getContext('2d');
     if (!ctx) return;
 
+    // Recolorizing an already-colorized page must restore the colorized state on undo, not
+    // force black & white and a `colorTier: 'none'` save over a colorized raster.
+    const wasColorized = isPageColorized;
+
     setIsColorizing(true);
     setToastMessage(t('studio.shell.toast.colorizing'));
 
@@ -805,7 +847,7 @@ export const Studio: React.FC<StudioProps> = ({
       );
 
       // Record in undo stack for instant Ctrl+Z / Ctrl+Shift+Z recovery
-      studioUndoStack.push({
+      const colorizeAction: UndoAction = {
         id: `colorize-${Date.now()}`,
         timestamp: Date.now(),
         description: t('studio.undo.colorizeMangaPage'),
@@ -826,10 +868,11 @@ export const Studio: React.FC<StudioProps> = ({
           },
         },
         colorState: {
-          before: false,
+          before: wasColorized,
           after: true,
         },
-      });
+      };
+      studioUndoStack.push(colorizeAction);
 
       setIsPageColorized(true);
 
@@ -842,20 +885,37 @@ export const Studio: React.FC<StudioProps> = ({
           return;
         }
         const colorizedBakedBlob = bakedCanvas ? await encodeBakedPageBlob(bakedCanvas) : null;
-        await db.transaction(
+        const persistedState = await db.transaction(
           'rw',
           db.translationJobs,
           db.images,
-          async () => {
+          async (): Promise<PersistedUndoState> => {
             const imageRecord = await db.images.where({ jobId }).first();
             if (!imageRecord?.id) throw new Error('Page image record not found');
+            const previousJob = await db.translationJobs.get(jobId);
+            const before: PersistedPageState = {
+              image: {
+                translatedImageBlob: imageRecord.translatedImageBlob,
+                bakedImageBlob: imageRecord.bakedImageBlob,
+              },
+              jobFields: persistedJobFields(previousJob),
+            };
             await db.images.update(imageRecord.id, {
               translatedImageBlob: colorizedBlob,
               ...(colorizedBakedBlob ? { bakedImageBlob: colorizedBakedBlob } : {}),
             });
             await db.translationJobs.update(jobId, { colorTier: selectedColorId });
+            const after: PersistedPageState = {
+              image: {
+                translatedImageBlob: colorizedBlob,
+                bakedImageBlob: colorizedBakedBlob ?? imageRecord.bakedImageBlob,
+              },
+              jobFields: persistedJobFields({ ...previousJob, colorTier: selectedColorId }),
+            };
+            return { before, after };
           }
         );
+        registerPersistedUndoState(colorizeAction, persistedState);
         if (jobIdRef.current !== jobId) {
           console.log('[Studio] Page switched during colorization; refreshing stale page preview.');
           refreshPagePreview(jobId);
@@ -927,8 +987,9 @@ export const Studio: React.FC<StudioProps> = ({
       const nextImageData = ctx?.getImageData(0, 0, imageWidth, imageHeight);
 
       // Push to undo stack for seamless Ctrl+Z recovery
+      let retranslateAction: UndoAction | null = null;
       if (prevImageData && nextImageData) {
-        studioUndoStack.push({
+        retranslateAction = {
           id: `retranslate-${Date.now()}`,
           timestamp: Date.now(),
           description: t('studio.undo.retranslateFullPage'),
@@ -956,7 +1017,8 @@ export const Studio: React.FC<StudioProps> = ({
             before: prevIsPageColorized,
             after: replacesPlate ? false : prevIsPageColorized,
           },
-        });
+        };
+        studioUndoStack.push(retranslateAction);
       }
 
       // Update studio state and reconcile the page layer tree with the new text blocks.
@@ -993,25 +1055,42 @@ export const Studio: React.FC<StudioProps> = ({
         }
         const retranslatedBakedBlob =
           retranslatedBlob && bakedCanvas ? await encodeBakedPageBlob(bakedCanvas) : null;
+        const jobUpdates: Partial<TranslationJob> = {
+          status: 'completed',
+          completedAt: Date.now(),
+          durationMs: retranslateDuration,
+          ocrEngineId: operationOverrides.ocrEngineId,
+          inpaintTier: operationOverrides.inpaintEngineId,
+          translationEngineId: operationOverrides.translationEngineId,
+          ...(replacesPlate ? { colorTier: 'none' } : {}),
+        };
 
-        await db.transaction(
+        const persistedState = await db.transaction(
           'rw',
           db.translationJobs,
           db.images,
           db.textBlocks,
           db.pageLayers,
-          async () => {
+          async (): Promise<PersistedUndoState> => {
             const imageRecord = await db.images.where({ jobId }).first();
             if (!imageRecord?.id) throw new Error('Page image record not found');
-            await db.translationJobs.update(jobId, {
-              status: 'completed',
-              completedAt: Date.now(),
-              durationMs: retranslateDuration,
-              ocrEngineId: operationOverrides.ocrEngineId,
-              inpaintTier: operationOverrides.inpaintEngineId,
-              translationEngineId: operationOverrides.translationEngineId,
-              ...(replacesPlate ? { colorTier: 'none' } : {}),
-            });
+            const previousJob = await db.translationJobs.get(jobId);
+            const previousBlocks = await db.textBlocks.where({ imageId: imageRecord.id }).toArray();
+            const previousLayer = await db.pageLayers.get(imageRecord.id);
+            const before: PersistedPageState = {
+              ...(retranslatedBlob
+                ? {
+                    image: {
+                      translatedImageBlob: imageRecord.translatedImageBlob,
+                      bakedImageBlob: imageRecord.bakedImageBlob,
+                    },
+                  }
+                : {}),
+              textBlocks: previousBlocks,
+              layerTree: previousLayer?.tree ?? null,
+              jobFields: persistedJobFields(previousJob),
+            };
+            await db.translationJobs.update(jobId, jobUpdates);
             if (retranslatedBlob) {
               await db.images.update(imageRecord.id, {
                 translatedImageBlob: retranslatedBlob,
@@ -1028,8 +1107,23 @@ export const Studio: React.FC<StudioProps> = ({
               tree: retranslateTree,
               updatedAt: Date.now(),
             });
+            const after: PersistedPageState = {
+              ...(retranslatedBlob
+                ? {
+                    image: {
+                      translatedImageBlob: retranslatedBlob,
+                      bakedImageBlob: retranslatedBakedBlob ?? imageRecord.bakedImageBlob,
+                    },
+                  }
+                : {}),
+              textBlocks: blocksToSave,
+              layerTree: retranslateTree,
+              jobFields: persistedJobFields({ ...previousJob, ...jobUpdates }),
+            };
+            return { before, after };
           }
         );
+        if (retranslateAction) registerPersistedUndoState(retranslateAction, persistedState);
         if (jobIdRef.current !== jobId) {
           console.log('[Studio] Page switched during retranslation; refreshing stale page preview.');
           refreshPagePreview(jobId);
