@@ -1792,6 +1792,8 @@ function GlobalOverlay() {
     if (!isEnabled) return;
 
     const repeatLastScreenCrop = () => {
+      // Screen crop is anchored to the top-level viewport; an iframe repeat would capture the wrong area.
+      if (window.top !== window) return;
       const last = loadLastCropSelection();
       if (!last) return;
       const newId = `crop_${Date.now()}`;
@@ -1840,7 +1842,10 @@ function GlobalOverlay() {
         ...target,
         overlayId: getOverlayId(target.surfaceElement),
       }),
-      startAreaSelection: () => setIsSnipping(true),
+      startAreaSelection: () => {
+        // Screen crop uses top-level viewport coordinates; an iframe snipper would capture the wrong area.
+        if (window.top === window) setIsSnipping(true);
+      },
       repeatLastScreenCrop,
       openChapterReader: () => {
         refreshChapterPages();
@@ -2006,10 +2011,11 @@ function GlobalOverlay() {
       console.log(`[Content Script] Received translated image for: ${originalUrl}`);
       const target = resolveTargetMedia(originalUrl);
       // Archive completed translation before requiring a DOM target; detached pages still enter the registry.
-      const record = translatedRegistry.complete(originalUrl, bakedBase64, jobId, target ?? undefined);
+      const completion = translatedRegistry.completeWithOutcome(originalUrl, bakedBase64, jobId, target ?? undefined);
+      const record = completion.record;
 
       if (!record) {
-        if (translatedRegistry.isLimitReached()) {
+        if (completion.rejection === 'limit') {
           console.warn(`[Content Script] Result not retained: session image limit reached for: ${originalUrl}`);
           setChapterPages((prev) => {
             const next = prev.map((page) =>
@@ -2573,7 +2579,7 @@ function GlobalOverlay() {
             documentY: page.top,
             sequence: idx + 1,
           }));
-          await chapterExporter.exportChapter(recordsToExport);
+          return chapterExporter.exportChapter(recordsToExport);
         }}
         onTranslateAll={handleTranslateChapter}
         isTranslatingChapter={isTranslatingChapter}

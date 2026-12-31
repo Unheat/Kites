@@ -138,6 +138,10 @@ extension, not by per-symbol docs.
   in-flight rows so a queued Studio upload inserted before the wake message survives. `GET_JOB_IMAGE`
   serves the baked translated page (`bakedImageBlob || translatedImageBlob || rawImageBlob`) to the
   reader and history ZIP export.
+- **Queue admission liveness**: duplicate staleness reads `max(row timestamp, in-memory progress
+  heartbeat)` so a healthy long-running job is never duplicated. Context-menu "Crop & Translate Area"
+  sends `START_AREA_SELECTION` to `{ frameId: 0 }`, matching the keyboard crop route (the content
+  script is injected into all frames, but crop UI must open once in the top frame).
 - **Story context**: gated by `PopupState.storyContextFeatureEnabled` (default off); while off handlers reject story-context messages, selection append returns false, the context menu omits `add-to-story-context`, and `queueTranslation` omits `chapterScopeKey`/`chapterPageIndex`. `storyContextHandlers.ts` routes `GET_STORY_CONTEXT`, `SET_STORY_CONTEXT`, `CLEAR_STORY_CONTEXT_SESSION`, `GET_STORY_CONTEXT_PROJECTS`, `SET_CHAPTER_PROJECT`, `CREATE_PROJECT_FROM_CHAPTER`, and `STORY_CONTEXT_CHAPTER_ACTIVE`; `storyContextSession.ts` owns the `chrome.storage.session` map; `storyContextScope.ts` resolves chapter keys and page indexes and clears the per-tab chapter-like flag on `chrome.tabs.onRemoved`; `storyContextLiveResolver.ts` merges the chapter note/window with an explicitly linked Studio project; `storyContextPromote.ts` creates a project and adopts chapter jobs; the `add-to-story-context` context-menu item appends selected text to the chapter note. Queue-time capture writes `chapterScopeKey`/`chapterPageIndex` onto `TranslationJob`.
 
 ## Studio (`src/studio/`)

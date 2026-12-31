@@ -30,10 +30,12 @@ Related: [Devlog 125](../dev-history/devlog/125_phase125_translation_lifecycle_a
 Rules:
 
 * **Staleness is owned by the background, not by a fixed duplicate timeout.** A job in
-  `downloading`/`processing` whose `timestamp` is older than `STALE_JOB_TIMEOUT_MS` (2 minutes) is
-  treated as abandoned and may be queued again. A job that is merely `queued` is never stale, however
-  long it waits behind an active job (a first-run model download can hold the slot for minutes).
-  `classifyQueueAdmission` takes `inFlight` + `inFlightIsStale` and never re-derives the rule.
+  `downloading`/`processing` whose last activity (`max(row timestamp, in-memory progress
+  heartbeat)`) is older than `STALE_JOB_TIMEOUT_MS` (2 minutes) is treated as abandoned and may be
+  queued again; a heartbeating job is never stale regardless of its row age. A job that is merely
+  `queued` is never stale, however long it waits behind an active job (a first-run model download
+  can hold the slot for minutes). `classifyQueueAdmission` takes `inFlight` + `inFlightIsStale` and
+  never re-derives the rule.
 * **Restart recovery owns orphaned `queued` rows.** `onStartup` (browser restart) and `onInstalled`
   (extension reload/update) call `resetOrphanedInFlightJobs({ includeQueued: true })`, which fails
   `queued`, `processing` and `downloading` rows with the same "interrupted because the extension
@@ -81,7 +83,7 @@ queue is full, or a translation queued after Auto is disabled.
 ## 3. Thumbnail & page-rail freshness
 
 **Source:** `src/studio/canvas/thumbnailRenderer.ts`, `src/studio/projects/PageRail.tsx`,
-`src/studio/Studio.tsx`, `src/shared/libraryRevision.ts`.
+`src/studio/Studio.tsx`, `src/shared/libraryRevision.ts`, `src/App.tsx`.
 
 Two different revisions cover two different kinds of write; do not collapse them:
 
@@ -97,7 +99,9 @@ Two different revisions cover two different kinds of write; do not collapse them
   failed pipeline response, completed delivery), deduplicating a back-to-back report into one
   refresh. Those writes are not library writes, so without the token the rail would keep its cached
   thumbnail. The tab-scoped `IMAGE_TRANSLATED` / `TRANSLATION_ERROR` messages never reach the editor
-  page; do not listen for them there.
+  page; do not listen for them there. The App shell also reloads its job list (and the active
+  page's details) on `JOB_STATUS_CHANGED` alongside `JOB_COMPLETED` / `JOB_ERROR`, so background-only
+  terminal writes refresh the drawer without waiting for the next job event.
 * `invalidateJobThumbnail(jobId)` must run **before** the token bump that is expected to show the
   new preview. The cache entry is dropped immediately; `URL.revokeObjectURL` is deferred by 2s so a
   mounted rail tile or card can swap its `<img>` first.
@@ -207,9 +211,12 @@ filter.
 
 | Contract | Tests |
 | --- | --- |
-| Queue admission, batch outcomes, honest acks | `src/background/queueAdmission.test.ts`, `src/background/queueResilience.test.ts` |
+| Queue admission, batch outcomes, honest acks, heartbeat staleness | `src/background/queueAdmission.test.ts`, `src/background/queueResilience.test.ts` |
 | Baked page delivery for history reader/export | `src/background/jobImageHandler.test.ts`, `src/content/chapterZip.test.ts`, `src/popup/components/BatchScanPanel.test.tsx` |
-| Reader batch spinner clears on errors/rejections | `src/content/readingIntegration.test.tsx` |
+| Reader batch spinner clears on errors/rejections/limit | `src/content/readingIntegration.test.tsx` |
+| Reader ZIP status toast contract | `src/content/ChapterReaderModal.test.tsx` |
+| Canvas excluded from media targets | `src/content/mediaTargets.test.ts` |
+| App drawer refresh on background terminal events | `src/App.status.test.tsx` |
 | Auto-translate skip, backoff, teardown | `src/content/autoTranslateState.test.ts` |
 | Rail refresh token | `src/studio/projects/PageRail.test.tsx` |
 | Thumbnail invalidation + deferred revoke | `src/studio/canvas/thumbnailRenderer.test.ts` |

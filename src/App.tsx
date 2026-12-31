@@ -282,7 +282,7 @@ export default function App() {
     void loadJobDetails(activeJobId);
   }, [activeJobId, loadJobDetails]);
 
-  // Listen for pipeline completion
+  // Listen for pipeline completion and background-side terminal status changes
   useEffect(() => {
     const handleRuntimeMessage = (message: any) => {
       if (message?.type === 'JOB_COMPLETED' || message?.type === 'IMAGE_TRANSLATED') {
@@ -293,6 +293,15 @@ export default function App() {
         }
       } else if (message?.type === 'JOB_ERROR') {
         void loadJobs();
+      } else if (message?.type === 'JOB_STATUS_CHANGED') {
+        // Restart recovery, stale reclamation and failed dispatches write terminal rows in the
+        // background and only emit JOB_STATUS_CHANGED; refresh the drawer without waiting for
+        // the next job event.
+        void loadJobs();
+        const changedJobId = message.payload?.jobId;
+        if (typeof changedJobId === 'number' && changedJobId === activeJobId) {
+          void loadJobDetails(activeJobId);
+        }
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);

@@ -15,7 +15,7 @@ export interface ReadingCommandsApi {
 }
 
 // Route to the top frame: manifest injects into all frames, but crop UI must open once.
-const TOP_FRAME_ID = 0;
+export const TOP_FRAME_ID = 0;
 
 /**
  * Maps only manifest command names to the existing content message vocabulary.

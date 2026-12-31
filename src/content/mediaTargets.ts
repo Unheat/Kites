@@ -11,7 +11,7 @@ const SRCSET_WIDTH_DESCRIPTOR = /^(\d+(?:\.\d+)?)w$/;
 const SRCSET_DENSITY_DESCRIPTOR = /^(\d+(?:\.\d+)?)x$/;
 const LAZY_SOURCE_ATTRIBUTE = /(?:^|[-_:])(src|srcset|url|image|original|highres|full)(?:$|[-_:])/i;
 const PLACEHOLDER_SOURCE = /(?:blank|placeholder|spacer|spinner|loading|shimmer|blurhash|1x1)/i;
-const MEDIA_SELECTOR = 'img, svg image, canvas';
+const MEDIA_SELECTOR = 'img, svg image';
 const CSS_IMAGE_URL = /url\(["']?([^"')]+)["']?\)/g;
 
 /** Maximum ancestor depth when searching for hidden/wrapped images during hover fallback. */
@@ -20,18 +20,8 @@ const MAX_HOVER_ANCESTOR_DEPTH = 2;
 const MAX_CONTAINER_MEDIA_ELEMENTS = 12;
 /** Selector matching post/card containers that bound individual feed items (e.g. tweets, list items). */
 const CARD_CONTAINER_SELECTOR = 'article, [role="article"], li, [data-testid*="cell"], [data-testid*="tweet"]';
-/** Canvas DataURL cache TTL in milliseconds to prevent synchronous GPU stalls during hover/scan. */
-const CANVAS_DATA_URL_CACHE_TTL_MS = 2000;
 
-interface CanvasCacheEntry {
-  url: string;
-  width: number;
-  height: number;
-  timestamp: number;
-}
-const canvasCache = new WeakMap<HTMLCanvasElement, CanvasCacheEntry>();
-
-export type MediaTargetKind = 'img' | 'background' | 'svg-image' | 'canvas';
+export type MediaTargetKind = 'img' | 'background' | 'svg-image';
 
 export interface MediaTarget {
   kind: MediaTargetKind;
@@ -360,43 +350,15 @@ export function createMediaTarget(img: HTMLImageElement): MediaTarget | null {
 
 /**
  * Converts a CSS background or SVG image into a validated media target.
+ * Canvas pixels cannot be swapped by DOM attribute changes, so canvases are never targets
+ * (canvas-rendered comics use the Screen Crop tool).
  *
  * @param element - Candidate rendered element.
  * @returns Validated target, or null when no usable image exists.
  */
 function createNonHtmlImageTarget(element: Element): MediaTarget | null {
+  if (element instanceof HTMLCanvasElement) return null;
   if (!hasEligibleRect(element) || !isVisibleElement(element)) return null;
-
-  if (element instanceof HTMLCanvasElement) {
-    const now = Date.now();
-    const cached = canvasCache.get(element);
-    let srcUrl = '';
-    if (cached && cached.width === element.width && cached.height === element.height && (now - cached.timestamp) < CANVAS_DATA_URL_CACHE_TTL_MS) {
-      srcUrl = cached.url;
-    } else {
-      try {
-        srcUrl = element.toDataURL('image/png');
-        canvasCache.set(element, {
-          url: srcUrl,
-          width: element.width,
-          height: element.height,
-          timestamp: now,
-        });
-      } catch {
-        srcUrl = '';
-      }
-    }
-    const anchorElement = resolveAnchorElement(element);
-    if (!srcUrl || !anchorElement) return null;
-    return {
-      kind: 'canvas',
-      sourceElement: element,
-      surfaceElement: element,
-      anchorElement,
-      srcUrl,
-      hiddenBacking: false,
-    };
-  }
 
   const isSvgImage = element instanceof SVGElement
     && element.localName === 'image'
@@ -557,9 +519,8 @@ export function discoverAddedMediaTargets(node: Element, customSelector?: string
  * @returns Validated background target, or null when the element carries no new image.
  */
 export function createStyleRevealedTarget(element: Element): MediaTarget | null {
-  // Canvases paint from their bitmap and SVG images from href attributes — neither is
-  // revealed by a style mutation, and resolving them here would trigger canvas
-  // toDataURL GPU stalls during style storms.
+  // Canvases are never media targets, and SVG images paint from href attributes — neither is
+  // revealed by a style mutation.
   if (element instanceof HTMLImageElement || element instanceof HTMLCanvasElement || element instanceof SVGElement) return null;
   if (isElementInNoiseContainer(element)) return null;
   return createNonHtmlImageTarget(element);
