@@ -317,7 +317,7 @@ function check() {
     throw new Error(
       `Pipeline changed but no receipt exists. Run the real-browser benchmark, then record it:\n` +
       `  npm run build\n` +
-      `  npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2\n` +
+      `  npm run gate:translation:matrix -- --label gate --repeats 2\n` +
       `  node scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate.json\n` +
       `See docs/development/translation-gate.md for what counts as evidence.`
     );
