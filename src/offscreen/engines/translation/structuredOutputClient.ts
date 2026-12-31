@@ -279,10 +279,10 @@ export async function parseStructuredChatStream(
       text += delta.content;
       progressed = true;
     }
-    const reasoning = delta.reasoning_content ?? delta.reasoning;
-    if (typeof reasoning === 'string' && reasoning.length > 0) {
-      progressed = true;
-    }
+    const hasReasoning = [delta.reasoning_content, delta.reasoning].some(
+      (value) => typeof value === 'string' && value.length > 0
+    );
+    if (hasReasoning) progressed = true;
     if (progressed) onProgress?.();
   };
 

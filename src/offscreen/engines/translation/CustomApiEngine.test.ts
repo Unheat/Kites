@@ -529,8 +529,20 @@ describe('CustomApiEngine', () => {
   it('counts AI SDK reasoning deltas as progress for the attempt watchdog', async () => {
     vi.mocked(streamText).mockImplementationOnce(((options: any) => {
       const stream = (async function* () {
+        const abortError = () => new DOMException('The operation was aborted.', 'AbortError');
         for (let index = 0; index < 5; index += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 20_000));
+          await new Promise<void>((resolve, reject) => {
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(abortError());
+            };
+            const timer = setTimeout(() => {
+              options.abortSignal?.removeEventListener('abort', onAbort);
+              resolve();
+            }, 20_000);
+            options.abortSignal?.addEventListener('abort', onAbort, { once: true });
+            if (options.abortSignal?.aborted) onAbort();
+          });
           options.onChunk?.({ chunk: { type: 'reasoning-delta', id: 'r', text: 'thinking' } });
         }
         options.onChunk?.({ chunk: { type: 'text-delta', id: 't', text: '{"b0":"bonjour"}' } });
@@ -1013,7 +1025,7 @@ describe('CustomApiEngine', () => {
   it('counts reasoning-only deltas as progress past the first-token window', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
       scheduledSseResponse(init?.signal ?? undefined, [
-        { atMs: 20_000, data: JSON.stringify({ choices: [{ delta: { reasoning_content: 'think' }, finish_reason: null }] }) },
+        { atMs: 20_000, data: JSON.stringify({ choices: [{ delta: { reasoning_content: '', reasoning: 'think' }, finish_reason: null }] }) },
         { atMs: 40_000, data: JSON.stringify({ choices: [{ delta: { reasoning: 'think more' }, finish_reason: null }] }) },
         { atMs: 60_000, data: JSON.stringify({ choices: [{ delta: { reasoning_content: 'still thinking' }, finish_reason: null }] }) },
         { atMs: 80_000, data: JSON.stringify({ choices: [{ delta: { content: '<think>plan</think>' }, finish_reason: null }] }) },

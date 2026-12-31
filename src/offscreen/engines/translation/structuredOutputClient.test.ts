@@ -390,6 +390,25 @@ describe('structuredOutputClient', () => {
     });
   });
 
+  it('reports progress for a populated reasoning field when reasoning_content is empty', async () => {
+    const onProgress = vi.fn();
+    const events = [
+      JSON.stringify({ choices: [{ delta: { reasoning_content: '', reasoning: 'thinking' }, finish_reason: null }] }),
+      JSON.stringify({ choices: [{ delta: { reasoning_content: 'more', reasoning: '' }, finish_reason: null }] }),
+      JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }),
+      '[DONE]',
+    ];
+    const body = events.map((event) => `data: ${event}\n\n`).join('');
+
+    const reply = await parseStructuredChatStream(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }).body!,
+      onProgress
+    );
+
+    expect(reply.text).toBe('ok');
+    expect(onProgress).toHaveBeenCalledTimes(3);
+  });
+
   it('does not report progress for empty, role-only, usage-only or comment events', async () => {
     const onProgress = vi.fn();
     const events = [
