@@ -4,6 +4,7 @@ import type { HistoryRetentionPeriod } from './shared/types';
 import { STORAGE_KEYS } from './shared/constants';
 import { notifyProjectLibraryChanged } from './shared/libraryRevision';
 import type { PageLayerTree } from './studio/layers/types';
+import type { CharStyleOverride, Point } from './studio/types';
 
 // Retention presets use elapsed 24-hour days; a month is a fixed 30-day window.
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -68,7 +69,7 @@ export interface ImageRecord {
   rawImageBlob: Blob;
   /** Inpainted plate with the source text removed; the dashboard shows this, not the lettering. */
   translatedImageBlob?: Blob;
-  /** The page as delivered to the content script: translated text drawn in. Never rendered in the UI. */
+  /** The page as delivered to the content script: translated text drawn in. Refreshed by Studio persistence. */
   bakedImageBlob?: Blob;
 }
 
@@ -91,6 +92,48 @@ export interface TextBlock {
   color: string;
   /** Outline color used by the renderer (background-sampled). */
   strokeColor?: string;
+  /** Secondary fill color for gradient text. */
+  color2?: string;
+  /** Whether the text fill is a two-stop gradient. */
+  isGradient?: boolean;
+  /** Gradient angle in degrees. */
+  gradientAngle?: number;
+  /** Secondary outline color for gradient strokes. */
+  strokeColor2?: string;
+  /** Whether the text outline is a two-stop gradient. */
+  isStrokeGradient?: boolean;
+  /** Outline width multiplier used by Studio's TextRenderer; legacy rows default to 2. */
+  strokeWidth?: number;
+  /** Outline blur radius in pixels. */
+  strokeBlur?: number;
+  /** Drop-shadow distance in pixels. */
+  shadowDistance?: number;
+  /** Drop-shadow angle in degrees. */
+  shadowAngle?: number;
+  /** Drop-shadow blur radius in pixels. */
+  shadowBlur?: number;
+  /** Drop-shadow color. */
+  shadowColor?: string;
+  /** Display uppercase override applied by Studio typesetting. */
+  uppercase?: boolean;
+  /** Display lowercase override applied by Studio typesetting. */
+  lowercase?: boolean;
+  /** Extra letter spacing in pixels. */
+  letterSpacing?: number;
+  /** Background box fill color, or 'transparent' when disabled. */
+  backgroundFill?: string;
+  /** Background box padding in pixels. */
+  backgroundPadding?: number;
+  /** Background box corner radius in pixels. */
+  backgroundBorderRadius?: number;
+  /** Per-character style overrides indexed by character offset. */
+  charStyles?: (CharStyleOverride | null)[];
+  /** Warp mesh preset id ('none' when unset). */
+  warpPreset?: string;
+  /** Warp bend amount (0..1). */
+  warpBend?: number;
+  /** Four-corner warp quad in page coordinates. */
+  quadPoints?: [Point, Point, Point, Point];
   direction?: 'h' | 'v';
   /** Exact Canvas layout lines, persisted so Studio preview matches baked output. */
   lines?: string[];

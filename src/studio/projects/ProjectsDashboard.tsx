@@ -96,14 +96,17 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
     setDeleteTarget(null);
   };
 
-  const handleBatchExport = async (format: BatchExportFormat) => {
-    if (!selectedProjectId) return;
+  const handleBatchExport = async (
+    format: BatchExportFormat,
+    projectId: number | null = selectedProjectId
+  ) => {
+    if (!projectId) return;
     setIsExporting(true);
     setExportProgressText(t('studio.projects.dashboard.preparingExport'));
     setExportError(null);
     try {
       const { exportProjectBundle } = await import('../export/batchExport');
-      await exportProjectBundle(selectedProjectId, format, (_cur: number, _tot: number, status: string) => {
+      await exportProjectBundle(projectId, format, (_cur: number, _tot: number, status: string) => {
         setExportProgressText(status);
       });
     } catch (err) {
@@ -188,7 +191,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
         onDeleteProject={handleStartDelete}
         onExportProject={(id) => {
           setSelectedProjectId(id);
-          handleBatchExport('images');
+          void handleBatchExport('images', id);
         }}
         onCreateProject={handleCreateProject}
       />

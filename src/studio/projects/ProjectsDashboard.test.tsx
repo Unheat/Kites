@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../../db';
 import { ProjectsDashboard } from './ProjectsDashboard';
 
-const exportMock = vi.hoisted(() => ({ exportProjectBundle: vi.fn(async () => {}) }));
+const exportMock = vi.hoisted(() => ({
+  exportProjectBundle: vi.fn(async (_projectId: number, _format: string, _onProgress?: unknown) => {}),
+}));
 vi.mock('../export/batchExport', () => ({ exportProjectBundle: exportMock.exportProjectBundle }));
 
 let container: HTMLDivElement;

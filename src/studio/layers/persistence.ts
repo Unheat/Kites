@@ -80,6 +80,27 @@ export function textObjectToTextBlock(imageId: number, obj: TextObject): TextBlo
     align: obj.align,
     color: obj.color || '#000000',
     strokeColor: obj.strokeColor || '#ffffff',
+    color2: obj.color2,
+    isGradient: obj.isGradient,
+    gradientAngle: obj.gradientAngle,
+    strokeColor2: obj.strokeColor2,
+    isStrokeGradient: obj.isStrokeGradient,
+    strokeWidth: obj.strokeWidth,
+    strokeBlur: obj.strokeBlur,
+    shadowDistance: obj.shadowDistance,
+    shadowAngle: obj.shadowAngle,
+    shadowBlur: obj.shadowBlur,
+    shadowColor: obj.shadowColor,
+    uppercase: obj.uppercase,
+    lowercase: obj.lowercase,
+    letterSpacing: obj.letterSpacing,
+    backgroundFill: obj.backgroundFill,
+    backgroundPadding: obj.backgroundPadding,
+    backgroundBorderRadius: obj.backgroundBorderRadius,
+    charStyles: obj.charStyles,
+    warpPreset: obj.warpPreset,
+    warpBend: obj.warpBend,
+    quadPoints: obj.quadPoints,
     direction: obj.isVertical ? 'v' : 'h',
     lines: obj.lines,
     lineSpacing: obj.lineSpacing,
@@ -119,6 +140,18 @@ export async function savePageRecords(
       await db.pageLayers.put({ imageId, tree: normalizeLayerTree(layerTree), updatedAt: Date.now() });
     }
   });
+}
+
+/**
+ * Revokes a runtime sticker object URL when it is a blob URL.
+ *
+ * @param src - Runtime image layer source URL.
+ * @returns Nothing.
+ */
+export function revokeImageLayerObjectUrl(src: string | undefined): void {
+  if (!src || !src.startsWith('blob:')) return;
+  if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+  URL.revokeObjectURL(src);
 }
 
 /** Injectable image-decoding hooks for {@link hydrateImageLayersFromTree}. */

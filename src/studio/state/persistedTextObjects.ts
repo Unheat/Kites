@@ -12,7 +12,6 @@ import { rejoinHyphenatedBreaks } from '../../offscreen/utils/typography';
  * @returns Studio text object preserving the pipeline's layout and lettering.
  */
 export function restoreTextObject(block: TextBlock, targetLang?: string): TextObject {
-  const isCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(block.translatedText);
   const hasPersistedLines = Boolean(block.lines?.length);
   const rawText = hasPersistedLines ? block.lines!.join('\n') : (block.translatedText || '');
   // Un-hyphenate typesetter-inserted soft line-break hyphens (marked with WRAP_HYPHEN_MARKER)
@@ -49,8 +48,28 @@ export function restoreTextObject(block: TextBlock, targetLang?: string): TextOb
     align: block.align || 'center',
     color: block.color || '#000000',
     strokeColor: block.strokeColor || '#ffffff',
-    strokeWidth: 2,
-    isVertical: block.direction === 'v' && isCjk,
+    color2: block.color2,
+    isGradient: block.isGradient,
+    gradientAngle: block.gradientAngle,
+    strokeColor2: block.strokeColor2,
+    isStrokeGradient: block.isStrokeGradient,
+    strokeWidth: block.strokeWidth ?? 2,
+    strokeBlur: block.strokeBlur,
+    shadowDistance: block.shadowDistance,
+    shadowAngle: block.shadowAngle,
+    shadowBlur: block.shadowBlur,
+    shadowColor: block.shadowColor,
+    uppercase: block.uppercase,
+    lowercase: block.lowercase,
+    letterSpacing: block.letterSpacing,
+    backgroundFill: block.backgroundFill,
+    backgroundPadding: block.backgroundPadding,
+    backgroundBorderRadius: block.backgroundBorderRadius,
+    charStyles: block.charStyles,
+    warpPreset: block.warpPreset,
+    warpBend: block.warpBend,
+    quadPoints: block.quadPoints,
+    isVertical: block.direction === 'v',
     isSkipped: block.isSkipped ?? false,
     isArtwork: block.isArtwork ?? false,
     rotation: block.angle ?? 0,

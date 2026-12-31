@@ -1,4 +1,5 @@
 import type { TypesetMode } from '../shared/constants';
+import type { PageLayerTree } from './layers/types';
 
 /**
  * Core type definitions for Kites Studio V2.
@@ -192,6 +193,10 @@ export interface UndoAction {
   imageLayers?: {
     before: ImageLayer[];
     after: ImageLayer[];
+  };
+  layerTree?: {
+    before: PageLayerTree;
+    after: PageLayerTree;
   };
   colorState?: {
     before: boolean;

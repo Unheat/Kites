@@ -7,7 +7,8 @@ import type { ImageLayer } from '../types';
 import { STUDIO_IMAGE_INPUT_ACCEPT } from '../../shared/constants';
 import { collectFolderUploadFiles } from '../../shared/studioUpload';
 import { reconcileLayerTree } from '../layers/scene';
-import { imageLayerId, setLayerLocked, setLayerOpacity, setLayerVisible } from '../layers/tree';
+import { revokeImageLayerObjectUrl } from '../layers/persistence';
+import { imageLayerId, removeLayer, setLayerLocked, setLayerOpacity, setLayerVisible } from '../layers/tree';
 
 interface ImageLayerSettingsProps {
   onUploadPage?: (files: File[]) => Promise<void>;
@@ -70,9 +71,18 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
     e.currentTarget.value = '';
     if (!file) return;
 
+    const pageJobId = studioStore.getState().activeJobId;
     const url = URL.createObjectURL(file);
     const img = new Image();
+    img.onerror = () => {
+      revokeImageLayerObjectUrl(url);
+    };
     img.onload = () => {
+      const state = studioStore.getState();
+      if (state.activeJobId !== pageJobId) {
+        revokeImageLayerObjectUrl(url);
+        return;
+      }
       const newLayer: ImageLayer = {
         id: `sticker-${Date.now()}`,
         name: file.name.replace(/\.[^.]+$/, '') || undefined,
@@ -91,9 +101,8 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
         isLocked: false,
       };
 
-      const prev = [...imageLayers];
-      const next = [...imageLayers, newLayer];
-      const state = studioStore.getState();
+      const prev = [...state.imageLayers];
+      const next = [...state.imageLayers, newLayer];
       const nextTree = reconcileLayerTree(state.layerTree, {
         textObjects: state.textObjects,
         imageLayers: next,
@@ -150,23 +159,26 @@ export const ImageLayerSettings: React.FC<ImageLayerSettingsProps> = ({
    */
   const handleDelete = () => {
     if (!selectedLayer || selectedLayer.isLocked) return;
-    const prev = [...imageLayers];
-    const next = imageLayers.filter((l) => l.id !== selectedLayer.id);
     const state = studioStore.getState();
-    const nextTree = reconcileLayerTree(state.layerTree, {
+    const prev = [...state.imageLayers];
+    const next = state.imageLayers.filter((l) => l.id !== selectedLayer.id);
+    const beforeTree = reconcileLayerTree(state.layerTree, {
       textObjects: state.textObjects,
-      imageLayers: next,
+      imageLayers: state.imageLayers,
     });
+    const nextTree = removeLayer(beforeTree, imageLayerId(selectedLayer.id));
     studioStore.setState({
       imageLayers: next,
       layerTree: nextTree,
       selectedImageLayerId: null,
     });
+    revokeImageLayerObjectUrl(selectedLayer.src);
     studioUndoStack.push({
       id: `delete-layer-${Date.now()}`,
       timestamp: Date.now(),
       description: t('studio.undo.deleteStickerLayer'),
       imageLayers: { before: prev, after: next },
+      layerTree: { before: beforeTree, after: nextTree },
     });
   };
 

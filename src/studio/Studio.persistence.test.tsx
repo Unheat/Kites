@@ -736,7 +736,9 @@ describe('Studio raster persistence', () => {
     thumbnailHarness.invalidateJobThumbnail.mockClear();
     await act(async () => {
       releaseTransaction();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await vi.waitFor(() => {
+        expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(pageA.jobId);
+      });
     });
 
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(pageA.jobId);
@@ -749,7 +751,7 @@ describe('Studio raster persistence', () => {
   });
   it('refreshes bakedImageBlob with the composited page when saving', async () => {
     const { jobId, imageId } = await seedPage({ colorTier: 'none' });
-    const onSave = vi.fn(async () => {});
+    const onSave = vi.fn(async (_blob: Blob, _objects: TextObject[], _tree?: unknown) => {});
     const savedCleanBlob = new NodeBlob(['saved-clean'], { type: 'image/png' }) as unknown as Blob;
     const bakedBlob = new NodeBlob(['baked-page'], { type: 'image/png' }) as unknown as Blob;
     stubFullCanvasContext();
@@ -1050,7 +1052,9 @@ describe('Studio save failure reporting', () => {
     thumbnailHarness.invalidateJobThumbnail.mockClear();
     await act(async () => {
       resolveOnSave();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.waitFor(() => {
+        expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(pageA.jobId);
+      });
     });
 
     expect(thumbnailHarness.invalidateJobThumbnail).toHaveBeenCalledWith(pageA.jobId);

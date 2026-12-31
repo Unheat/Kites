@@ -63,7 +63,7 @@ import { LayersPanel } from './layers/LayersPanel';
 import { StudioSidePanel } from './layout/StudioSidePanel';
 import { applyLayerTreeToScene, reconcileLayerTree, resolveSelectedLayerId, syncLayerTreeFromScene } from './layers/scene';
 import { createDefaultLayerTree, findLayer, normalizeLayerTree } from './layers/tree';
-import { decodeImageLayerBitmaps, imageLayersFromTree, textObjectToTextBlock } from './layers/persistence';
+import { decodeImageLayerBitmaps, imageLayersFromTree, revokeImageLayerObjectUrl, textObjectToTextBlock } from './layers/persistence';
 import type { PageLayerTree } from './layers/types';
 import type { BoundedDirtyRectPatch, ImageLayer, StudioTool, TextObject } from './types';
 
@@ -109,6 +109,61 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
       else reject(new Error('Canvas encode failed'));
     }, 'image/png');
   });
+}
+
+/**
+ * Renders the delivered translated page composite from the working raster and current
+ * layer tree, so history/ZIP serve the edited page rather than a pre-edit bake.
+ *
+ * @param width - Page width in pixels.
+ * @param height - Page height in pixels.
+ * @param workingCanvas - Clean-plate working canvas with current raster edits.
+ * @param originalImage - Pristine original scan used by the background layer.
+ * @param imageLayers - Current runtime sticker layers.
+ * @param textObjects - Current runtime text objects.
+ * @param layerTree - Reconciled page layer tree.
+ * @returns Composited canvas, or null when rendering is unavailable.
+ */
+function renderBakedPageCanvas(
+  width: number,
+  height: number,
+  workingCanvas: HTMLCanvasElement,
+  originalImage: HTMLImageElement | null,
+  imageLayers: ImageLayer[],
+  textObjects: TextObject[],
+  layerTree: PageLayerTree
+): HTMLCanvasElement | null {
+  try {
+    return renderFullCompositeCanvas(
+      width,
+      height,
+      workingCanvas,
+      originalImage,
+      'translated',
+      imageLayers,
+      textObjects,
+      layerTree
+    );
+  } catch (err) {
+    console.warn('[Studio] Failed to render baked page composite:', err);
+    return null;
+  }
+}
+
+/**
+ * Encodes a baked page composite to PNG; returns null when rendering or encoding failed.
+ *
+ * @param canvas - Composited page canvas, if rendering succeeded.
+ * @returns PNG blob, or null.
+ */
+async function encodeBakedPageBlob(canvas: HTMLCanvasElement | null): Promise<Blob | null> {
+  if (!canvas) return null;
+  try {
+    return await canvasToPngBlob(canvas);
+  } catch (err) {
+    console.warn('[Studio] Failed to encode baked page composite:', err);
+    return null;
+  }
 }
 
 const TOOLS: { id: StudioTool; labelKey: string; icon: React.ComponentType<{ className?: string }>; shortcut: string }[] = [
@@ -239,6 +294,7 @@ export const Studio: React.FC<StudioProps> = ({
       imageLayers: persistedLayers,
     });
     studioStore.setState({
+      activeJobId: jobId ?? null,
       textObjects: scene.textObjects,
       imageLayers: scene.imageLayers,
       layerTree: reconciled,
@@ -272,11 +328,13 @@ export const Studio: React.FC<StudioProps> = ({
 
     return () => {
       cancelled = true;
-      if (typeof URL.revokeObjectURL === 'function') {
-        objectUrls.forEach((url) => URL.revokeObjectURL(url));
-      }
+      objectUrls.forEach((url) => revokeImageLayerObjectUrl(url));
+      const previousLayers = studioStore.getState().imageLayers;
+      previousLayers.forEach((layer) => {
+        if (!objectUrls.includes(layer.src)) revokeImageLayerObjectUrl(layer.src);
+      });
     };
-  }, [initialTextObjects, initialLayerTree]);
+  }, [initialTextObjects, initialLayerTree, jobId]);
 
   // Keep the Layers panel selection in sync with canvas text/image selection.
   useEffect(() => {
@@ -460,6 +518,19 @@ export const Studio: React.FC<StudioProps> = ({
     });
   };
 
+  const applyLayerTreeFromUndo = (tree: PageLayerTree) => {
+    const state = studioStore.getState();
+    const scene = applyLayerTreeToScene(tree, {
+      textObjects: state.textObjects,
+      imageLayers: state.imageLayers,
+    });
+    studioStore.setState({
+      layerTree: tree,
+      textObjects: scene.textObjects,
+      imageLayers: scene.imageLayers,
+    });
+  };
+
   const handleUndo = () => {
     studioUndoStack.undo({
       applyRasterPatch: (patch: BoundedDirtyRectPatch) => {
@@ -469,6 +540,7 @@ export const Studio: React.FC<StudioProps> = ({
       },
       applyTextObjects: (objs: TextObject[]) => applySceneFromUndo({ textObjects: objs }),
       applyImageLayers: (layers: ImageLayer[]) => applySceneFromUndo({ imageLayers: layers }),
+      applyLayerTree: applyLayerTreeFromUndo,
       applyColorState: (isColorized: boolean) => {
         setIsPageColorized(isColorized);
       },
@@ -484,6 +556,7 @@ export const Studio: React.FC<StudioProps> = ({
       },
       applyTextObjects: (objs: TextObject[]) => applySceneFromUndo({ textObjects: objs }),
       applyImageLayers: (layers: ImageLayer[]) => applySceneFromUndo({ imageLayers: layers }),
+      applyLayerTree: applyLayerTreeFromUndo,
       applyColorState: (isColorized: boolean) => {
         setIsPageColorized(isColorized);
       },
@@ -623,6 +696,17 @@ export const Studio: React.FC<StudioProps> = ({
 
       // ADR-005 Clean Plate: Save the clean raster artwork without baked typography.
       // Text objects are persisted separately as structured records in db.textBlocks.
+      // The delivered page composite is refreshed alongside it so history and ZIP exports
+      // never serve a pre-edit bake from the pipeline.
+      const bakedCanvas = renderBakedPageCanvas(
+        imageWidth,
+        imageHeight,
+        bgCanvas,
+        originalImage,
+        state.imageLayers,
+        liveTextObjects,
+        savedTree
+      );
       const blob = await canvasToPngBlob(bgCanvas);
       if (jobIdRef.current !== jobId) {
         console.log('[Studio] Page switched during save; discarding stale save.');
@@ -631,12 +715,23 @@ export const Studio: React.FC<StudioProps> = ({
       await onSave(blob, liveTextObjects, savedTree);
       if (jobId) {
         try {
+          const bakedBlob = bakedCanvas ? await encodeBakedPageBlob(bakedCanvas) : null;
           const currentColorTier = isPageColorized
             ? (studioStore.getState().selectedColorEngineId || 'manga-colorization-v2')
             : 'none';
-          await db.translationJobs.update(jobId, { colorTier: currentColorTier });
+          if (bakedBlob) {
+            await db.transaction('rw', db.translationJobs, db.images, async () => {
+              const imageRecord = await db.images.where({ jobId }).first();
+              if (imageRecord?.id) {
+                await db.images.update(imageRecord.id, { bakedImageBlob: bakedBlob });
+              }
+              await db.translationJobs.update(jobId, { colorTier: currentColorTier });
+            });
+          } else {
+            await db.translationJobs.update(jobId, { colorTier: currentColorTier });
+          }
         } catch (err) {
-          console.warn('[Studio] Failed to update colorTier on save:', err);
+          console.warn('[Studio] Failed to update colorTier or baked page on save:', err);
         }
       }
       // The saved raster is what the rail and dashboard preview composite from.
@@ -694,6 +789,20 @@ export const Studio: React.FC<StudioProps> = ({
       }
       ctx.drawImage(colorizedImage, 0, 0, imageWidth, imageHeight);
       const nextImageData = ctx.getImageData(0, 0, imageWidth, imageHeight);
+      const colorizeState = studioStore.getState();
+      const colorizeTree = reconcileLayerTree(colorizeState.layerTree, {
+        textObjects: colorizeState.textObjects,
+        imageLayers: colorizeState.imageLayers,
+      });
+      const bakedCanvas = renderBakedPageCanvas(
+        imageWidth,
+        imageHeight,
+        bgCanvas,
+        originalImage,
+        colorizeState.imageLayers,
+        colorizeState.textObjects,
+        colorizeTree
+      );
 
       // Record in undo stack for instant Ctrl+Z / Ctrl+Shift+Z recovery
       studioUndoStack.push({
@@ -732,6 +841,7 @@ export const Studio: React.FC<StudioProps> = ({
           console.log('[Studio] Page switched during colorization; discarding stale raster.');
           return;
         }
+        const colorizedBakedBlob = bakedCanvas ? await encodeBakedPageBlob(bakedCanvas) : null;
         await db.transaction(
           'rw',
           db.translationJobs,
@@ -739,7 +849,10 @@ export const Studio: React.FC<StudioProps> = ({
           async () => {
             const imageRecord = await db.images.where({ jobId }).first();
             if (!imageRecord?.id) throw new Error('Page image record not found');
-            await db.images.update(imageRecord.id, { translatedImageBlob: colorizedBlob });
+            await db.images.update(imageRecord.id, {
+              translatedImageBlob: colorizedBlob,
+              ...(colorizedBakedBlob ? { bakedImageBlob: colorizedBakedBlob } : {}),
+            });
             await db.translationJobs.update(jobId, { colorTier: selectedColorId });
           }
         );
@@ -774,6 +887,7 @@ export const Studio: React.FC<StudioProps> = ({
   const handleRetranslatePage = async () => {
     if (!originalImage || isRetranslating) return;
     const retranslateStart = performance.now();
+    const prevIsPageColorized = isPageColorized;
     setIsRetranslating(true);
     setToastMessage(t('studio.shell.toast.retranslating'));
 
@@ -806,6 +920,7 @@ export const Studio: React.FC<StudioProps> = ({
         return;
       }
 
+      const replacesPlate = Boolean(ctx && result.inpaintedImage);
       if (ctx && result.inpaintedImage) {
         ctx.drawImage(result.inpaintedImage, 0, 0, imageWidth, imageHeight);
       }
@@ -837,6 +952,10 @@ export const Studio: React.FC<StudioProps> = ({
             before: prevTextObjects,
             after: result.textObjects,
           },
+          colorState: {
+            before: prevIsPageColorized,
+            after: replacesPlate ? false : prevIsPageColorized,
+          },
         });
       }
 
@@ -850,6 +969,18 @@ export const Studio: React.FC<StudioProps> = ({
         textObjects: result.textObjects,
         layerTree: retranslateTree,
       });
+      if (replacesPlate) setIsPageColorized(false);
+      const bakedCanvas = bgCanvas
+        ? renderBakedPageCanvas(
+            imageWidth,
+            imageHeight,
+            bgCanvas,
+            originalImage,
+            retranslateState.imageLayers,
+            result.textObjects,
+            retranslateTree
+          )
+        : null;
 
       // Synchronize retranslation metadata, raster, and updated text blocks directly into IndexedDB
       if (jobId) {
@@ -860,6 +991,8 @@ export const Studio: React.FC<StudioProps> = ({
           console.log('[Studio] Page switched during retranslation; discarding stale raster.');
           return;
         }
+        const retranslatedBakedBlob =
+          retranslatedBlob && bakedCanvas ? await encodeBakedPageBlob(bakedCanvas) : null;
 
         await db.transaction(
           'rw',
@@ -877,9 +1010,13 @@ export const Studio: React.FC<StudioProps> = ({
               ocrEngineId: operationOverrides.ocrEngineId,
               inpaintTier: operationOverrides.inpaintEngineId,
               translationEngineId: operationOverrides.translationEngineId,
+              ...(replacesPlate ? { colorTier: 'none' } : {}),
             });
             if (retranslatedBlob) {
-              await db.images.update(imageRecord.id, { translatedImageBlob: retranslatedBlob });
+              await db.images.update(imageRecord.id, {
+                translatedImageBlob: retranslatedBlob,
+                ...(retranslatedBakedBlob ? { bakedImageBlob: retranslatedBakedBlob } : {}),
+              });
             }
             await db.textBlocks.where({ imageId: imageRecord.id }).delete();
             const blocksToSave = result.textObjects.map((obj) =>
