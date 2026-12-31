@@ -459,11 +459,11 @@ describe('StudioCanvas inline edit lifecycle', () => {
     act(() => nextTextarea.blur());
 
     const second = studioUndoStack.undo({});
-    expect(second?.textObjects?.before[0].text).toBe('Edited A');
-    expect(second?.textObjects?.after[0].text).toBe('Edited B');
+    expect(second?.textObjects?.before.map((item) => item.text)).toEqual(['Edited A', 'Original B']);
+    expect(second?.textObjects?.after.map((item) => item.text)).toEqual(['Edited A', 'Edited B']);
     const first = studioUndoStack.undo({});
-    expect(first?.textObjects?.before[0].text).toBe('Original A');
-    expect(first?.textObjects?.after[0].text).toBe('Edited A');
+    expect(first?.textObjects?.before.map((item) => item.text)).toEqual(['Original A', 'Original B']);
+    expect(first?.textObjects?.after.map((item) => item.text)).toEqual(['Edited A', 'Original B']);
   });
 
   it('commits the pending inline edit before the toolbar adds a new text box', () => {
