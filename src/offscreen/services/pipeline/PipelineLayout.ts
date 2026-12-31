@@ -308,6 +308,7 @@ export function renderPageBlocks(input: RenderPageBlocksInput): RenderedPageBloc
     config.resolvedFontFamily,
     config.renderFontBold,
     config.renderFontItalic,
+    config.renderFontMinSize,
   );
   const renderInfoByOcrIndex = new Map<number, RenderedBlockInfo>();
   for (let position = 0; position < renderInfos.length; position++) {
