@@ -290,6 +290,7 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
     expect(WEBLLM_IDLE_DEADLINE_MS).toBeLessThan(WEBLLM_MAX_GENERATION_MS);
     // The streamed answer is what the keyed parser receives, not an empty string.
     expect(mockCreate.mock.calls[0][0]).toMatchObject({ stream: true });
+    expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
 
@@ -376,6 +377,26 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
 
     expect(interrupted).toBe(true);
     vi.useRealTimers();
+  });
+
+  it('clears the watchdog timers when the completion fails', async () => {
+    vi.useFakeTimers();
+    mockCreate.mockImplementation(async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => Promise.reject(new Error('generation failed')),
+        };
+      },
+    }));
+
+    try {
+      await expect(
+        (engine as any).requestLlm('prompt', [{ role: 'user', content: 'prompt' }])
+      ).rejects.toThrow('generation failed');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('interrupts generation when the abort signal fires', async () => {

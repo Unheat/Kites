@@ -304,14 +304,111 @@ describe('structuredOutputClient', () => {
     await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow('socket reset');
   });
 
-  it('treats a 200 JSON completion on a stream request as a streaming rejection', async () => {
+  it('treats a 200 JSON completion on a stream request as a normal completion', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
 
-    const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
+    const reply = await requestStructuredChatCompletion(createRequest());
 
-    expect(error).toBeInstanceOf(StreamingUnsupportedError);
-    expect((error as StreamingUnsupportedError).httpStatus).toBe(200);
+    expect(reply).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
+  });
+
+  it('parses multi-line data events, fields without a space, CRLF and ignored SSE fields', async () => {
+    const onProgress = vi.fn();
+    const pretty = JSON.stringify(
+      { choices: [{ index: 0, delta: { content: '{"b0":"bonjour"}' }, finish_reason: 'stop' }] },
+      null,
+      2
+    ).split('\n');
+    const body = [
+      '\uFEFF: keep-alive',
+      'event: message',
+      'id: 1',
+      ...pretty.map((line, index) => `${index === 0 ? 'data:' : 'data: '}${line}`),
+      '',
+      'event: done',
+      'data:[DONE]',
+      '',
+    ].join('\r\n');
+    const stream = new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }).body!;
+
+    await expect(parseStructuredChatStream(stream, onProgress)).resolves.toEqual({
+      text: '{"b0":"bonjour"}',
+      finishReason: 'stop',
+    });
+    expect(onProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('reassembles a line and a multi-byte UTF-8 character split across network chunks', async () => {
+    const encoder = new TextEncoder();
+    const payload =
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '你好' }, finish_reason: 'stop' }] })}\n\n` +
+      'data: [DONE]\n\n';
+    const bytes = encoder.encode(payload);
+    const multiByteStart = encoder.encode(payload.slice(0, payload.indexOf('你'))).length;
+    const splitPoints = [12, multiByteStart + 1, bytes.length - 4];
+    const chunks: Uint8Array[] = [];
+    let cursor = 0;
+    for (const point of splitPoints) {
+      chunks.push(bytes.slice(cursor, point));
+      cursor = point;
+    }
+    chunks.push(bytes.slice(cursor));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+
+    await expect(parseStructuredChatStream(stream)).resolves.toEqual({ text: '你好', finishReason: 'stop' });
+  });
+
+  it('returns accumulated content when the stream closes without [DONE] or a trailing blank line', async () => {
+    const response = new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":' }, finish_reason: null }] })}\n\n` +
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '"bonjour"}' }, finish_reason: 'stop' }] })}`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } }
+    );
+
+    await expect(parseStructuredChatStream(response.body!)).resolves.toEqual({
+      text: '{"b0":"bonjour"}',
+      finishReason: 'stop',
+    });
+  });
+
+  it('returns partial content when the stream closes mid-answer', async () => {
+    const response = new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bon' }, finish_reason: null }] })}\n\n`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } }
+    );
+
+    await expect(parseStructuredChatStream(response.body!)).resolves.toEqual({
+      text: '{"b0":"bon',
+      finishReason: 'unknown',
+    });
+  });
+
+  it('does not report progress for empty, role-only, usage-only or comment events', async () => {
+    const onProgress = vi.fn();
+    const events = [
+      JSON.stringify({ choices: [{ delta: { role: 'assistant', content: '' } }] }),
+      JSON.stringify({ choices: [{ delta: { content: '', reasoning_content: '', reasoning: '' } }] }),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: null }] }),
+      JSON.stringify({ choices: [], usage: { prompt_tokens: 1 } }),
+      JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }),
+      '[DONE]',
+    ];
+    const body = [': ping\n', ...events.map((event) => `data: ${event}\n\n`)].join('');
+
+    const reply = await parseStructuredChatStream(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }).body!,
+      onProgress
+    );
+
+    expect(reply.text).toBe('ok');
+    expect(onProgress).toHaveBeenCalledTimes(1);
   });
 
   it.each([400, 404, 422, 501])('classifies HTTP %i on a stream request as a streaming rejection', async (status) => {

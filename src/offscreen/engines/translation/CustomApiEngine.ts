@@ -326,6 +326,9 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     hints: LlmRequestHints | undefined,
     onProgress: () => void
   ): Promise<string> {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
     const controller = new AbortController();
     const abortHandler = () => controller.abort();
     if (signal) {

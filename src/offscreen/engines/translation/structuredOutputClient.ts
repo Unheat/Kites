@@ -51,7 +51,7 @@ export interface StructuredChatRequest {
   signal?: AbortSignal;
   /** Request `stream: true` (the default); pass `false` for the non-streaming fallback. */
   stream?: boolean;
-  /** Called for every streamed chunk that carries output text, to re-arm a progress watchdog. */
+  /** Called for every streamed event with non-empty content or reasoning text, to re-arm a progress watchdog. */
   onProgress?: () => void;
 }
 
@@ -109,14 +109,14 @@ export class CustomApiHttpError extends Error {
 }
 
 /**
- * Raised when the endpoint rejects streaming or answers a stream request with a plain JSON body.
+ * Raised when the endpoint rejects a streaming request with HTTP 400, 404, 422 or 501.
  *
  * The engine answers this once per attempt by re-sending the same request without `stream`, so it
  * is kept separate from `StructuredOutputUnsupportedError` (which degrades the output tier) and
  * from retryable transport failures.
  */
 export class StreamingUnsupportedError extends Error {
-  /** Upstream HTTP status that signalled the rejection (200 for a JSON body on a stream request). */
+  /** Upstream HTTP status that signalled the rejection. */
   readonly httpStatus: number;
 
   /**
@@ -217,15 +217,22 @@ export function parseStructuredChatReply(payload: unknown): StructuredChatReply 
 /**
  * Reads an OpenAI-shaped SSE chat-completions stream to its end.
  *
+ * Follows the SSE framing rules the stream actually uses: `data:` fields may or may not carry a
+ * leading space, several `data:` lines before a blank line join into one event, `event:`/`id:`/
+ * `retry:` fields and `:` comment keep-alives are ignored, and CRLF or LF line endings both work.
+ * A network chunk may split a line or a multi-byte UTF-8 character; the line buffer and streaming
+ * `TextDecoder` keep that transparent.
+ *
  * Accumulates `choices[0].delta.content` strings, remembers the last `finish_reason`, and ignores
- * chunks that carry no output (role-only deltas, usage-only chunks, keep-alive comments). Progress
- * is reported for content and reasoning deltas, since a reasoning model streaming private tokens
- * is alive even before its visible answer starts.
+ * events that carry no output (role-only deltas, empty deltas, usage-only chunks). Progress is
+ * reported for non-empty content or reasoning deltas (`reasoning_content`, `reasoning`, or
+ * `<think>`-bearing content), since a reasoning model streaming private tokens is alive even before
+ * its visible answer starts; only `content` is accumulated into the final text.
  *
  * @param stream - Raw response body bytes of an `text/event-stream` response.
- * @param onProgress - Called once per chunk that carries output text.
+ * @param onProgress - Called once per event that carries non-empty content or reasoning text.
  * @returns Accumulated assistant text and finish reason.
- * @throws Error when a data chunk is malformed or the stream carries no content.
+ * @throws Error when a data event is malformed or the stream carries no content.
  */
 export async function parseStructuredChatStream(
   stream: ReadableStream<Uint8Array>,
@@ -237,12 +244,12 @@ export async function parseStructuredChatStream(
   let text = '';
   let finishReason: string | undefined;
   let finished = false;
+  let dataLines: string[] = [];
 
-  const handleLine = (rawLine: string): void => {
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-    if (!line || line.startsWith(':')) return;
-    if (!line.startsWith(SSE_DATA_PREFIX)) return;
-    const payload = line.slice(SSE_DATA_PREFIX.length).trim();
+  const flushEvent = (): void => {
+    if (dataLines.length === 0) return;
+    const payload = dataLines.join('\n').trim();
+    dataLines = [];
     if (!payload) return;
     if (payload === SSE_DONE) {
       finished = true;
@@ -279,6 +286,19 @@ export async function parseStructuredChatStream(
     if (progressed) onProgress?.();
   };
 
+  const handleLine = (rawLine: string): void => {
+    const withoutCr = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    const line = withoutCr.charCodeAt(0) === 0xfeff ? withoutCr.slice(1) : withoutCr;
+    if (line === '') {
+      flushEvent();
+      return;
+    }
+    if (line.startsWith(':')) return;
+    if (!line.startsWith(SSE_DATA_PREFIX)) return;
+    const value = line.slice(SSE_DATA_PREFIX.length);
+    dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
+  };
+
   try {
     while (!finished) {
       const { done, value } = await reader.read();
@@ -296,6 +316,7 @@ export async function parseStructuredChatStream(
     if (!finished) {
       buffer += decoder.decode();
       if (buffer.length > 0) handleLine(buffer);
+      flushEvent();
     }
   } finally {
     try {
@@ -341,14 +362,15 @@ async function readErrorDetail(response: Response): Promise<string> {
 /**
  * Sends one chat-completions request that carries the resolved `response_format`.
  *
- * Streams by default and parses the SSE reply; when the endpoint rejects streaming (HTTP
- * 400/404/422/501, or a 200 whose content type is not `text/event-stream` and whose body is a
- * normal JSON completion) it raises `StreamingUnsupportedError` so the caller can retry once
- * without streaming. With `stream: false` it parses the plain JSON completion directly.
+ * Streams by default and parses the SSE reply. When the endpoint rejects streaming with HTTP
+ * 400/404/422/501 it raises `StreamingUnsupportedError` so the caller can retry once without
+ * streaming; a 200 whose content type is not `text/event-stream` is treated as a normal
+ * non-streaming JSON completion (the endpoint ignored `stream: true`). With `stream: false` it
+ * parses the plain JSON completion directly.
  *
  * @param request - Fully resolved request parts.
  * @returns Assistant completion text plus finish reason.
- * @throws StreamingUnsupportedError when the endpoint rejects streaming.
+ * @throws StreamingUnsupportedError when the endpoint rejects streaming with a rejection status.
  * @throws StructuredOutputUnsupportedError on HTTP 400 of a non-streaming request so the caller can degrade the tier.
  * @throws Error on malformed payloads, network failures, and all other HTTP statuses.
  */
@@ -378,7 +400,8 @@ export async function requestStructuredChatCompletion(request: StructuredChatReq
     throw new CustomApiHttpError(response.status, detail);
   }
 
-  if (!streaming) {
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!streaming || !contentType.includes('text/event-stream')) {
     let payload: unknown;
     try {
       payload = await response.json();
@@ -386,21 +409,6 @@ export async function requestStructuredChatCompletion(request: StructuredChatReq
       throw new Error('Custom API response was not valid JSON.');
     }
     return parseStructuredChatReply(payload);
-  }
-
-  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-  if (!contentType.includes('text/event-stream')) {
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new Error('Custom API response was not valid JSON.');
-    }
-    parseStructuredChatReply(payload);
-    throw new StreamingUnsupportedError(
-      response.status,
-      'endpoint returned a JSON completion instead of an event stream'
-    );
   }
 
   if (!response.body) {

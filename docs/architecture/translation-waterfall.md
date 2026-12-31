@@ -247,11 +247,12 @@ OpenAI and OpenAI-compatible profiles send `stream: true` to `/chat/completions`
 `ProgressWatchdog` bounds each attempt: 60 s to the first content chunk
 (`CUSTOM_API_FIRST_TOKEN_MS`), 30 s of silence between chunks (`CUSTOM_API_IDLE_MS`) and a 120 s
 absolute ceiling (`CUSTOM_API_CEILING_MS`). Expiry aborts the fetch and raises a
-`CustomApiTimeoutError` naming the bound that fired; the error is non-transient. An endpoint that
-rejects streaming (HTTP 400/404/422/501, or a 200 JSON completion instead of SSE) is retried once
-without streaming under the fixed 90 s `CUSTOM_API_FALLBACK_TIMEOUT_MS`; a stream that dies after
-content arrived fails without falling back, and the one transient 408/429/5xx retry only runs before
-any content arrived. Claude and Gemini use AI SDK `streamText` with
+`CustomApiTimeoutError` naming the bound that fired; the error is non-transient. A 200 response
+whose content type is not `text/event-stream` is treated as a normal non-streaming JSON completion
+(the endpoint ignored `stream: true`). An endpoint that rejects streaming with HTTP 400/404/422/501
+is retried once without streaming under the fixed 90 s `CUSTOM_API_FALLBACK_TIMEOUT_MS`; a stream
+that dies after content arrived fails without falling back, and the one transient 408/429/5xx retry
+only runs before any content arrived. Claude and Gemini use AI SDK `streamText` with
 `timeout: { firstChunkMs: 60 000, chunkMs: 30 000, totalMs: 120 000 }`, falling back to `generateText`
 with `timeout: { totalMs: 90 000 }` when streaming is rejected. See
 [devlog 173](../dev-history/devlog/173_phase173_two_bound_streaming_timeouts.md).

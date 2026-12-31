@@ -441,7 +441,6 @@ export class WebLLMEngine extends BaseLlmTranslationEngine {
       const { content: rawOutput, finishReason, completionTokens } = await collectCompletion(reply, watchdog, () => {
         sawToken = true;
       });
-      watchdog.stop();
 
       if (finishReason === 'length') {
         console.warn(
@@ -460,10 +459,12 @@ export class WebLLMEngine extends BaseLlmTranslationEngine {
 
       return rawOutput;
     } catch (err) {
-      watchdog.stop();
       console.error('[WebLLMEngine] Completion request failed:', err);
       throw err;
     } finally {
+      // Always clear watchdog timers here so a finished or failed generation cannot leave a
+      // timer behind that fires into the next request.
+      watchdog.stop();
       if (signal) {
         signal.removeEventListener('abort', handleAbort);
       }

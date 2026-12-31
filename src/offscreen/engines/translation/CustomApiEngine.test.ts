@@ -474,6 +474,7 @@ describe('CustomApiEngine', () => {
     expect(options.timeout).toEqual({ totalMs: CUSTOM_API_FALLBACK_TIMEOUT_MS });
     expect(options.timeout).toEqual({ totalMs: 90_000 });
     expect(options.instructions).toContain('Return only one JSON object');
+    expect(options.abortSignal).toBeInstanceOf(AbortSignal);
   });
 
   it('falls back to non-streaming generateText when the real Claude request is rejected with HTTP 400', async () => {
@@ -519,6 +520,7 @@ describe('CustomApiEngine', () => {
       expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FIRST_TOKEN_MS);
       expect(generateText).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -547,6 +549,7 @@ describe('CustomApiEngine', () => {
       const result = await pending;
 
       expect(result).toEqual(['bonjour']);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -889,7 +892,7 @@ describe('CustomApiEngine', () => {
     expect((engine as any).isTransientFailure(error)).toBe(expected);
   });
 
-  it.each([408, 429])('retries a transient HTTP %i failure once', async (status) => {
+  it.each([408, 429])('retries a transient HTTP %i failure once with a fresh abort controller', async (status) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ error: { message: 'retry me' } }, status))
       .mockResolvedValueOnce(sseFromCompletion(validOpenAiReply));
@@ -897,6 +900,53 @@ describe('CustomApiEngine', () => {
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstSignal = fetchMock.mock.calls[0][1]?.signal;
+    const secondSignal = fetchMock.mock.calls[1][1]?.signal;
+    expect(firstSignal).toBeInstanceOf(AbortSignal);
+    expect(secondSignal).toBeInstanceOf(AbortSignal);
+    expect(secondSignal).not.toBe(firstSignal);
+  });
+
+  it('cancels the fetch and clears watchdog timers when the caller aborts', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      })
+    );
+    const engine = await createEngine();
+    const caller = new AbortController();
+    vi.useFakeTimers();
+    try {
+      const pending = (engine as any).requestLlm(
+        'prompt',
+        [{ role: 'user', content: 'prompt' }],
+        undefined,
+        caller.signal
+      );
+      const expectation = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      caller.abort();
+      await expectation;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not send a request when the caller signal is already aborted', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const engine = await createEngine();
+    const caller = new AbortController();
+    caller.abort();
+
+    await expect(
+      (engine as any).requestLlm('prompt', [{ role: 'user', content: 'prompt' }], undefined, caller.signal)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('does not retry an AbortError', async () => {
@@ -929,6 +979,7 @@ describe('CustomApiEngine', () => {
       expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FIRST_TOKEN_MS);
       expect((error as Error).message).toContain('first-token bound');
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -953,6 +1004,7 @@ describe('CustomApiEngine', () => {
       expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_IDLE_MS);
       expect((error as Error).message).toContain('idle bound');
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -978,6 +1030,7 @@ describe('CustomApiEngine', () => {
 
       expect(result).toEqual(['bonjour']);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -1000,6 +1053,7 @@ describe('CustomApiEngine', () => {
       expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_CEILING_MS);
       expect((error as Error).message).toContain('ceiling bound');
       expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -1025,17 +1079,41 @@ describe('CustomApiEngine', () => {
     }
   );
 
-  it('retries once without streaming when the endpoint answers 200 with a JSON completion', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(jsonResponse(validOpenAiReply))
-      .mockResolvedValueOnce(jsonResponse(validOpenAiReply));
+  it('accepts a 200 JSON completion when the endpoint ignores stream: true', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse(validOpenAiReply));
     const engine = await createEngine();
 
     await expect(engine.translate(['hello', 'world'], 'en', 'fr')).resolves.toEqual(['bonjour', 'monde']);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
-    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).stream).toBe(false);
+  });
+
+  it('accepts a stream that closes cleanly without [DONE] or finish_reason', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bon' }, finish_reason: null }] })}\n\n` +
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'jour"}' } }] })}\n\n`,
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+    );
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails a stream that closes with partial content without retrying or falling back', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bon' }, finish_reason: null }] })}\n\n`,
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+    );
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow(/Keyed parsing failed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('aborts with a fallback timeout error when the non-streaming retry stalls', async () => {
@@ -1059,6 +1137,7 @@ describe('CustomApiEngine', () => {
       expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FALLBACK_TIMEOUT_MS);
       expect((error as Error).message).toContain('fallback bound');
       expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
