@@ -1,4 +1,6 @@
 import fs from 'fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * Registries containing on-demand external model downloads.
@@ -58,10 +60,17 @@ async function validateUrl(url) {
   return { ok: false, error: 'Max retries exceeded' };
 }
 
-function extractUrlsFromContent(content, fileName) {
+/**
+ * Extracts every external model URL referenced by one registry source file.
+ *
+ * @param content Registry source text.
+ * @param fileName Registry path used to select the OCR template handling.
+ * @returns Unique URLs to validate.
+ */
+export function extractUrlsFromContent(content, fileName) {
   const urls = [];
 
-  // 1. HuggingFace URLs (all registries except OCR)
+  // 1. HuggingFace URLs (all registries except OCR, whose templates are expanded below)
   const hfUrls = [...content.matchAll(/https:\/\/huggingface\.co\/[^\s'"`]+/g)]
     .map((m) => m[0])
     .filter((url) => !url.includes('${'));
@@ -74,68 +83,93 @@ function extractUrlsFromContent(content, fileName) {
     .filter((url) => !url.includes('${') && !url.endsWith('/main') && !url.endsWith('/main/'));
   urls.push(...ghDirectUrls);
 
-  // 3. OCR registry special handling: template literals with MODEL_BASE_URL / DICT_BASE_URL
+  // 3. OCR registry special handling: template literals with MODEL_BASE_URL / DICT_BASE_URL plus
+  // the Hugging Face mirror (`MIRROR_BASE_URL`) used for fallback downloads.
   if (fileName.includes('ocrRegistry')) {
     const commit = content.match(/OCR_MODEL_COMMIT\s*=\s*'([0-9a-f]{40})'/)?.[1];
     if (!commit) {
       throw new Error(`Could not read OCR_MODEL_COMMIT from ${fileName}`);
     }
+    const mirrorCommit = content.match(/OCR_MODEL_MIRROR_COMMIT\s*=\s*'([0-9a-f]{40})'/)?.[1];
+    if (!mirrorCommit) {
+      throw new Error(`Could not read OCR_MODEL_MIRROR_COMMIT from ${fileName}`);
+    }
     const MODEL_BASE_URL = `https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`;
     const DICT_BASE_URL = `https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`;
+    const MIRROR_BASE_URL = `https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/${mirrorCommit}`;
 
-    // Extract paths from template literals like `${MODEL_BASE_URL}/detection/PP-OCRv6_small_det.onnx`
-    const detectionPaths = [...content.matchAll(/detectionUrl\s*:\s*`[^`]*\$\{MODEL_BASE_URL\}([^`]+)`/g)].map((m) => m[1]);
-    const recognitionPaths = [...content.matchAll(/recognitionUrl\s*:\s*`[^`]*\$\{MODEL_BASE_URL\}([^`]+)`/g)].map((m) => m[1]);
-    const dictPaths = [...content.matchAll(/charactersDictionaryUrl\s*:\s*`[^`]*\$\{DICT_BASE_URL\}([^`]+)`/g)].map((m) => m[1]);
-
-    urls.push(...detectionPaths.map(p => MODEL_BASE_URL + p));
-    urls.push(...recognitionPaths.map(p => MODEL_BASE_URL + p));
-    urls.push(...dictPaths.map(p => DICT_BASE_URL + p));
+    // Every registry asset is a `${MODEL_BASE_URL}/...` or `${DICT_BASE_URL}/...` template literal;
+    // the Hugging Face mirror serves the same relative path. The entry count guard makes a future
+    // registry URL fail loudly instead of being silently skipped by this validator.
+    const templateUrls = [...content.matchAll(/`\$\{(MODEL_BASE_URL|DICT_BASE_URL)\}([^`]+)`/g)];
+    const entryCount = (content.match(/\bdetectionUrl\s*:\s*`/g) ?? []).length;
+    if (entryCount === 0 || templateUrls.length !== entryCount * 3) {
+      throw new Error(
+        `Expected ${entryCount * 3} OCR registry URL templates (3 per entry) in ${fileName} but found ${templateUrls.length}; ` +
+        'update scripts/validate-model-urls.mjs to extract the new URLs'
+      );
+    }
+    for (const [, baseName, suffix] of templateUrls) {
+      const primaryBase = baseName === 'MODEL_BASE_URL' ? MODEL_BASE_URL : DICT_BASE_URL;
+      urls.push(primaryBase + suffix);
+      urls.push(MIRROR_BASE_URL + suffix);
+    }
   }
 
   return [...new Set(urls)];
 }
 
-let totalChecked = 0;
-let totalFailed = 0;
+/**
+ * Validates every external model URL in the registries.
+ *
+ * @returns {Promise<void>}
+ */
+async function main() {
+  let totalChecked = 0;
+  let totalFailed = 0;
 
-console.log('--- Validating External Model Registry URLs ---\n');
+  console.log('--- Validating External Model Registry URLs ---\n');
 
-for (const registry of REGISTRIES) {
-  if (!fs.existsSync(registry.file)) {
-    console.warn(`⚠️ Registry file not found: ${registry.file}`);
-    continue;
-  }
-
-  const content = fs.readFileSync(registry.file, 'utf8');
-  const urls = extractUrlsFromContent(content, registry.file);
-
-  console.log(`[${registry.name} Registry] (${urls.length} URLs in ${registry.file}):`);
-
-  if (urls.length === 0) {
-    console.log('  (no external model URLs found)');
-    continue;
-  }
-
-  for (const url of urls) {
-    totalChecked++;
-    process.stdout.write(`  Validating ${url}... `);
-    const result = await validateUrl(url);
-    if (result.ok) {
-      console.log(`✅ OK (${result.status})`);
-    } else {
-      console.log(`❌ FAILED (${result.error || `HTTP ${result.status}`})`);
-      totalFailed++;
+  for (const registry of REGISTRIES) {
+    if (!fs.existsSync(registry.file)) {
+      console.warn(`⚠️ Registry file not found: ${registry.file}`);
+      continue;
     }
+
+    const content = fs.readFileSync(registry.file, 'utf8');
+    const urls = extractUrlsFromContent(content, registry.file);
+
+    console.log(`[${registry.name} Registry] (${urls.length} URLs in ${registry.file}):`);
+
+    if (urls.length === 0) {
+      console.log('  (no external model URLs found)');
+      continue;
+    }
+
+    for (const url of urls) {
+      totalChecked++;
+      process.stdout.write(`  Validating ${url}... `);
+      const result = await validateUrl(url);
+      if (result.ok) {
+        console.log(`✅ OK (${result.status})`);
+      } else {
+        console.log(`❌ FAILED (${result.error || `HTTP ${result.status}`})`);
+        totalFailed++;
+      }
+    }
+    console.log('');
   }
-  console.log('');
+
+  console.log(`Summary: ${totalChecked} checked, ${totalChecked - totalFailed} passed, ${totalFailed} failed.`);
+
+  if (totalFailed > 0) {
+    console.error('\n❌ One or more model URLs failed validation.');
+    process.exit(1);
+  } else {
+    console.log('\n✅ All external model registry URLs validated successfully.');
+  }
 }
 
-console.log(`Summary: ${totalChecked} checked, ${totalChecked - totalFailed} passed, ${totalFailed} failed.`);
-
-if (totalFailed > 0) {
-  console.error('\n❌ One or more model URLs failed validation.');
-  process.exit(1);
-} else {
-  console.log('\n✅ All external model registry URLs validated successfully.');
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  await main();
 }

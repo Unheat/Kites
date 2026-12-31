@@ -16,6 +16,7 @@ import {
   readUpstreamErrorBody,
   MAX_UPSTREAM_RESPONSE_BYTES,
   UpstreamBodyTooLargeError,
+  UpstreamBodyInvalidUtf8Error,
 } from './responseBody';
 import { classifyUpstreamError } from '../routing/errorTaxonomy';
 
@@ -138,6 +139,14 @@ export async function executeGemini(
           success: false,
           statusCode: 502,
           error: `Gemini response exceeded maximum body guard (${MAX_RESPONSE_BYTES} bytes)`,
+        };
+      }
+      if (err instanceof UpstreamBodyInvalidUtf8Error) {
+        return {
+          success: false,
+          statusCode: 502,
+          error: 'Gemini API returned an invalid JSON body',
+          errorClass: 'unknown',
         };
       }
       if (controller.signal.aborted || (err as { name?: string } | null)?.name === 'AbortError') {

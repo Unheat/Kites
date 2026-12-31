@@ -12,19 +12,19 @@
  *
  * The runner refuses to test a stale `dist/`: a browser e2e against yesterday's build proves
  * nothing about today's source. `npm run build` is invoked once when the build output is older
- * than `src/`, `vite.config.ts` or `package.json`.
+ * than `src/`, `vite.config.ts`, `manifest.json` or `package.json`.
  *
  * @e2e
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { E2E_TESTS, REQUIREMENTS, SUITES } from './manifest.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DIST_MANIFEST = path.join(REPO_ROOT, 'dist', 'manifest.json');
-const BUILD_INPUTS = ['src', 'vite.config.ts', 'package.json'];
+export const BUILD_INPUTS = ['src', 'vite.config.ts', 'manifest.json', 'package.json'];
 
 const args = process.argv.slice(2);
 const valueOf = (name) => {
@@ -34,7 +34,7 @@ const valueOf = (name) => {
 const hasFlag = (name) => args.includes(`--${name}`);
 
 /** Newest modification time under a file or directory, ignoring build output. */
-function newestMtime(target) {
+function newestMtime(target, repoRoot = REPO_ROOT) {
   const stats = fs.statSync(target, { throwIfNoEntry: false });
   if (!stats) return 0;
   if (stats.isFile()) return stats.mtimeMs;
@@ -45,9 +45,9 @@ function newestMtime(target) {
       if (['node_modules', 'dist', '.git'].includes(entry.name)) continue;
       // Generated test output and downloaded model weights live under src/ but are not build
       // inputs; counting them made every run after a visual test rebuild dist/.
-      const relative = path.relative(REPO_ROOT, child).split(path.sep).join('/');
+      const relative = path.relative(repoRoot, child).split(path.sep).join('/');
       if (relative === 'src/test/result' || relative === 'src/test/models') continue;
-      newest = Math.max(newest, newestMtime(child));
+      newest = Math.max(newest, newestMtime(child, repoRoot));
     } else {
       newest = Math.max(newest, fs.statSync(child, { throwIfNoEntry: false })?.mtimeMs ?? 0);
     }
@@ -55,11 +55,17 @@ function newestMtime(target) {
   return newest;
 }
 
-/** True when dist/ is missing or predates any build input. */
-function buildIsStale() {
-  if (!fs.existsSync(DIST_MANIFEST)) return true;
-  const builtAt = fs.statSync(DIST_MANIFEST).mtimeMs;
-  return BUILD_INPUTS.some((input) => newestMtime(path.join(REPO_ROOT, input)) > builtAt);
+/**
+ * True when dist/ is missing or predates any build input.
+ *
+ * @param repoRoot Repository root to inspect; tests pass a temporary fixture.
+ * @returns True when `dist/manifest.json` is missing or older than a build input.
+ */
+export function buildIsStale(repoRoot = REPO_ROOT) {
+  const distManifest = path.join(repoRoot, 'dist', 'manifest.json');
+  if (!fs.existsSync(distManifest)) return true;
+  const builtAt = fs.statSync(distManifest).mtimeMs;
+  return BUILD_INPUTS.some((input) => newestMtime(path.join(repoRoot, input), repoRoot) > builtAt);
 }
 
 /** Run a command with inherited output and resolve its exit code. */
@@ -201,7 +207,9 @@ async function main() {
   if (failed > 0) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(`[e2e] Runner failed: ${error instanceof Error ? error.message : error}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`[e2e] Runner failed: ${error instanceof Error ? error.message : error}`);
+    process.exitCode = 1;
+  });
+}

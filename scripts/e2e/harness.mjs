@@ -13,6 +13,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
+import { assertWebGpuProbe } from './webgpuProbe.mjs';
 
 /** Repository root, resolved from this file (`scripts/e2e/harness.mjs`). */
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -337,11 +338,12 @@ export async function assertHardwareWebGpu(browser) {
     expression: `(async () => {
       if (!navigator.gpu) return { supported: false };
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-      if (!adapter) return { supported: true, adapter: null };
+      if (!adapter) return { supported: true, adapterAvailable: false };
       const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null);
       return {
         supported: true,
-        isFallbackAdapter: adapter.isFallbackAdapter === true,
+        adapterAvailable: true,
+        isFallbackAdapter: adapter.isFallbackAdapter === true || info?.isFallbackAdapter === true,
         vendor: info?.vendor,
         architecture: info?.architecture,
         description: info?.description,
@@ -352,10 +354,7 @@ export async function assertHardwareWebGpu(browser) {
   });
   const gpu = result.value;
   console.log('[e2e] WebGPU adapter (offscreen):', JSON.stringify(gpu));
-  if (!gpu.supported) throw new Error('navigator.gpu is not available in the offscreen document.');
-  if (gpu.isFallbackAdapter) {
-    throw new Error('WebGPU is using a software fallback adapter (SwiftShader); real hardware is required.');
-  }
+  assertWebGpuProbe(gpu);
 }
 
 /**

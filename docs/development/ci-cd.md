@@ -16,7 +16,7 @@
 | **Release Notes Check** | [`.github/workflows/release-notes.yml`](../../.github/workflows/release-notes.yml) | release published/edited | Re-validates the published title and body against the release-note template and version |
 | **Worker Provider Key Health** | [`.github/workflows/worker-key-health.yml`](../../.github/workflows/worker-key-health.yml) | push to `main` touching the provider catalog/probe/workflow, weekly (Mon 03:00 UTC), manual dispatch | Probes every production provider credential through the live Worker and fails when one is rejected |
 | **Worker Deploy Smoke (Production)** | [`.github/workflows/worker-deploy-smoke.yml`](../../.github/workflows/worker-deploy-smoke.yml) | manual dispatch (optional `run_provider_health`), every 6 hours (`0 */6 * * *`) | Runs the extension HTTP contract against production with the production-only `DEPLOY_SMOKE_TOKEN`; fails on a broken deploy, smoke quota bucket, or provider credential |
-| **Worker Staging E2E** | [`.github/workflows/worker-e2e.yml`](../../.github/workflows/worker-e2e.yml) | push/PR to `main` touching `worker/**`, `scripts/ops/worker-smoke.mjs` or the workflow; manual dispatch | Deploys staging when Cloudflare secrets exist and runs the staging smoke with the staging-only e2e bearer token |
+| **Worker Staging E2E** | [`.github/workflows/worker-e2e.yml`](../../.github/workflows/worker-e2e.yml) | push/PR to `main` touching `worker/**`, `src/shared/translation/**`, `scripts/ops/worker-smoke.mjs`, `scripts/ops/verify-staging-worker-config.mjs` or the workflow; manual dispatch | Verifies the staging deploy target, deploys staging when Cloudflare secrets exist (credentials scoped to the deploy step) and runs the staging smoke with the staging-only e2e bearer token |
 
 All workflows install pinned Node (`.nvmrc`, currently 22.23) with `npm ci`.
 
@@ -58,7 +58,7 @@ Unit tests cannot see a translation-quality change, so a pipeline change must ca
 
 ## 4. Model Registry URL Validation (`validate-model-registry.yml`)
 
-Runs `node scripts/validate-model-urls.mjs`, which extracts every external model download URL referenced by the OCR registry, inpaint engines, bubble detection, and colorization tiers, and performs HEAD/GET reachability checks.
+Runs `node scripts/validate-model-urls.mjs`, which extracts every external model download URL referenced by the OCR registry (including the Hugging Face OCR mirror), inpaint engines, bubble detection, and colorization tiers, and performs HEAD/GET reachability checks.
 
 - **Weekly schedule** catches upstream deletions (e.g. Hugging Face repo takedowns) even without code changes.
 - A red run means users would hit a broken model download at runtime — fix the registry before shipping.
@@ -104,7 +104,8 @@ A deploy can answer `/health` and still break real traffic (auth, quota response
 Runs `scripts/ops/worker-smoke.mjs` against the staging Worker (`kites-translate-pool-staging`). Staging requires a credential on every route; the e2e machine token `E2E_BEARER_TOKEN` is a staging Worker secret and a GitHub Actions secret, and is never set on production (it is a 401 there). The job:
 
 - installs Node 22 and `npm ci --prefix worker`;
-- runs `npx wrangler deploy --env staging` only when `secrets.CLOUDFLARE_API_TOKEN` is set, using `secrets.CLOUDFLARE_ACCOUNT_ID`, then waits 10 seconds for edge propagation so the first smoke request does not hit a previous version's isolate;
+- runs `node scripts/ops/verify-staging-worker-config.mjs`, which fails unless `env.staging.name` is `kites-translate-pool-staging`, `env.staging.routes` is an empty array, and `env.staging.vars.ENVIRONMENT` is `staging` — a same-repo PR cannot retarget the deploy at production by editing `worker/wrangler.jsonc`;
+- runs `npx wrangler deploy --env staging` only when `secrets.CLOUDFLARE_API_TOKEN` is set, using `secrets.CLOUDFLARE_ACCOUNT_ID`; both credentials are scoped to the deploy step (not job-level env) and gated on a prior step output, then waits 10 seconds for edge propagation so the first smoke request does not hit a previous version's isolate;
 - runs `node scripts/ops/worker-smoke.mjs` with `WORKER_URL=${{ vars.STAGING_WORKER_URL }}` and `E2E_BEARER_TOKEN=${{ secrets.E2E_BEARER_TOKEN }}`. An empty `STAGING_WORKER_URL` repository variable fails the step with an explicit message instead of skipping.
 
 The smoke sends the extension's real HTTP headers and keyed-JSON chat body, asserts the public response contract (`/health`, `/v1/quota` shape, OpenAI-shaped completion with valid keyed JSON and a decremented `X-RateLimit-Remaining`, follow-up quota matching, bad bearer 401, malformed body 400), prints PASS/FAIL with HTTP statuses and exits non-zero on any failure. It refuses the production host `api.12094852.xyz` unless `ALLOW_PROD=1`, supports optional `CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET`, and never prints the token. Rotating the token means writing one new value to both the staging Worker secret (`npx wrangler secret put E2E_BEARER_TOKEN --env staging --cwd worker`) and the GitHub secret (`gh secret set E2E_BEARER_TOKEN --repo Unheat/Kites`) from stdin; never print or commit it. The workflow skips forks because they cannot read these secrets.

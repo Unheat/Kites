@@ -27,7 +27,7 @@ import { E2E_TESTS, REQUIREMENTS, SUITES } from './manifest.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const E2E_DIR = path.join(REPO_ROOT, 'scripts', 'e2e');
-const POLICY_FILES = new Set(['harness.mjs', 'manifest.mjs', 'run.mjs', 'check.mjs']);
+const POLICY_FILES = new Set(['harness.mjs', 'manifest.mjs', 'run.mjs', 'check.mjs', 'webgpuProbe.mjs']);
 
 /** Read a file relative to the repository root. */
 function read(relativePath) {

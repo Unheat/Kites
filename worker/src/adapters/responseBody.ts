@@ -15,6 +15,19 @@ export class UpstreamBodyTooLargeError extends Error {
 }
 
 /**
+ * Typed decode failure for an upstream response body that is not valid UTF-8.
+ *
+ * Adapters map this to the same 502 invalid-provider-body result as malformed JSON instead of
+ * letting the fatal `TextDecoder` throw escape as a 500 connection error.
+ */
+export class UpstreamBodyInvalidUtf8Error extends Error {
+  constructor() {
+    super('Upstream response body is not valid UTF-8');
+    this.name = 'UpstreamBodyInvalidUtf8Error';
+  }
+}
+
+/**
  * Error bodies only need enough text to match an allowlisted signal; never buffer a whole HTML
  * error page just to discard it.
  */
@@ -51,7 +64,11 @@ export async function readUpstreamBody(response: Response, maxBytes = MAX_UPSTRE
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    throw new UpstreamBodyInvalidUtf8Error();
+  }
 }
 
 /**

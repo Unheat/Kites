@@ -407,6 +407,28 @@ describe('HTTP Layer & Gateway Boundaries', () => {
       expect(json.error.code).toBe('stream_not_supported');
     });
 
+    it('rejects invalid UTF-8 request bytes with 400 invalid_json', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
+        sub: 'user-test',
+        provider: 'google',
+      });
+
+      const req = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ya29.token',
+          'Content-Type': 'application/json',
+        },
+        body: new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x22, 0x7d]),
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      expect(res.status).toBe(400);
+      const json = (await res.json()) as any;
+      expect(json.error.code).toBe('invalid_json');
+      expect(mockDO.handleTranslation).not.toHaveBeenCalled();
+    });
+
     it('forwards a whole-pool Retry-After and coarse cause without route ids', async () => {
       vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
         sub: 'retry-user',

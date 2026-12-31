@@ -160,8 +160,28 @@ export class QuotaAccountingService {
       this.setCachedRecord(userHash, record);
       return record;
     }
-    if (this.pendingUserAttempts.has(userHash)) this.pendingUserAttempts.delete(userHash);
     return null;
+  }
+
+  /**
+   * Earliest window start among this user's unexpired in-flight reservations.
+   *
+   * A first-time user's cached record can be evicted between two concurrent reservations while
+   * both are still in flight and no row has been persisted yet. Reusing the active reservation's
+   * window keeps both reservations in one accounting window instead of splitting them.
+   *
+   * @param userHash - Stable per-user bucket key.
+   * @param now - Clock used to check window expiry.
+   * @returns Earliest unexpired active window start, or null when nothing is in flight.
+   */
+  private getActiveWindowStart(userHash: string, now: number): number | null {
+    let earliest: number | null = null;
+    for (const token of this.activeReservations.values()) {
+      if (token.userHash !== userHash) continue;
+      if (now >= token.windowStart + token.policy.windowMs) continue;
+      if (earliest === null || token.windowStart < earliest) earliest = token.windowStart;
+    }
+    return earliest;
   }
 
   /**
@@ -238,6 +258,16 @@ export class QuotaAccountingService {
     } else if (existingRecord) {
       // Expired window: attempts from the old window are irrelevant to the new one.
       this.pendingUserAttempts.delete(userHash);
+    } else {
+      const activeWindowStart = this.getActiveWindowStart(userHash, now);
+      if (activeWindowStart === null) {
+        // No row, cached record or in-flight reservation: pending attempts belong to an older
+        // window whose start is unknown, so this reservation opens a fresh window.
+        this.pendingUserAttempts.delete(userHash);
+      } else {
+        windowStart = activeWindowStart;
+        attemptCount = Math.max(this.pendingUserAttempts.get(userHash) ?? 0, 1);
+      }
     }
 
     const currentReservations = this.userReservationCounts.get(userHash) || 0;
@@ -348,7 +378,9 @@ export class QuotaAccountingService {
     this.pendingUserAttempts.delete(token.userHash);
     this.activeReservations.delete(token.id);
     const activeUserCount = this.userReservationCounts.get(token.userHash) || 1;
-    this.userReservationCounts.set(token.userHash, Math.max(0, activeUserCount - 1));
+    const nextActiveUserCount = Math.max(0, activeUserCount - 1);
+    if (nextActiveUserCount === 0) this.userReservationCounts.delete(token.userHash);
+    else this.userReservationCounts.set(token.userHash, nextActiveUserCount);
     this.setCachedRecord(token.userHash, clonedRecord);
 
     const remainingReservations = this.userReservationCounts.get(token.userHash) || 0;
@@ -370,6 +402,8 @@ export class QuotaAccountingService {
     this.activeReservations.delete(token.id);
 
     const activeUserCount = this.userReservationCounts.get(token.userHash) || 1;
-    this.userReservationCounts.set(token.userHash, Math.max(0, activeUserCount - 1));
+    const nextActiveUserCount = Math.max(0, activeUserCount - 1);
+    if (nextActiveUserCount === 0) this.userReservationCounts.delete(token.userHash);
+    else this.userReservationCounts.set(token.userHash, nextActiveUserCount);
   }
 }

@@ -61,7 +61,7 @@ For a wide language sweep rather than the fixed combos, use `scripts/llm-languag
 | No pipeline files in the diff | Pass — nothing to prove |
 | Pipeline changed, no receipt | Fail, with the commands to produce one |
 | Receipt fingerprint ≠ current pipeline | Fail — the measurement is stale, re-run it |
-| Combo worse than baseline by more than `--tolerance` | Fail |
+| Combo worse than baseline by more than `--tolerance` and above the 25% rate floor | Fail |
 | Equal, improved, or within tolerance | Pass |
 | Combo with fewer than 36 slots | Skipped for comparison — too small to mean anything |
 | Base ref unavailable (shallow clone) | Fail — a gate that cannot see the diff must not report success |
