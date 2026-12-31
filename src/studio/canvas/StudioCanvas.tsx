@@ -27,12 +27,12 @@ import {
   MIN_ZOOM_LEVEL,
   MAX_ZOOM_LEVEL,
 } from './CanvasViewport';
-import { BrushEngine } from './BrushEngine';
+import { BrushEngine, type StrokeOptions } from './BrushEngine';
 import { TextRenderer } from './TextRenderer';
 import { CanvasFurniture } from './CanvasFurniture';
 import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
 import { reconcileLayerTree } from '../layers/scene';
-import { setLayerOpacity, textLayerId } from '../layers/tree';
+import { findLayer, setLayerOpacity, textLayerId } from '../layers/tree';
 import { createStudioOcrCrops } from './studioOcrCrop';
 import { StudioSourceSampler } from './StudioSourceSampler';
 import { ToolViewModePolicy } from './tools/ToolViewModePolicy';
@@ -123,6 +123,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const appearance = useStudioStore((s) => s.appearance);
 
   const brushEngineRef = useRef<BrushEngine>(new BrushEngine());
+  const strokeOwnerRef = useRef<'erase' | 'paint' | 'inpaint' | 'ocr' | null>(null);
+  const patternImageRef = useRef<HTMLImageElement | null>(null);
   const inlineTextareaRef = useRef<HTMLTextAreaElement>(null);
   const inlineInitialTextRef = useRef<TextObject[] | null>(null);
   const lastClickRef = useRef<{ time: number; id: string | null }>({ time: 0, id: null });
@@ -184,6 +186,28 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
     brushEngineRef.current.init(imageWidth, imageHeight);
   }, [cleanedImage, originalImage, imageWidth, imageHeight]);
+
+  // Decode the uploaded paint pattern once per URL so BrushEngine can repeat it.
+  useEffect(() => {
+    const url = paintSettings.patternUrl;
+    if (!url) {
+      patternImageRef.current = null;
+      return;
+    }
+    const img = new Image();
+    let cancelled = false;
+    img.onload = () => {
+      if (!cancelled) patternImageRef.current = img;
+    };
+    img.onerror = () => {
+      if (!cancelled) patternImageRef.current = null;
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+      if (patternImageRef.current === img) patternImageRef.current = null;
+    };
+  }, [paintSettings.patternUrl]);
 
   // Main redraw loop for overlay canvas (text objects, stickers, selection furniture)
   const redrawOverlay = useCallback(() => {
@@ -278,8 +302,82 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     };
   }, [textObjects, redrawOverlay]);
 
+  /**
+   * Commits the pending inline text edit as one undo entry and clears its baseline.
+   * @param afterTexts Scene snapshot that represents the finished edit; defaults to live state.
+   */
+  const commitInlineEdit = useCallback((afterTexts?: TextObject[]) => {
+    const baseline = inlineInitialTextRef.current;
+    inlineInitialTextRef.current = null;
+    if (!baseline) return;
+    const current = afterTexts ?? studioStore.getState().textObjects;
+    if (JSON.stringify(baseline) === JSON.stringify(current)) return;
+    studioUndoStack.push({
+      id: `inline-text-edit-${Date.now()}`,
+      timestamp: Date.now(),
+      description: t('studio.undo.editDialogueText'),
+      textObjects: { before: baseline, after: current },
+    });
+  }, [t]);
+
+  // Any store transition away from the edited object (sidebar Deselect/Add, layer panel,
+  // toolbar, pointer selection, delete) must commit the pending inline edit synchronously
+  // before the transition's own undo entry is pushed.
+  useEffect(() => {
+    let lastState = studioStore.getState();
+    return studioStore.subscribe(() => {
+      const nextState = studioStore.getState();
+      const previousState = lastState;
+      lastState = nextState;
+      if (previousState.editingTextId && previousState.editingTextId !== nextState.editingTextId) {
+        commitInlineEdit(previousState.textObjects);
+      }
+    });
+  }, [commitInlineEdit]);
+
+  /**
+   * Ends inline editing, committing any pending text change; focus moving to sidebar or
+   * toolbar formatting controls keeps the editor open.
+   */
+  const handleFinishInlineEdit = useCallback((e?: React.FocusEvent) => {
+    if (e?.relatedTarget) {
+      const target = e.relatedTarget as HTMLElement;
+      if (target.closest('[data-studio-sidebar]') || target.closest('[data-studio-toolbar]')) {
+        return;
+      }
+    }
+    setInlineSelection(null);
+    commitInlineEdit();
+    studioStore.setState({ editingTextId: null });
+  }, [commitInlineEdit]);
+
+  /** Resolves whether a text object is locked in either the runtime scene or the layer tree. */
+  const isTextObjectLocked = useCallback((id: string): boolean => {
+    const state = studioStore.getState();
+    const textObj = state.textObjects.find((item) => item.id === id);
+    if (!textObj) return false;
+    if (textObj.isLocked) return true;
+    return findLayer(state.layerTree, textLayerId(id))?.locked === true;
+  }, []);
+
+  /** Builds brush options from live paint settings plus the decoded pattern image. */
+  const buildPaintStrokeOptions = (): StrokeOptions => {
+    const settings = studioStore.getState().paintSettings;
+    return {
+      shape: settings.shape,
+      size: settings.size,
+      feather: settings.feather,
+      color: settings.color,
+      paintMode: settings.mode,
+      blurRadius: settings.blurRadius,
+      patternImage: patternImageRef.current,
+      patternScale: settings.patternScale,
+    };
+  };
+
   // Interactive dialogue box actions (reading live store to prevent stale closures)
   const handleDuplicateSelectedText = useCallback(() => {
+    if (studioStore.getState().editingTextId) handleFinishInlineEdit();
     const liveTexts = studioStore.getState().textObjects;
     const selected = liveTexts.find((t) => t.id === selectedTextId);
     if (!selected) return;
@@ -298,23 +396,26 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       description: t('studio.undo.duplicateTextBox'),
       textObjects: { before: prev, after: next },
     });
-  }, [selectedTextId, t]);
+  }, [selectedTextId, t, handleFinishInlineEdit]);
 
   const handleDeleteSelectedText = useCallback(() => {
-    if (!selectedTextId) return;
+    if (!selectedTextId || isTextObjectLocked(selectedTextId)) return;
+    if (studioStore.getState().editingTextId) handleFinishInlineEdit();
     const liveTexts = studioStore.getState().textObjects;
     const prev = [...liveTexts];
     const next = liveTexts.filter((t) => t.id !== selectedTextId);
-    studioStore.setState({ textObjects: next, selectedTextId: null });
+    studioStore.setState({ textObjects: next, selectedTextId: null, editingTextId: null });
     studioUndoStack.push({
       id: `delete-${Date.now()}`,
       timestamp: Date.now(),
       description: t('studio.undo.deleteTextBox'),
       textObjects: { before: prev, after: next },
     });
-  }, [selectedTextId, t]);
+  }, [selectedTextId, t, isTextObjectLocked, handleFinishInlineEdit]);
 
   const handleRasterizeText = useCallback(() => {
+    if (!selectedTextId || isTextObjectLocked(selectedTextId)) return;
+    if (studioStore.getState().editingTextId) handleFinishInlineEdit();
     const liveTexts = studioStore.getState().textObjects;
     const selected = liveTexts.find((t) => t.id === selectedTextId);
     const bgCanvas = bgCanvasRef.current;
@@ -335,7 +436,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const prevTexts = [...liveTexts];
     const nextTexts = liveTexts.filter((t) => t.id !== selected.id);
 
-    studioStore.setState({ textObjects: nextTexts, selectedTextId: null });
+    studioStore.setState({ textObjects: nextTexts, selectedTextId: null, editingTextId: null });
     studioUndoStack.push({
       id: `rasterize-${Date.now()}`,
       timestamp: Date.now(),
@@ -343,7 +444,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       rasterPatch: { before: prePatch, after: postPatch },
       textObjects: { before: prevTexts, after: nextTexts },
     });
-  }, [selectedTextId, t]);
+  }, [selectedTextId, t, isTextObjectLocked, handleFinishInlineEdit]);
 
   const handleCopyStyle = useCallback(() => {
     const liveTexts = studioStore.getState().textObjects;
@@ -597,6 +698,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   const handleContextAddBoxHere = () => {
     if (!contextMenu) return;
+    if (studioStore.getState().editingTextId) handleFinishInlineEdit();
+    const liveTexts = studioStore.getState().textObjects;
     const id = `bubble-${Date.now()}`;
     const newObj = prepareInitialTextObject({
       id,
@@ -613,8 +716,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       align: 'center',
       isVertical: false,
     });
-    const prev = [...textObjects];
-    const next = [...textObjects, newObj];
+    const prev = [...liveTexts];
+    const next = [...liveTexts, newObj];
     studioStore.setState({ textObjects: next, selectedTextId: id, editingTextId: id });
     studioUndoStack.push({
       id: `add-box-${Date.now()}`,
@@ -795,6 +898,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       return;
     }
 
+    if (studioStore.getState().editingTextId) {
+      handleFinishInlineEdit();
+    }
+
     const bgCanvas = bgCanvasRef.current;
     const bgCtx = bgCanvas?.getContext('2d', { willReadFrequently: true });
 
@@ -806,6 +913,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         size: eraseSettings.size,
         feather: eraseSettings.feather,
       });
+      strokeOwnerRef.current = 'erase';
 
       const sourceImage: CanvasImageSource =
         eraseSettings.source === 'original' && originalImage
@@ -820,24 +928,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     // Paint Brush
     if (activeTool === 'paint' && bgCtx) {
       brushEngineRef.current.saveSnapshot(bgCtx);
-      brushEngineRef.current.beginStroke(pt, {
-        shape: paintSettings.shape,
-        size: paintSettings.size,
-        feather: paintSettings.feather,
-        color: paintSettings.color,
-        paintMode: paintSettings.mode,
-        blurRadius: paintSettings.blurRadius,
-        patternScale: paintSettings.patternScale,
-      });
-
-      brushEngineRef.current.applyPaint(bgCtx, {
-        shape: paintSettings.shape,
-        size: paintSettings.size,
-        feather: paintSettings.feather,
-        color: paintSettings.color,
-        paintMode: paintSettings.mode,
-        blurRadius: paintSettings.blurRadius,
-      });
+      const paintOptions = buildPaintStrokeOptions();
+      brushEngineRef.current.beginStroke(pt, paintOptions);
+      strokeOwnerRef.current = 'paint';
+      brushEngineRef.current.applyPaint(bgCtx, paintOptions);
       return;
     }
 
@@ -850,6 +944,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         size: brushSize,
         feather: 0,
       });
+      strokeOwnerRef.current = activeTool;
 
       const overlay = overlayCanvasRef.current;
       const ctx = overlay?.getContext('2d');
@@ -871,7 +966,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       const liveTexts = studioStore.getState().textObjects;
       const selectedObj = liveTexts.find((t) => t.id === selectedTextId);
 
-      if (selectedObj && !hideBoxes && !selectedObj.isLocked) {
+      if (selectedObj && !hideBoxes && !isTextObjectLocked(selectedObj.id)) {
         const handle = CanvasFurniture.hitTestHandles(pt, selectedObj);
         if (handle) {
           // A new drag owns its own layout sampling; never serve a previous gesture memo.
@@ -913,7 +1008,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         }
 
         // Locked text objects can be selected, but cannot be moved or transformed
-        if (clickedObj.isLocked) {
+        if (isTextObjectLocked(clickedObj.id)) {
           activeGestureRef.current = null;
           setActiveHandle(null);
           return;
@@ -997,7 +1092,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const bgCtx = bgCanvas?.getContext('2d', { willReadFrequently: true });
 
     // Erase / Restore Brush Drag
-    if (activeTool === 'erase' && bgCtx) {
+    if (activeTool === 'erase' && bgCtx && strokeOwnerRef.current === 'erase') {
       brushEngineRef.current.extendStroke(pt, {
         shape: eraseSettings.shape,
         size: eraseSettings.size,
@@ -1015,29 +1110,15 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     }
 
     // Paint Brush Drag
-    if (activeTool === 'paint' && bgCtx) {
-      brushEngineRef.current.extendStroke(pt, {
-        shape: paintSettings.shape,
-        size: paintSettings.size,
-        feather: paintSettings.feather,
-        color: paintSettings.color,
-        paintMode: paintSettings.mode,
-        blurRadius: paintSettings.blurRadius,
-        patternScale: paintSettings.patternScale,
-      });
-      brushEngineRef.current.applyPaint(bgCtx, {
-        shape: paintSettings.shape,
-        size: paintSettings.size,
-        feather: paintSettings.feather,
-        color: paintSettings.color,
-        paintMode: paintSettings.mode,
-        blurRadius: paintSettings.blurRadius,
-      });
+    if (activeTool === 'paint' && bgCtx && strokeOwnerRef.current === 'paint') {
+      const paintOptions = buildPaintStrokeOptions();
+      brushEngineRef.current.extendStroke(pt, paintOptions);
+      brushEngineRef.current.applyPaint(bgCtx, paintOptions);
       return;
     }
 
     // Inpaint / OCR Brush Drag (draws preview mask on overlay)
-    if (activeTool === 'inpaint' || activeTool === 'ocr') {
+    if ((activeTool === 'inpaint' || activeTool === 'ocr') && strokeOwnerRef.current === activeTool) {
       const brushSize = activeTool === 'inpaint' ? inpaintSettings.size : ocrSettings.size;
       const brushShape = activeTool === 'inpaint' ? inpaintSettings.shape : ocrSettings.shape;
       brushEngineRef.current.extendStroke(pt, {
@@ -1101,33 +1182,37 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
     const bgCanvas = bgCanvasRef.current;
     const bgCtx = bgCanvas?.getContext('2d', { willReadFrequently: true });
+    const strokeOwner = strokeOwnerRef.current;
+    strokeOwnerRef.current = null;
 
     // Erase or Paint stroke undo patch
-    if ((activeTool === 'erase' || activeTool === 'paint') && bgCtx) {
-      const feather = activeTool === 'erase' ? eraseSettings.feather : paintSettings.feather;
-      const bbox = brushEngineRef.current.endStroke(feather);
-      const snapshotCanvas = brushEngineRef.current.getSnapshotCanvas();
-      const snapshotCtx = snapshotCanvas?.getContext('2d');
+    if (strokeOwner === 'erase' || strokeOwner === 'paint') {
+      if (bgCtx) {
+        const feather = strokeOwner === 'erase' ? eraseSettings.feather : paintSettings.feather;
+        const bbox = brushEngineRef.current.endStroke(feather);
+        const snapshotCanvas = brushEngineRef.current.getSnapshotCanvas();
+        const snapshotCtx = snapshotCanvas?.getContext('2d');
 
-      if (snapshotCtx && bbox.width > 0 && bbox.height > 0) {
-        const beforePatch = BrushEngine.captureBoundingPatch(snapshotCtx, bbox);
-        const postStrokePatch = BrushEngine.captureBoundingPatch(bgCtx, bbox);
+        if (snapshotCtx && bbox.width > 0 && bbox.height > 0) {
+          const beforePatch = BrushEngine.captureBoundingPatch(snapshotCtx, bbox);
+          const postStrokePatch = BrushEngine.captureBoundingPatch(bgCtx, bbox);
 
-        studioUndoStack.push({
-          id: `stroke-${Date.now()}`,
-          timestamp: Date.now(),
-          description: t(activeTool === 'erase' ? 'studio.undo.eraseRestoreStroke' : 'studio.undo.paintStroke'),
-          rasterPatch: {
-            before: beforePatch,
-            after: postStrokePatch,
-          },
-        });
+          studioUndoStack.push({
+            id: `stroke-${Date.now()}`,
+            timestamp: Date.now(),
+            description: t(strokeOwner === 'erase' ? 'studio.undo.eraseRestoreStroke' : 'studio.undo.paintStroke'),
+            rasterPatch: {
+              before: beforePatch,
+              after: postStrokePatch,
+            },
+          });
+        }
       }
       return;
     }
 
     // Finalize Live AI Inpaint
-    if (activeTool === 'inpaint' && bgCanvas && bgCtx) {
+    if (strokeOwner === 'inpaint' && bgCanvas && bgCtx) {
       const bbox = brushEngineRef.current.endStroke(0);
       if (bbox.width <= 5 || bbox.height <= 5) return;
 
@@ -1221,7 +1306,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     }
 
     // Finalize Live AI Re-OCR Area
-    if (activeTool === 'ocr' && bgCanvas && bgCtx) {
+    if (strokeOwner === 'ocr' && bgCanvas && bgCtx) {
       const bbox = brushEngineRef.current.endStroke(0);
       if (bbox.width <= 8 || bbox.height <= 8) return;
 
@@ -1362,6 +1447,20 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
+    const strokeOwner = strokeOwnerRef.current;
+    strokeOwnerRef.current = null;
+    if (strokeOwner === 'erase' || strokeOwner === 'paint') {
+      const bgCanvas = bgCanvasRef.current;
+      const bgCtx = bgCanvas?.getContext('2d', { willReadFrequently: true });
+      const snapshotCanvas = brushEngineRef.current.getSnapshotCanvas();
+      if (bgCtx && snapshotCanvas) {
+        bgCtx.drawImage(snapshotCanvas, 0, 0);
+      }
+      brushEngineRef.current.cancelStroke();
+    } else if (strokeOwner === 'inpaint' || strokeOwner === 'ocr') {
+      brushEngineRef.current.cancelStroke();
+      redrawOverlay();
+    }
     const gesture = activeGestureRef.current;
     if (gesture && gesture.hasMoved) {
       // Roll back store to initialTransform
@@ -1419,33 +1518,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     studioStore.setState({ textObjects: next });
   };
 
-  const handleFinishInlineEdit = (e?: React.FocusEvent) => {
-    if (e?.relatedTarget) {
-      const target = e.relatedTarget as HTMLElement;
-      if (target.closest('[data-studio-sidebar]') || target.closest('[data-studio-toolbar]')) {
-        return;
-      }
-    }
-    setInlineSelection(null);
-    if (inlineInitialTextRef.current) {
-      const prev = inlineInitialTextRef.current;
-      const current = studioStore.getState().textObjects;
-      inlineInitialTextRef.current = null;
-      if (JSON.stringify(prev) !== JSON.stringify(current)) {
-        studioUndoStack.push({
-          id: `inline-text-edit-${Date.now()}`,
-          timestamp: Date.now(),
-          description: t('studio.undo.editDialogueText'),
-          textObjects: { before: prev, after: current },
-        });
-      }
-    }
-    studioStore.setState({ editingTextId: null });
-  };
-
   const handleAddNewEmptyTextBox = () => {
+    if (studioStore.getState().editingTextId) handleFinishInlineEdit();
+    const liveTexts = studioStore.getState().textObjects;
     const id = `bubble-${Date.now()}`;
-    const selected = textObjects.find((t) => t.id === selectedTextId);
+    const selected = liveTexts.find((t) => t.id === selectedTextId);
     const newObj = prepareInitialTextObject({
       id,
       x: selected ? Math.round(selected.x + 30) : Math.round(imageWidth / 2 - 70),
@@ -1462,8 +1539,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       align: 'center',
       isVertical: false,
     });
-    const prev = [...textObjects];
-    const next = [...textObjects, newObj];
+    const prev = [...liveTexts];
+    const next = [...liveTexts, newObj];
     studioStore.setState({ textObjects: next, selectedTextId: id, editingTextId: null });
     studioUndoStack.push({
       id: `add-empty-box-${Date.now()}`,
@@ -1508,6 +1585,15 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     pillPos = imageToClient(cx, minY, rect, imageWidth, imageHeight);
     pillBottomPos = imageToClient(cx, maxY, rect, imageWidth, imageHeight);
   }
+
+  const isSelectedLocked = Boolean(
+    selectedObj && (selectedObj.isLocked || findLayer(layerTree, textLayerId(selectedObj.id))?.locked)
+  );
+  const contextTargetLocked = Boolean(
+    contextMenu?.targetObj &&
+      (contextMenu.targetObj.isLocked ||
+        findLayer(layerTree, textLayerId(contextMenu.targetObj.id))?.locked)
+  );
 
   return (
     <div
@@ -1901,8 +1987,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleRasterizeText}
-                title={t('studio.canvas.rasterizeTitle')}
-                className="p-1.5 rounded-lg hover:bg-[#1c1f2e] text-slate-300 hover:text-white transition cursor-pointer"
+                disabled={isSelectedLocked}
+                title={t(isSelectedLocked ? 'studio.layers.unlockTitle' : 'studio.canvas.rasterizeTitle')}
+                className={`p-1.5 rounded-lg text-slate-300 transition ${
+                  isSelectedLocked ? 'opacity-40 cursor-not-allowed' : 'hover:bg-[#1c1f2e] hover:text-white cursor-pointer'
+                }`}
               >
                 <Layers className="w-3.5 h-3.5" />
               </button>
@@ -1910,8 +1999,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleDeleteSelectedText}
-                title={t('studio.canvas.deleteBubbleTitle')}
-                className="p-1.5 rounded-lg hover:bg-[#d23360]/15 text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer"
+                disabled={isSelectedLocked}
+                title={t(isSelectedLocked ? 'studio.layers.unlockToDelete' : 'studio.canvas.deleteBubbleTitle')}
+                className={`p-1.5 rounded-lg bg-[#d23360]/15 text-[#e85c82] transition ${
+                  isSelectedLocked ? 'opacity-40 cursor-not-allowed' : 'hover:text-[#bb2952] cursor-pointer'
+                }`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -2016,11 +2108,15 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               </button>
               <button
                 type="button"
+                disabled={contextTargetLocked}
+                title={contextTargetLocked ? t('studio.layers.unlockToDelete') : undefined}
                 onClick={() => {
                   handleDeleteSelectedText();
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#d23360]/15 text-[#e85c82] hover:text-[#bb2952] transition cursor-pointer text-left"
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#d23360]/15 text-[#e85c82] transition text-left ${
+                  contextTargetLocked ? 'opacity-40 cursor-not-allowed' : 'hover:text-[#bb2952] cursor-pointer'
+                }`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{t('studio.canvas.deleteBubble')}</span>

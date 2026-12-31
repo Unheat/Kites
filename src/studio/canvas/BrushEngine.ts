@@ -205,6 +205,7 @@ export class BrushEngine {
 
   /**
    * Finalizes the current stroke and returns the tight stroked bounding box with padding.
+   * Resets accumulated bounds so a finalized stroke cannot be re-finalized with stale geometry.
    *
    * @param feather - Feather radius to expand bounding box.
    * @returns Clamped bounding box of modified canvas region.
@@ -213,7 +214,29 @@ export class BrushEngine {
     const bbox = this.getStrokeBoundingBox(feather);
     this.isDrawing = false;
     this.prevPoint = null;
+    this.resetStrokeBounds();
     return bbox;
+  }
+
+  /**
+   * Aborts the current stroke, clearing accumulated bounds and the dab mask so a cancelled
+   * pointer gesture leaves no stale stroke state for later finalization.
+   */
+  public cancelStroke(): void {
+    this.isDrawing = false;
+    this.prevPoint = null;
+    this.resetStrokeBounds();
+    if (this.dabCtx) {
+      this.dabCtx.clearRect(0, 0, this.canvasWidth, this.canvasHeight);
+    }
+  }
+
+  /** Clears accumulated stroke bounds back to the empty state. */
+  private resetStrokeBounds(): void {
+    this.minX = Infinity;
+    this.minY = Infinity;
+    this.maxX = -Infinity;
+    this.maxY = -Infinity;
   }
 
   /**
@@ -326,6 +349,15 @@ export class BrushEngine {
       this.scratchCtx.clearRect(0, 0, w, h);
       const pattern = this.scratchCtx.createPattern(options.patternImage, 'repeat');
       if (pattern) {
+        const patternScale =
+          options.patternScale && Number.isFinite(options.patternScale) && options.patternScale > 0
+            ? options.patternScale
+            : 1;
+        if (typeof pattern.setTransform === 'function' && typeof DOMMatrix !== 'undefined') {
+          // Scale tiles around the image origin and offset by the scratch patch origin so the
+          // pattern phase stays anchored to canvas coordinates across drag frames.
+          pattern.setTransform(new DOMMatrix([patternScale, 0, 0, patternScale, -x, -y]));
+        }
         this.scratchCtx.fillStyle = pattern;
         this.scratchCtx.fillRect(0, 0, w, h);
 

@@ -142,6 +142,15 @@ extension, not by per-symbol docs.
 - **Data flow**: IndexedDB (`images`, `textBlocks`) → canvas render of the clean plate plus text
   objects → edits persist back to `textBlocks`; re-OCR of a crop goes through `StudioOcr`.
 - **Entry point**: `Studio.tsx` → `canvas/StudioCanvas.tsx`; text painting in `canvas/TextRenderer.ts`.
+- **Canvas editing invariants**: a brush gesture belongs to the pointerdown that began it
+  (`strokeOwnerRef`), so releasing a space-pan or cancelling a pointer never re-finalizes the
+  previous stroke's AI call or undo entry; cancelled erase/paint strokes restore the pre-stroke
+  snapshot and cancelled inpaint/OCR strokes clear their preview mask. Paint pattern mode decodes
+  `paintSettings.patternUrl` and passes the image plus `patternScale` to `BrushEngine`, which
+  scales and anchors tiles to image coordinates; `PaintSettings` revokes the replaced pattern
+  object URL. Inline text edits commit one undo entry whenever `editingTextId` leaves the edited
+  box (blur, sidebar/toolbar controls, selection, delete, add), and the next edit captures a fresh
+  baseline.
 - **Side panels**: the left tools panel and right Layers panel are resizable and collapsible
   (`src/studio/layout/`). Each panel has a vertical `role="separator"` handle on its canvas-facing
   edge (left: 240–560px, default 352px; right: 200–480px, default 256px): drag resizes; dragging
@@ -203,8 +212,10 @@ extension, not by per-symbol docs.
 - **Layers panel**: `LayersPanel` renders the topmost-first list with select, show/hide, lock,
   opacity, drag reorder, rename and delete; selection stays in sync with canvas text/image
   selection. Base layers are not deletable; locked layers block delete, rename, reorder and
-  opacity edits, and locked sticker layers disable edits in `ImageLayerSettings`. Undo/redo syncs
-  restored runtime properties back into the tree (`syncLayerTreeFromScene`) before reconciling.
+  opacity edits (locked text layers also ignore the canvas Delete shortcut, context-menu delete
+  and Rasterize, with the floating toolbar disabling both actions), and locked sticker layers
+  disable edits in `ImageLayerSettings`. Undo/redo syncs restored runtime properties back into
+  the tree (`syncLayerTreeFromScene`) before reconciling.
 - **Phase 1 limits**: see `docs/development/known-limitations.md`.
 
 ## What this doc intentionally omits

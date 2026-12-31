@@ -321,35 +321,35 @@ describe('BrushEngine stroke lifecycle and pattern paint', () => {
     ctx.fillStyle = '#0000ff';
     ctx.fillRect(0, 0, 100, 100);
 
-    // 2px tile: left column red, right column green.
+    // 8px tile: left half red, right half green.
     const tile = document.createElement('canvas');
-    tile.width = 2;
-    tile.height = 2;
+    tile.width = 8;
+    tile.height = 8;
     const tileCtx = tile.getContext('2d')!;
     tileCtx.fillStyle = '#ff0000';
-    tileCtx.fillRect(0, 0, 1, 2);
+    tileCtx.fillRect(0, 0, 4, 8);
     tileCtx.fillStyle = '#00ff00';
-    tileCtx.fillRect(1, 0, 1, 2);
+    tileCtx.fillRect(4, 0, 4, 8);
 
     const engine = new BrushEngine();
     engine.init(100, 100);
     engine.saveSnapshot(ctx);
     const options = {
       shape: 'circle' as const,
-      size: 20,
+      size: 40,
       feather: 0,
       paintMode: 'pattern' as const,
       patternImage: tile,
       patternScale: 2,
     };
+    // Stroke bbox starts at x=8. With scale 2 and origin anchoring, tile column
+    // is floor(x / 2) % 8: x=20 -> red (column 2), x=28 -> green (column 6).
+    // Without origin anchoring the tile restarts at bbox x=8 and the colors flip.
     engine.beginStroke({ x: 32, y: 32 }, options);
     engine.applyPaint(ctx, options);
 
-    // Bbox starts at x=18. With scale 2, tile column = floor(x / 2) % 2:
-    // x=23 -> column 1 (green), x=25 -> column 0 (red). Without origin anchoring
-    // the tile restarts at bbox x=18 and x=23 would be red instead.
-    expect(pixelAt(ctx, 23, 32).slice(0, 3)).toEqual([0, 255, 0]);
-    expect(pixelAt(ctx, 25, 32).slice(0, 3)).toEqual([255, 0, 0]);
-    expect(pixelAt(ctx, 23, 32)[3]).toBe(255);
+    expect(pixelAt(ctx, 20, 32).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(pixelAt(ctx, 28, 32).slice(0, 3)).toEqual([0, 255, 0]);
+    expect(pixelAt(ctx, 28, 32)[3]).toBe(255);
   });
 });
