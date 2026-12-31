@@ -719,6 +719,40 @@ describe('Engine selection and rendering options', () => {
     container.remove();
   });
 
+  it('keeps the VRAM estimate when a local model is filtered by search', async () => {
+    const { container, root } = await renderPanel({
+      ...DEFAULT_POPUP_STATE,
+      webgpuSupported: true,
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Translation engine"]')!;
+    await act(async () => {
+      trigger.click();
+    });
+    const optionBeforeSearch = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#translation-engine-options button')
+    ).find((button) => button.textContent?.includes(WEB_LLM_MODEL_ID));
+    expect(optionBeforeSearch?.textContent).toContain('~879 MB');
+
+    const search = container.querySelector<HTMLInputElement>('input[placeholder="Search models..."]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Llama-3.2-1B');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const optionAfterSearch = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('#translation-engine-options button')
+    ).find((button) => button.textContent?.includes(WEB_LLM_MODEL_ID));
+    expect(optionAfterSearch).toBeDefined();
+    expect(optionAfterSearch?.textContent).toContain('~879 MB');
+    expect(optionAfterSearch?.textContent).not.toContain('Local');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
   it('selects an installed inpaint engine', async () => {
     const updateState = vi.fn();
     const { container, root } = await renderPanel(DEFAULT_POPUP_STATE, updateState);

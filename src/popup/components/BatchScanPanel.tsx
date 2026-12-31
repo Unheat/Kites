@@ -52,6 +52,39 @@ function revokeObjectUrls(urls: readonly string[]): void {
 }
 
 /**
+ * Refreshes selected entries of one source from a replacement item list.
+ *
+ * Entries for ids that disappeared are pruned; entries whose ids remain are replaced
+ * with the fresh item objects so revoked blob URLs and stale statuses are dropped.
+ *
+ * @param prev - Current selection map.
+ * @param source - Source whose item list was replaced.
+ * @param items - Replacement items for that source.
+ * @returns The updated map, or the previous map when nothing changed.
+ */
+function refreshSourceSelection(
+  prev: Map<string, UnifiedGalleryItem>,
+  source: UnifiedGalleryItem['source'],
+  items: readonly UnifiedGalleryItem[],
+): Map<string, UnifiedGalleryItem> {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  let changed = false;
+  const next = new Map(prev);
+  for (const [id, selected] of prev) {
+    if (selected.source !== source) continue;
+    const current = byId.get(id);
+    if (!current) {
+      next.delete(id);
+      changed = true;
+    } else if (current !== selected) {
+      next.set(id, current);
+      changed = true;
+    }
+  }
+  return changed ? next : prev;
+}
+
+/**
  * XianScan-inspired Batch Chapter Page Scanner, History Gallery, and Queue Manager.
  * Discovers comic strip images on the active reading tab or loads from saved history,
  * displays a unified thumbnail gallery with source provenance, and lets users select
@@ -115,6 +148,7 @@ export default function BatchScanPanel() {
       revokeObjectUrls(historyUrlsRef.current);
       historyUrlsRef.current = nextUrls;
       setHistoryItems(items);
+      setSelectedMap((prev) => refreshSourceSelection(prev, 'history', items));
     };
     try {
       if (!db || !db.translationJobs) {
@@ -216,9 +250,9 @@ export default function BatchScanPanel() {
         }));
         setPageItems(items);
 
-        // Pre-select untranslated pages by default
+        // Prune/refresh page selections, then pre-select untranslated pages by default
         setSelectedMap((prev) => {
-          const next = new Map(prev);
+          const next = new Map(refreshSourceSelection(prev, 'page', items));
           for (const item of items) {
             if (!item.isTranslated) {
               next.set(item.id, item);
@@ -273,9 +307,9 @@ export default function BatchScanPanel() {
         }));
         setPageItems(items);
 
-        // Update selections to include newly discovered untranslated pages
+        // Prune/refresh page selections, then include newly discovered untranslated pages
         setSelectedMap((prev) => {
-          const next = new Map(prev);
+          const next = new Map(refreshSourceSelection(prev, 'page', items));
           for (const item of items) {
             if (!item.isTranslated) next.set(item.id, item);
           }
@@ -379,6 +413,14 @@ export default function BatchScanPanel() {
 
         setPageItems((prev) => prev.map(markQueued));
         setHistoryItems((prev) => prev.map(markQueued));
+        setSelectedMap((prev) => {
+          const next = new Map(prev);
+          for (const [id, item] of prev) {
+            const updated = markQueued(item);
+            if (updated !== item) next.set(id, updated);
+          }
+          return next;
+        });
       } else {
         setStatusMessage(res?.error || t('popup.batch.status.queueFailed'));
       }

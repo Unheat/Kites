@@ -457,4 +457,79 @@ describe('GpuAccelerationPanel', () => {
     });
     container.remove();
   });
+
+  it('shows the Precise Fill tier label and VRAM cost for the builtin stroke-fill inpaint tier', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <GpuAccelerationPanel
+          state={{
+            ...DEFAULT_POPUP_STATE,
+            webgpuSupported: true,
+            webgpuMaster: true,
+            activeInpaintId: 'stroke-fill',
+          }}
+          updateState={vi.fn()}
+        />
+      );
+    });
+
+    const masterBox = container.querySelector<HTMLDivElement>('.w-full.flex.items-center.justify-between.p-2\\.5');
+    await act(async () => {
+      masterBox?.click();
+    });
+
+    expect(container.textContent).toContain('Precise Fill • 0 MB');
+    expect(container.textContent).not.toContain('Inpaint Engine • ~50 MB');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('names the active Custom API instead of falling back to Google Translate', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <GpuAccelerationPanel
+          state={{
+            ...DEFAULT_POPUP_STATE,
+            webgpuSupported: true,
+            webgpuMaster: true,
+            activeEngineId: 'api_123',
+            customApis: [
+              {
+                id: 'api_123',
+                provider: 'openai-compatible',
+                modelName: 'deepseek-chat',
+                apiKey: 'sk-test',
+                baseUrl: 'https://api.deepseek.com/v1',
+              },
+            ],
+          }}
+          updateState={vi.fn()}
+        />
+      );
+    });
+
+    const masterBox = container.querySelector<HTMLDivElement>('.w-full.flex.items-center.justify-between.p-2\\.5');
+    await act(async () => {
+      masterBox?.click();
+    });
+
+    expect(container.textContent).toContain('openai-compatible/deepseek-chat • 0 MB');
+    expect(container.textContent).not.toContain('Google Translate • 0 MB');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

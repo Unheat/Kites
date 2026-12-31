@@ -393,7 +393,56 @@ describe('GlossaryPanel', () => {
     expect(container.querySelector('[role="status"]')?.textContent).toContain('Replaced glossary with 1 entry');
   });
 
-  it('reports malformed import files clearly without changing entries', async () => {
+  it.each([
+    {
+      caseName: 'invalid JSON',
+      fileName: 'broken.json',
+      content: '{bad',
+      expected: 'broken.json: not valid JSON.',
+    },
+    {
+      caseName: 'a non-array JSON document',
+      fileName: 'broken.json',
+      content: '{"a":1}',
+      expected: 'broken.json: expected a JSON array of glossary entries.',
+    },
+    {
+      caseName: 'a non-object JSON entry',
+      fileName: 'broken.json',
+      content: '[1]',
+      expected: 'broken.json: entry 1 must be an object.',
+    },
+    {
+      caseName: 'an invalid JSON entry field',
+      fileName: 'broken.json',
+      content: '[{"source":1,"target":"x"}]',
+      expected: 'broken.json: entry 1 has a field with an invalid value.',
+    },
+    {
+      caseName: 'an empty JSON entry field',
+      fileName: 'broken.json',
+      content: '[{"source":" ","target":"x"}]',
+      expected: 'broken.json: entry 1 is missing a source or target.',
+    },
+    {
+      caseName: 'a TSV line with the wrong field count',
+      fileName: 'broken.tsv',
+      content: 'only-one-field',
+      expected: 'broken.tsv: line 1: expected 2 or 3 tab-separated fields.',
+    },
+    {
+      caseName: 'a TSV line with an empty field',
+      fileName: 'broken.tsv',
+      content: '\tTarget',
+      expected: 'broken.tsv: line 1 is missing a source or target.',
+    },
+    {
+      caseName: 'a TXT line without a separator',
+      fileName: 'broken.txt',
+      content: 'no arrow here',
+      expected: 'broken.txt: line 1: expected "source->translation" or tab-separated fields.',
+    },
+  ])('localizes $caseName without changing entries', async ({ fileName, content, expected }) => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -412,12 +461,10 @@ describe('GlossaryPanel', () => {
     });
 
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    await importFile(fileInput, new File(['{bad'], 'broken.json', { type: 'application/json' }));
+    await importFile(fileInput, new File([content], fileName, { type: 'application/json' }));
 
     expect(updateState).not.toHaveBeenCalled();
-    const alert = container.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('broken.json');
-    expect(alert?.textContent).toContain('Invalid JSON');
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(expected);
   });
 
   it('rejects unsupported import file types', async () => {

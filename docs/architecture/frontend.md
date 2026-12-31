@@ -59,7 +59,8 @@ extension, not by per-symbol docs.
   under `STORAGE_KEYS.CUSTOM_API_DRAFT`, keyed by target (`new` or the edited API id) so new and
   edit drafts never clobber each other. The draft includes the advanced token limits alongside the
   prompt, story-context fields, and output-mode override. Save and Cancel clear only their own
-  target; editing never writes the saved API key into a draft, only a typed replacement key. On popup reopen,
+  target, and deleting a Custom API clears its stored draft; editing never writes the saved API key
+  into a draft, only a typed replacement key. On popup reopen,
   `src/popup/index.tsx` opens Settings → Advanced → Manage Custom APIs → the form for the newest
   valid draft. **Open in sidebar** preconfigures
   `sidepanel.html?panel=custom-api&draft=<target>` through `chrome.sidePanel.setOptions`, flushes

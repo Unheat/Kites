@@ -922,4 +922,269 @@ describe('BatchScanPanel UI & Controls', () => {
     });
     container.remove();
   });
+
+  it('prunes stale page selections on rescan and queues only the new scan', async () => {
+    let pages = [
+      { id: '1', url: 'https://example.com/old.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      if (msg.type === 'BATCH_QUEUE_TRANSLATIONS') {
+        return Promise.resolve({ status: 'success', queuedUrls: msg.payload?.urls ?? [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain('Translate 1 Selected Pages');
+
+    pages = [
+      { id: '2', url: 'https://example.com/new.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+    ];
+    const rescanBtn = container.querySelector<HTMLButtonElement>('button[title="Rescan current page DOM"]')!;
+    await act(async () => {
+      rescanBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('1 / 1 pages');
+    expect(container.textContent).not.toContain('2 total selected');
+    expect(container.textContent).toContain('Translate 1 Selected Pages');
+
+    const translateBtn = container.querySelector<HTMLButtonElement>('button.bg-\\[var\\(--color-accent-fill\\)\\]')!;
+    await act(async () => {
+      translateBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const queueCall = sendMessageMock.mock.calls.find((args) => {
+      const msg = (args[1] ?? args[0]) as { type?: string } | undefined;
+      return msg?.type === 'BATCH_QUEUE_TRANSLATIONS';
+    });
+    const queueMessage = (queueCall?.[1] ?? queueCall?.[0]) as { payload: { urls: string[] } };
+    expect(queueMessage.payload.urls).toEqual(['https://example.com/new.jpg']);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('refreshes a selected page object when a rescan reports it translated', async () => {
+    let pages: Array<{
+      id: string;
+      url: string;
+      width: number;
+      height: number;
+      top: number;
+      left: number;
+      isTranslated: boolean;
+      translatedUrl?: string;
+    }> = [
+      { id: '1', url: 'https://example.com/page.jpg', width: 800, height: 1200, top: 0, left: 0, isTranslated: false },
+    ];
+    const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+      const msg = maybeMsg || tabIdOrMsg;
+      if (msg.type === 'SCAN_CHAPTER_PAGES') {
+        return Promise.resolve({ status: 'success', pages });
+      }
+      if (msg.type === 'GET_QUEUE_STATUS') {
+        return Promise.resolve({ status: 'success', jobs: [] });
+      }
+      return Promise.resolve({ status: 'success' });
+    });
+
+    (globalThis as any).chrome = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+        sendMessage: sendMessageMock,
+      },
+      runtime: { sendMessage: sendMessageMock },
+    };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<BatchScanPanel />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain('Translate 1 Selected Pages');
+
+    pages = [
+      {
+        id: '1',
+        url: 'https://example.com/page.jpg',
+        width: 800,
+        height: 1200,
+        top: 0,
+        left: 0,
+        isTranslated: true,
+        translatedUrl: 'blob:refreshed',
+      },
+    ];
+    const rescanBtn = container.querySelector<HTMLButtonElement>('button[title="Rescan current page DOM"]')!;
+    await act(async () => {
+      rescanBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(container.textContent).toContain('All 1 Selected Pages Done');
+    expect(container.textContent).toContain('Export ZIP (1)');
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('refreshes selected history items with the new blob URLs after a history reload', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    let urlCounter = 0;
+    const createObjectURL = vi.fn((_blob: Blob) => `blob:history-${++urlCounter}`);
+    (URL as any).createObjectURL = createObjectURL;
+    (URL as any).revokeObjectURL = vi.fn();
+    const root = createRoot(container);
+
+    try {
+      const jobId = (await db.translationJobs.add({
+        timestamp: 1700000000000,
+        status: 'completed',
+        srcUrl: 'https://example.com/history-selected.jpg',
+      }))!;
+      await db.images.add({
+        jobId,
+        rawImageBlob: new NodeBlob(['raw'], { type: 'image/jpeg' }) as unknown as Blob,
+        translatedImageBlob: new NodeBlob(['translated'], { type: 'image/jpeg' }) as unknown as Blob,
+      });
+
+      const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+        const msg = maybeMsg || tabIdOrMsg;
+        if (msg.type === 'SCAN_CHAPTER_PAGES') {
+          return Promise.resolve({ status: 'success', pages: [] });
+        }
+        if (msg.type === 'GET_QUEUE_STATUS') {
+          return Promise.resolve({ status: 'success', jobs: [] });
+        }
+        if (msg.type === 'EXPORT_CHAPTER_ZIP') {
+          return Promise.resolve({ phase: 'success' });
+        }
+        return Promise.resolve({ status: 'success' });
+      });
+
+      (globalThis as any).chrome = {
+        tabs: {
+          query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+          sendMessage: sendMessageMock,
+        },
+        runtime: { sendMessage: sendMessageMock },
+      };
+
+      await act(async () => {
+        root.render(<BatchScanPanel />);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      const historyTab = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('History')
+      ) as HTMLButtonElement;
+      await act(async () => {
+        historyTab.click();
+      });
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (
+          createObjectURL.mock.calls.length >= 4 &&
+          container.querySelector('img[alt="Page 1"]')?.getAttribute('src') === 'blob:history-3'
+        ) {
+          break;
+        }
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      await act(async () => {
+        (container.querySelector('img[alt="Page 1"]') as HTMLImageElement).click();
+      });
+      expect(container.textContent).toContain('Export ZIP (1)');
+
+      const refreshBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="Refresh saved translation history"]'
+      )!;
+      await act(async () => {
+        refreshBtn.click();
+      });
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (
+          createObjectURL.mock.calls.length >= 6 &&
+          container.querySelector('img[alt="Page 1"]')?.getAttribute('src') === 'blob:history-5'
+        ) {
+          break;
+        }
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(container.querySelector('img[alt="Page 1"]')?.getAttribute('src')).toBe('blob:history-5');
+
+      const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Export ZIP')
+      ) as HTMLButtonElement;
+      await act(async () => {
+        exportBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(sendMessageMock).toHaveBeenCalledWith(
+        101,
+        expect.objectContaining({
+          type: 'EXPORT_CHAPTER_ZIP',
+          payload: {
+            records: [
+              expect.objectContaining({
+                originalUrl: 'https://example.com/history-selected.jpg',
+                translatedUrl: 'blob:history-5',
+                jobId,
+                sourcePage: 'history',
+              }),
+            ],
+          },
+        }),
+        { frameId: 0 }
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+      await db.images.clear();
+      await db.translationJobs.clear();
+      if (originalCreateObjectURL) (URL as any).createObjectURL = originalCreateObjectURL;
+      else delete (URL as any).createObjectURL;
+      if (originalRevokeObjectURL) (URL as any).revokeObjectURL = originalRevokeObjectURL;
+      else delete (URL as any).revokeObjectURL;
+    }
+  });
 });

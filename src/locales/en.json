@@ -8,7 +8,6 @@
     "loading": "Loading...",
     "off": "Off",
     "auto": "Auto",
-    "custom": "Custom",
     "helpInformation": "Help information"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "Sign in to unlock <strong>{{total}} free cloud translations/day</strong> across Gemma, Mistral, and NVIDIA models.",
       "connectingGoogle": "Connecting Google...",
       "signInWithGoogle": "Sign in with Google"
-    },
-    "export": {
-      "noPagesTitle": "No translated pages on this tab yet. Translate images to export chapter as ZIP.",
-      "downloadZipTitle": "Download all translated pages as a ZIP archive",
-      "exporting": "Exporting…",
-      "exportingPercent": "Exporting {{percent}}%",
-      "redownload": "Re-download Chapter ZIP",
-      "downloadPages": "Download {{count}} Translated Pages",
-      "downloadZero": "Download Chapter ZIP (0 pages)"
-    },
-    "reader": {
-      "noPagesTitle": "No translated pages on this tab yet. Translate images to view in distraction-free reader.",
-      "open": "Open Chapter Reader",
-      "openTitle": "Open distraction-free fullscreen reader for this chapter"
     },
     "storyContext": {
       "title": "Story context",
@@ -351,7 +336,8 @@
         "simple": "Simple Fill • 0 MB",
         "telea": "Telea Diffusion • 0 MB",
         "aotgan": "AOT-GAN • ~50 MB",
-        "lamaManga": "LaMa Manga • ~200 MB"
+        "lamaManga": "LaMa Manga • ~200 MB",
+        "strokeFill": "Precise Fill • 0 MB"
       },
       "bubble": {
         "off": "Off • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "Export format",
         "exportGlossary": "Export glossary",
         "export": "Export"
+      },
+      "importError": {
+        "invalidJson": "not valid JSON.",
+        "notArray": "expected a JSON array of glossary entries.",
+        "entryNotObject": "entry {{entry}} must be an object.",
+        "entryFieldInvalid": "entry {{entry}} has a field with an invalid value.",
+        "entryFieldEmpty": "entry {{entry}} is missing a source or target.",
+        "lineFieldCount": "line {{line}}: expected 2 or 3 tab-separated fields.",
+        "lineFormat": "line {{line}}: expected \"source->translation\" or tab-separated fields.",
+        "lineFieldEmpty": "line {{line}} is missing a source or target.",
+        "unsupportedFormat": "unsupported glossary format; use JSON, TSV, or TXT."
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "Remove {{name}}",
     "downloadAria": "Download {{name}}",
     "font": "Font",
-    "importFailed": "Could not load that file as a font: {{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "Could not load that file as a font.",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "Could not download the font (HTTP {{status}}).",
+      "integrity": "The downloaded font failed its integrity check and was not installed.",
+      "network": "Could not reach the font server. Check your connection and try again.",
+      "invalidFont": "That file is not a valid font.",
+      "readFailed": "Could not read that file.",
+      "saveFailed": "Could not save the font to the library.",
+      "downloadFailed": "Could not download that font."
+    }
   },
   "studio": {
     "layout": {
@@ -1517,10 +1523,6 @@
       "captureFailed": "Failed to capture screen",
       "decodeFailed": "Failed to decode captured screen",
       "queueFailed": "Failed to queue translation",
-      "zipExportFailed": "ZIP export failed. Nothing downloaded.",
-      "saveStoryContextFailed": "Failed to save story context.",
-      "createProjectFailed": "Failed to create Studio project.",
-      "retryHint": "Click Translate area to retry.",
       "queueFull": "Translation queue is full. Wait for current pages to finish, then retry.",
       "unreachable": "The extension is not reachable. Reload this page, then translate the area again.",
       "failed": "Translation failed. Click Translate area to retry."

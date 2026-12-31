@@ -8,7 +8,6 @@
     "loading": "Carregando...",
     "off": "Desativado",
     "auto": "Automático",
-    "custom": "Personalizado",
     "helpInformation": "Informações de ajuda"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "Entre para desbloquear <strong>{{total}} traduções gratuitas na nuvem por dia</strong> nos modelos Gemma, Mistral e NVIDIA.",
       "connectingGoogle": "Conectando ao Google...",
       "signInWithGoogle": "Entrar com o Google"
-    },
-    "export": {
-      "noPagesTitle": "Ainda não há páginas traduzidas nesta aba. Traduza imagens para exportar o capítulo como ZIP.",
-      "downloadZipTitle": "Baixar todas as páginas traduzidas como arquivo ZIP",
-      "exporting": "Exportando…",
-      "exportingPercent": "Exportando {{percent}}%",
-      "redownload": "Baixar novamente o ZIP do capítulo",
-      "downloadPages": "Baixar {{count}} páginas traduzidas",
-      "downloadZero": "Baixar ZIP do capítulo (0 páginas)"
-    },
-    "reader": {
-      "noPagesTitle": "Ainda não há páginas traduzidas nesta aba. Traduza imagens para visualizar no leitor sem distrações.",
-      "open": "Abrir leitor de capítulos",
-      "openTitle": "Abrir o leitor em tela cheia sem distrações para este capítulo"
     },
     "storyContext": {
       "title": "Contexto da história",
@@ -351,7 +336,8 @@
         "simple": "Preenchimento simples • 0 MB",
         "telea": "Difusão Telea • 0 MB",
         "aotgan": "AOT-GAN • ~50 MB",
-        "lamaManga": "LaMa Manga • ~200 MB"
+        "lamaManga": "LaMa Manga • ~200 MB",
+        "strokeFill": "Preenchimento preciso • 0 MB"
       },
       "bubble": {
         "off": "Desativado • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "Formato de exportação",
         "exportGlossary": "Exportar glossário",
         "export": "Exportar"
+      },
+      "importError": {
+        "invalidJson": "não é um JSON válido.",
+        "notArray": "era esperado um array JSON de entradas de glossário.",
+        "entryNotObject": "a entrada {{entry}} deve ser um objeto.",
+        "entryFieldInvalid": "a entrada {{entry}} tem um campo com valor inválido.",
+        "entryFieldEmpty": "a entrada {{entry}} está sem origem ou destino.",
+        "lineFieldCount": "linha {{line}}: eram esperados 2 ou 3 campos separados por tabulação.",
+        "lineFormat": "linha {{line}}: era esperado \"source->translation\" ou campos separados por tabulação.",
+        "lineFieldEmpty": "a linha {{line}} está sem origem ou destino.",
+        "unsupportedFormat": "formato de glossário não suportado; use JSON, TSV ou TXT."
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "Remover {{name}}",
     "downloadAria": "Baixar {{name}}",
     "font": "Fonte",
-    "importFailed": "Não foi possível carregar esse arquivo como fonte: {{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "Não foi possível carregar esse arquivo como fonte.",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "Não foi possível baixar a fonte (HTTP {{status}}).",
+      "integrity": "A fonte baixada não passou na verificação de integridade e não foi instalada.",
+      "network": "Não foi possível conectar ao servidor de fontes. Verifique sua conexão e tente novamente.",
+      "invalidFont": "Esse arquivo não é uma fonte válida.",
+      "readFailed": "Não foi possível ler esse arquivo.",
+      "saveFailed": "Não foi possível salvar a fonte na biblioteca.",
+      "downloadFailed": "Não foi possível baixar essa fonte."
+    }
   },
   "studio": {
     "layout": {
@@ -1517,10 +1523,6 @@
       "captureFailed": "Falha ao capturar a tela",
       "decodeFailed": "Falha ao decodificar a tela capturada",
       "queueFailed": "Falha ao enfileirar a tradução",
-      "zipExportFailed": "Falha na exportação ZIP. Nada foi baixado.",
-      "saveStoryContextFailed": "Falha ao salvar o contexto da história.",
-      "createProjectFailed": "Falha ao criar o projeto do Studio.",
-      "retryHint": "Clique em Traduzir área para tentar novamente.",
       "queueFull": "A fila de tradução está cheia. Aguarde as páginas atuais terminarem e tente novamente.",
       "unreachable": "A extensão não está acessível. Recarregue esta página e traduza a área novamente.",
       "failed": "Falha na tradução. Clique em Traduzir área para tentar novamente."

@@ -19,6 +19,7 @@ import {
   draftFromGlossaryEntry,
   formatGlossaryImportSummary,
   hasOptionalFields,
+  localizeGlossaryImportError,
   type GlossaryDraft,
   type GlossaryImportMode,
   type GlossaryImportStatus,
@@ -204,7 +205,7 @@ export default function GlossaryPanel({
         kind: 'error',
         message: t('settings.glossary.importFailed', {
           file: file.name,
-          message: error instanceof Error ? error.message : t('settings.glossary.importFailedFallback'),
+          message: localizeGlossaryImportError(error, t),
         }),
       });
     }

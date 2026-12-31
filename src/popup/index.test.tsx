@@ -834,6 +834,84 @@ describe('PopupApp Custom API draft reopen', () => {
     expect(persisted.isDark).toBe(false);
   });
 
+  it('preserves an external storage change made while local writes are queued', async () => {
+    const fake = installFakeChrome(
+      DEFAULT_POPUP_STATE,
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true },
+      { echoStorageChanges: true, deferWrites: true }
+    );
+
+    root = await renderPopup(container);
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Disable Kites"]')!;
+    const lightButton = container.querySelector<HTMLButtonElement>('button[title="Switch to Light Mode"]')!;
+    const externalState: PopupState = { ...DEFAULT_POPUP_STATE, activeEngineId: 'api_external' };
+    await act(async () => {
+      powerButton.click();
+      lightButton.click();
+      fake.store.set(STORAGE_KEYS.POPUP_STATE, structuredClone(externalState));
+      fake.emitStorageChange({
+        [STORAGE_KEYS.POPUP_STATE]: { newValue: structuredClone(externalState) },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fake.pendingWrites).toHaveLength(1);
+
+    for (let round = 0; round < 5 && fake.pendingWrites.length > 0; round += 1) {
+      await act(async () => {
+        fake.releaseWrites();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.activeEngineId).toBe('api_external');
+    expect(persisted.isDark).toBe(false);
+    expect(persisted.isExtensionEnabled).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(container.textContent).toContain('OFF');
+  });
+
+  it('merges an external change that arrives while a queued write is in flight', async () => {
+    const fake = installFakeChrome(
+      DEFAULT_POPUP_STATE,
+      { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true },
+      { echoStorageChanges: true, deferWrites: true }
+    );
+
+    root = await renderPopup(container);
+    const powerButton = container.querySelector<HTMLButtonElement>('button[title="Disable Kites"]')!;
+    const lightButton = container.querySelector<HTMLButtonElement>('button[title="Switch to Light Mode"]')!;
+    await act(async () => {
+      powerButton.click();
+      lightButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fake.pendingWrites).toHaveLength(1);
+
+    const externalState: PopupState = { ...DEFAULT_POPUP_STATE, activeEngineId: 'api_external' };
+    await act(async () => {
+      fake.store.set(STORAGE_KEYS.POPUP_STATE, structuredClone(externalState));
+      fake.emitStorageChange({
+        [STORAGE_KEYS.POPUP_STATE]: { newValue: structuredClone(externalState) },
+      });
+    });
+
+    for (let round = 0; round < 6 && fake.pendingWrites.length > 0; round += 1) {
+      await act(async () => {
+        fake.releaseWrites();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(fake.pendingWrites).toHaveLength(0);
+
+    const persisted = fake.store.get(STORAGE_KEYS.POPUP_STATE) as PopupState;
+    expect(persisted.activeEngineId).toBe('api_external');
+    expect(persisted.isDark).toBe(false);
+    expect(persisted.isExtensionEnabled).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(container.textContent).toContain('OFF');
+  });
+
   it('catches storage write failures without crashing the popup', async () => {
     const fake = installFakeChrome(DEFAULT_POPUP_STATE, { [STORAGE_KEYS.WEBGPU_SUPPORTED]: true });
     fake.local.set.mockRejectedValue(new Error('quota exceeded'));
