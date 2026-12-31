@@ -196,8 +196,9 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
 
   /**
    * Whether strict keyed parsing policy is enforced.
-   * When true (Cloudflare, Custom API), malformed keyed JSON will NOT fall through
-   * to loose regex or positional/newline parsing.
+   * When true (Cloudflare, Custom API), any output that does not parse as a keyed JSON object —
+   * malformed JSON or marker-less prose, plain or fenced — will NOT fall through to loose regex
+   * or positional/newline parsing.
    * When false (WebLLM), legacy fallbacks are retained for local models.
    */
   protected strictKeyedParsing = false;
@@ -1031,11 +1032,6 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
       }
     }
 
-    const looksLikeKeyedJson =
-      cleanJson.startsWith('{') ||
-      cleanJson.startsWith('```') ||
-      /"?b\d+"?\s*[:\t]/.test(cleanJson);
-
     let parsedSuccessfully = false;
 
     try {
@@ -1070,11 +1066,14 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
       }
     }
 
-    // Under strictKeyedParsing, malformed keyed output must NOT fall through to loose regex/position parsing!
-    if (!parsedSuccessfully && looksLikeKeyedJson && this.strictKeyedParsing) {
+    // Under strictKeyedParsing, any output that did not parse as a keyed JSON object must NOT
+    // fall through to loose regex/position parsing. The guard cannot depend on a marker in the
+    // text: marker-less prose (plain or fenced) is exactly what strict engines must reject
+    // instead of rendering as dialogue.
+    if (!parsedSuccessfully && this.strictKeyedParsing) {
       if (this.throwOnCountMismatch) {
         throw this.buildStrictParseError(
-          `Keyed parsing failed for chunk: malformed JSON output under strict policy. Expected ${chunk.length} keys.`
+          `Keyed parsing failed for chunk: malformed or non-keyed output under strict policy. Expected ${chunk.length} keys.`
         );
       }
       return {
@@ -1098,7 +1097,7 @@ export abstract class BaseLlmTranslationEngine implements ITranslationEngine {
 
     // 3. Fallback: Delimited tags (<|1|>, [1], 1.) or newline splitting for legacy compatibility
     if (parsedMap.size === 0) {
-      if (this.strictKeyedParsing && looksLikeKeyedJson) {
+      if (this.strictKeyedParsing) {
         if (this.throwOnCountMismatch) {
           throw this.buildStrictParseError(
             `Keyed parsing failed for chunk. Expected ${chunk.length} keys, got 0. Model hallucinated.`
