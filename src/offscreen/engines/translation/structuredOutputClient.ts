@@ -299,24 +299,46 @@ export async function parseStructuredChatStream(
     dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
   };
 
+  const nextLineBreak = (input: string, atEof: boolean): { index: number; length: number } | null => {
+    const lf = input.indexOf('\n');
+    const cr = input.indexOf('\r');
+    let index: number;
+    if (lf === -1 && cr === -1) return null;
+    if (lf === -1) index = cr;
+    else if (cr === -1) index = lf;
+    else index = Math.min(lf, cr);
+    if (input[index] === '\r') {
+      // A trailing CR may be the first half of a CRLF split across chunks; wait for more bytes.
+      if (index === input.length - 1 && !atEof) return null;
+      return { index, length: input[index + 1] === '\n' ? 2 : 1 };
+    }
+    return { index, length: 1 };
+  };
+
+  const drainLines = (atEof: boolean): void => {
+    let lineBreak = nextLineBreak(buffer, atEof);
+    while (lineBreak !== null && !finished) {
+      const line = buffer.slice(0, lineBreak.index);
+      buffer = buffer.slice(lineBreak.index + lineBreak.length);
+      handleLine(line);
+      lineBreak = nextLineBreak(buffer, atEof);
+    }
+  };
+
   try {
     while (!finished) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      let newlineIndex = buffer.indexOf('\n');
-      while (newlineIndex !== -1) {
-        const line = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-        handleLine(line);
-        if (finished) break;
-        newlineIndex = buffer.indexOf('\n');
-      }
+      drainLines(false);
     }
     if (!finished) {
       buffer += decoder.decode();
-      if (buffer.length > 0) handleLine(buffer);
-      flushEvent();
+      drainLines(true);
+      if (!finished) {
+        if (buffer.length > 0) handleLine(buffer);
+        flushEvent();
+      }
     }
   } finally {
     try {

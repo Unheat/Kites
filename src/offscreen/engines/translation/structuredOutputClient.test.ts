@@ -254,6 +254,35 @@ describe('structuredOutputClient', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
   });
 
+  it('reads CR-only SSE line endings', async () => {
+    const response = new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bonjour"}' }, finish_reason: 'stop' }] })}\r\rdata: [DONE]\r\r`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } }
+    );
+
+    await expect(parseStructuredChatStream(response.body!)).resolves.toEqual({
+      text: '{"b0":"bonjour"}',
+      finishReason: 'stop',
+    });
+  });
+
+  it('handles a CRLF split across network chunks', async () => {
+    const encoder = new TextEncoder();
+    const event = `data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] })}`;
+    const payload = `${event}\r\n\r\ndata: [DONE]\r\n\r\n`;
+    const split = encoder.encode(`${event}\r`).length;
+    const bytes = encoder.encode(payload);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, split));
+        controller.enqueue(bytes.slice(split));
+        controller.close();
+      },
+    });
+
+    await expect(parseStructuredChatStream(stream)).resolves.toEqual({ text: 'ok', finishReason: 'stop' });
+  });
+
   it('reads CRLF-delimited SSE lines and defaults a missing finish_reason to unknown', async () => {
     const response = new Response(
       `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bonjour"}' } }] })}\r\n\r\ndata: [DONE]\r\n\r\n`,

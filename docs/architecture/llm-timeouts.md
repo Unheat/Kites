@@ -5,9 +5,11 @@ window, an inter-chunk idle window and an absolute ceiling, driven by streamed p
 records the pool's adaptive first-chunk budget, the token budgets each tier enforces, and the edge
 cases the implementation and tests must cover.
 
-**Status:** design agreed 2026-12-31, written before implementation lands. Implementation lanes
-reference this doc; update it as each part lands (the WebLLM + Custom API lane, then the pool
-streaming lane). Until then, "Current baseline" below records what the code does today.
+**Status:** design agreed 2026-12-31. The WebLLM + Custom API lane has landed (WebLLM 30 s
+first-token / 15 s idle / 120 s ceiling; Custom API SSE 60 s / 30 s / 120 s with a 90 s
+non-streaming fallback; Claude/Gemini AI SDK `streamText` timeouts). The pool streaming lane is
+still pending; until it lands, the Cloud Shared Pool uses the fixed non-streaming path under
+"Current baseline".
 
 Companion pages: [Translation waterfall](translation-waterfall.md) (engine chain and WebLLM request
 path), [Backend worker](backend-worker.md) (pool routing, quota and provider waterfall), and
@@ -47,8 +49,9 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
   progress signal, not by transport activity.
 - **Ceiling** — the longest total wall time for one generation or attempt, progress or not.
 - **Non-streaming fallback** — a single fixed timeout for a request that does not stream: the
-  endpoint rejected `stream: true` (HTTP 400/404/422/501, or a 200 with a non-SSE JSON body), or
-  the caller is a legacy client.
+  endpoint rejected `stream: true` (HTTP 400/404/422/501), or the caller is a legacy client. A 200
+  response with a JSON body for a stream request is accepted as a normal non-streaming completion,
+  not a fallback.
 - **Waterfall** — the Worker's ordered sequence of provider attempts for one pool request; the
   waterfall deadline is the total time budget shared across routes.
 - **EMA budget** — the per-route, per-workload-bucket adaptive first-chunk window learned from
@@ -64,12 +67,12 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
 | Pool client | 100 s | 35 s | 120 s | — | — | — |
 | Pool worker (each provider attempt) | 60 s | 30 s | 120 s (capped by remaining client budget; stream ceiling 115 s) | 90 s fixed | no data → 60 s (full cap); with data → `EWMA + max(3×MAD, 25% of EWMA) + 500 ms`, floor 2 s, cap 60 s; on timeout → `max(predicted, EWMA × 2)`, cap 60 s | 95 s total across routes |
 
-### Current baseline (before this design lands)
+### Current baseline
 
 | Tier | Today |
 | --- | --- |
-| WebLLM | `ProgressWatchdog` idle 15 s re-armed on every streamed chunk + 120 s ceiling (`WEBLLM_IDLE_DEADLINE_MS`, `WEBLLM_MAX_GENERATION_MS`); model init is already outside the watchdog, prefill is inside the 15 s idle |
-| Custom API | fixed 45 s per attempt (`REQUEST_TIMEOUT_MS`), `stream: false`, retry once on 408/429/5xx, AbortError not retried |
+| WebLLM | `ProgressWatchdog` first-token 30 s (`WEBLLM_FIRST_TOKEN_MS`) → 15 s idle re-armed on every streamed chunk (`WEBLLM_IDLE_DEADLINE_MS`) → 120 s ceiling (`WEBLLM_MAX_GENERATION_MS`); model init is outside the watchdog and prompt prefill is covered by the first-token window; expiry calls `interruptGenerate()` |
+| Custom API | streaming SSE by default under 60 s first-token / 30 s idle / 120 s ceiling (`CUSTOM_API_FIRST_TOKEN_MS`, `CUSTOM_API_IDLE_MS`, `CUSTOM_API_CEILING_MS`); one non-streaming retry under the 90 s `CUSTOM_API_FALLBACK_TIMEOUT_MS` when streaming is rejected with 400/404/422/501; a 200 JSON body is accepted as a normal completion; the fixed 45 s `REQUEST_TIMEOUT_MS` is removed; retry once on 408/429/5xx only before content; AbortError/timeout not retried; Claude/Gemini use AI SDK `streamText` timeouts with a 90 s `generateText` fallback |
 | Pool client | fixed 30 s abort (`POOL_CLIENT_TIMEOUT_MS`), announces `client_timeout_ms: 30000` |
 | Pool worker | waterfall 25 s, per-route timeout 2–12 s (`MAX_TIMEOUT_MS` 12 s), `stream: false`; validator rejects `stream: true` with `stream_not_supported`; provider-health probe 12 s (`PROBE_TIMEOUT_MS`) |
 
@@ -97,7 +100,9 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
 - **Claude/Gemini via AI SDK** (`CustomApiEngine.requestViaAiSdk`): `streamText` with
   `timeout: { firstChunkMs: 60_000, chunkMs: 30_000, totalMs: 120_000 }`; `generateText` ignores
   `firstChunkMs`/`chunkMs` (vercel/ai#18255), so the fallback uses `timeout: { totalMs: 90_000 }`.
-  The AI SDK counts reasoning deltas as output, so the OR rule needs no extra wiring there.
+  The engine `ProgressWatchdog` also wraps the AI SDK call because `@ai-sdk/anthropic` v4
+  `doStream` awaits the first two chunks before returning, delaying the SDK's `firstChunkMs`
+  timer; `onChunk` marks non-empty text or reasoning deltas as progress.
 - **Fallback rules**:
   - Streaming rejected with 400/404/422/501 → retry that attempt once non-streaming with the fixed
     90 s fallback timeout (`CUSTOM_API_FALLBACK_TIMEOUT_MS = 90_000`).
