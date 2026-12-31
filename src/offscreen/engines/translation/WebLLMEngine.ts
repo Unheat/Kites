@@ -124,6 +124,15 @@ export function temperatureForAttempt(hints?: { recovery?: boolean; recoveryAtte
 }
 
 /**
+ * Window for the first token of a generation, covering prompt prefill on the local model.
+ *
+ * Prefill of a full 550-token batch is real work before the first token exists, so counting it
+ * against the inter-token idle budget interrupted working generations. Model download and shader
+ * compilation live in `init()`, outside the watchdog.
+ */
+export const WEBLLM_FIRST_TOKEN_MS = 30_000;
+
+/**
  * Longest silence tolerated between two streamed tokens before the generation is interrupted.
  *
  * A working local model emits a token well within a second; five seconds of silence means the
@@ -153,18 +162,25 @@ interface CollectedCompletion {
  *
  * @param reply - Async iterable of completion chunks, or one complete completion.
  * @param watchdog - Watchdog to re-arm whenever tokens arrive.
+ * @param onToken - Called once when the first streamed token arrives.
  * @returns Accumulated content, finish reason, and reported token usage.
  */
 async function collectCompletion(
   reply: unknown,
-  watchdog: ProgressWatchdog
+  watchdog: ProgressWatchdog,
+  onToken?: () => void
 ): Promise<CollectedCompletion> {
   if (reply !== null && typeof reply === 'object' && Symbol.asyncIterator in reply) {
     let content = '';
     let finishReason: string | undefined;
     let completionTokens: number | undefined;
+    let sawToken = false;
 
     for await (const chunk of reply as AsyncIterable<any>) {
+      if (!sawToken) {
+        sawToken = true;
+        onToken?.();
+      }
       watchdog.touch();
       const choice = chunk.choices?.[0];
       const delta = choice?.delta?.content;
@@ -384,15 +400,26 @@ export class WebLLMEngine extends BaseLlmTranslationEngine {
     }
 
     // Progress-based watchdog: interrupt when the model stops producing tokens, not when the
-    // answer merely takes longer than a guessed token rate would allow.
-    const watchdog = new ProgressWatchdog(WEBLLM_IDLE_DEADLINE_MS, WEBLLM_MAX_GENERATION_MS, (reason) => {
-      console.warn(
-        reason === 'idle'
-          ? `[WebLLMEngine] No token for ${WEBLLM_IDLE_DEADLINE_MS}ms; interrupting a stuck generation.`
-          : `[WebLLMEngine] Generation exceeded the ${WEBLLM_MAX_GENERATION_MS}ms ceiling; interrupting.`
-      );
-      if (this.engine) void this.engine.interruptGenerate();
-    }).start();
+    // answer merely takes longer than a guessed token rate would allow. Prompt prefill gets the
+    // longer first-token window; model loading happens in init(), outside this watchdog.
+    let sawToken = false;
+    const watchdog = new ProgressWatchdog(
+      WEBLLM_IDLE_DEADLINE_MS,
+      WEBLLM_MAX_GENERATION_MS,
+      (reason) => {
+        if (reason === 'ceiling') {
+          console.warn(`[WebLLMEngine] Generation exceeded the ${WEBLLM_MAX_GENERATION_MS}ms ceiling; interrupting.`);
+        } else if (sawToken) {
+          console.warn(`[WebLLMEngine] No token for ${WEBLLM_IDLE_DEADLINE_MS}ms; interrupting a stuck generation.`);
+        } else {
+          console.warn(
+            `[WebLLMEngine] No token within the ${WEBLLM_FIRST_TOKEN_MS}ms first-token window; interrupting a stuck generation.`
+          );
+        }
+        if (this.engine) void this.engine.interruptGenerate();
+      },
+      WEBLLM_FIRST_TOKEN_MS
+    ).start();
 
     const handleAbort = () => {
       if (this.engine) void this.engine.interruptGenerate();
@@ -411,7 +438,9 @@ export class WebLLMEngine extends BaseLlmTranslationEngine {
       // Streaming is what makes a progress watchdog possible: without it the only observable
       // event is the finished answer, which is exactly the moment the watchdog is too late.
       const reply = await this.engine.chat.completions.create({ ...completionOptions, stream: true });
-      const { content: rawOutput, finishReason, completionTokens } = await collectCompletion(reply, watchdog);
+      const { content: rawOutput, finishReason, completionTokens } = await collectCompletion(reply, watchdog, () => {
+        sawToken = true;
+      });
       watchdog.stop();
 
       if (finishReason === 'length') {

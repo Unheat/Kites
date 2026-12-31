@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildStructuredChatBody,
   CustomApiHttpError,
+  isStreamingRejectionStatus,
   parseStructuredChatReply,
+  parseStructuredChatStream,
   requestStructuredChatCompletion,
+  StreamingUnsupportedError,
   StructuredOutputUnsupportedError,
   type StructuredChatRequest,
 } from './structuredOutputClient';
@@ -51,6 +54,36 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+/**
+ * Creates an SSE response from raw event data payloads.
+ *
+ * @param events - `data:` payloads in arrival order.
+ * @returns A fetch-compatible event-stream response.
+ */
+function sseResponse(events: string[]): Response {
+  return new Response(events.map((event) => `data: ${event}\n\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+  });
+}
+
+/**
+ * Builds the SSE chunks an OpenAI-compatible endpoint emits for one streamed answer.
+ *
+ * @param content - Assistant content to split across deltas.
+ * @param finishReason - Finish reason carried by the final chunk.
+ * @returns Raw `data:` payloads ending with `[DONE]`.
+ */
+function streamedAnswer(content: string, finishReason = 'stop'): string[] {
+  const midpoint = Math.max(1, Math.floor(content.length / 2));
+  return [
+    JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+    JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(0, midpoint) }, finish_reason: null }] }),
+    JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(midpoint) }, finish_reason: finishReason }] }),
+    '[DONE]',
+  ];
+}
+
 /** Minimal successful chat-completions body matching the keyed protocol. */
 const successReply = {
   id: 'chatcmpl-1',
@@ -62,12 +95,14 @@ const successReply = {
  * is exercised through real sockets instead of a mocked `fetch`.
  *
  * @param status - HTTP status the endpoint answers with.
- * @param reply - Body the endpoint answers with.
+ * @param reply - Body the endpoint answers with; objects are JSON-encoded.
+ * @param contentType - Response content type.
  * @returns The API root, every request it received, and a closer.
  */
 async function startLocalEndpoint(
   status: number,
-  reply: unknown
+  reply: unknown,
+  contentType = 'application/json'
 ): Promise<{
   root: string;
   received: Array<{ url: string; headers: IncomingMessage['headers']; body: Record<string, unknown> }>;
@@ -83,8 +118,8 @@ async function startLocalEndpoint(
         headers: request.headers,
         body: raw ? JSON.parse(raw) as Record<string, unknown> : {},
       });
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(reply));
+      response.writeHead(status, { 'content-type': contentType });
+      response.end(typeof reply === 'string' ? reply : JSON.stringify(reply));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -106,6 +141,11 @@ describe('structuredOutputClient', () => {
   it('serializes a bare json_object response_format', () => {
     const body = buildStructuredChatBody(createRequest({ mode: 'json-object' }));
     expect(body.response_format).toEqual({ type: 'json_object' });
+  });
+
+  it('requests streaming by default and disables it only when asked', () => {
+    expect(buildStructuredChatBody(createRequest()).stream).toBe(true);
+    expect(buildStructuredChatBody(createRequest({ stream: false })).stream).toBe(false);
   });
 
   it('omits response_format and the token ceiling when nothing can be sent', () => {
@@ -132,10 +172,10 @@ describe('structuredOutputClient', () => {
     const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
     expect(error).toBeInstanceOf(CustomApiHttpError);
     expect((error as CustomApiHttpError).status).toBe(503);
-    expect((error as CustomApiHttpError).message).toContain('upstream down');
+    expect((error as Error).message).toContain('upstream down');
   });
 
-  it('rejects a reply without assistant content instead of returning an empty batch', async () => {
+  it('rejects a non-SSE reply without assistant content instead of returning an empty batch', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       jsonResponse({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }] })
     );
@@ -149,8 +189,8 @@ describe('structuredOutputClient', () => {
     await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow(/not valid JSON/);
   });
 
-  it('posts the strict schema to the resolved root and parses the reply', async () => {
-    const endpoint = await startLocalEndpoint(200, successReply);
+  it('posts the strict schema to the resolved root and parses the SSE reply', async () => {
+    const endpoint = await startLocalEndpoint(200, streamedAnswer('{"b0":"bonjour"}').map((event) => `data: ${event}\n\n`).join(''), 'text/event-stream');
     try {
       const reply = await requestStructuredChatCompletion(createRequest({ root: endpoint.root }));
 
@@ -161,7 +201,7 @@ describe('structuredOutputClient', () => {
       expect(endpoint.received[0].body).toEqual({
         model: 'llama-test',
         messages: [{ role: 'user', content: 'SOURCE:\n{"b0":"hello"}' }],
-        stream: false,
+        stream: true,
         max_tokens: 4096,
         response_format: {
           type: 'json_schema',
@@ -173,10 +213,123 @@ describe('structuredOutputClient', () => {
     }
   });
 
-  it('classifies a real HTTP 400 rejection from a live endpoint', async () => {
+  it('parses a non-streaming JSON completion when stream is disabled', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
+
+    const reply = await requestStructuredChatCompletion(createRequest({ stream: false }));
+
+    expect(reply).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(false);
+  });
+
+  it('accumulates delta content across SSE chunks and ignores non-content events', async () => {
+    const onProgress = vi.fn();
+    const body = [
+      ': OPENROUTER PROCESSING',
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] })}`,
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: 'thinking' }, finish_reason: null }] })}`,
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":' }, finish_reason: null }] })}`,
+      '',
+      `data: ${JSON.stringify({ choices: [], usage: { completion_tokens: 3 } })}`,
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '"bonjour"}' }, finish_reason: 'stop' }] })}`,
+      '',
+      'data: [DONE]',
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'trailing' } }] })}`,
+      '',
+    ].join('\n');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+
+    const reply = await requestStructuredChatCompletion(createRequest({ onProgress }));
+
+    expect(reply).toEqual({ text: '{"b0":"bonjour"}', finishReason: 'stop' });
+    // Reasoning delta + two content deltas are progress; role-only, usage-only and [DONE] are not.
+    expect(onProgress).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
+  });
+
+  it('reads CRLF-delimited SSE lines and defaults a missing finish_reason to unknown', async () => {
+    const response = new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":"bonjour"}' } }] })}\r\n\r\ndata: [DONE]\r\n\r\n`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } }
+    );
+
+    await expect(parseStructuredChatStream(response.body!)).resolves.toEqual({
+      text: '{"b0":"bonjour"}',
+      finishReason: 'unknown',
+    });
+  });
+
+  it('rejects a malformed SSE data chunk', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse(['{"choices":', '[DONE]']));
+
+    await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow(/malformed chunk/);
+  });
+
+  it('rejects an SSE stream that carries no content', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      sseResponse([
+        JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }),
+        JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }),
+        '[DONE]',
+      ])
+    );
+
+    await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow(
+      /did not contain message content \(finish_reason: length\)/
+    );
+  });
+
+  it('propagates a mid-stream failure after content arrived', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: '{"b0":' } }] })}\n\n`
+          )
+        );
+        controller.error(new Error('socket reset'));
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+
+    await expect(requestStructuredChatCompletion(createRequest())).rejects.toThrow('socket reset');
+  });
+
+  it('treats a 200 JSON completion on a stream request as a streaming rejection', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
+
+    const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(StreamingUnsupportedError);
+    expect((error as StreamingUnsupportedError).httpStatus).toBe(200);
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
+  });
+
+  it.each([400, 404, 422, 501])('classifies HTTP %i on a stream request as a streaming rejection', async (status) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: { message: 'no streaming here' } }, status));
+
+    const error = await requestStructuredChatCompletion(createRequest()).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(StreamingUnsupportedError);
+    expect((error as StreamingUnsupportedError).httpStatus).toBe(status);
+    expect(isStreamingRejectionStatus(status)).toBe(true);
+  });
+
+  it('classifies a real HTTP 400 rejection from a live endpoint on the non-streaming path', async () => {
     const endpoint = await startLocalEndpoint(400, { error: { message: 'This response_format type is unavailable now' } });
     try {
-      const error = await requestStructuredChatCompletion(createRequest({ root: endpoint.root })).catch((caught) => caught);
+      const error = await requestStructuredChatCompletion(
+        createRequest({ root: endpoint.root, stream: false })
+      ).catch((caught) => caught);
 
       expect(error).toBeInstanceOf(StructuredOutputUnsupportedError);
       expect((error as Error).message).toContain('response_format type is unavailable');
@@ -218,7 +371,7 @@ describe('structuredOutputClient', () => {
 
   it('forwards the caller abort signal to fetch', async () => {
     const controller = new AbortController();
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(successReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse(streamedAnswer('{"b0":"bonjour"}')));
 
     await requestStructuredChatCompletion(createRequest({ signal: controller.signal }));
 

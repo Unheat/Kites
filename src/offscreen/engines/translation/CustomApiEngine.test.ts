@@ -1,14 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateText } from 'ai';
+import { generateText, streamText } from 'ai';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
-import { CustomApiEngine } from './CustomApiEngine';
+import {
+  CustomApiEngine,
+  CustomApiTimeoutError,
+  CUSTOM_API_CEILING_MS,
+  CUSTOM_API_FALLBACK_TIMEOUT_MS,
+  CUSTOM_API_FIRST_TOKEN_MS,
+  CUSTOM_API_IDLE_MS,
+} from './CustomApiEngine';
+import { StreamingUnsupportedError } from './structuredOutputClient';
 import type { CustomApiConfig } from '../../../shared/types';
 import { estimateTokenCount } from '../../../shared/translation/tokenEstimation';
 import type { StoryContextPayload } from '../../../shared/storyContext';
 
 vi.mock('ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('ai')>();
-  return { ...actual, generateText: vi.fn(actual.generateText) };
+  return {
+    ...actual,
+    generateText: vi.fn(actual.generateText),
+    streamText: vi.fn(actual.streamText),
+  };
 });
 
 const openAiConfig: CustomApiConfig = { id: 'api-openai', provider: 'openai', modelName: 'gpt-test', apiKey: 'secret' };
@@ -24,29 +36,6 @@ const validOpenAiReply = {
     },
   ],
   usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
-};
-
-const validClaudeReply = {
-  id: 'msg_test',
-  type: 'message',
-  role: 'assistant',
-  model: 'gpt-test',
-  content: [{ type: 'text', text: JSON.stringify({ b0: 'bonjour' }) }],
-  stop_reason: 'end_turn',
-  usage: { input_tokens: 10, output_tokens: 5 },
-};
-
-const validGeminiReply = {
-  candidates: [
-    {
-      content: {
-        role: 'model',
-        parts: [{ text: JSON.stringify({ b0: 'bonjour' }) }],
-      },
-      finishReason: 'STOP',
-    },
-  ],
-  usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
 };
 
 /**
@@ -93,6 +82,201 @@ function sseResponse(events: string[]): Response {
   });
 }
 
+/**
+ * Converts a non-streaming chat-completion fixture into the SSE stream the transport now reads.
+ *
+ * @param payload - Completion fixture carrying `choices[0].message.content` and finish reason.
+ * @returns An event-stream response with the content split across two deltas.
+ */
+function sseFromCompletion(payload: any): Response {
+  const choice = payload?.choices?.[0];
+  const content = typeof choice?.message?.content === 'string' ? choice.message.content : '';
+  const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : 'stop';
+  const events: string[] = [];
+  if (content) {
+    const midpoint = Math.max(1, Math.floor(content.length / 2));
+    events.push(JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(0, midpoint) }, finish_reason: null }] }));
+    events.push(JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(midpoint) }, finish_reason: finishReason }] }));
+  } else {
+    events.push(JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finishReason }] }));
+  }
+  events.push('[DONE]');
+  return sseResponse(events);
+}
+
+/**
+ * Builds the Anthropic Messages SSE stream for one text answer.
+ *
+ * @param text - Assistant text to stream as one text block.
+ * @param stopReason - Anthropic stop reason reported in `message_delta`.
+ * @returns An event-stream response the Anthropic provider parser accepts.
+ */
+function claudeSseResponse(text: string, stopReason = 'end_turn'): Response {
+  const midpoint = Math.max(1, Math.floor(text.length / 2));
+  const events: Array<[string, unknown]> = [
+    ['message_start', {
+      type: 'message_start',
+      message: {
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        model: 'gpt-test',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      },
+    }],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(0, midpoint) } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(midpoint) } }],
+    ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+    ['message_delta', {
+      type: 'message_delta',
+      delta: { stop_reason: stopReason, stop_sequence: null },
+      usage: { output_tokens: 5 },
+    }],
+    ['message_stop', { type: 'message_stop' }],
+  ];
+  const body = events
+    .map(([event, payload]) => `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+    .join('');
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+/**
+ * Builds the Gemini streamGenerateContent SSE stream for one text answer.
+ *
+ * @param text - Model text to stream as candidate parts.
+ * @returns An event-stream response the Google provider parser accepts.
+ */
+function geminiSseResponse(text: string): Response {
+  const midpoint = Math.max(1, Math.floor(text.length / 2));
+  const events = [
+    { candidates: [{ content: { role: 'model', parts: [{ text: text.slice(0, midpoint) }] } }] },
+    {
+      candidates: [{
+        content: { role: 'model', parts: [{ text: text.slice(midpoint) }] },
+        finishReason: 'STOP',
+      }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+    },
+  ];
+  return sseResponse(events.map((event) => JSON.stringify(event)));
+}
+
+/**
+ * Creates an async iterable that fails before yielding any text.
+ *
+ * @param error - Error rejected by the first `next()` call.
+ * @returns An async iterable usable as a mocked `streamText` result's `textStream`.
+ */
+function failingStream(error: unknown): AsyncIterable<string> {
+  return {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => Promise.reject(error),
+      };
+    },
+  };
+}
+
+/**
+ * Answers an AI SDK provider request with its streaming wire format.
+ *
+ * @param provider - Provider whose SSE dialect to emit.
+ * @param text - Assistant text to stream.
+ * @returns An event-stream response.
+ */
+function providerSseResponse(provider: 'claude' | 'gemini', text: string): Response {
+  return provider === 'claude' ? claudeSseResponse(text) : geminiSseResponse(text);
+}
+
+/**
+ * Creates an SSE response that emits initial events and then stalls until the request is aborted.
+ *
+ * @param signal - Abort signal whose abort errors the stream, as a real fetch body would.
+ * @param initialEvents - Raw `data:` payloads emitted before the stall.
+ * @returns An event-stream response that never completes on its own.
+ */
+function stalledSseResponse(signal: AbortSignal | undefined, initialEvents: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of initialEvents) controller.enqueue(encoder.encode(`data: ${event}\n\n`));
+      signal?.addEventListener('abort', () => {
+        controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+      });
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+/**
+ * Creates an SSE response that emits events on a timer schedule, then closes.
+ *
+ * @param signal - Abort signal whose abort errors the stream, as a real fetch body would.
+ * @param events - Raw `data:` payloads with their arrival offsets in milliseconds.
+ * @returns An event-stream response that closes shortly after the last event.
+ */
+function scheduledSseResponse(
+  signal: AbortSignal | undefined,
+  events: Array<{ atMs: number; data: string }>
+): Response {
+  const encoder = new TextEncoder();
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        timers.push(
+          setTimeout(() => controller.enqueue(encoder.encode(`data: ${event.data}\n\n`)), event.atMs)
+        );
+      }
+      timers.push(
+        setTimeout(() => controller.close(), Math.max(...events.map((event) => event.atMs)) + 10)
+      );
+      signal?.addEventListener('abort', () => {
+        for (const timer of timers) clearTimeout(timer);
+        controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+      });
+    },
+    cancel() {
+      for (const timer of timers) clearTimeout(timer);
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+/**
+ * Creates an SSE response that keeps trickling content chunks until aborted, never finishing.
+ *
+ * @param signal - Abort signal whose abort errors the stream, as a real fetch body would.
+ * @returns An event-stream response that outlives any single idle window.
+ */
+function tricklingSseResponse(signal: AbortSignal | undefined): Response {
+  const encoder = new TextEncoder();
+  const event = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '.' }, finish_reason: null }] })}\n\n`;
+  let interval: ReturnType<typeof setInterval> | null = null;
+  const stop = () => {
+    if (interval !== null) clearInterval(interval);
+    interval = null;
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(event));
+      interval = setInterval(() => controller.enqueue(encoder.encode(event)), 10_000);
+      signal?.addEventListener('abort', () => {
+        stop();
+        controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+      });
+    },
+    cancel() {
+      stop();
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
 describe('CustomApiEngine', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -115,7 +299,7 @@ describe('CustomApiEngine', () => {
       expectedHeaders: {},
     },
   ])('translates text using Keyed JSON protocol and maps results for $label', async (row) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine(row.config);
 
     const result = await engine.translate(['hello', 'world'], 'en', 'fr');
@@ -125,6 +309,7 @@ describe('CustomApiEngine', () => {
       headers: expect.objectContaining(row.expectedHeaders),
     }));
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.stream).toBe(true);
     expect(body.response_format).toEqual({
       type: 'json_schema',
       json_schema: expect.objectContaining({
@@ -137,8 +322,7 @@ describe('CustomApiEngine', () => {
   it.each([
     {
       provider: 'gemini' as const,
-      reply: validGeminiReply,
-      expectedUrl: expect.stringContaining('generativelanguage.googleapis.com/v1beta/models/gpt-test:generateContent'),
+      expectedUrl: expect.stringContaining('generativelanguage.googleapis.com/v1beta/models/gpt-test:streamGenerateContent?alt=sse'),
       expectedHeaders: { 'x-goog-api-key': 'secret' },
       readPayload: (body: any) => ({
         system: body.systemInstruction?.parts?.[0]?.text,
@@ -149,7 +333,6 @@ describe('CustomApiEngine', () => {
     },
     {
       provider: 'claude' as const,
-      reply: validClaudeReply,
       expectedUrl: 'https://api.anthropic.com/v1/messages',
       expectedHeaders: { 'x-api-key': 'secret', 'anthropic-version': '2023-06-01' },
       readPayload: (body: any) => ({
@@ -160,7 +343,9 @@ describe('CustomApiEngine', () => {
       }),
     },
   ])('handles the $provider endpoint with Keyed JSON', async (row) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(row.reply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      providerSseResponse(row.provider, JSON.stringify({ b0: 'bonjour' }))
+    );
     const engine = await createEngine({ ...openAiConfig, provider: row.provider });
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
@@ -182,18 +367,18 @@ describe('CustomApiEngine', () => {
   it.each([
     {
       provider: 'gemini' as const,
-      reply: validGeminiReply,
       readUserText: (body: any) => body.contents?.[0]?.parts?.[0]?.text,
       readSystemText: (body: any) => body.systemInstruction?.parts?.[0]?.text,
     },
     {
       provider: 'claude' as const,
-      reply: validClaudeReply,
       readUserText: (body: any) => body.messages?.[0]?.content?.[0]?.text,
       readSystemText: (body: any) => body.system?.[0]?.text,
     },
   ])('forwards glossary through $provider payload', async (row) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(row.reply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      providerSseResponse(row.provider, JSON.stringify({ b0: 'bonjour' }))
+    );
     const engine = await createEngine({ ...openAiConfig, provider: row.provider });
 
     await engine.translate(['Name'], 'en', 'fr', {
@@ -225,15 +410,174 @@ describe('CustomApiEngine', () => {
   });
 
   it('passes the system prompt as ai v7 instructions instead of the deprecated system alias', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validClaudeReply));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(claudeSseResponse('{"b0":"bonjour"}'));
     const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
-    vi.mocked(generateText).mockClear();
+    vi.mocked(streamText).mockClear();
 
     await engine.translate(['hello'], 'en', 'fr');
 
-    const options = vi.mocked(generateText).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    const options = vi.mocked(streamText).mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(options.instructions).toContain('Return only one JSON object');
     expect(options).not.toHaveProperty('system');
+  });
+
+  it.each(['claude', 'gemini'] as const)(
+    'streams %s with first-chunk, inter-chunk and total timeouts',
+    async (provider) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        providerSseResponse(provider, JSON.stringify({ b0: 'bonjour' }))
+      );
+      const engine = await createEngine({ ...openAiConfig, provider });
+      vi.mocked(streamText).mockClear();
+      vi.mocked(generateText).mockClear();
+
+      await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+
+      const options = vi.mocked(streamText).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(options.timeout).toEqual({
+        firstChunkMs: CUSTOM_API_FIRST_TOKEN_MS,
+        chunkMs: CUSTOM_API_IDLE_MS,
+        totalMs: CUSTOM_API_CEILING_MS,
+      });
+      expect(options.timeout).toEqual({ firstChunkMs: 60_000, chunkMs: 30_000, totalMs: 120_000 });
+      expect(options.abortSignal).toBeInstanceOf(AbortSignal);
+      expect(generateText).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { label: 'HTTP 400 rejection', error: Object.assign(new Error('bad request'), { statusCode: 400 }) },
+    { label: 'unsupported-streaming message', error: new Error('streaming is not supported by this endpoint') },
+    {
+      label: 'retried HTTP 501 rejection',
+      error: {
+        name: 'AI_RetryError',
+        message: 'Failed after 3 attempts. Last error: not implemented',
+        lastError: Object.assign(new Error('not implemented'), { statusCode: 501 }),
+      },
+    },
+  ])('falls back to generateText with the fixed timeout on a $label', async ({ error }) => {
+    vi.mocked(streamText).mockReturnValueOnce({
+      textStream: failingStream(error),
+      finishReason: Promise.resolve('stop'),
+    } as any);
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: JSON.stringify({ b0: 'bonjour' }),
+      finishReason: 'stop',
+    } as any);
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.mocked(generateText).mockClear();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+
+    const options = vi.mocked(generateText).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(options.timeout).toEqual({ totalMs: CUSTOM_API_FALLBACK_TIMEOUT_MS });
+    expect(options.timeout).toEqual({ totalMs: 90_000 });
+    expect(options.instructions).toContain('Return only one JSON object');
+  });
+
+  it('falls back to non-streaming generateText when the real Claude request is rejected with HTTP 400', async () => {
+    const nonStreamingReply = {
+      id: 'msg_test',
+      type: 'message',
+      role: 'assistant',
+      model: 'gpt-test',
+      content: [{ type: 'text', text: JSON.stringify({ b0: 'bonjour' }) }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 10, output_tokens: 5 },
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({
+        type: 'error',
+        error: { type: 'invalid_request_error', message: 'streaming not supported' },
+      }, 400))
+      .mockResolvedValueOnce(jsonResponse(nonStreamingReply));
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).stream).not.toBe(true);
+  });
+
+  it('aborts a stalled Claude stream at the first-token bound without falling back', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      stalledSseResponse(init?.signal ?? undefined, [])
+    );
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.mocked(generateText).mockClear();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CUSTOM_API_FIRST_TOKEN_MS + 1);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(CustomApiTimeoutError);
+      expect((error as CustomApiTimeoutError).bound).toBe('first-token');
+      expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FIRST_TOKEN_MS);
+      expect(generateText).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts AI SDK reasoning deltas as progress for the attempt watchdog', async () => {
+    vi.mocked(streamText).mockImplementationOnce(((options: any) => {
+      const stream = (async function* () {
+        for (let index = 0; index < 5; index += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20_000));
+          options.onChunk?.({ chunk: { type: 'reasoning-delta', id: 'r', text: 'thinking' } });
+        }
+        options.onChunk?.({ chunk: { type: 'text-delta', id: 't', text: '{"b0":"bonjour"}' } });
+        yield '{"b0":"bonjour"}';
+      })();
+      return {
+        textStream: stream,
+        finishReason: Promise.resolve('stop'),
+      };
+    }) as any);
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(101_000);
+      const result = await pending;
+
+      expect(result).toEqual(['bonjour']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not fall back to generateText when the stream fails after text arrived', async () => {
+    const streamFailure = (async function* () {
+      yield '{"b0":';
+      throw Object.assign(new Error('stream broke mid-answer'), { statusCode: 400 });
+    })();
+    vi.mocked(streamText).mockReturnValueOnce({
+      textStream: streamFailure,
+      finishReason: Promise.resolve('stop'),
+    } as any);
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.mocked(generateText).mockClear();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('stream broke mid-answer');
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to generateText on a stream timeout', async () => {
+    vi.mocked(streamText).mockReturnValueOnce({
+      textStream: failingStream(new DOMException('Chunk timeout of 30000ms exceeded', 'TimeoutError')),
+      finishReason: Promise.resolve('stop'),
+    } as any);
+    const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
+    vi.mocked(generateText).mockClear();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('Chunk timeout of 30000ms exceeded');
+    expect(generateText).not.toHaveBeenCalled();
   });
 
   it('sanitizes <think> tags from reasoning model completions before parsing JSON', async () => {
@@ -253,7 +597,7 @@ describe('CustomApiEngine', () => {
       usage: { prompt_tokens: 10, completion_tokens: 25, total_tokens: 35 },
     };
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(thinkingReply));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(thinkingReply));
     const engine = await createEngine();
 
     const result = await engine.translate(['hello', 'world'], 'en', 'fr');
@@ -261,7 +605,7 @@ describe('CustomApiEngine', () => {
   });
 
   it('throws error when provider response cannot match expected line count', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion({
       id: 'chatcmpl-test',
       choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ b0: 'only one line' }) }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -275,7 +619,7 @@ describe('CustomApiEngine', () => {
     ['plain prose', "I'm sorry, I cannot translate this content."],
     ['fenced prose', '```\nSorry, no.\n```'],
   ])('rejects marker-less %s instead of accepting it as dialogue', async (_label, reply) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion({
       id: 'chatcmpl-test',
       choices: [{ index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -285,10 +629,10 @@ describe('CustomApiEngine', () => {
     await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('Keyed parsing failed');
   });
 
-  it('retries on transient failure', async () => {
+  it('retries on transient failure before any content arrived', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ error: { message: 'upstream unavailable' } }, 503))
-      .mockResolvedValueOnce(jsonResponse({
+      .mockResolvedValueOnce(sseFromCompletion({
         id: 'chatcmpl-test',
         choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ b0: 'bonjour' }) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -297,6 +641,7 @@ describe('CustomApiEngine', () => {
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).stream).toBe(true);
   });
 
   it('rejects invalid compatible URLs before fetching', async () => {
@@ -307,7 +652,7 @@ describe('CustomApiEngine', () => {
   });
 
   it('sends the 4096 token floor as max_tokens', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine();
 
     await engine.translate(['hello'], 'en', 'fr');
@@ -324,7 +669,7 @@ describe('CustomApiEngine', () => {
       const asked = JSON.parse(String(init?.body ?? '{}')) as { messages?: { content: string }[] };
       const keys = Object.keys(JSON.parse(asked.messages?.at(-1)?.content?.match(/\{.*\}/s)?.[0] ?? '{}'));
       const content = JSON.stringify(Object.fromEntries(keys.map((key) => [key, 't'])));
-      return jsonResponse({
+      return sseFromCompletion({
         choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
       });
     });
@@ -354,7 +699,7 @@ describe('CustomApiEngine', () => {
       notExpected: undefined,
     },
   ])('resolves customPrompt when $label', async (row) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine({
       ...openAiConfig,
       ...(row.configPrompt ? { customPrompt: row.configPrompt } : {}),
@@ -394,7 +739,7 @@ describe('CustomApiEngine', () => {
       provider: { require_parameters: true },
     },
   ])('resolves output mode for $label', async (row) => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine({ ...openAiConfig, ...row.config });
 
     await engine.translate(['hello'], 'en', 'fr');
@@ -412,19 +757,26 @@ describe('CustomApiEngine', () => {
 
   it('degrades to prompt-only once when an endpoint rejects structured output', async () => {
     // A Response body can only be read once, so every call needs its own instance.
-    let call = 0;
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      call += 1;
-      return call === 1
-        ? jsonResponse({ error: { message: 'This response_format type is unavailable now' } }, 400)
-        : jsonResponse(validOpenAiReply);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { response_format?: unknown; stream?: boolean };
+      if (body.response_format) {
+        return jsonResponse({ error: { message: 'This response_format type is unavailable now' } }, 400);
+      }
+      return body.stream ? sseFromCompletion(validOpenAiReply) : jsonResponse(validOpenAiReply);
     });
     const engine = await createEngine({
       ...openAiConfig, provider: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1',
     });
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
-    const degradedBody = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+    const sentBodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1]?.body as string));
+    // Streaming structured attempt rejected -> non-streaming structured retry rejected -> prompt-only.
+    expect(sentBodies.map((body) => [body.response_format !== undefined, body.stream])).toEqual([
+      [true, true],
+      [true, false],
+      [false, false],
+    ]);
+    const degradedBody = sentBodies[2];
     expect(degradedBody).not.toHaveProperty('response_format');
     // The rejection may have been caused by the token parameter itself (reasoning models), so the
     // degraded request must not re-send it.
@@ -432,12 +784,15 @@ describe('CustomApiEngine', () => {
 
     // The downgrade is memoized on the engine instance: later batches skip the doomed attempt.
     await expect(engine.translate(['world'], 'en', 'fr')).resolves.toEqual(['bonjour']);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const laterBody = JSON.parse(fetchMock.mock.calls[3][1]?.body as string);
+    expect(laterBody).not.toHaveProperty('response_format');
+    expect(laterBody.stream).toBe(true);
   });
 
   it('reports echoed slots separately from missing ones instead of implying data loss', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion({
       choices: [{
         index: 0,
         // b0 is untranslatable OCR noise the prompt permits copying; b1 was translated.
@@ -455,7 +810,7 @@ describe('CustomApiEngine', () => {
 
   it('names truncation, not hallucination, when the reply was cut off mid-JSON', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion({
       choices: [{
         index: 0,
         message: { role: 'assistant', content: '{"b0":"bonjour","b1":' },
@@ -525,6 +880,8 @@ describe('CustomApiEngine', () => {
     [{ status: 500 }, true],
     [{ status: 400 }, false],
     [{ name: 'AbortError' }, false],
+    [new CustomApiTimeoutError('first-token', 60_000), false],
+    [new StreamingUnsupportedError(501, 'no streaming'), false],
     [{ message: 'HTTP 503' }, true],
     [{ message: 'bad request' }, false],
   ])('classifies transient failure %j as %s', (error, expected) => {
@@ -535,7 +892,7 @@ describe('CustomApiEngine', () => {
   it.each([408, 429])('retries a transient HTTP %i failure once', async (status) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ error: { message: 'retry me' } }, status))
-      .mockResolvedValueOnce(jsonResponse(validOpenAiReply));
+      .mockResolvedValueOnce(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine();
 
     await expect(engine.translate(['hello'], 'en', 'fr')).resolves.toEqual(['bonjour']);
@@ -551,8 +908,195 @@ describe('CustomApiEngine', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('aborts with a first-token timeout error when no content chunk arrives in time', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      })
+    );
+    const engine = await createEngine();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CUSTOM_API_FIRST_TOKEN_MS + 1);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(CustomApiTimeoutError);
+      expect((error as CustomApiTimeoutError).bound).toBe('first-token');
+      expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FIRST_TOKEN_MS);
+      expect((error as Error).message).toContain('first-token bound');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts with an idle timeout error when the stream goes silent between chunks', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      stalledSseResponse(init?.signal ?? undefined, [
+        JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":' }, finish_reason: null }] }),
+      ])
+    );
+    const engine = await createEngine();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CUSTOM_API_IDLE_MS + 1);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(CustomApiTimeoutError);
+      expect((error as CustomApiTimeoutError).bound).toBe('idle');
+      expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_IDLE_MS);
+      expect((error as Error).message).toContain('idle bound');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts reasoning-only deltas as progress past the first-token window', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      scheduledSseResponse(init?.signal ?? undefined, [
+        { atMs: 20_000, data: JSON.stringify({ choices: [{ delta: { reasoning_content: 'think' }, finish_reason: null }] }) },
+        { atMs: 40_000, data: JSON.stringify({ choices: [{ delta: { reasoning: 'think more' }, finish_reason: null }] }) },
+        { atMs: 60_000, data: JSON.stringify({ choices: [{ delta: { reasoning_content: 'still thinking' }, finish_reason: null }] }) },
+        { atMs: 80_000, data: JSON.stringify({ choices: [{ delta: { content: '<think>plan</think>' }, finish_reason: null }] }) },
+        { atMs: 90_000, data: JSON.stringify({ choices: [{ delta: { content: '{"b0":"bonjour"}' }, finish_reason: 'stop' }] }) },
+        { atMs: 90_000, data: '[DONE]' },
+      ])
+    );
+    const engine = await createEngine();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(100_000);
+      const result = await pending;
+
+      expect(result).toEqual(['bonjour']);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts with a ceiling timeout error when chunks keep trickling past the ceiling', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      tricklingSseResponse(init?.signal ?? undefined)
+    );
+    const engine = await createEngine();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CUSTOM_API_CEILING_MS + 1);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(CustomApiTimeoutError);
+      expect((error as CustomApiTimeoutError).bound).toBe('ceiling');
+      expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_CEILING_MS);
+      expect((error as Error).message).toContain('ceiling bound');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([400, 404, 422, 501])(
+    'retries once without streaming when the endpoint answers %i to a stream request',
+    async (status) => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(jsonResponse({ error: { message: 'streaming not supported' } }, status))
+        .mockResolvedValueOnce(jsonResponse(validOpenAiReply));
+      const engine = await createEngine();
+
+      await expect(engine.translate(['hello', 'world'], 'en', 'fr')).resolves.toEqual(['bonjour', 'monde']);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const firstBody = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+      const secondBody = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+      expect(firstBody.stream).toBe(true);
+      expect(secondBody.stream).toBe(false);
+      expect(secondBody.response_format).toEqual(firstBody.response_format);
+      expect(secondBody.max_tokens).toBe(firstBody.max_tokens);
+    }
+  );
+
+  it('retries once without streaming when the endpoint answers 200 with a JSON completion', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse(validOpenAiReply))
+      .mockResolvedValueOnce(jsonResponse(validOpenAiReply));
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello', 'world'], 'en', 'fr')).resolves.toEqual(['bonjour', 'monde']);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).stream).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).stream).toBe(false);
+  });
+
+  it('aborts with a fallback timeout error when the non-streaming retry stalls', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'streaming rejected' } }, 400))
+      .mockImplementationOnce((_url, init) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      }));
+    const engine = await createEngine();
+    vi.useFakeTimers();
+    try {
+      const pending = engine.translate(['hello'], 'en', 'fr').catch((caught) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CUSTOM_API_FALLBACK_TIMEOUT_MS + 1);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(CustomApiTimeoutError);
+      expect((error as CustomApiTimeoutError).bound).toBe('fallback');
+      expect((error as CustomApiTimeoutError).timeoutMs).toBe(CUSTOM_API_FALLBACK_TIMEOUT_MS);
+      expect((error as Error).message).toContain('fallback bound');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails a stream that dies after content arrived without falling back or retrying', async () => {
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":' }, finish_reason: null }] })}\n\n`
+            )
+          );
+          return;
+        }
+        controller.error(new Error('stream interrupted (503)'));
+      },
+    });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('stream interrupted (503)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('throws when the AI SDK returns non-string text', async () => {
-    vi.mocked(generateText).mockResolvedValueOnce({ text: undefined, finishReason: 'stop' } as any);
+    const stream = (async function* () {
+      yield undefined;
+    })();
+    vi.mocked(streamText).mockReturnValueOnce({
+      textStream: stream,
+      finishReason: Promise.resolve('stop'),
+    } as any);
     const engine = await createEngine({ ...openAiConfig, provider: 'claude' });
 
     await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('did not contain text content');
@@ -563,7 +1107,7 @@ describe('CustomApiEngine', () => {
     ['error', 'error', 'upstream error'],
   ] as const)('logs finish_reason %s', async (finishReason, method, expectedText) => {
     const spy = vi.spyOn(console, method).mockImplementation(() => {});
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion({
       choices: [{
         index: 0,
         message: { role: 'assistant', content: JSON.stringify({ b0: 'bonjour' }) },
@@ -589,7 +1133,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('sends STORY_CONTEXT_JSON only when the API opted in and the request enabled it', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseFromCompletion(validOpenAiReply));
     const optedIn = await createEngine({ ...openAiConfig, storyContextEnabled: true });
 
     await optedIn.translate(['hello'], 'en', 'fr', storySettings);
@@ -615,7 +1159,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('never sends a removed directive field even when the API opted in', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseFromCompletion(validOpenAiReply));
     const optedIn = await createEngine({ ...openAiConfig, storyContextEnabled: true });
 
     await optedIn.translate(['hello'], 'en', 'fr', {
@@ -632,7 +1176,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('keeps the default 8192/4000/4096 window when contextWindow is unset', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine();
 
     expect((engine as any).maxContextWindow).toBe(8192);
@@ -655,7 +1199,7 @@ describe('CustomApiEngine story context and context window', () => {
   ])(
     'derives window, input budget, and completion floor from contextWindow=%s',
     async (configured, expectedWindow, expectedInput, expectedFloor) => {
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
       const engine = await createEngine({ ...openAiConfig, contextWindow: configured });
 
       expect((engine as any).maxContextWindow).toBe(expectedWindow);
@@ -671,7 +1215,7 @@ describe('CustomApiEngine story context and context window', () => {
   );
 
   it('caps the completion floor by the output space left for an oversized single segment', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseFromCompletion({
       id: 'chatcmpl-test',
       object: 'chat.completion',
       choices: [{
@@ -690,7 +1234,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('measures story-context overhead and keeps a short-line page inside a small window', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseFromCompletion({
       id: 'chatcmpl-test',
       object: 'chat.completion',
       choices: [{
@@ -756,7 +1300,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('overrides derived input and output budgets with explicit maxInputTokens and maxOutputTokens', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine({ ...openAiConfig, maxInputTokens: 2000, maxOutputTokens: 1024 });
 
     expect((engine as any).maxContextWindow).toBe(8192);
@@ -769,7 +1313,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('caps explicit maxOutputTokens below the per-batch estimate', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine({ ...openAiConfig, maxOutputTokens: 256 });
 
     await engine.translate(['word '.repeat(200).trim()], 'en', 'fr');
@@ -778,7 +1322,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('clamps explicit budgets against the context window', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(validOpenAiReply));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseFromCompletion(validOpenAiReply));
     const engine = await createEngine({
       ...openAiConfig,
       contextWindow: 4096,
@@ -797,7 +1341,7 @@ describe('CustomApiEngine story context and context window', () => {
   });
 
   it('keeps the maxAvailableOutput guard for an oversized segment with explicit maxOutputTokens', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseFromCompletion({
       id: 'chatcmpl-test',
       object: 'chat.completion',
       choices: [{

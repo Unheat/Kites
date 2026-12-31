@@ -265,6 +265,8 @@ function parseGatewayRequest(request) {
 /**
  * Extracts the assistant content from a captured chat-completions response.
  *
+ * Handles both the non-streaming JSON shape and the SSE `data:` deltas the engine now requests.
+ *
  * @param request - Captured request record.
  * @returns Assistant content, or null when unavailable.
  */
@@ -274,8 +276,22 @@ function responseContent(request) {
     const payload = JSON.parse(request.responseBody);
     return payload?.choices?.[0]?.message?.content ?? null;
   } catch {
-    return null;
+    // Streaming responses arrive as SSE; accumulate delta content from the data lines.
   }
+  let content = '';
+  for (const line of request.responseBody.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') continue;
+    try {
+      const chunk = JSON.parse(data);
+      const delta = chunk?.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string') content += delta;
+    } catch {
+      // Ignore malformed or keep-alive lines; the assertions still require content.
+    }
+  }
+  return content || null;
 }
 
 runE2E('custom-api-story-context', async () => {

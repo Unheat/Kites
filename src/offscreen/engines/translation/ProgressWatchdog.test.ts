@@ -7,7 +7,7 @@ describe('ProgressWatchdog', () => {
 
   it('defaults the first-token window to the idle window', () => {
     const onExpire = vi.fn();
-    const watchdog = new ProgressWatchdog(1_000, 10_000, onExpire).start();
+    new ProgressWatchdog(1_000, 10_000, onExpire).start();
 
     vi.advanceTimersByTime(999);
     expect(onExpire).not.toHaveBeenCalled();

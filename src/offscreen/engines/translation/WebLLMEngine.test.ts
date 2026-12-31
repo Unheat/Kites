@@ -350,15 +350,22 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
     let interrupted = false;
     (engine as any).engine.interruptGenerate = vi.fn(() => { interrupted = true; });
 
-    mockCreate.mockImplementation(async () => {
-      async function* stuck() {
-        while (true) {
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          if (interrupted) throw new Error('Generation interrupted');
-        }
-      }
-      return stuck();
-    });
+    mockCreate.mockImplementation(async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => new Promise((_resolve, reject) => {
+            const check = () => {
+              if (interrupted) {
+                reject(new Error('Generation interrupted'));
+                return;
+              }
+              setTimeout(check, 50);
+            };
+            check();
+          }),
+        };
+      },
+    }));
 
     const pending = engine.translate(['台詞'], 'ja', 'en');
     const expectation = expect(pending).rejects.toThrow();
