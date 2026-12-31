@@ -1159,12 +1159,12 @@ describe('queue capacity limit', () => {
     // first-run model download); the duplicate guard must not treat its age as
     // staleness and insert a second pipeline run for the same URL.
     offscreenState.sendMessageBehavior = 'pong';
-    const queuedId = await db.translationJobs.add({
+    const queuedId = (await db.translationJobs.add({
       timestamp: Date.now() - 10 * 60 * 1000,
       status: 'queued',
       srcUrl: 'https://cdn.example.com/waiting.webp',
       tabId: 1,
-    });
+    }))!;
     await db.images.add({ jobId: queuedId, rawImageBlob: new Blob(['image'], { type: 'image/png' }) });
 
     const admission = await queueTranslation('https://cdn.example.com/waiting.webp', 1);
@@ -1182,12 +1182,12 @@ describe('queue capacity limit', () => {
   it('drains queued rows left without an active owner when a request is rejected at capacity', async () => {
     (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
     offscreenState.sendMessageBehavior = 'pong';
-    const queuedId = await db.translationJobs.add({
+    const queuedId = (await db.translationJobs.add({
       timestamp: Date.now(),
       status: 'queued',
       srcUrl: 'https://cdn.example.com/orphaned-queued.webp',
       tabId: 1,
-    });
+    }))!;
     await db.images.add({ jobId: queuedId, rawImageBlob: new Blob(['image'], { type: 'image/png' }) });
 
     const admission = await queueTranslation('https://cdn.example.com/rejected.webp', 1);

@@ -237,10 +237,37 @@ export const translatedRegistry = createChapterTranslationRegistry({
     activeObjectUrls.delete(url);
   },
 });
+
+/**
+ * Resolves a stored history page into a content-script-owned Blob URL through the background.
+ *
+ * Popup-owned `blob:chrome-extension:` URLs cannot be read from the page context and are revoked
+ * when the popup closes, so both the reader and ZIP export re-fetch the delivered page by job id.
+ *
+ * @param jobId - Translation job whose stored page should be resolved.
+ * @returns Content-owned URL, or undefined when the background cannot provide the image.
+ */
+async function resolveHistoryPageUrl(jobId: number): Promise<string | undefined> {
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'GET_JOB_IMAGE',
+      target: 'background',
+      source: 'content',
+      request: true,
+      payload: { jobId },
+    });
+    if (res?.status === 'success' && res.dataUrl) {
+      return createSafeBlobUrlFromData(res.dataUrl);
+    }
+  } catch {}
+  return undefined;
+}
+
 const chapterExporter = createChapterExporter({
   getRecords: translatedRegistry.getRecords,
   getSourcePage: () => window.location.href,
   getTitle: () => document.title,
+  resolveJobImage: resolveHistoryPageUrl,
 });
 
 /**
@@ -1394,6 +1421,26 @@ function GlobalOverlay() {
           )
         );
       }
+      // Per-URL rejections (e.g. queue full) are not an all-or-nothing error response; mark those
+      // pages failed so the batch can finish and the spinner clears once every page is terminal.
+      const rejectedUrls = new Set<string>(
+        (Array.isArray(response?.rejected) ? response.rejected : [])
+          .map((entry: { url?: unknown }) => entry?.url)
+          .filter((url: unknown): url is string => typeof url === 'string')
+      );
+      if (rejectedUrls.size > 0) {
+        setChapterPages((prev) => {
+          const next = prev.map((page) =>
+            rejectedUrls.has(page.url) && !page.isTranslated
+              ? { ...page, status: 'error' as const }
+              : page
+          );
+          if (next.every((p) => p.isTranslated || p.status === 'error')) {
+            setIsTranslatingChapter(false);
+          }
+          return next;
+        });
+      }
     } catch (err) {
       console.warn('[Content Script] Failed to dispatch batch chapter translation:', err);
       setIsTranslatingChapter(false);
@@ -1467,19 +1514,8 @@ function GlobalOverlay() {
           try {
             const resolved = await Promise.all(
               historyPages.map(async (page) => {
-                try {
-                  const res = await chrome.runtime.sendMessage({
-                    type: 'GET_JOB_IMAGE',
-                    target: 'background',
-                    source: 'content',
-                    request: true,
-                    payload: { jobId: page.jobId },
-                  });
-                  if (res?.status === 'success' && res.dataUrl) {
-                    return { id: page.id, translatedUrl: createSafeBlobUrlFromData(res.dataUrl) };
-                  }
-                } catch {}
-                return null;
+                const translatedUrl = await resolveHistoryPageUrl(page.jobId!);
+                return translatedUrl ? { id: page.id, translatedUrl } : null;
               })
             );
             setChapterPages((current) =>
@@ -1956,11 +1992,15 @@ function GlobalOverlay() {
 
       if (message.type !== 'IMAGE_TRANSLATED' || !bakedBase64) {
         translatedRegistry.forget(originalUrl);
-        setChapterPages((prev) =>
-          prev.map((page) =>
+        setChapterPages((prev) => {
+          const next = prev.map((page) =>
             page.url === originalUrl ? { ...page, status: 'error' as const } : page
-          )
-        );
+          );
+          if (next.every((p) => p.isTranslated || p.status === 'error')) {
+            setIsTranslatingChapter(false);
+          }
+          return next;
+        });
         return;
       }
       console.log(`[Content Script] Received translated image for: ${originalUrl}`);
@@ -2527,6 +2567,7 @@ function GlobalOverlay() {
           const recordsToExport: ChapterImageRecord[] = translatedPages.map((page, idx) => ({
             originalUrl: page.url,
             translatedUrl: page.translatedUrl!,
+            ...(page.jobId !== undefined ? { jobId: page.jobId } : {}),
             sourcePage: window.location.href,
             documentPath: null,
             documentY: page.top,

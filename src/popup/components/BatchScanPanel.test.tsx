@@ -539,7 +539,7 @@ describe('BatchScanPanel UI & Controls', () => {
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
     let urlCounter = 0;
-    const createObjectURL = vi.fn(() => `blob:history-${++urlCounter}`);
+    const createObjectURL = vi.fn((_blob: Blob) => `blob:history-${++urlCounter}`);
     (URL as any).createObjectURL = createObjectURL;
     (URL as any).revokeObjectURL = vi.fn();
     const root = createRoot(container);

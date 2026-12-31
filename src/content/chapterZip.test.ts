@@ -796,7 +796,7 @@ describe('chapterZip', () => {
         },
       ];
       const resolveJobImage = vi.fn(async () => 'blob:resolved-41');
-      const fetcher = vi.fn(async (url: string) => {
+      const fetcher = vi.fn().mockImplementation(async (url: string) => {
         if (url !== 'blob:resolved-41') throw new Error(`unexpected fetch ${url}`);
         return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
       });
@@ -845,7 +845,7 @@ describe('chapterZip', () => {
       ];
       const resolveJobImage = vi.fn(async () => 'blob:resolved-9');
       const fetchedUrls: string[] = [];
-      const fetcher = vi.fn(async (url: string) => {
+      const fetcher = vi.fn().mockImplementation(async (url: string) => {
         fetchedUrls.push(url);
         return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
       });
@@ -886,7 +886,7 @@ describe('chapterZip', () => {
           sequence: 2,
         },
       ];
-      const fetcher = vi.fn(async (url: string) => {
+      const fetcher = vi.fn().mockImplementation(async (url: string) => {
         if (url === 'blob:content-page-1') {
           return new Response(new Uint8Array([1, 2, 3]), {
             status: 200,

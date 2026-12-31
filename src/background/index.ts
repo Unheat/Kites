@@ -477,7 +477,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({ status: 'error', error: 'Image not found' });
         return;
       }
-      const blob = img.translatedImageBlob || img.rawImageBlob;
+      // Deliver the baked page the user saw on the site; `translatedImageBlob` is the clean
+      // inpainted plate with the source text removed and must not stand in for a translation.
+      // Fall back to the plate/raw only for rows that predate baking.
+      const blob = img.bakedImageBlob || img.translatedImageBlob || img.rawImageBlob;
       if (!blob) {
         sendResponse({ status: 'error', error: 'No image data available' });
         return;
@@ -787,40 +790,61 @@ async function enrichStudioOcrMessage<T extends { type?: string; payload?: any }
   }
 }
 
+/** Options for orphaned job recovery at startup. */
+export interface OrphanedJobResetOptions {
+  /**
+   * Also fail `queued` rows. Only a genuine browser restart or extension reload/update orphans
+   * queued work; a plain service-worker wake must keep them because the dashboard inserts a
+   * queued Studio upload row before sending the message that wakes an idle worker.
+   */
+  includeQueued?: boolean;
+}
+
 /**
  * Fails any jobs left in-flight ('processing'/'downloading') from a previous
  * browser session, extension reload, or service worker restart.
  *
  * When the service worker boots fresh, no previous in-memory offscreen processing
- * promise exists, so any job marked in-flight is guaranteed orphaned.
+ * promise exists, so any job marked in-flight is guaranteed orphaned. With
+ * `includeQueued`, genuine restart/reload recovery also fails `queued` rows so
+ * they cannot block capacity or make same-URL requests permanent duplicates.
+ *
+ * @param options - Recovery scope; `includeQueued` covers browser restart and extension reload.
+ * @returns Resolves once orphaned rows are marked errored and their tabs announced.
  */
-export async function resetOrphanedInFlightJobs(): Promise<void> {
+export async function resetOrphanedInFlightJobs(options: OrphanedJobResetOptions = {}): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
+  const orphanedStatuses: Array<'queued' | 'processing' | 'downloading'> = options.includeQueued
+    ? ['queued', 'processing', 'downloading']
+    : ['processing', 'downloading'];
   try {
-    const inFlight = await db.translationJobs
+    const orphaned = await db.translationJobs
       .where('status')
-      .anyOf(['processing', 'downloading'])
+      .anyOf(orphanedStatuses)
       .toArray();
-    for (const job of inFlight) {
+    for (const job of orphaned) {
       console.warn(
-        `[Background] Failing orphaned in-flight job ${job.id} (was '${job.status}') from previous session.`
+        `[Background] Failing orphaned ${job.status} job ${job.id} from previous session.`
       );
       await db.translationJobs.update(job.id!, { status: 'error' });
       notifyTabJobFailed(job, 'Translation was interrupted because the extension restarted.');
       announceJobStatus(job.id!, 'error');
     }
   } catch (err) {
-    console.error('[Background] Failed to reset orphaned in-flight jobs:', err);
+    console.error('[Background] Failed to reset orphaned jobs:', err);
   }
 }
 
-// Clean up any orphaned in-flight jobs immediately when service worker starts
+// Clean up orphaned in-flight jobs immediately when the service worker starts. Queued rows are
+// only failed by the onStartup/onInstalled handlers below: a queued Studio upload row is created
+// by the dashboard before the message that wakes an idle worker, so resetting queued rows on
+// every worker wake would fail fresh uploads.
 resetOrphanedInFlightJobs().catch(() => {});
 
 // Trigger preload and auto-download on extension boot
 chrome.runtime.onStartup.addListener(async () => {
   console.log('[Background] Extension startup. Preloading active engine & default OCR...');
-  await resetOrphanedInFlightJobs();
+  await resetOrphanedInFlightJobs({ includeQueued: true });
   await cleanupOldJobs();
   try {
       await Promise.all([
@@ -836,7 +860,7 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.runtime.onInstalled.addListener(async () => {
   console.log('[Background] Extension installed/updated. Preloading active engine & default OCR...');
   void setupContextMenu();
-  await resetOrphanedInFlightJobs();
+  await resetOrphanedInFlightJobs({ includeQueued: true });
   await cleanupOldJobs();
   try {
       await Promise.all([
@@ -1125,8 +1149,10 @@ export async function queueTranslation(
   // Only actively-running jobs may be treated as stale, and only after the same
   // no-progress window reclaimStaleJobs uses: a 'queued' job can legitimately wait
   // minutes behind an active job (e.g. a first-run model download), so bypassing it
-  // re-queued duplicates that each ran the full pipeline. Orphaned queued jobs are
-  // recovered by resetOrphanedInFlightJobs() at service-worker startup instead.
+  // re-queued duplicates that each ran the full pipeline. Orphaned queued jobs from a
+  // previous browser/extension session are failed by resetOrphanedInFlightJobs() at
+  // startup; any queued row still left without an active owner is drained by the
+  // processQueue() kicks on the duplicate and rejection paths below.
   const inFlightJob = srcUrl
     ? await db.translationJobs
         .where('srcUrl')
@@ -1155,6 +1181,9 @@ export async function queueTranslation(
 
   if (admission.status === 'duplicate') {
     console.log('[Background] URL already in active processing. Skipping duplicate:', srcUrl);
+    // A queued duplicate whose owner is gone (e.g. a wake raced startup recovery) must still get
+    // a queue kick, or the request hangs forever with no job that can finish it.
+    processQueue();
     return admission;
   }
   if (admission.status === 'rejected') {
@@ -1165,6 +1194,9 @@ export async function queueTranslation(
         payload: { originalUrl: srcUrl, error: admission.reason }
       }).catch(() => {});
     }
+    // Queued rows counted against capacity may belong to a dead owner; drain them instead of
+    // letting them block every new request forever.
+    processQueue();
     return admission;
   }
 

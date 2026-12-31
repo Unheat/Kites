@@ -37,6 +37,8 @@ class ZipLimitError extends Error {}
 export interface ChapterImageRecord {
   originalUrl: string;
   translatedUrl: string;
+  /** Background job identity, used to resolve popup-owned history URLs during export. */
+  jobId?: number;
   sourcePage: string;
   documentPath: number[] | null;
   documentY: number | null;
@@ -46,7 +48,6 @@ export interface ChapterImageRecord {
 }
 
 export interface ChapterTranslationRecord extends ChapterImageRecord {
-  jobId?: number;
   showOriginal: boolean;
 }
 
@@ -431,6 +432,8 @@ interface ChapterExporterOptions {
   fetcher?: typeof fetch;
   download?: (blob: Blob, filename: string) => void;
   byteLimit?: number;
+  /** Resolves a history job's stored page into a content-owned URL the exporter can fetch. */
+  resolveJobImage?: (jobId: number) => Promise<string | undefined>;
 }
 
 /**
@@ -473,10 +476,29 @@ export function createChapterExporter(options: ChapterExporterOptions) {
       const limit = Math.min(options.byteLimit ?? CHAPTER_ZIP_BYTE_LIMIT, CHAPTER_ZIP_BYTE_LIMIT);
       if (!Number.isFinite(limit) || limit <= ZIP_END_OVERHEAD_BYTES) throw new ZipLimitError(t('content.zip.limitMessage'));
       if (records.length > ZIP_MAX_ENTRIES) throw new Error(t('content.zip.entryLimit'));
+      // History records carry a popup-owned blob URL (or none) that this context cannot fetch;
+      // resolve each job once through the background into a content-owned URL.
+      const resolvedHistoryUrls = new Map<number, Promise<string | undefined>>();
+      const resolveRecordUrl = (record: ChapterImageRecord): string | Promise<string> => {
+        const jobId = record.jobId;
+        if (jobId === undefined) return record.translatedUrl;
+        if (record.translatedUrl && !record.translatedUrl.startsWith('blob:chrome-extension:')) {
+          return record.translatedUrl;
+        }
+        if (!options.resolveJobImage) return '';
+        let pending = resolvedHistoryUrls.get(jobId);
+        if (!pending) {
+          pending = options.resolveJobImage(jobId).catch(() => undefined);
+          resolvedHistoryUrls.set(jobId, pending);
+        }
+        return pending.then((resolved) => resolved ?? '');
+      };
       let bytes = ZIP_END_OVERHEAD_BYTES;
       for (let i = 0; i < records.length; i++) {
         try {
-          const blob = await readImage(records[i].translatedUrl, limit - bytes - ZIP_ENTRY_OVERHEAD_BYTES, options.fetcher ?? fetch);
+          const pendingUrl = resolveRecordUrl(records[i]);
+          const translatedUrl = typeof pendingUrl === 'string' ? pendingUrl : await pendingUrl;
+          const blob = await readImage(translatedUrl, limit - bytes - ZIP_ENTRY_OVERHEAD_BYTES, options.fetcher ?? fetch);
           const name = imageFilename(records[i], blob.type, i + 1, records.length);
           // Convert sequentially: JSZip's browser Blob reader needs FileReader; ArrayBuffer also works in tests.
           const data = await blob.arrayBuffer();

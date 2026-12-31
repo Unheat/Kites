@@ -34,6 +34,13 @@ Rules:
   treated as abandoned and may be queued again. A job that is merely `queued` is never stale, however
   long it waits behind an active job (a first-run model download can hold the slot for minutes).
   `classifyQueueAdmission` takes `inFlight` + `inFlightIsStale` and never re-derives the rule.
+* **Restart recovery owns orphaned `queued` rows.** `onStartup` (browser restart) and `onInstalled`
+  (extension reload/update) call `resetOrphanedInFlightJobs({ includeQueued: true })`, which fails
+  `queued`, `processing` and `downloading` rows with the same "interrupted because the extension
+  restarted" notification. A plain service-worker wake resets only `processing`/`downloading`,
+  because the dashboard inserts a queued Studio upload row before the message that wakes an idle
+  worker. Duplicate and capacity-rejected admissions also kick `processQueue()` so a queued row left
+  without an active owner drains instead of blocking capacity or hanging a same-URL request.
 * Interactive capacity: `min(10, max(1, concurrency || 3))`. Batch capacity: `100`. Both come from
   `resolveQueueCapacity`; do not reintroduce a private formula.
 * `TRANSLATE_IMAGE` acks `{status:'queued'}` only for `queued` / `duplicate`; a rejection becomes
@@ -201,6 +208,8 @@ filter.
 | Contract | Tests |
 | --- | --- |
 | Queue admission, batch outcomes, honest acks | `src/background/queueAdmission.test.ts`, `src/background/queueResilience.test.ts` |
+| Baked page delivery for history reader/export | `src/background/jobImageHandler.test.ts`, `src/content/chapterZip.test.ts`, `src/popup/components/BatchScanPanel.test.tsx` |
+| Reader batch spinner clears on errors/rejections | `src/content/readingIntegration.test.tsx` |
 | Auto-translate skip, backoff, teardown | `src/content/autoTranslateState.test.ts` |
 | Rail refresh token | `src/studio/projects/PageRail.test.tsx` |
 | Thumbnail invalidation + deferred revoke | `src/studio/canvas/thumbnailRenderer.test.ts` |
