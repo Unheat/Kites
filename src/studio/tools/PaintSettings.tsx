@@ -30,10 +30,13 @@ export const PaintSettings: React.FC = () => {
 
   const handlePatternUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      update({ patternUrl: url });
+    if (!file) return;
+    const previousUrl = studioStore.getState().paintSettings.patternUrl;
+    const url = URL.createObjectURL(file);
+    if (previousUrl && previousUrl !== url) {
+      URL.revokeObjectURL(previousUrl);
     }
+    update({ patternUrl: url });
   };
 
   return (

@@ -34,6 +34,8 @@ import { studioStore, useStudioStore, extractTypographyStyle } from '../state/st
 import { studioUndoStack } from '../state/undoStack';
 import { applyTextObjectUpdates, CJK_CHARACTER_REGEX, FONT_SIZE_SLIDER_MAX, prepareInitialTextObject } from '../canvas/studioTypeset';
 import { hasBubbleContour, isTypesetModeAvailable, resolveTypesetMode } from '../canvas/typesetModes';
+import { reconcileLayerTree } from '../layers/scene';
+import { setLayerOpacity, textLayerId } from '../layers/tree';
 import type { TextObject, CharStyleOverride } from '../types';
 
 const SELECTION_ELIGIBLE_KEYS: (keyof CharStyleOverride)[] = [
@@ -149,7 +151,16 @@ export const TypographySettings: React.FC = () => {
     const updated = applyBoxTypographyUpdate(selectedObj, style, globalTypesetMode);
 
     const next = textObjects.map((item) => (item.id === selectedObj.id ? updated : item));
-    studioStore.setState({ textObjects: next });
+    const state = studioStore.getState();
+    let nextTree = state.layerTree;
+    if (style.opacity !== undefined) {
+      nextTree = setLayerOpacity(
+        reconcileLayerTree(state.layerTree, { textObjects: next, imageLayers: state.imageLayers }),
+        textLayerId(selectedObj.id),
+        style.opacity
+      );
+    }
+    studioStore.setState({ textObjects: next, layerTree: nextTree });
     studioUndoStack.push({
       id: `paste-style-${Date.now()}`,
       timestamp: Date.now(),
