@@ -23,7 +23,7 @@ const MAX_NORMALIZED_LENGTH = 6;
 /** Shortest dictionary key allowed to match; single kana match far too much ordinary speech. */
 const MIN_KEY_LENGTH = 2;
 
-/** Extra glyphs a block may carry beyond a matched dictionary key (OCR slips around SFX). */
+/** Extra glyphs a free-standing block may carry beyond a matched dictionary key (OCR slips around SFX). */
 const MAX_STRAY_GLYPHS = 1;
 
 /**
@@ -44,8 +44,9 @@ const ORDINARY_WORD_BLOCKLIST: ReadonlySet<string> = new Set([
 
 /**
  * Lexicon-backed rule: a block is sound-effect lettering when it *is* a dictionary word, or one
- * glyph away from one. Deliberately conservative, because erasing artwork is irreversible while
- * leaving a drawing untranslated is not.
+ * glyph away from one outside a balloon. Deliberately conservative, because erasing artwork is
+ * irreversible while leaving a drawing untranslated is not; inside a balloon the approximate
+ * tolerance is vetoed because ordinary dialogue words embed short dictionary forms.
  */
 export class LexiconSoundEffectClassifier implements IArtworkClassifier {
   /** Normalized kana form to dictionary entry, built once per instance. */
@@ -92,6 +93,11 @@ export class LexiconSoundEffectClassifier implements IArtworkClassifier {
 
     const exact = this.index.get(key);
     if (exact) return { isArtwork: true, kind: 'sound-effect', entryEn: exact.en };
+
+    // Balloon-owned blocks are dialogue context. The ±1-glyph tolerance is meant for OCR slips
+    // around drawn lettering; inside a balloon it turns ordinary speech into sound effects
+    // (measured: がんぐっ from a stray が merged into んぐっ matched がん).
+    if (block.inBubble === true) return { isArtwork: false };
 
     for (const [form, entry] of this.index) {
       // OCR truncated the word: the block is a near-complete prefix or suffix of a kana form.

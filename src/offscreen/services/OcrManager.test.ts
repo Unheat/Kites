@@ -372,6 +372,26 @@ describe('OcrManager', () => {
       expect(result.texts).toHaveLength(2);
     });
 
+    it('keeps a merged dialogue bubble translatable when a stray glyph forms an embedded lexicon hit', async () => {
+      // Measured page: んぐっ (113x276) and a stray が (113x110) from the neighbouring narration
+      // bubble land in one ownership bucket and merge to "がんぐっ" (lines=2, inBubble=true). The
+      // merged text must stay dialogue: its only lexicon hit is the embedded がん inside speech.
+      installEngine(['んぐっ', 'が'], [
+        [{ x: 100, y: 100 }, { x: 213, y: 100 }, { x: 213, y: 376 }, { x: 100, y: 376 }],
+        [{ x: 230, y: 100 }, { x: 343, y: 100 }, { x: 343, y: 210 }, { x: 230, y: 210 }],
+      ]);
+      const result = await ocrManager.processImage(
+        new ArrayBuffer(1), 'v6-small',
+        { pageWidth: 1280, pageHeight: 1808, sourceLang: 'ja' },
+        undefined,
+        { partitionLines: vi.fn().mockResolvedValue([0, 0]) },
+      );
+
+      expect(result.texts).toEqual(['がんぐっ']);
+      expect(result.artwork ?? []).toEqual([]);
+      expect(result.rawPolygons).toHaveLength(2);
+    });
+
     it('fails fast when ownership does not cover every prepared line', async () => {
       installTwoColumnEngine();
       await expect(ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
