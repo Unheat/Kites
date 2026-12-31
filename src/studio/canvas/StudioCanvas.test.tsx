@@ -1,7 +1,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StudioCanvas } from './StudioCanvas';
+import { StudioCanvas, getTextObjectPaintBounds } from './StudioCanvas';
+import { TextRenderer } from './TextRenderer';
+import { WarpMesh } from './WarpMesh';
 import { CanvasFurniture } from './CanvasFurniture';
 import { studioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
@@ -598,6 +600,163 @@ describe('StudioCanvas locked text layer protection', () => {
     expect(deleteItem!.disabled).toBe(true);
     act(() => deleteItem!.click());
     expect(studioStore.getState().textObjects).toEqual([locked]);
+  });
+});
+
+describe('StudioCanvas rasterize guards and paint bounds', () => {
+  it.each([
+    ['artwork', { isArtwork: true }],
+    ['skipped', { isSkipped: true }],
+  ] as const)('refuses to rasterize %s text boxes', (_label, flags) => {
+    const hidden = textBox('hidden', { text: 'Hidden', ...flags });
+    act(() => studioStore.setState({
+      activeTool: 'text', textObjects: [hidden], selectedTextId: 'hidden',
+      layerTree: createDefaultLayerTree({ textObjects: [hidden] }), zoom: 1.1,
+    }));
+    const button = findButtonByTitle(['Rasterize to Background Canvas', 'Unlock layer']);
+    expect(button).toBeDefined();
+    expect(button!.disabled).toBe(true);
+    vi.mocked(TextRenderer.renderText).mockClear();
+    act(() => button!.click());
+    expect(studioStore.getState().textObjects).toEqual([hidden]);
+    expect(studioUndoStack.canUndo()).toBe(false);
+    expect(TextRenderer.renderText).not.toHaveBeenCalled();
+  });
+
+  it('rasterizes warped text with rotation and captures the rotated warp bounds', () => {
+    const warped = textBox('warped', {
+      x: 100, y: 100, width: 100, height: 40, text: 'Warped', rotation: 90,
+      warpPreset: 'arch',
+      quadPoints: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }],
+    });
+    act(() => studioStore.setState({
+      activeTool: 'text', textObjects: [warped], selectedTextId: 'warped',
+      layerTree: createDefaultLayerTree({ textObjects: [warped] }), zoom: 1.1,
+    }));
+    const bgCtx = contexts.get(backgroundCanvas());
+    bgCtx.rotate.mockClear();
+    vi.mocked(TextRenderer.renderText).mockClear();
+    const meshSpy = vi.spyOn(WarpMesh, 'renderWarpedMesh');
+
+    const button = findButtonByTitle(['Rasterize to Background Canvas']);
+    act(() => button!.click());
+
+    expect(TextRenderer.renderText).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: 'warped', x: 0, y: 0, rotation: 0 }),
+    );
+    expect(bgCtx.rotate).toHaveBeenCalledWith(Math.PI / 2);
+    expect(meshSpy).toHaveBeenCalledWith(
+      bgCtx,
+      expect.any(HTMLCanvasElement),
+      warped.quadPoints,
+    );
+    const action = studioUndoStack.undo({});
+    expect(action?.description).toBe('Rasterize Text to Background');
+    const expected = getTextObjectPaintBounds(warped);
+    expect(action?.rasterPatch?.before).toMatchObject({
+      x: expected.x, y: expected.y, width: expected.width, height: expected.height,
+    });
+    // Rotated quad spans x 130..170, y 70..170 around the box center (150, 120).
+    expect(expected.x).toBeLessThanOrEqual(128);
+    expect(expected.x + expected.width).toBeGreaterThanOrEqual(172);
+    expect(expected.y).toBeLessThanOrEqual(68);
+    expect(expected.y + expected.height).toBeGreaterThanOrEqual(172);
+  });
+
+  it('rescales warp quad points with the box during a resize gesture', () => {
+    const warped = textBox('warped', {
+      x: 100, y: 100, width: 100, height: 40, text: 'Warped',
+      warpPreset: 'arch', warpBend: 0.5,
+      quadPoints: [{ x: 0, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 40 }, { x: 0, y: 40 }],
+    });
+    act(() => studioStore.setState({
+      activeTool: 'text', textObjects: [warped], selectedTextId: 'warped',
+      layerTree: createDefaultLayerTree({ textObjects: [warped] }), zoom: 1,
+    }));
+    vi.mocked(CanvasFurniture.hitTestHandles).mockReturnValue('se');
+    const overlay = overlayCanvas();
+    act(() => { overlay.dispatchEvent(pointer('pointerdown', 200, 140)); });
+    act(() => { overlay.dispatchEvent(pointer('pointermove', 250, 160, { buttons: 1 })); });
+    act(() => { overlay.dispatchEvent(pointer('pointerup', 250, 160)); });
+
+    const resized = studioStore.getState().textObjects[0];
+    expect(resized.width).toBe(150);
+    expect(resized.height).toBe(60);
+    expect(resized.quadPoints).toEqual([
+      { x: 0, y: 15 }, { x: 150, y: 15 }, { x: 150, y: 60 }, { x: 0, y: 60 },
+    ]);
+  });
+
+  it('expands rasterize undo patches to cover background padding, stroke and shadow', () => {
+    const styled = textBox('styled', {
+      x: 100, y: 100, width: 100, height: 40, text: 'Styled',
+      backgroundFill: '#ffffff', backgroundPadding: 10,
+      strokeWidth: 5, strokeColor: '#000000', shadowDistance: 8, shadowBlur: 4,
+    });
+    act(() => studioStore.setState({
+      activeTool: 'text', textObjects: [styled], selectedTextId: 'styled',
+      layerTree: createDefaultLayerTree({ textObjects: [styled] }), zoom: 1.1,
+    }));
+    const button = findButtonByTitle(['Rasterize to Background Canvas']);
+    act(() => button!.click());
+
+    const expected = getTextObjectPaintBounds(styled);
+    const patch = studioUndoStack.undo({})?.rasterPatch?.before;
+    expect(patch).toMatchObject({
+      x: expected.x, y: expected.y, width: expected.width, height: expected.height,
+    });
+    expect(patch!.x).toBeLessThan(100);
+    expect(patch!.width).toBeGreaterThan(100);
+  });
+});
+
+describe('StudioCanvas wheel zoom', () => {
+  /** Dispatches a cancelable wheel event on the canvas scroll container. */
+  function wheel(init: WheelEventInit): WheelEvent {
+    const stage = container.querySelector('[data-studio-canvas-container="true"]') as HTMLElement;
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    act(() => { stage.dispatchEvent(event); });
+    return event;
+  }
+
+  it('cancels browser zoom and horizontal scroll defaults through a non-passive wheel listener', () => {
+    const zoomEvent = wheel({ deltaY: -100, ctrlKey: true, clientX: 100, clientY: 100 });
+    expect(zoomEvent.defaultPrevented).toBe(true);
+    expect(studioStore.getState().zoom).toBeCloseTo(1.15);
+
+    const scrollEvent = wheel({ deltaY: 50, shiftKey: true });
+    expect(scrollEvent.defaultPrevented).toBe(true);
+  });
+
+  it('clamps wheel zoom to the studio store range (5%–800%)', () => {
+    act(() => studioStore.setState({ zoom: 7.5 }));
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(studioStore.getState().zoom).toBe(8.0);
+
+    act(() => studioStore.setState({ zoom: 0.055 }));
+    wheel({ deltaY: 100, ctrlKey: true });
+    expect(studioStore.getState().zoom).toBe(0.05);
+  });
+});
+
+describe('StudioCanvas blur paint patch', () => {
+  it('captures an undo patch padded by the blur kernel radius', () => {
+    act(() => studioStore.setState({
+      activeTool: 'paint',
+      paintSettings: {
+        ...studioStore.getState().paintSettings,
+        mode: 'blur', blurRadius: 20, feather: 0, size: 20,
+      },
+    }));
+    const overlay = overlayCanvas();
+    act(() => { overlay.dispatchEvent(pointer('pointerdown', 100, 100)); });
+    act(() => { overlay.dispatchEvent(pointer('pointerup', 100, 100)); });
+
+    const action = studioUndoStack.undo({});
+    expect(action?.description).toBe('Paint Stroke');
+    // Stroke bounds 90..110, padded by 3×20 blur + 4 base → 26..174.
+    expect(action?.rasterPatch?.before).toMatchObject({ x: 26, y: 26, width: 148, height: 148 });
   });
 });
 

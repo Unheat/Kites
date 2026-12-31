@@ -1,4 +1,5 @@
 import type { TextObject } from '../types';
+import { unwrapSoftLines } from '../../offscreen/utils/typography';
 import { getTypesetDisplayText, CJK_CHARACTER_REGEX, wrapVerticalTypeset } from './studioTypeset';
 
 /** Vertical punctuation rotation mappings for CJK manga typography. */
@@ -137,15 +138,15 @@ export class TextRenderer {
   ): void {
     const pls = obj.positionedLines!;
     const hasCharStyles = Array.isArray(obj.charStyles) && obj.charStyles.some(Boolean);
+    const charStyleIndices = hasCharStyles ? this.buildCharStyleIndices(lines, obj) : null;
     ctx.textAlign = 'left';
-    let globalCharOffset = 0;
     for (let i = 0; i < lines.length; i++) {
       const pl = pls[i];
-      if (hasCharStyles) {
+      if (charStyleIndices) {
         // Styled runs keep their per-character fonts but center within the same scanline
         // chord as the uniform path, so a sized range reflows inside the contour instead
         // of falling back to full-width rectangular layout.
-        const runs = this.decomposeLineIntoStyledRuns(ctx, lines[i], globalCharOffset, obj);
+        const runs = this.decomposeLineIntoStyledRuns(ctx, lines[i], charStyleIndices[i], obj);
         const totalLineWidth = runs.reduce((sum, r) => sum + r.width, 0);
         const startX = pl.x + (pl.width - totalLineWidth) / 2;
         // Resolve the alphabetic baseline (or ink-top fallback) once for the whole line;
@@ -175,7 +176,6 @@ export class TextRenderer {
           this.strokeAndFillText(ctx, lines[i], x, pl.y, obj);
         }
       }
-      globalCharOffset += lines[i].length + 1;
     }
   }
 
@@ -231,9 +231,10 @@ export class TextRenderer {
     }
 
     // Rich styled runs path (per-word / character overrides)
-    let globalCharOffset = 0;
-    for (const line of lines) {
-      const runs = this.decomposeLineIntoStyledRuns(ctx, line, globalCharOffset, obj);
+    const charStyleIndices = this.buildCharStyleIndices(lines, obj);
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      const line = lines[lineIdx];
+      const runs = this.decomposeLineIntoStyledRuns(ctx, line, charStyleIndices[lineIdx], obj);
       const totalLineWidth = runs.reduce((sum, r) => sum + r.width, 0);
 
       let lineStartX = obj.width / 2 - totalLineWidth / 2;
@@ -258,14 +259,68 @@ export class TextRenderer {
       }
 
       startY += lineHeight;
-      globalCharOffset += line.length + 1;
     }
+  }
+
+  /**
+   * Maps each display character of wrapped lines to its offset in the unwrapped editor
+   * text that `charStyles` addresses. Wrap-inserted hyphen markers and removed soft-break
+   * separators do not consume an editor index; they inherit the previous character's style.
+   * Falls back to raw line offsets when the measured lines and editor text diverge.
+   *
+   * @param lines - Display lines about to be painted.
+   * @param obj - Text object whose `text` carries editor-space character offsets.
+   * @returns Per-line array of `charStyles` indices, one entry per UTF-16 code unit.
+   */
+  private static buildCharStyleIndices(lines: string[], obj: TextObject): number[][] {
+    const editorText = obj.text ?? '';
+    const matchesEditor = editorText.length > 0 &&
+      unwrapSoftLines(lines.join('\n')).toLocaleLowerCase() ===
+        unwrapSoftLines(editorText).toLocaleLowerCase();
+    const indices: number[][] = [];
+    if (!matchesEditor) {
+      let offset = 0;
+      for (const line of lines) {
+        const row: number[] = [];
+        for (let i = 0; i < line.length; i++) row.push(offset + i);
+        indices.push(row);
+        offset += line.length + 1;
+      }
+      return indices;
+    }
+    // Lookahead covers the removed wrap hyphen marker, soft-break newline/space and
+    // whitespace collapsed by unwrapping; unmatched characters are synthetic separators.
+    const MAX_SEPARATOR_SKIP = 4;
+    let cursor = 0;
+    let lastIndex = 0;
+    for (const line of lines) {
+      const row: number[] = [];
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i].toLocaleLowerCase();
+        let found = -1;
+        for (let p = cursor; p < editorText.length && p <= cursor + MAX_SEPARATOR_SKIP; p++) {
+          if (editorText[p].toLocaleLowerCase() === char) {
+            found = p;
+            break;
+          }
+        }
+        if (found >= 0) {
+          row.push(found);
+          cursor = found + 1;
+          lastIndex = found;
+        } else {
+          row.push(lastIndex);
+        }
+      }
+      indices.push(row);
+    }
+    return indices;
   }
 
   private static decomposeLineIntoStyledRuns(
     ctx: CanvasRenderingContext2D,
     line: string,
-    lineStartOffset: number,
+    charIndices: number[],
     baseObj: TextObject
   ): { text: string; width: number; style: TextObject }[] {
     if (!line) return [];
@@ -285,7 +340,7 @@ export class TextRenderer {
 
     for (let i = 0; i < line.length; i++) {
       const char = line[i];
-      const globalIdx = lineStartOffset + i;
+      const globalIdx = charIndices[i];
       const override = baseObj.charStyles?.[globalIdx];
 
       const charStyle: TextObject = override

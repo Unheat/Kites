@@ -553,3 +553,97 @@ describe('typeset engine availability by bubble contour', () => {
     expect(engineButton('Bubble Contour').disabled).toBe(false);
   });
 });
+
+/** Returns the live undo entries recorded by the shared Studio undo stack. */
+function undoEntries(): Array<Record<string, any>> {
+  return studioUndoStack['undoEntries'] as Array<Record<string, any>>;
+}
+
+describe('TypographySettings continuous input undo coalescing', () => {
+  it('groups original OCR transcription typing into one undo entry committed on blur', async () => {
+    await render();
+    await click('Edit original OCR transcription');
+    const textarea = container.querySelector(
+      'textarea[placeholder^="Edit original raw text"]'
+    ) as HTMLTextAreaElement;
+    await change(textarea, 'Original OCR A');
+    await change(textarea, 'Original OCR AB');
+    await change(textarea, 'Original OCR ABC');
+    expect(studioStore.getState().textObjects[0].originalText).toBe('Original OCR ABC');
+    expect(undoEntries()).toHaveLength(0);
+    await act(async () => {
+      textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(undoEntries()).toHaveLength(1);
+    expect(undoEntries()[0].description).toBe('Update Original OCR Text');
+    await act(async () => {
+      studioUndoStack.undo({ applyTextObjects: (objects) => studioStore.setState({ textObjects: objects }) });
+    });
+    expect(studioStore.getState().textObjects[0].originalText).toBe('Original OCR');
+  });
+
+  it('groups color hex typing into one undo entry committed on blur', async () => {
+    await render();
+    const hex = container.querySelector('input[type="text"]') as HTMLInputElement;
+    await change(hex, '#ff0000');
+    await change(hex, '#00ff00');
+    expect(studioStore.getState().textObjects[0].color).toBe('#00ff00');
+    expect(undoEntries()).toHaveLength(0);
+    await act(async () => {
+      hex.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(undoEntries()).toHaveLength(1);
+    expect(undoEntries()[0].description).toBe('Update Typography');
+    await act(async () => {
+      studioUndoStack.undo({ applyTextObjects: (objects) => studioStore.setState({ textObjects: objects }) });
+    });
+    expect(studioStore.getState().textObjects[0].color).toBe('#000000');
+  });
+
+  it.each([
+    ['stroke width', 'input[type="range"][max="20"]', '5'],
+    ['shadow offset', 'input[type="range"][max="25"]', '6'],
+    ['shadow angle', 'input[type="range"][max="360"]', '90'],
+    ['background padding', 'input[type="range"][max="30"]', '8'],
+    ['background radius', 'input[type="range"][max="50"]', '12'],
+  ])('commits a %s slider drag as one undo entry', async (_label, selector, value) => {
+    const original = makeObject('first', { backgroundFill: '#ffffff' });
+    studioStore.setState({ textObjects: [original], selectedTextId: 'first' });
+    await render();
+    const slider = container.querySelector(selector) as HTMLInputElement;
+    await act(async () => {
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    });
+    await change(slider, '1');
+    await change(slider, value);
+    await act(async () => {
+      slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    });
+    expect(undoEntries()).toHaveLength(1);
+    expect(undoEntries()[0].description).toBe('Update Typography');
+    expect(undoEntries()[0].textObjects?.before[0]).toEqual(original);
+  });
+
+  it('rescales warp quad points when resetting the bubble frame', async () => {
+    const warped = makeObject('first', {
+      width: 200,
+      height: 100,
+      detectedWidth: 100,
+      detectedHeight: 50,
+      originalContourPoints: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }],
+      contourPoints: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }],
+      warpPreset: 'arch',
+      warpBend: 0.5,
+      quadPoints: [{ x: 0, y: 20 }, { x: 200, y: 20 }, { x: 200, y: 100 }, { x: 0, y: 100 }],
+    });
+    studioStore.setState({ textObjects: [warped], selectedTextId: 'first' });
+    await render();
+    await click('Reset to Bubble Frame');
+    const reset = studioStore.getState().textObjects[0];
+    expect(reset.width).toBe(100);
+    expect(reset.height).toBe(50);
+    expect(reset.quadPoints).toEqual([
+      { x: 0, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 50 }, { x: 0, y: 50 },
+    ]);
+  });
+});

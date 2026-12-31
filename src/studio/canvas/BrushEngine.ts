@@ -178,18 +178,22 @@ export class BrushEngine {
   }
 
   /**
-   * Computes the bounding box of the stroke accumulated so far, expanded by feather padding.
+   * Computes the bounding box of the stroke accumulated so far, expanded by feather padding
+   * and, for blur paint, the blur kernel reach so the filter never samples outside the patch.
    * Does NOT finalize drawing state.
    *
    * @param feather - Feather radius to expand bounding box.
+   * @param blurRadius - Blur paint radius whose kernel must fit inside the patch.
    * @returns Clamped bounding box of modified canvas region.
    */
-  public getStrokeBoundingBox(feather: number = 0): BoundingBox {
+  public getStrokeBoundingBox(feather: number = 0, blurRadius: number = 0): BoundingBox {
     if (!Number.isFinite(this.minX) || !Number.isFinite(this.minY) || this.minX > this.maxX || this.minY > this.maxY) {
       return { x: 0, y: 0, width: 0, height: 0 };
     }
 
-    const pad = Math.ceil(feather * 2) + 4;
+    // Canvas blur() uses the radius as the Gaussian standard deviation; 3σ covers the kernel.
+    const blurPad = Math.ceil(Math.max(0, blurRadius) * 3);
+    const pad = Math.ceil(feather * 2) + blurPad + 4;
     const clampedX = Math.max(0, this.minX - pad);
     const clampedY = Math.max(0, this.minY - pad);
     const clampedW = Math.min(this.canvasWidth - clampedX, Math.max(1, this.maxX - this.minX + pad * 2));
@@ -208,10 +212,11 @@ export class BrushEngine {
    * Resets accumulated bounds so a finalized stroke cannot be re-finalized with stale geometry.
    *
    * @param feather - Feather radius to expand bounding box.
+   * @param blurRadius - Blur paint radius whose kernel must fit inside the patch.
    * @returns Clamped bounding box of modified canvas region.
    */
-  public endStroke(feather: number = 0): BoundingBox {
-    const bbox = this.getStrokeBoundingBox(feather);
+  public endStroke(feather: number = 0, blurRadius: number = 0): BoundingBox {
+    const bbox = this.getStrokeBoundingBox(feather, blurRadius);
     this.isDrawing = false;
     this.prevPoint = null;
     this.resetStrokeBounds();
@@ -293,11 +298,12 @@ export class BrushEngine {
   public applyPaint(targetCtx: CanvasRenderingContext2D, options: StrokeOptions): void {
     if (!this.dabCanvas || !this.scratchCanvas || !this.scratchCtx) return;
 
-    const bbox = this.getStrokeBoundingBox(options.feather);
+    const mode = options.paintMode || 'color';
+    const blurRadius = options.blurRadius ?? 6;
+    const bbox = this.getStrokeBoundingBox(options.feather, mode === 'blur' ? blurRadius : 0);
     if (bbox.width <= 0 || bbox.height <= 0) return;
 
     const { x, y, width: w, height: h } = bbox;
-    const mode = options.paintMode || 'color';
 
     // 1. Restore target canvas slice from pre-stroke snapshot to prevent compounding
     if (this.snapshotCanvas) {
@@ -329,9 +335,8 @@ export class BrushEngine {
       targetCtx.drawImage(this.dabCanvas, x, y, w, h, x, y, w, h);
       targetCtx.restore();
     } else if (mode === 'blur') {
-      const radius = options.blurRadius ?? 6;
       this.scratchCtx.clearRect(0, 0, w, h);
-      this.scratchCtx.filter = `blur(${radius}px)`;
+      this.scratchCtx.filter = `blur(${blurRadius}px)`;
       const blurSource = this.snapshotCanvas ?? targetCtx.canvas;
       this.scratchCtx.drawImage(blurSource, x, y, w, h, 0, 0, w, h);
       this.scratchCtx.filter = 'none';
