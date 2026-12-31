@@ -702,9 +702,54 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       try {
         const strategy = oAuthManager.get('google');
         const token = await strategy.getValidToken();
-        sendResponse({ success: Boolean(token), token: token || '' });
+        let expiresAt: number | undefined;
+        if (token) {
+          const stored = await chrome.storage.local.get(STORAGE_KEYS.AUTH_EXPIRES_AT);
+          const rawExpiresAt = stored?.[STORAGE_KEYS.AUTH_EXPIRES_AT];
+          if (typeof rawExpiresAt === 'number' && Number.isFinite(rawExpiresAt)) {
+            expiresAt = rawExpiresAt;
+          }
+        }
+        sendResponse({
+          success: Boolean(token),
+          token: token || '',
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
+        });
       } catch (err: any) {
         sendResponse({ success: false, token: '', error: err?.message });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'SYNC_CLOUD_QUOTA') {
+    (async () => {
+      try {
+        const remaining = typeof message.remaining === 'number' && Number.isFinite(message.remaining)
+          ? message.remaining
+          : NaN;
+        const resetsAt = typeof message.resetsAt === 'number' && Number.isFinite(message.resetsAt)
+          ? message.resetsAt
+          : undefined;
+        if (Number.isNaN(remaining)) {
+          return sendResponse({ success: false, error: 'Invalid quota remaining' });
+        }
+        const currentData = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
+        const current = currentData?.[STORAGE_KEYS.POPUP_STATE] as PopupState | undefined;
+        if (!current?.userAccount) {
+          return sendResponse({ success: false });
+        }
+        const updatedAccount = {
+          ...current.userAccount,
+          quotaRemaining: remaining,
+          quotaResetsAt: resetsAt,
+        };
+        await chrome.storage.local.set({
+          [STORAGE_KEYS.POPUP_STATE]: { ...current, userAccount: updatedAccount },
+        });
+        return sendResponse({ success: true });
+      } catch (err: any) {
+        return sendResponse({ success: false, error: err?.message });
       }
     })();
     return true;

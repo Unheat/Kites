@@ -25,6 +25,46 @@ function makeBlobMap(x: number, y: number, w: number, h: number, prob: number): 
   return map;
 }
 
+/**
+ * Builds a probability map with a single rotated solid rectangle of uniform confidence.
+ *
+ * @param mapW - Map width in pixels.
+ * @param mapH - Map height in pixels.
+ * @param cx - Rectangle center x.
+ * @param cy - Rectangle center y.
+ * @param halfW - Half-extent along the rotated u axis.
+ * @param halfH - Half-extent along the rotated v axis.
+ * @param angleDeg - Rotation in degrees.
+ * @param prob - Probability assigned to every pixel inside the rectangle.
+ * @returns A mapW x mapH probability map, zero everywhere outside the rectangle.
+ */
+function makeRotatedBlobMap(
+  mapW: number,
+  mapH: number,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number,
+  angleDeg: number,
+  prob: number,
+): Float32Array {
+  const map = new Float32Array(mapW * mapH);
+  const cos = Math.cos((angleDeg * Math.PI) / 180);
+  const sin = Math.sin((angleDeg * Math.PI) / 180);
+  for (let y = 0; y < mapH; y++) {
+    for (let x = 0; x < mapW; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const u = dx * cos + dy * sin;
+      const v = -dx * sin + dy * cos;
+      if (Math.abs(u) <= halfW && Math.abs(v) <= halfH) {
+        map[y * mapW + x] = prob;
+      }
+    }
+  }
+  return map;
+}
+
 describe('extractPolygons DBPostProcess gates', () => {
   it('keeps a solid high-confidence blob and reports its box_score', () => {
     const map = makeBlobMap(20, 20, 20, 12, 0.95);
@@ -174,5 +214,48 @@ describe('extractPolygons corner ordering', () => {
     expect(found).toHaveLength(1);
     expect(found[0].score).toBeGreaterThan(0.6);
     expect(found[0].score).toBeLessThan(0.8);
+  });
+});
+
+describe('extractPolygons edge-clamped box scoring', () => {
+  it.each([
+    ['bottom', 30, 62],
+    ['right', 62, 30],
+    ['bottom-right', 61, 61],
+  ])('rejects a low-confidence rotated blob touching the %s map edge', (_edge, cx, cy) => {
+    // Before clamping the AABB upper bound, an edge-touching min-box read past the map:
+    // the bottom edge produced NaN and `NaN < threshold` let the blob through.
+    const map = makeRotatedBlobMap(MAP_W, MAP_H, cx, cy, 5, 4, 45, 0.4);
+    expect(extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0)).toHaveLength(0);
+  });
+
+  it('keeps a high-confidence rotated blob touching the bottom-right edge with a finite score', () => {
+    const map = makeRotatedBlobMap(MAP_W, MAP_H, 57, 57, 8, 4, 45, 0.9);
+    const found = extractPolygons(map, MAP_W, MAP_H, MAP_W, MAP_H, 0.3, 2.0);
+    expect(found).toHaveLength(1);
+    expect(Number.isFinite(found[0].score)).toBe(true);
+    expect(found[0].score).toBeGreaterThan(0.5);
+    expect(found[0].score).toBeLessThanOrEqual(0.9 + 1e-6);
+  });
+
+  it('clamps a rotated blob touching the bottom edge of a right-padded detection map', () => {
+    // A 64x64 image padded to width 96 (multiple of 32) occupies the top-left corner; the
+    // image's bottom edge is the map's bottom edge, so a blob there still hits the clamp.
+    const paddedWidth = 96;
+    const padded = new Float32Array(paddedWidth * MAP_H);
+    const image = makeRotatedBlobMap(MAP_W, MAP_H, 30, 62, 5, 4, 45, 0.4);
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) padded[y * paddedWidth + x] = image[y * MAP_W + x];
+    }
+    expect(extractPolygons(padded, paddedWidth, MAP_H, MAP_W, MAP_H, 0.3, 2.0)).toHaveLength(0);
+
+    const highConfidence = makeRotatedBlobMap(MAP_W, MAP_H, 57, 57, 8, 4, 45, 0.9);
+    const paddedHigh = new Float32Array(paddedWidth * MAP_H);
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) paddedHigh[y * paddedWidth + x] = highConfidence[y * MAP_W + x];
+    }
+    const found = extractPolygons(paddedHigh, paddedWidth, MAP_H, MAP_W, MAP_H, 0.3, 2.0);
+    expect(found).toHaveLength(1);
+    expect(Number.isFinite(found[0].score)).toBe(true);
   });
 });

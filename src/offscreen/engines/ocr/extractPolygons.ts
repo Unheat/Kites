@@ -99,14 +99,20 @@ function minRectShortSide(rect: Point2D[]): number {
  *
  * @param probMap - The raw DBNet probability map (model resolution, row-major).
  * @param width - Probability map width, used to index pixels.
+ * @param height - Probability map height, used to clamp the AABB's lower edge.
  * @param minBox - The 4-point min-area-rect [tl, tr, br, bl] in model-space pixels.
  * @returns Mean probability over the filled min-rect, in 0..1.
  */
-function boxScoreFast(probMap: Float32Array, width: number, minBox: Point2D[]): number {
-  if (minBox.length < 3) return 0;
+function boxScoreFast(
+  probMap: Float32Array,
+  width: number,
+  height: number,
+  minBox: Point2D[],
+): number {
+  if (minBox.length < 3 || width <= 0 || height <= 0) return 0;
 
   // AABB of the min-box, clipped to the prob map bounds. Matches Paddle's
-  // xmin/xmax/ymin/ymax with floor/ceil (db_postprocess.py:195-198).
+  // xmin/xmax/ymin/ymax with floor/ceil and np.clip to w-1/h-1 (db_postprocess.py:195-198).
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of minBox) {
     if (p.x < minX) minX = p.x;
@@ -114,10 +120,12 @@ function boxScoreFast(probMap: Float32Array, width: number, minBox: Point2D[]): 
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   }
-  minX = Math.max(0, Math.floor(minX));
-  minY = Math.max(0, Math.floor(minY));
-  maxX = Math.max(0, Math.ceil(maxX));
-  maxY = Math.max(0, Math.ceil(maxY));
+  const lastX = width - 1;
+  const lastY = height - 1;
+  minX = Math.min(lastX, Math.max(0, Math.floor(minX)));
+  minY = Math.min(lastY, Math.max(0, Math.floor(minY)));
+  maxX = Math.min(lastX, Math.max(0, Math.ceil(maxX)));
+  maxY = Math.min(lastY, Math.max(0, Math.ceil(maxY)));
 
   let sum = 0;
   let count = 0;
@@ -246,7 +254,7 @@ export function extractPolygons(
         // Gate 2 (Paddle: box_score_fast on the min-box + box_thresh) — drop low-confidence
         // smears. Score is computed over the FILLED min-rect (includes background pixels between
         // strokes), matching Paddle's cv2.fillPoly mask — see boxScoreFast.
-        const score = boxScoreFast(probMap, width, minBox);
+        const score = boxScoreFast(probMap, width, height, minBox);
 
         // Model space -> original space, so the column test speaks real pixels.
         const scale = resizeRatio && resizeRatio > 0
@@ -258,7 +266,7 @@ export function extractPolygons(
         const shortSide = Math.min(edgeAB, edgeBC);
         const isVerticalColumn = longSide * scale >= VERTICAL_COLUMN_MIN_LONG_SIDE_PX
           && longSide >= shortSide * VERTICAL_COLUMN_MIN_ASPECT;
-        if (score < (isVerticalColumn ? VERTICAL_COLUMN_BOX_THRESHOLD : BOX_THRESHOLD)) {
+        if (!Number.isFinite(score) || score < (isVerticalColumn ? VERTICAL_COLUMN_BOX_THRESHOLD : BOX_THRESHOLD)) {
           rejectedLowScore++;
           continue;
         }
