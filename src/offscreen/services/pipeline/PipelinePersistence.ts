@@ -114,6 +114,35 @@ async function completeJobUnlessFailed(
 }
 
 /**
+ * Builds the completion metadata written to a finished translation job.
+ *
+ * Shared by the normal and no-text completion paths so Studio Page Info shows the same
+ * runtime, engine, typography, and language fields for every completed job.
+ *
+ * @param config - Parsed run configuration.
+ * @param totalPipelineStart - `performance.now()` timestamp taken when the job started.
+ * @returns Completion fields merged into the job row.
+ */
+function buildCompletionMetadata(
+  config: PipelineConfig,
+  totalPipelineStart: number,
+): Record<string, unknown> {
+  return {
+    completedAt: Date.now(),
+    durationMs: Math.round(performance.now() - totalPipelineStart),
+    ocrEngineId: config.ocrTier,
+    inpaintTier: config.inpaintTier,
+    colorTier: config.colorTier,
+    translationEngineId: config.translationEngineId,
+    bubbleMode: config.bubbleMode,
+    renderFontPresetId: config.renderFontPresetId,
+    renderFontBold: config.renderFontBold,
+    sourceLang: config.sourceLang,
+    targetLang: config.targetLang,
+  };
+}
+
+/**
  * Reads an image blob as a base64 data URL.
  *
  * @param blob - Blob to encode.
@@ -284,10 +313,17 @@ export function buildTextBlocksToSave(input: BuildTextBlocksInput): TextBlock[] 
  *
  * @param jobId - Translation job identifier.
  * @param imageRecord - Image row for the job.
+ * @param config - Parsed run configuration recorded on the completed job.
+ * @param totalPipelineStart - `performance.now()` timestamp taken when the job started.
  * @returns Base64 data URL of the unchanged source image.
  * @internal
  */
-export async function finishNoTextJob(jobId: number, imageRecord: ImageRecord): Promise<string> {
+export async function finishNoTextJob(
+  jobId: number,
+  imageRecord: ImageRecord,
+  config: PipelineConfig,
+  totalPipelineStart: number,
+): Promise<string> {
   console.log('[PipelineOrchestrator] No text detected in image.');
   // If no text is detected, save the image as-is for the translated view.
   await db.images.update(imageRecord.id!, {
@@ -298,7 +334,7 @@ export async function finishNoTextJob(jobId: number, imageRecord: ImageRecord): 
   });
   // Clear stale blocks from a prior run on this image (same dedup rule as the main path).
   await db.textBlocks.where({ imageId: imageRecord.id! }).delete();
-  await completeJobUnlessFailed(jobId, {});
+  await completeJobUnlessFailed(jobId, buildCompletionMetadata(config, totalPipelineStart));
   return blobToBase64(imageRecord.rawImageBlob);
 }
 
@@ -354,20 +390,7 @@ export async function persistCompletedPage(params: PersistCompletedPageInput): P
     await db.textBlocks.bulkAdd(textBlocksToSave);
   }
 
-  const durationMs = Math.round(performance.now() - totalPipelineStart);
-  await completeJobUnlessFailed(jobId, {
-    completedAt: Date.now(),
-    durationMs,
-    ocrEngineId: config.ocrTier,
-    inpaintTier: config.inpaintTier,
-    colorTier: config.colorTier,
-    translationEngineId: config.translationEngineId,
-    bubbleMode: config.bubbleMode,
-    renderFontPresetId: config.renderFontPresetId,
-    renderFontBold: config.renderFontBold,
-    sourceLang: config.sourceLang,
-    targetLang: config.targetLang,
-  });
+  await completeJobUnlessFailed(jobId, buildCompletionMetadata(config, totalPipelineStart));
 
   // Notify active Studio or other dashboard tabs that this job is complete.
   sendRuntimeMessageSafely({

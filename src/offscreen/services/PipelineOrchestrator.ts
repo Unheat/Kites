@@ -286,7 +286,7 @@ export class PipelineOrchestrator {
       }
 
       if (!ocrResult.texts || ocrResult.texts.length === 0) {
-        return finishNoTextJob(jobId, imageRecord);
+        return finishNoTextJob(jobId, imageRecord, config, totalPipelineStart);
       }
 
       // Per-bubble text color detection from the ORIGINAL image (before inpainting erases glyphs).

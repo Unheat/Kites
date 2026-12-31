@@ -293,6 +293,19 @@ describe('PipelineOrchestrator', () => {
       rawImageBlob: new Blob(['fake image data'], { type: 'image/png' })
     };
     ((db.images as any).first as any).mockResolvedValue(mockImageRecord);
+    vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((_message: any, callback: any) => {
+      callback({
+        activeInpaintId: 'simple',
+        activeOcrId: 'v6-small',
+        activeColorId: 'none',
+        activeEngineId: 'google',
+        bubbleMode: 'off',
+        renderFontPresetId: 'comic',
+        renderFontBold: true,
+        sourceLang: 'ja',
+        targetLang: 'en',
+      });
+    });
 
     // Override OCR mock for this test
     // We have to reach into the instance, so we mock the prototype instead or use a simpler trick:
@@ -315,8 +328,29 @@ describe('PipelineOrchestrator', () => {
     expect(db.textBlocks.bulkAdd).not.toHaveBeenCalled();
     expect(db.textBlocks.add).not.toHaveBeenCalled();
 
-    // Should complete successfully
-    expect(db.translationJobs.update).toHaveBeenCalledWith(100, { status: 'completed' });
+    // Should complete successfully with the same runtime metadata as a translated page
+    const completionCall = vi.mocked(db.translationJobs.update).mock.calls.find(
+      ([id, changes]: any[]) => id === 100 && (changes as any)?.status === 'completed',
+    );
+    expect(completionCall).toBeDefined();
+    const completion = completionCall![1] as Record<string, unknown>;
+    expect(completion).toEqual(expect.objectContaining({
+      status: 'completed',
+      completedAt: expect.any(Number),
+      durationMs: expect.any(Number),
+      ocrEngineId: 'v6-small',
+      inpaintTier: 'simple',
+      colorTier: 'none',
+      translationEngineId: 'google',
+      bubbleMode: 'off',
+      renderFontPresetId: 'comic',
+      renderFontBold: true,
+      sourceLang: 'ja',
+      targetLang: 'en',
+    }));
+    expect(Number.isFinite(completion.completedAt)).toBe(true);
+    expect(Number.isFinite(completion.durationMs)).toBe(true);
+    expect(completion.durationMs as number).toBeGreaterThanOrEqual(0);
 
     ocrSpy.mockRestore();
     blobSpy.mockRestore();

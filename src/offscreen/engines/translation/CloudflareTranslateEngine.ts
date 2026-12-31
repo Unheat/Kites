@@ -16,7 +16,6 @@ import {
 import {
   CLOUDFLARE_TRANSLATE_DEFAULT_ENDPOINT,
   CLOUDFLARE_TRANSLATE_MODEL,
-  STORAGE_KEYS,
 } from '../../../shared/constants';
 import {
   POOL_CLIENT_TIMEOUT_MS,
@@ -38,6 +37,9 @@ export {
 
 /** Cache OAuth tokens below Google's one-hour token lifetime. */
 const TOKEN_CACHE_TTL_MS = 45 * 60 * 1000;
+
+/** Stop reusing a cached token this long before its real expiry, matching Google OAuth's refresh buffer. */
+const TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 
 /** Default batch size for Cloudflare worker translation (15 bubbles fits standard manga page in 1 pass) */
 const DEFAULT_CLOUDFLARE_BATCH_SIZE = 15;
@@ -92,40 +94,20 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
   }
 
   /**
-   * Acquire Google auth token from storage or the background service worker.
-   * Checks direct storage first for instant zero-latency retrieval across contexts,
-   * then falls back to background messaging.
+   * Acquire Google auth token from the background service worker.
+   *
+   * The offscreen document has no `chrome.storage`, so the background is the only token
+   * source. It returns the stored expiry with the token; the cache TTL is capped to that
+   * expiry (minus a refresh buffer) so a token close to expiring is not reused past it.
    */
   private async getAuthToken(): Promise<string> {
     if (this.cachedToken && Date.now() < this.tokenExpiresAt) {
       return this.cachedToken;
     }
 
-    // 1. Direct storage retrieval (instant & eliminates inter-process message failure)
-    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      try {
-        const data = (await chrome.storage.local.get([
-          STORAGE_KEYS.AUTH_TOKEN,
-          STORAGE_KEYS.AUTH_EXPIRES_AT,
-        ])) as Record<string, unknown>;
-        const rawToken = data?.[STORAGE_KEYS.AUTH_TOKEN];
-        const rawExpiresAt = data?.[STORAGE_KEYS.AUTH_EXPIRES_AT];
-        const token = typeof rawToken === 'string' ? rawToken : undefined;
-        const expiresAt = typeof rawExpiresAt === 'number' ? rawExpiresAt : undefined;
-        if (token && (!expiresAt || Date.now() < expiresAt - 60_000)) {
-          this.cachedToken = token;
-          this.tokenExpiresAt = expiresAt || Date.now() + TOKEN_CACHE_TTL_MS;
-          return token;
-        }
-      } catch (err) {
-        console.warn('[CloudflareTranslateEngine] Storage token lookup failed:', err);
-      }
-    }
-
-    // 2. Fallback to background service worker RPC
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
       try {
-        const response = await new Promise<{ success?: boolean; token?: string }>((resolve) => {
+        const response = await new Promise<{ success?: boolean; token?: string; expiresAt?: number }>((resolve) => {
           chrome.runtime.sendMessage(
             { type: 'GET_AUTH_TOKEN', target: 'background', source: 'offscreen', request: true },
             (res) => {
@@ -139,8 +121,12 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
           );
         });
         if (response.token) {
+          const now = Date.now();
+          const expiryBound = typeof response.expiresAt === 'number' && Number.isFinite(response.expiresAt)
+            ? response.expiresAt - TOKEN_EXPIRY_BUFFER_MS
+            : now + TOKEN_CACHE_TTL_MS;
           this.cachedToken = response.token;
-          this.tokenExpiresAt = Date.now() + TOKEN_CACHE_TTL_MS;
+          this.tokenExpiresAt = Math.min(expiryBound, now + TOKEN_CACHE_TTL_MS);
           return response.token;
         }
       } catch {
@@ -219,15 +205,9 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
 
       if (!response.ok) {
         if (response.status === 401) {
+          // Drop the cached token so the next request asks the background for a fresh one.
           this.cachedToken = '';
           this.tokenExpiresAt = 0;
-          if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-            chrome.storage.local
-              .remove([STORAGE_KEYS.AUTH_TOKEN, STORAGE_KEYS.AUTH_EXPIRES_AT])
-              .catch((err) => {
-                console.warn('[CloudflareTranslateEngine] Failed to purge 401 token from storage:', err);
-              });
-          }
         }
 
         const errorJson = (await response.json().catch(() => ({}))) as any;
@@ -245,31 +225,26 @@ export class CloudflareTranslateEngine extends BaseLlmTranslationEngine {
         throw new Error(`Cloudflare translate request failed (${response.status}): ${errMessage}`);
       }
 
-      // Capture live quota response headers and sync to extension state
+      // Capture live quota response headers and forward them to the background, which owns
+      // chrome.storage in this architecture (offscreen has no storage access).
       const remainingHeader = response.headers.get('x-ratelimit-remaining');
       const resetHeader = response.headers.get('x-ratelimit-reset');
-      if (remainingHeader !== null && typeof chrome !== 'undefined' && chrome?.storage?.local) {
+      if (remainingHeader !== null && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         const remaining = parseInt(remainingHeader, 10);
-        const resetsAt = resetHeader ? parseInt(resetHeader, 10) : undefined;
+        const parsedResetsAt = resetHeader ? parseInt(resetHeader, 10) : undefined;
         if (!isNaN(remaining)) {
-          chrome.storage.local
-            .get(STORAGE_KEYS.POPUP_STATE)
-            .then((data) => {
-              const current = data?.[STORAGE_KEYS.POPUP_STATE] as any;
-              if (current?.userAccount) {
-                const updatedAccount = {
-                  ...current.userAccount,
-                  quotaRemaining: remaining,
-                  quotaResetsAt: resetsAt,
-                };
-                chrome.storage.local
-                  .set({
-                    [STORAGE_KEYS.POPUP_STATE]: { ...current, userAccount: updatedAccount },
-                  })
-                  .catch(() => {});
-              }
-            })
-            .catch(() => {});
+          chrome.runtime.sendMessage(
+            {
+              type: 'SYNC_CLOUD_QUOTA',
+              target: 'background',
+              source: 'offscreen',
+              remaining,
+              ...(parsedResetsAt !== undefined && !isNaN(parsedResetsAt) ? { resetsAt: parsedResetsAt } : {}),
+            },
+            () => {
+              void chrome.runtime.lastError;
+            }
+          );
         }
       }
 

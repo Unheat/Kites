@@ -6,7 +6,6 @@ import {
   CloudflareTranslateEngine,
   CloudflarePayloadLimitError,
 } from './CloudflareTranslateEngine';
-import { STORAGE_KEYS } from '../../../shared/constants';
 import { POOL_CLIENT_TIMEOUT_MS } from '../../../shared/translation/poolContract';
 
 describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
@@ -203,7 +202,6 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
   });
 
   it('evicts the cached OAuth token after HTTP 401', async () => {
-    const removeSpy = vi.spyOn(chrome.storage.local, 'remove');
     const tokenSpy = vi.spyOn(chrome.runtime, 'sendMessage')
       .mockImplementationOnce(((...args: unknown[]) => {
         const callback = args.find((argument): argument is (response: unknown) => void => typeof argument === 'function');
@@ -218,9 +216,52 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ b0: 'translated' }) } }] }), { status: 200 }));
 
     await expect((engine as any).requestLlm('first')).rejects.toThrow('401');
-    expect(removeSpy).toHaveBeenCalledWith([STORAGE_KEYS.AUTH_TOKEN, STORAGE_KEYS.AUTH_EXPIRES_AT]);
 
     await expect((engine as any).requestLlm('second')).resolves.toBe(JSON.stringify({ b0: 'translated' }));
+
+    expect(tokenSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps the cached token lifetime to the expiry returned by the background', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2026-12-31T00:00:00Z').getTime();
+      vi.setSystemTime(start);
+      const tokenExpiresAt = start + 5 * 60 * 1000;
+      const tokenSpy = vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation(((...args: unknown[]) => {
+        const callback = args.find((argument): argument is (response: unknown) => void => typeof argument === 'function');
+        callback?.({ success: true, token: 'near-expiry-token', expiresAt: tokenExpiresAt });
+      }) as typeof chrome.runtime.sendMessage);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: '{"b0":"Hi"}' } }] }), { status: 200 })
+      );
+
+      await (engine as any).requestLlm('first');
+      vi.advanceTimersByTime(3 * 60 * 1000);
+      await (engine as any).requestLlm('second');
+      expect(tokenSpy).toHaveBeenCalledTimes(1);
+
+      // Past the 60 s pre-expiry buffer the cached token must not be reused.
+      vi.advanceTimersByTime(2 * 60 * 1000);
+      await (engine as any).requestLlm('third');
+      expect(tokenSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks the background for a new token when the returned token is already within the expiry buffer', async () => {
+    const start = Date.now();
+    const tokenSpy = vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation(((...args: unknown[]) => {
+      const callback = args.find((argument): argument is (response: unknown) => void => typeof argument === 'function');
+      callback?.({ success: true, token: 'expiring-token', expiresAt: start + 30_000 });
+    }) as typeof chrome.runtime.sendMessage);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: '{"b0":"Hi"}' } }] }), { status: 200 })
+    );
+
+    await (engine as any).requestLlm('first');
+    await (engine as any).requestLlm('second');
 
     expect(tokenSpy).toHaveBeenCalledTimes(2);
   });
@@ -312,30 +353,39 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     await expect((engine as any).requestLlm('prompt')).rejects.toThrow('Cloudflare translate request failed (500): HTTP 500');
   });
 
-  it('syncs rate-limit response headers to popup state', async () => {
-    vi.mocked(chrome.storage.local.get).mockImplementation(async (keys: any) => {
-      const requested = Array.isArray(keys) ? keys : [keys];
-      if (requested.includes(STORAGE_KEYS.POPUP_STATE)) {
-        return { [STORAGE_KEYS.POPUP_STATE]: { userAccount: { quotaRemaining: 1 } } };
+  it('forwards rate-limit response headers to the background when chrome.storage is undefined', async () => {
+    const messages: any[] = [];
+    const sendMessage = vi.fn((message: any, callback?: (response: any) => void) => {
+      messages.push(message);
+      if (message?.type === 'GET_AUTH_TOKEN') {
+        callback?.({ success: true, token: 'token' });
+      } else {
+        callback?.({ success: true });
       }
-      return {};
+      return Promise.resolve();
     });
-    const setSpy = vi.spyOn(chrome.storage.local, 'set').mockResolvedValue(undefined);
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
-      choices: [{ message: { content: '{"b0":"Hi"}' } }],
-    }), {
-      status: 200,
-      headers: { 'x-ratelimit-remaining': '42', 'x-ratelimit-reset': '123456' },
-    }));
+    const originalChrome = globalThis.chrome;
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+    try {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+        choices: [{ message: { content: '{"b0":"Hi"}' } }],
+      }), {
+        status: 200,
+        headers: { 'x-ratelimit-remaining': '42', 'x-ratelimit-reset': '123456' },
+      }));
 
-    await (engine as any).requestLlm('prompt');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+      await (engine as any).requestLlm('prompt');
 
-    expect(setSpy).toHaveBeenCalledWith({
-      [STORAGE_KEYS.POPUP_STATE]: expect.objectContaining({
-        userAccount: expect.objectContaining({ quotaRemaining: 42, quotaResetsAt: 123456 }),
-      }),
-    });
+      expect(messages).toContainEqual({
+        type: 'SYNC_CLOUD_QUOTA',
+        target: 'background',
+        source: 'offscreen',
+        remaining: 42,
+        resetsAt: 123456,
+      });
+    } finally {
+      (globalThis as any).chrome = originalChrome;
+    }
   });
 
   it.each([

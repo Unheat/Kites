@@ -224,3 +224,41 @@ describe('PipelineLayout italic rendering', () => {
     expect(fills.every((font) => font.startsWith('italic '))).toBe(true);
   });
 });
+
+describe('PipelineLayout min font size wiring', () => {
+  it('forwards config.renderFontMinSize to fixed block rendering', () => {
+    const box = { x: 50, y: 50, w: 110, h: 90 };
+    const items = [{
+      text: 'This is a much longer translation for a fixed contour box',
+      polygon: [
+        { x: 50, y: 50 }, { x: 160, y: 50 }, { x: 160, y: 140 }, { x: 50, y: 140 },
+      ],
+      direction: 'h' as const,
+      typesetBox: box,
+      typesetMode: 'contour' as const,
+      fontSize: 16,
+      textColor: '#000000',
+      strokeColor: '#FFFFFF',
+    }];
+    const { ctx } = recordingCtx();
+    const withOverride = renderPageBlocks({
+      ctx,
+      items,
+      itemOcrIndices: [0],
+      config: configFor({ renderFontMinSize: 18 }),
+      pageWidth: 400,
+      pageHeight: 300,
+    });
+    const defaultFloor = renderPageBlocks({
+      ctx,
+      items,
+      itemOcrIndices: [0],
+      config: configFor(),
+      pageWidth: 400,
+      pageHeight: 300,
+    });
+
+    expect(withOverride.renderInfoByOcrIndex.get(0)!.fontSize).toBeGreaterThanOrEqual(18);
+    expect(defaultFloor.renderInfoByOcrIndex.get(0)!.fontSize).toBeLessThan(18);
+  });
+});
