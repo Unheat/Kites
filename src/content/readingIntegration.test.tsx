@@ -11,11 +11,23 @@ const media = vi.hoisted(() => ({
   resolve: vi.fn(),
   discover: vi.fn(),
 }));
+const sessionLimit = vi.hoisted(() => ({ maxSessionBytes: undefined as number | undefined }));
 vi.mock('./captureArea', async (importOriginal) => ({
   ...await importOriginal<typeof import('./captureArea')>(),
   // Keep capture pending without animation frames, image decoding, or canvas scaffolding.
   waitForCleanFrames: () => new Promise<void>(() => undefined),
 }));
+vi.mock('./chapterZip', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./chapterZip')>();
+  return {
+    ...actual,
+    createChapterTranslationRegistry: (options: Parameters<typeof actual.createChapterTranslationRegistry>[0]) =>
+      actual.createChapterTranslationRegistry({
+        ...options,
+        ...(sessionLimit.maxSessionBytes !== undefined ? { maxSessionBytes: sessionLimit.maxSessionBytes } : {}),
+      }),
+  };
+});
 vi.mock('./mediaTargets', async (importOriginal) => ({
   ...await importOriginal<typeof import('./mediaTargets')>(),
   discoverMediaTargets: () => {
@@ -140,6 +152,7 @@ beforeEach(() => {
   media.resolve.mockClear();
   media.discover.mockClear();
   messages.clear();
+  sessionLimit.maxSessionBytes = undefined;
   document.body.innerHTML = '';
   sessionStorage.clear();
   state = {
@@ -858,6 +871,88 @@ describe('real content reading shortcut wiring', () => {
     const modalText = document.querySelector('.kites-reader-modal')?.textContent ?? '';
     expect(modalText).not.toContain('Translating');
     expect(document.querySelector('.kites-reader-btn-primary')).not.toBeNull();
+  });
+
+  it('marks the page errored and clears the Translate all spinner when the session image limit rejects its result', async () => {
+    sessionLimit.maxSessionBytes = 8;
+    const page = image('https://example.com/ch/limit-page.png');
+    media.targets = [page];
+    await mount();
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    const translateAll = document.querySelector<HTMLButtonElement>('.kites-reader-btn-primary');
+    expect(translateAll).not.toBeNull();
+    await act(async () => { translateAll!.click(); });
+    expect(document.querySelector('.kites-reader-modal')?.textContent).toContain('Translating 0/1');
+
+    await deliver({
+      type: 'IMAGE_TRANSLATED',
+      payload: { originalUrl: page.srcUrl, bakedBase64: 'data:image/png;base64,AAAAAAAAAAAAAAAA', jobId: 71 },
+    });
+
+    const modalText = document.querySelector('.kites-reader-modal')?.textContent ?? '';
+    expect(modalText).not.toContain('Translating');
+    expect(document.querySelector('.kites-reader-btn-primary')).not.toBeNull();
+    expect(content.translatedRegistry.get(page.srcUrl)).toBeUndefined();
+    expect(content.translatedRegistry.getCurrentSessionBytes()).toBe(0);
+  });
+
+  it('clears the Translate all spinner when a page finishes without baked bytes', async () => {
+    const page = image('https://example.com/ch/missing-baked.png');
+    media.targets = [page];
+    await mount();
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    const translateAll = document.querySelector<HTMLButtonElement>('.kites-reader-btn-primary');
+    expect(translateAll).not.toBeNull();
+    await act(async () => { translateAll!.click(); });
+    expect(document.querySelector('.kites-reader-modal')?.textContent).toContain('Translating 0/1');
+
+    await deliver({
+      type: 'IMAGE_TRANSLATED',
+      payload: { originalUrl: page.srcUrl, bakedBase64: '', jobId: 91 },
+    });
+
+    expect(document.querySelector('.kites-reader-modal')?.textContent ?? '').not.toContain('Translating');
+    expect(document.querySelector('.kites-reader-btn-primary')).not.toBeNull();
+  });
+
+  it('reports a ZIP export failure instead of download success when every page fetch fails', async () => {
+    const pages = [
+      image('https://example.com/ch/zip-1.png'),
+      image('https://example.com/ch/zip-2.png'),
+    ];
+    media.targets = pages;
+    await mount();
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    for (const [index, page] of pages.entries()) {
+      await deliver({
+        type: 'IMAGE_TRANSLATED',
+        payload: { originalUrl: page.srcUrl, bakedBase64: 'data:image/png;base64,AA==', jobId: 80 + index },
+      });
+    }
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const exportBtn = document.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]');
+      expect(exportBtn).not.toBeNull();
+      await act(async () => {
+        exportBtn!.click();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      expect(document.querySelector('.kites-reader-modal [role="alert"]')?.textContent).toContain(
+        'No translated images could be loaded. Nothing downloaded.'
+      );
+      expect(document.querySelector('.kites-reader-modal [role="status"]')).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
   });
 
   it('repeats the last screen crop when the REPEAT_SCREEN_CROP command arrives', async () => {

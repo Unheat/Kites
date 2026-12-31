@@ -51,6 +51,14 @@ export interface ChapterTranslationRecord extends ChapterImageRecord {
   showOriginal: boolean;
 }
 
+/** Why a completion attempt retained no record. */
+export type ChapterCompleteRejection = 'limit' | 'untracked' | 'superseded';
+
+/** Retained record, or the reason the caller must handle (e.g. the 128 MiB session limit). */
+export type ChapterCompleteOutcome =
+  | { record: ChapterTranslationRecord; rejection?: undefined }
+  | { record: undefined; rejection: ChapterCompleteRejection };
+
 interface ChapterTranslationRegistryOptions {
   getSourcePage: () => string;
   createTranslatedUrl: (dataUrl: string) => string;
@@ -124,18 +132,37 @@ export function createChapterTranslationRegistry(options: ChapterTranslationRegi
    * Archives terminal bytes without requiring a live element; duplicate jobs reuse their blob.
    * Untracked events require a live target (e.g. native context-menu translation); they cannot
    * be assigned to an unrelated chapter merely because the tab navigated before completion.
+   * Callers that must distinguish a full session budget from an untracked result use
+   * `completeWithOutcome`; `complete` keeps the record-or-undefined shorthand.
    * @param originalUrl - Completed image source.
    * @param dataUrl - Translated local bytes.
    * @param jobId - Background job identity, when available.
    * @param target - Fallback live elements for requests not initiated by the overlay.
-   * @returns Completed record, or undefined when neither queue context nor a target is known.
+   * @returns Completed record, or undefined when nothing was retained.
    */
   function complete(originalUrl: string, dataUrl: string, jobId?: number, target: ChapterSurface = {}): ChapterTranslationRecord | undefined {
-    if (jobId !== undefined && completedJobs.has(jobId)) return completedJobs.get(jobId);
+    return completeWithOutcome(originalUrl, dataUrl, jobId, target).record;
+  }
+
+  /**
+   * Archives terminal bytes and reports why nothing was retained when completion is rejected.
+   * A budget rejection (`rejection: 'limit'`) is a live failure the UI must mark as errored;
+   * an untracked or superseded completion is an ignored late event.
+   * @param originalUrl - Completed image source.
+   * @param dataUrl - Translated local bytes.
+   * @param jobId - Background job identity, when available.
+   * @param target - Fallback live elements for requests not initiated by the overlay.
+   * @returns Retained record, or the rejection reason.
+   */
+  function completeWithOutcome(originalUrl: string, dataUrl: string, jobId?: number, target: ChapterSurface = {}): ChapterCompleteOutcome {
+    if (jobId !== undefined && completedJobs.has(jobId)) {
+      const record = completedJobs.get(jobId);
+      return record ? { record } : { record: undefined, rejection: 'superseded' };
+    }
     const position = pending.get(originalUrl) ?? (contextMenu?.originalUrl === originalUrl ? contextMenu.position : undefined);
     const current = get(originalUrl);
-    if (!position && current && current.jobId === jobId) return current;
-    if (!position && !target.surfaceElement?.isConnected) return undefined;
+    if (!position && current && current.jobId === jobId) return { record: current };
+    if (!position && !target.surfaceElement?.isConnected) return { record: undefined, rejection: 'untracked' };
     const sourcePage = position?.sourcePage ?? options.getSourcePage();
     let chapter = chapters.get(sourcePage);
     if (!chapter) chapters.set(sourcePage, chapter = new Map());
@@ -150,7 +177,7 @@ export function createChapterTranslationRegistry(options: ChapterTranslationRegi
         `[ChapterTranslationRegistry] Result not retained: session image limit reached (${((currentSessionBytes + netChange) / (1024 * 1024)).toFixed(1)} MiB > ${(maxSessionBytes / (1024 * 1024)).toFixed(0)} MiB)`
       );
       forget(originalUrl);
-      return undefined;
+      return { record: undefined, rejection: 'limit' };
     }
 
     const metadata = position ?? {
@@ -173,7 +200,7 @@ export function createChapterTranslationRegistry(options: ChapterTranslationRegi
       // Remember superseded identities without retaining their revoked bytes or DOM elements.
       if (previous.jobId !== undefined) completedJobs.set(previous.jobId, undefined);
     }
-    return record;
+    return { record };
   }
 
   function getCurrentSessionBytes(): number {
@@ -221,6 +248,7 @@ export function createChapterTranslationRegistry(options: ChapterTranslationRegi
     rememberContextMenu,
     forget,
     complete,
+    completeWithOutcome,
     getCurrentSessionBytes,
     getSessionByteLimit,
     isLimitReached,

@@ -18,7 +18,7 @@ import { normalizeDisabledDomains, normalizeSiteRules, isDomainDisabled } from '
 import { clampOnPageOpacity } from '../shared/onPageVisibility';
 import { DEFAULT_UI_LANGUAGE_SETTING, isUiLanguageSetting, type UiLanguageSetting } from '../shared/i18n/uiLanguages';
 import { oAuthManager } from './auth/OAuthManager';
-import { registerReadingCommands } from './readingCommands';
+import { registerReadingCommands, TOP_FRAME_ID } from './readingCommands';
 import { notifyTranslationStarted } from './translationEvents';
 import {
   classifyQueueAdmission,
@@ -378,7 +378,8 @@ chrome.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnCli
       return;
     }
     console.log('[Background] Context menu Crop & Translate Area clicked for tab:', _tab.id);
-    chrome.tabs.sendMessage(_tab.id, { type: 'START_AREA_SELECTION' }).catch((err) => {
+    // Route to the top frame: manifest injects into all frames, but crop UI must open once.
+    chrome.tabs.sendMessage(_tab.id, { type: 'START_AREA_SELECTION' }, { frameId: TOP_FRAME_ID }).catch((err) => {
       console.warn('[Background] Failed to send START_AREA_SELECTION to tab:', err);
     });
   }
@@ -1160,9 +1161,14 @@ export async function queueTranslation(
         .and((job) => ['queued', 'downloading', 'processing'].includes(job.status as string))
         .first()
     : null;
+  // A dispatched job is only abandoned when both its row timestamp and its in-memory
+  // progress heartbeat are past the no-progress window (same liveness rule as reclaimStaleJobs).
+  const lastSeenAt = inFlightJob
+    ? Math.max(inFlightJob.timestamp, jobActivityAtFor(inFlightJob.id!))
+    : 0;
   const isStale = Boolean(inFlightJob)
     && inFlightJob!.status !== 'queued'
-    && (Date.now() - inFlightJob!.timestamp > STALE_JOB_TIMEOUT_MS);
+    && (Date.now() - lastSeenAt > STALE_JOB_TIMEOUT_MS);
 
   // Queue capacity guard: interactive requests use the configured concurrency, the batch
   // panel gets its own larger cap. Both rules live in queueAdmission so callers can be told

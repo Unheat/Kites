@@ -312,8 +312,8 @@ describe('chapterZip', () => {
 
       // Attempt to add another 6 bytes: 6 + 6 = 12 > 10, should reject!
       registry.remember('https://example.com/p2.png');
-      const rec2 = registry.complete('https://example.com/p2.png', 'data:image/png;base64,AAAAAAAA', 2);
-      expect(rec2).toBeUndefined();
+      const rec2 = registry.completeWithOutcome('https://example.com/p2.png', 'data:image/png;base64,AAAAAAAA', 2);
+      expect(rec2).toEqual({ record: undefined, rejection: 'limit' });
       expect(registry.isLimitReached()).toBe(false); // Current 6 <= 10
       expect(registry.isLimitReached(6)).toBe(true);  // Candidate +6 > 10
       expect(registry.getCurrentSessionBytes()).toBe(6);
@@ -324,6 +324,33 @@ describe('chapterZip', () => {
       expect(rec1New).toBeDefined();
       expect(registry.getCurrentSessionBytes()).toBe(6);
       expect(revokeTranslatedUrl).toHaveBeenCalledWith('blob:data:image/png;base64,AAAAAAAA');
+    });
+
+    it('reports why a completion was not retained so the caller can mark limit failures', () => {
+      const registry = createChapterTranslationRegistry({
+        getSourcePage: () => 'https://example.com/read',
+        createTranslatedUrl: (data) => `blob:${data}`,
+        revokeTranslatedUrl: vi.fn(),
+        maxSessionBytes: 6,
+      });
+
+      expect(registry.completeWithOutcome('untracked', 'data:image/png;base64,AA==', 1))
+        .toEqual({ record: undefined, rejection: 'untracked' });
+
+      registry.remember('https://example.com/p1.png');
+      const retained = registry.completeWithOutcome('https://example.com/p1.png', 'data:image/png;base64,AAAAAAAA', 2);
+      expect(retained.rejection).toBeUndefined();
+      expect(retained.record?.originalUrl).toBe('https://example.com/p1.png');
+
+      registry.remember('https://example.com/p2.png');
+      expect(registry.completeWithOutcome('https://example.com/p2.png', 'data:image/png;base64,AAAAAAAA', 3))
+        .toEqual({ record: undefined, rejection: 'limit' });
+
+      registry.remember('https://example.com/p1.png');
+      const replaced = registry.completeWithOutcome('https://example.com/p1.png', 'data:image/png;base64,BBBBBBBB', 4);
+      expect(replaced.record).toBeDefined();
+      expect(registry.completeWithOutcome('https://example.com/p1.png', 'data:image/png;base64,BBBBBBBB', 2))
+        .toEqual({ record: undefined, rejection: 'superseded' });
     });
 
     it('clears earlier chapter records and reclaims memory when requested', () => {

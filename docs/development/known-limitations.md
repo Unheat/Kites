@@ -122,6 +122,9 @@ once bubbles shorter than 4 Latin letters are excluded.
 - **Off is silent.** With the translate button off, auto-translate and right-click menu
   translations still run and swap images, but show no on-page spinner, progress, or error
   feedback. A non-interactive progress indicator while off is not implemented.
+- **Canvas-rendered pages are not hover targets.** `<canvas>` pixels cannot be swapped by DOM
+  attribute changes, so Kites does not offer the translate button or hover/persistent controls on
+  canvases; use the Screen Crop tool for canvas readers.
 - **Batch and chapter translations never spin floating buttons**, even when the button is on; they
   keep the popup gallery badges and the chapter reader header/pills.
 - **The reader pill needs at least two translated pages**, is independent of the translate-button

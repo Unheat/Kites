@@ -9,6 +9,7 @@ import {
   saveReaderProgress,
 } from '../shared/readerProgress';
 import ChapterReaderContextPanel, { type ChapterReaderStoryContext } from './ChapterReaderContextPanel';
+import type { ChapterZipStatus } from './chapterZip';
 import {
   X,
   ChevronLeft,
@@ -48,7 +49,8 @@ export interface ChapterReaderModalProps {
   title?: string;
   /** Canonical chapter scope id; defaults to getChapterScopeId(window.location.href). */
   scopeId?: string;
-  onExportZip?: () => void;
+  /** Runs the chapter ZIP export and resolves with its status; a resolved error phase is a failure. */
+  onExportZip?: () => Promise<ChapterZipStatus | void> | void;
   onTranslateAll?: (urls: string[]) => void;
   isTranslatingChapter?: boolean;
   /** Live chapter story-context state; absent while loading or when unavailable. */
@@ -220,8 +222,25 @@ export default function ChapterReaderModal({
     if (!onExportZip || isExporting) return;
     setIsExporting(true);
     try {
-      await onExportZip();
-      showToast(t('reader.toastDownloadStarted', { count: translatedCount }));
+      const status = await onExportZip();
+      if (!status || status.phase === 'success') {
+        showToast(t('reader.toastDownloadStarted', { count: translatedCount }));
+      } else if (status.phase === 'partial') {
+        showToast(
+          status.message || t('content.zip.downloadStartedPartial', {
+            included: status.included,
+            total: status.total,
+            failed: status.failed,
+          }),
+          'error',
+          true
+        );
+      } else if (status.phase === 'error' || status.phase === 'empty') {
+        showToast(status.message || t('reader.toastZipFailed'), 'error', true);
+      } else {
+        // Another export still owns the busy status; report its progress instead of claiming success.
+        showToast(status.message || t('reader.toastDownloadStarted', { count: translatedCount }));
+      }
     } catch {
       showToast(t('reader.toastZipFailed'), 'error', true);
     } finally {

@@ -381,18 +381,19 @@ describe('media target discovery', () => {
     }));
   });
 
-  it('returns null for a canvas whose toDataURL throws', () => {
+  it('never offers a canvas as a media target because its pixels cannot be swapped', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 400;
     canvas.height = 300;
     setRect(canvas, LARGE_RECT);
-    vi.spyOn(canvas, 'toDataURL').mockImplementation(() => {
-      throw new Error('tainted canvas');
-    });
+    const toDataUrlSpy = vi.spyOn(canvas, 'toDataURL').mockReturnValue('data:image/png;base64,canvas');
     document.body.append(canvas);
     vi.mocked(document.elementsFromPoint).mockReturnValue([canvas]);
 
     expect(resolveMediaTargetAtPoint(10, 10)).toBeNull();
+    expect(discoverMediaTargets()).toEqual([]);
+    expect(discoverAddedMediaTargets(canvas)).toEqual([]);
+    expect(toDataUrlSpy).not.toHaveBeenCalled();
   });
 
   it('uses a custom selector override even inside noise containers', () => {
@@ -642,7 +643,7 @@ describe('hover media resolution', () => {
     expect(feedQuerySpy).not.toHaveBeenCalled();
   });
 
-  it('caches canvas dataURL across repeated hover checks to avoid synchronous toDataURL GPU stalls', () => {
+  it('never resolves a canvas as a hover target and never reads its pixels', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 400;
     canvas.height = 300;
@@ -657,16 +658,9 @@ describe('hover media resolution', () => {
 
     const event = createHoverEvent(canvas, [canvas, document.body, document]);
 
-    const first = resolveHoverMediaTarget(event);
-    expect(first).not.toBeNull();
-    expect(first?.kind).toBe('canvas');
-    expect(toDataUrlSpy).toHaveBeenCalledTimes(1);
-
-    // Second hover immediately after must use the cached data URL
-    const second = resolveHoverMediaTarget(event);
-    expect(second).not.toBeNull();
-    expect(second?.srcUrl).toBe('data:image/png;base64,mockedCanvasData');
-    expect(toDataUrlSpy).toHaveBeenCalledTimes(1);
+    expect(resolveHoverMediaTarget(event)).toBeNull();
+    expect(resolveMediaTargetAtPoint(10, 10)).toBeNull();
+    expect(toDataUrlSpy).not.toHaveBeenCalled();
   });
 
   it('returns null when the custom selector is invalid', () => {
@@ -695,36 +689,21 @@ describe('hover media resolution', () => {
     expect(resolveHoverMediaTarget(event)).toBeNull();
   });
 
-  it('expires the canvas cache after 2000ms and when canvas dimensions change', () => {
-    let now = 1_000;
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 400;
-      canvas.height = 300;
-      setRect(canvas, LARGE_RECT);
-      document.body.append(canvas);
-      const toDataUrlSpy = vi.spyOn(canvas, 'toDataURL')
-        .mockReturnValueOnce('data:image/png;base64,first')
-        .mockReturnValueOnce('data:image/png;base64,second')
-        .mockReturnValueOnce('data:image/png;base64,third');
-      vi.mocked(document.elementsFromPoint).mockReturnValue([canvas]);
-      const event = createHoverEvent(canvas, [canvas, document.body, document]);
+  it('skips canvas descendants in the hover fallback search', () => {
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 300;
+    setRect(wrapper, LARGE_RECT);
+    setRect(canvas, LARGE_RECT);
+    const toDataUrlSpy = vi.spyOn(canvas, 'toDataURL').mockReturnValue('data:image/png;base64,canvas');
+    wrapper.append(canvas);
+    document.body.append(wrapper);
+    vi.mocked(document.elementsFromPoint).mockReturnValue([wrapper]);
 
-      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,first');
-      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,first');
-      expect(toDataUrlSpy).toHaveBeenCalledTimes(1);
-
-      now += 2_001;
-      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,second');
-      expect(toDataUrlSpy).toHaveBeenCalledTimes(2);
-
-      canvas.width = 500;
-      expect(resolveHoverMediaTarget(event)?.srcUrl).toBe('data:image/png;base64,third');
-      expect(toDataUrlSpy).toHaveBeenCalledTimes(3);
-    } finally {
-      nowSpy.mockRestore();
-    }
+    const event = createHoverEvent(wrapper, [wrapper, canvas, document.body, document]);
+    expect(resolveHoverMediaTarget(event)).toBeNull();
+    expect(toDataUrlSpy).not.toHaveBeenCalled();
   });
 
   it('searches up to two ancestor levels in the hover fallback', () => {
@@ -861,17 +840,17 @@ describe('incremental mutation scan helpers', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('discovers a bare canvas node', () => {
+  it('does not discover a bare canvas node', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 400;
     canvas.height = 300;
     setRect(canvas, LARGE_RECT);
-    vi.spyOn(canvas, 'toDataURL').mockReturnValue('data:image/png;base64,bareCanvas');
+    const toDataUrlSpy = vi.spyOn(canvas, 'toDataURL').mockReturnValue('data:image/png;base64,bareCanvas');
 
     const targets = discoverAddedMediaTargets(canvas);
 
-    expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ kind: 'canvas', sourceElement: canvas, srcUrl: 'data:image/png;base64,bareCanvas' });
+    expect(targets).toEqual([]);
+    expect(toDataUrlSpy).not.toHaveBeenCalled();
   });
 
   it('discovers a bare SVG image node', () => {

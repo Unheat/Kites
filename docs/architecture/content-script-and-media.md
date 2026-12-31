@@ -79,6 +79,9 @@ Many manga readers (such as `roliascan.com`) lazy-load chapters inside empty `di
 - **The Problem:** Naive scanners picked the SVG placeholder before the real comic image loaded, translating a blank spinner and locking the concurrency queue.
 - **The Mitigation:** Kites filters all SVG data URLs, blurhashes, and 1×1 loading spacers (`PLACEHOLDER_SOURCE` regex), waiting until the genuine high-resolution image URL hydrates into `src` or `data-src`.
 
+### 4. Canvas Elements Are Not Hover Targets
+`<canvas>` pixels cannot be swapped through DOM attributes (`href`/`src`/`background-image`), so canvas elements are deliberately excluded from media discovery and hover resolution — Kites never marks a canvas translated without a visible swap. Comics rendered into canvases use the **Screen Crop Tool** below.
+
 ---
 
 ## SPA Image Replacement & Reversion Shield
@@ -225,12 +228,13 @@ flowchart TD
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.
 - As the background translation worker finishes pages, the reader dynamically hot-swaps low-res originals with freshly translated clean plates without disrupting the user's reading position.
-- **History pages and ZIP export:** history pages from the Batch Scan hub carry popup-owned `blob:chrome-extension:` URLs that content cannot fetch (and that are revoked when the popup closes). Opening the reader and exporting a ZIP both resolve those records by `jobId` through background `GET_JOB_IMAGE` into content-owned Blob URLs (`resolveHistoryPageUrl`); the exporter caches one resolution per job id. `GET_JOB_IMAGE` serves the baked translated page (`bakedImageBlob`, falling back to `translatedImageBlob` then `rawImageBlob`) so reader and archive show the delivered translation, not the erased plate. The reader "Translate all" spinner clears once every page is translated or errored, including per-URL rejections from `BATCH_QUEUE_TRANSLATIONS`.
+- **History pages and ZIP export:** history pages from the Batch Scan hub carry popup-owned `blob:chrome-extension:` URLs that content cannot fetch (and that are revoked when the popup closes). Opening the reader and exporting a ZIP both resolve those records by `jobId` through background `GET_JOB_IMAGE` into content-owned Blob URLs (`resolveHistoryPageUrl`); the exporter caches one resolution per job id. `GET_JOB_IMAGE` serves the baked translated page (`bakedImageBlob`, falling back to `translatedImageBlob` then `rawImageBlob`) so reader and archive show the delivered translation, not the erased plate. The reader "Translate all" spinner clears once every page is translated or errored, including per-URL rejections from `BATCH_QUEUE_TRANSLATIONS`. The reader ZIP button branches on the resolved `ChapterZipStatus`: `success` shows the download-started toast, `partial` shows the exporter's partial message (missing pages), and `error`/`empty` shows the exporter's failure message (or `toastZipFailed`) instead of claiming a download started.
 
 ### 4. 128 MiB Session Memory Budget Guard
 - To prevent browser tab crashes during 100+ page webtoon translation sessions:
   - Enforces `SESSION_IMAGE_BYTE_LIMIT = 128 * 1024 * 1024` (128 MiB) via `estimateDataUrlBytes` in `chapterZip.ts`.
   - Safely prunes memory-resident blobs while keeping host DOM elements and persistent Dexie records intact.
+  - `completeWithOutcome` reports `rejection: 'limit'` when a result would exceed the budget; the content script marks the page `error` and clears the reader spinner when every page is terminal.
 
 ### 5. Reader Story Context Editor
 - `ChapterReaderModal` renders a **Context** header button (with the previous-pages count when non-zero) that toggles `ChapterReaderContextPanel` (`src/content/ChapterReaderContextPanel.tsx`).

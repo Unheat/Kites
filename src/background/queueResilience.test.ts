@@ -177,6 +177,7 @@ const offscreenState = vi.hoisted(() => {
 import {
   noteJobActivity,
   jobActivityAtFor,
+  forgetJobActivity,
   reclaimStaleJobs,
   resetOrphanedInFlightJobs,
   sendMessageToOffscreen,
@@ -1244,6 +1245,54 @@ describe('queueTranslation admission', () => {
     );
   });
 
+  it('treats a current activity heartbeat as liveness for a job whose row timestamp is stale', async () => {
+    const url = 'https://cdn.example.com/heartbeat.webp';
+    const processingId = (await db.translationJobs.add({
+      timestamp: Date.now() - 3 * 60 * 1000,
+      status: 'processing',
+      srcUrl: url,
+      tabId: 1,
+    }))!;
+    noteJobActivity(processingId, Date.now());
+    try {
+      const admission = await queueTranslation(url, 1);
+
+      expect(admission).toEqual({ status: 'duplicate' });
+      expect(await db.translationJobs.where('srcUrl').equals(url).count()).toBe(1);
+    } finally {
+      forgetJobActivity(processingId);
+    }
+  });
+
+  it('re-queues a job when both its row timestamp and its heartbeat are past the stale window', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['image'], { type: 'image/png' }),
+    } as Response);
+    const url = 'https://cdn.example.com/expired-heartbeat.webp';
+    const processingId = (await db.translationJobs.add({
+      timestamp: Date.now() - 3 * 60 * 1000,
+      status: 'processing',
+      srcUrl: url,
+      tabId: 1,
+    }))!;
+    noteJobActivity(processingId, Date.now() - 3 * 60 * 1000);
+    try {
+      offscreenState.sendMessageBehavior = 'pong';
+
+      const admission = await queueTranslation(url, 1);
+
+      expect(admission).toEqual({ status: 'queued' });
+      const rows = await db.translationJobs.where('srcUrl').equals(url).toArray();
+      expect(rows).toHaveLength(2);
+      const newJob = rows.find((row) => row.id !== processingId)!;
+      expect(await waitForJobTerminalStatus(newJob.id!)).toBe('completed');
+    } finally {
+      forgetJobActivity(processingId);
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('admits a batch request above the interactive capacity up to the batch cap', async () => {
     (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
     await db.translationJobs.add({
@@ -1399,7 +1448,11 @@ describe('context menu Translate Image', () => {
       { id: 9, url: 'https://example.com/page' }
     );
 
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(9, { type: 'START_AREA_SELECTION' });
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      9,
+      { type: 'START_AREA_SELECTION' },
+      { frameId: 0 }
+    );
   });
 
   it('ignores a translate-image click without a source URL', async () => {

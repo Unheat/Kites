@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import ChapterReaderModal, { type ChapterReaderPage } from './ChapterReaderModal';
+import { createChapterExporter, type ChapterImageRecord, type ChapterZipStatus } from './chapterZip';
 import { STORAGE_KEYS } from '../shared/constants';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -758,6 +759,99 @@ describe('ChapterReaderModal UI & Controls', () => {
     });
 
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('ZIP Export failed. Try again.');
+  });
+
+  it('shows the exporter status message instead of success when the ZIP export resolves an error phase', async () => {
+    const status: ChapterZipStatus = {
+      phase: 'error', busy: false, total: 2, processed: 2, included: 0, failed: 2, percent: 0,
+      message: 'No translated images could be loaded. Nothing downloaded.', errors: [],
+    };
+    const onExportZip = vi.fn().mockResolvedValue(status);
+    const { container } = await renderReader({ onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+    await act(async () => {
+      exportBtn.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'No translated images could be loaded. Nothing downloaded.'
+    );
+    expect(container.textContent).not.toContain('Download started (2 pages)');
+  });
+
+  it('reports a partial ZIP export with the exporter partial message', async () => {
+    const status: ChapterZipStatus = {
+      phase: 'partial', busy: false, total: 2, processed: 2, included: 1, failed: 1, percent: 100,
+      message: 'Download started: 1/2 pages; 1 could not be loaded.', errors: ['Page 2: offline'],
+    };
+    const onExportZip = vi.fn().mockResolvedValue(status);
+    const { container } = await renderReader({ onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+    await act(async () => {
+      exportBtn.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Download started: 1/2 pages; 1 could not be loaded.'
+    );
+    expect(container.textContent).not.toContain('Download started (2 pages)');
+  });
+
+  it('shows the success toast when the exporter resolves the success phase', async () => {
+    const status: ChapterZipStatus = {
+      phase: 'success', busy: false, total: 2, processed: 2, included: 2, failed: 0, percent: 100,
+      message: 'Download started: 2/2 pages.', errors: [],
+    };
+    const onExportZip = vi.fn().mockResolvedValue(status);
+    const { container } = await renderReader({ onExportZip });
+
+    const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+    await act(async () => {
+      exportBtn.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Download started (2 pages)');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows the real exporter error status as a failure toast instead of download success', async () => {
+    const records: ChapterImageRecord[] = mockPages.map((page, index) => ({
+      originalUrl: page.url,
+      translatedUrl: page.translatedUrl!,
+      sourcePage: 'https://example.com/chapter',
+      documentPath: null,
+      documentY: page.top,
+      sequence: index + 1,
+    }));
+    const exporter = createChapterExporter({
+      getRecords: () => records,
+      getSourcePage: () => 'https://example.com/chapter',
+      getTitle: () => 'Chapter 1',
+      fetcher: vi.fn().mockRejectedValue(new Error('offline')),
+      download: vi.fn(),
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { container } = await renderReader({ onExportZip: () => exporter.exportChapter(records) });
+
+      const exportBtn = container.querySelector<HTMLButtonElement>('button[title*="Download Chapter ZIP"]')!;
+      await act(async () => {
+        exportBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'No translated images could be loaded. Nothing downloaded.'
+      );
+      expect(container.textContent).not.toContain('Download started (2 pages)');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('ignores a second export click while an export is in flight', async () => {
