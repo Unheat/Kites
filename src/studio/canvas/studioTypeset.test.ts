@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { applyTextObjectUpdates, getTypesetDisplayText, getTypesetMeasureContext, prepareInitialTextObject, recalculateBlockTypeset, resetContourFitMemo } from './studioTypeset';
+import { fontSpec } from '../../offscreen/utils/typesetLayout';
 import { availableTypesetModesFor, hasBubbleContour } from './typesetModes';
 import type { TextObject } from '../types';
 
@@ -92,6 +93,33 @@ describe('Studio layout ownership', () => {
       expect(tracking.every((value) => value === '2px')).toBe(true);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it.each([
+    { fontFamily: 'sans-serif', text: 'Hello world from a simple caption' },
+    { fontFamily: 'Comic Neue', text: 'Hello world from a simple caption' },
+    { fontFamily: 'Comic Neue', text: 'どこに行くの？' },
+  ])('measures simple mode with the shared font stack for $fontFamily', ({ fontFamily, text }) => {
+    const ctx = getTypesetMeasureContext()!;
+    const fonts: string[] = [];
+    const spy = vi.spyOn(ctx, 'measureText').mockImplementation((value: string) => {
+      fonts.push(ctx.font);
+      return { width: value.length * 10 } as TextMetrics;
+    });
+    try {
+      recalculateBlockTypeset(text, fontFamily, 200, 150, 16, 'simple');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fonts.length).toBeGreaterThan(0);
+    const expectedStack = fontSpec(16, fontFamily, text).replace(/^16px /, '');
+    // Canvas font parsers may re-quote multi-word family names; compare unquoted tokens.
+    const normalize = (value: string) => value.replace(/"([^"]+)"/g, '$1');
+    expect(fonts.every((font) =>
+      normalize(font.replace(/^\d+(?:\.\d+)?px /, '')) === normalize(expectedStack))).toBe(true);
+    if (fontFamily === 'sans-serif') {
+      expect(fonts.every((font) => !font.includes('"sans-serif"'))).toBe(true);
     }
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   findHyphenationPoints,
   balancedWrapText,
+  wrapText,
   fitFontSizeWithLines,
   decollideBoxes,
   isHardLineBreak,
@@ -10,7 +11,7 @@ import {
   CJK_FONT_STACK,
 } from './typesetLayout';
 import { wrapTextContour } from './contourTypeset';
-import { loadHyphenationLanguage } from './hyphenation';
+import { loadHyphenationLanguage, WRAP_HYPHEN_MARKER } from './hyphenation';
 
 describe('typesetLayout', () => {
   describe('findHyphenationPoints', () => {
@@ -136,6 +137,28 @@ describe('typesetLayout', () => {
 
     it('drops trailing whitespace from wrapped lines', () => {
       expect(balancedWrapText(mockCtx, 'Hello world   ', 120)).toEqual(['Hello world']);
+    });
+  });
+
+  describe('wrapText character fallback', () => {
+    const mockCtx = { measureText: (t: string) => ({ width: t.length * 10 }) };
+
+    it('splits a long word when the maximal fitting split leaves a two-character suffix', () => {
+      // 'abcdefg' is 70px wide; maxWidth 60-65 fits 'abcd-' (50px) but leaves 'efg' (3 chars).
+      expect(wrapText(mockCtx, 'abcdefg', 60)).toEqual([`abcd${WRAP_HYPHEN_MARKER}`, 'efg']);
+      expect(wrapText(mockCtx, 'abcdefg', 65)).toEqual([`abcd${WRAP_HYPHEN_MARKER}`, 'efg']);
+    });
+
+    it('uses a three-character prefix when it is the smallest fitting split', () => {
+      expect(wrapText(mockCtx, 'abcdefg', 40)).toEqual([`abc${WRAP_HYPHEN_MARKER}`, 'defg']);
+    });
+
+    it('keeps a long word whole when no three-character prefix plus hyphen fits', () => {
+      expect(wrapText(mockCtx, 'abcdefg', 30)).toEqual(['abcdefg']);
+    });
+
+    it('never splits words shorter than seven letters', () => {
+      expect(wrapText(mockCtx, 'abcdef', 30)).toEqual(['abcdef']);
     });
   });
 
@@ -434,7 +457,30 @@ describe('typesetLayout', () => {
         { x: 10, y: 40, w: 50, h: 50 }
       ];
       const adjusted = decollideBoxes(boxes);
+      expect(adjusted[0]).toEqual(boxes[0]);
       expect(adjusted[1].y).toBeGreaterThan(40);
+      expect(adjusted[1].y - (adjusted[0].y + adjusted[0].h)).toBeGreaterThanOrEqual(4);
+      expect(adjusted[1].h).toBe(50);
+    });
+
+    it('separates overlapping boxes by translation without resizing them', () => {
+      const boxes = [
+        { x: 0, y: 0, w: 100, h: 80 },
+        { x: 60, y: 0, w: 100, h: 80 },
+      ];
+      const adjusted = decollideBoxes(boxes);
+      expect(adjusted[0]).toEqual({ x: 0, y: 0, w: 100, h: 80 });
+      expect(adjusted[1]).toEqual({ x: 104, y: 0, w: 100, h: 80 });
+    });
+
+    it('moves the opposite box when the forward move is blocked', () => {
+      const boxes = [
+        { x: 0, y: 0, w: 100, h: 80 },
+        { x: 60, y: 0, w: 100, h: 80 },
+      ];
+      const adjusted = decollideBoxes(boxes, (candidate) => candidate.x >= 100);
+      expect(adjusted[0]).toEqual({ x: -44, y: 0, w: 100, h: 80 });
+      expect(adjusted[1]).toEqual({ x: 60, y: 0, w: 100, h: 80 });
     });
 
     it('returns an empty array for no boxes', () => {
