@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Maximize2, RotateCcw } from 'lucide-react';
 import { Trans } from 'react-i18next';
 import { useI18n } from '../../shared/i18n';
@@ -22,17 +22,56 @@ export const WarpSettings: React.FC = () => {
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
 
   const selectedObj = textObjects.find((obj) => obj.id === selectedTextId);
+  /** Open bend-slider gesture snapshot; one drag or held arrow key commits a single undo entry. */
+  const bendGestureRef = useRef<TextObject[] | null>(null);
 
-  const update = (partial: Partial<TextObject>) => {
+  /**
+   * Applies a warp field edit to the selected box.
+   * @param partial - Warp fields to merge onto the object.
+   * @param options - Transient updates (slider frames) defer the undo entry to gesture commit.
+   * @returns Nothing; updates the store and records one undo entry unless transient.
+   */
+  const update = (partial: Partial<TextObject>, options: { transient?: boolean } = {}) => {
     if (!selectedObj) return;
-    const prev = [...textObjects];
-    const next = textObjects.map((obj) => (obj.id === selectedObj.id ? { ...obj, ...partial } : obj));
+    const liveTexts = studioStore.getState().textObjects;
+    const prev = [...liveTexts];
+    const next = liveTexts.map((obj) => (obj.id === selectedObj.id ? { ...obj, ...partial } : obj));
     studioStore.setState({ textObjects: next });
+    if (options.transient) return;
     studioUndoStack.push({
       id: `warp-update-${Date.now()}`,
       timestamp: Date.now(),
       description: t('studio.undo.updateWarpPreset'),
       textObjects: { before: prev, after: next },
+    });
+  };
+
+  /**
+   * Opens the bend slider gesture: snapshots the scene once before the first drag frame so
+   * the whole gesture becomes a single undo entry.
+   * @returns Nothing.
+   */
+  const beginBendGesture = () => {
+    if (!bendGestureRef.current) {
+      bendGestureRef.current = [...studioStore.getState().textObjects];
+    }
+  };
+
+  /**
+   * Commits the open bend slider gesture as one undo entry when the scene actually changed.
+   * @returns Nothing.
+   */
+  const commitBendGesture = () => {
+    const before = bendGestureRef.current;
+    bendGestureRef.current = null;
+    if (!before) return;
+    const after = studioStore.getState().textObjects;
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    studioUndoStack.push({
+      id: `warp-update-${Date.now()}`,
+      timestamp: Date.now(),
+      description: t('studio.undo.updateWarpPreset'),
+      textObjects: { before, after },
     });
   };
 
@@ -60,11 +99,12 @@ export const WarpSettings: React.FC = () => {
   };
 
   const handleBendChange = (bend: number) => {
+    beginBendGesture();
     const quad = WarpMesh.generatePresetQuad(selectedObj.width, selectedObj.height, currentPreset, bend);
     update({
       warpBend: bend,
       quadPoints: quad,
-    });
+    }, { transient: true });
   };
 
   const handleResetQuad = () => {
@@ -124,7 +164,12 @@ export const WarpSettings: React.FC = () => {
             max="1"
             step="0.05"
             value={currentBend}
+            onPointerDown={beginBendGesture}
             onChange={(e) => handleBendChange(Number(e.target.value))}
+            onPointerUp={commitBendGesture}
+            onPointerCancel={commitBendGesture}
+            onBlur={commitBendGesture}
+            onKeyUp={(e) => { if (!e.repeat) commitBendGesture(); }}
             className="w-full accent-[#e85c82]"
           />
         </div>

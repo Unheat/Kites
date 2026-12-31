@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { createStudioOcrCrops } from './studioOcrCrop';
-import type { TextObject } from '../types';
+import type { ImageLayer, TextObject } from '../types';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -132,6 +132,35 @@ describe('Studio OCR crop sources', () => {
 
     expect(fillText).toHaveBeenCalledWith('Hello', expect.any(Number), expect.any(Number));
     expect(drawImage.mock.calls.some((call) => call[0] === overlay)).toBe(false);
+  });
+
+  it('forwards sticker layers for composition when the overlay is hidden', () => {
+    const background = document.createElement('canvas');
+    background.width = 100;
+    background.height = 200;
+    const overlay = document.createElement('canvas');
+    overlay.width = 100;
+    overlay.height = 200;
+    const stickerBitmap = document.createElement('canvas');
+    stickerBitmap.width = 10;
+    stickerBitmap.height = 10;
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((contextId: string) => {
+      return contextId === '2d' ? ({
+        drawImage, save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(),
+      } as any) : null;
+    }) as any);
+    const imageLayers: ImageLayer[] = [{
+      id: 'sticker', src: 'blob:sticker', imageBitmap: stickerBitmap as unknown as ImageBitmap,
+      x: 10, y: 10, width: 20, height: 20, rotation: 0, opacity: 1, flipH: false, flipV: false,
+    }];
+
+    createStudioOcrCrops(
+      new Image(), background, overlay, { x: 10, y: 10, width: 30, height: 30 }, 'composition',
+      { textObjects: [], imageLayers, isOverlayRendered: false },
+    );
+
+    expect(drawImage).toHaveBeenCalledWith(stickerBitmap, -10, -10, 20, 20);
   });
 
   it('draws only the background for composition when the overlay canvas is null', () => {

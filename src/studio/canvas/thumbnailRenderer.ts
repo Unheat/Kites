@@ -51,16 +51,33 @@ export function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
+/** Options tightening the base-blob fast-path predicate. */
+export interface BaseBlobFastPathOptions {
+  /**
+   * Reject when a visible background layer exists anywhere in the tree. A clean plate can
+   * carry transparent pixels (transparency paint/erase), which reveal the original scan below
+   * it, so the base blob alone only matches the shared plan when no background is visible.
+   */
+  requireNoVisibleBackground?: boolean;
+}
+
 /**
  * Checks whether the base blob alone matches the shared layer render plan: no text
  * blocks, no visible sticker layers, exactly one visible raster layer at full
  * opacity with normal blending, and no visible background painted above it.
+ * Pass {@link BaseBlobFastPathOptions.requireNoVisibleBackground} when a transparent
+ * raster must composite over a visible background below it.
  *
  * @param tree - Page layer tree.
  * @param hasTextBlocks - Whether the page has persisted text blocks.
+ * @param options - Optional stricter background handling.
  * @returns True when the base blob can be used directly as the rendered page.
  */
-export function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boolean): boolean {
+export function canUseBaseBlobFastPath(
+  tree: PageLayerTree,
+  hasTextBlocks: boolean,
+  options: BaseBlobFastPathOptions = {}
+): boolean {
   if (hasTextBlocks) return false;
   if (tree.layers.some((layer) => layer.kind === 'image' && layer.visible)) return false;
   const visibleRasters = tree.layers.filter((layer) => layer.kind === 'raster' && layer.visible);
@@ -69,7 +86,10 @@ export function canUseBaseBlobFastPath(tree: PageLayerTree, hasTextBlocks: boole
   if (raster.opacity !== 1 || raster.blendMode !== 'normal') return false;
   const rasterIndex = tree.layers.indexOf(raster);
   return !tree.layers.some(
-    (layer, index) => layer.kind === 'background' && layer.visible && index > rasterIndex
+    (layer, index) =>
+      layer.kind === 'background' &&
+      layer.visible &&
+      (options.requireNoVisibleBackground || index > rasterIndex)
   );
 }
 
@@ -107,8 +127,10 @@ export async function getTranslatedPageThumbnailUrl(
   const textBlocks = await db.textBlocks.where({ imageId: imageRecord.id }).toArray();
   const tree = await loadOrMigratePageLayerTree(imageRecord, textBlocks);
 
-  // Fast path: the base blob alone matches the shared render plan.
-  if (canUseBaseBlobFastPath(tree, textBlocks.length > 0)) {
+  // Fast path: the base blob alone matches the shared render plan. Thumbnails must also
+  // composite when a visible background sits below the raster, because transparency in
+  // the clean plate reveals that background instead of showing through.
+  if (canUseBaseBlobFastPath(tree, textBlocks.length > 0, { requireNoVisibleBackground: true })) {
     const directUrl = URL.createObjectURL(baseBlob);
     compositedThumbnailCache.set(jobId, directUrl);
     return directUrl;

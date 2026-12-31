@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { StudioSourceSampler } from './StudioSourceSampler';
-import type { BoundingBox, TextObject } from '../types';
+import { BACKGROUND_LAYER_ID, RASTER_LAYER_ID, imageLayerId, textLayerId } from '../layers/tree';
+import type { PageLayerTree } from '../layers/types';
+import type { BoundingBox, ImageLayer, TextObject } from '../types';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -236,6 +238,7 @@ describe('StudioSourceSampler', () => {
     const fillText = vi.fn();
     mock2dContext({
       drawImage, save: vi.fn(), restore: vi.fn(), translate: vi.fn(), transform, fillText,
+      clearRect: vi.fn(),
       measureText: () => ({ width: 40 }),
     });
     const textObjects: TextObject[] = [{
@@ -278,6 +281,93 @@ describe('StudioSourceSampler', () => {
     });
 
     expect(fillText).not.toHaveBeenCalled();
+  });
+
+  it('skips skipped and artwork text when compositing composition crops', () => {
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = 200;
+    bgCanvas.height = 300;
+    const fillText = vi.fn();
+    mock2dContext({
+      drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), fillText,
+      measureText: () => ({ width: 40 }),
+    });
+    const base = {
+      x: 15, y: 15, width: 30, height: 20, fontSize: 14, fontFamily: 'sans-serif', color: '#000000',
+    };
+    const textObjects: TextObject[] = [
+      { id: 'tb-skip', ...base, text: 'Text skipped', isSkipped: true },
+      { id: 'tb-art', ...base, text: 'Text artwork', isArtwork: true },
+      { id: 'tb-normal', ...base, text: 'Normal text' },
+    ];
+
+    StudioSourceSampler.extractCrop('composition', { x: 10, y: 10, width: 50, height: 50 }, {
+      originalImage: null,
+      backgroundCanvas: bgCanvas,
+      isOverlayRendered: false,
+      textObjects,
+    });
+
+    expect(fillText).toHaveBeenCalledTimes(1);
+    expect(fillText).toHaveBeenCalledWith('Normal text', expect.any(Number), expect.any(Number));
+  });
+
+  it('paints sticker layers in layer-tree order with their opacity and blend mode', () => {
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = 200;
+    bgCanvas.height = 300;
+    const stickerBitmap = document.createElement('canvas');
+    stickerBitmap.width = 10;
+    stickerBitmap.height = 10;
+    const events: string[] = [];
+    const alphas: number[] = [];
+    const composites: string[] = [];
+    const mockCtx: Record<string, any> = {
+      save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(),
+      clearRect: vi.fn(),
+      measureText: () => ({ width: 40 }),
+      fillText: vi.fn(() => events.push('text')),
+    };
+    mockCtx.drawImage = vi.fn((source: unknown) => {
+      if (source === stickerBitmap) {
+        events.push('sticker');
+        alphas.push(mockCtx.globalAlpha);
+        composites.push(mockCtx.globalCompositeOperation);
+      }
+    });
+    mock2dContext(mockCtx);
+    const normalText: TextObject = {
+      id: 'tb-normal', x: 15, y: 15, width: 30, height: 20, text: 'Normal text',
+      fontSize: 14, fontFamily: 'sans-serif', color: '#000000',
+    };
+    const imageLayers: ImageLayer[] = [{
+      id: 'sticker', src: 'blob:sticker', imageBitmap: stickerBitmap as unknown as ImageBitmap,
+      x: 20, y: 30, width: 40, height: 50, rotation: 0, opacity: 0.6, flipH: false, flipV: false,
+    }];
+    const layerTree: PageLayerTree = {
+      version: 1,
+      layers: [
+        { id: BACKGROUND_LAYER_ID, kind: 'background', name: 'background', visible: true, locked: true, opacity: 1, blendMode: 'normal' },
+        { id: RASTER_LAYER_ID, kind: 'raster', name: 'raster', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+        { id: textLayerId('tb-normal'), kind: 'text', name: 'text', refId: 'tb-normal', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+        { id: imageLayerId('sticker'), kind: 'image', name: 'sticker', refId: 'sticker', visible: true, locked: false, opacity: 0.6, blendMode: 'screen' },
+      ],
+    };
+
+    StudioSourceSampler.extractCrop('composition', { x: 10, y: 10, width: 100, height: 100 }, {
+      originalImage: null,
+      backgroundCanvas: bgCanvas,
+      isOverlayRendered: false,
+      textObjects: [normalText],
+      imageLayers,
+      layerTree,
+    });
+
+    expect(events).toEqual(['text', 'sticker']);
+    expect(mockCtx.translate).toHaveBeenCalledWith(40, 55);
+    expect(mockCtx.drawImage).toHaveBeenCalledWith(stickerBitmap, -20, -25, 40, 50);
+    expect(alphas[0]).toBeCloseTo(0.6, 5);
+    expect(composites[0]).toBe('screen');
   });
 
   it('throws when the patch canvas 2D context is unavailable', () => {

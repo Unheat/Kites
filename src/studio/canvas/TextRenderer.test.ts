@@ -391,4 +391,42 @@ describe('TextRenderer Rich Text (charStyles)', () => {
     });
     expect(vi.mocked(ctx.fillText).mock.calls.map((call) => call[0])).toEqual(['A', 'BC']);
   });
+
+  it('maps charStyles editor offsets across hyphenated wrapped lines', () => {
+    const ctx = createMockContext();
+    const fills: Array<{ text: string; font: string }> = [];
+    vi.mocked(ctx.fillText).mockImplementation((text: string) => {
+      fills.push({ text, font: String(ctx.font) });
+    });
+    const charStyles = new Array(9).fill(null);
+    for (let i = 3; i < 9; i++) charStyles[i] = { bold: true };
+    TextRenderer.renderText(ctx, {
+      id: 'hyphenated', x: 0, y: 0, width: 100, height: 50,
+      text: 'Wonderful', lines: ['Won-\u2060', 'derful'],
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000', charStyles,
+    });
+    // Editor offsets select "derful"; the wrap hyphen inherits the preceding base style.
+    expect(fills).toEqual([
+      { text: 'Won-\u2060', font: '16px sans-serif' },
+      { text: 'derful', font: 'bold 16px sans-serif' },
+    ]);
+  });
+
+  it('maps charStyles editor offsets across continuous-script soft wraps', () => {
+    const ctx = createMockContext();
+    const fills: Array<{ text: string; font: string }> = [];
+    vi.mocked(ctx.fillText).mockImplementation((text: string) => {
+      fills.push({ text, font: String(ctx.font) });
+    });
+    TextRenderer.renderText(ctx, {
+      id: 'continuous', x: 0, y: 0, width: 100, height: 50,
+      text: 'ここです', lines: ['ここ', 'です'],
+      fontSize: 16, fontFamily: 'sans-serif', color: '#000',
+      charStyles: [null, null, { bold: true }, { bold: true }],
+    });
+    expect(fills).toEqual([
+      { text: 'ここ', font: '16px sans-serif' },
+      { text: 'です', font: 'bold 16px sans-serif' },
+    ]);
+  });
 });

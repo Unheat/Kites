@@ -227,6 +227,16 @@ describe('BrushEngine Bounding Calculations', () => {
     expect(engine.getIsDrawing()).toBe(true);
   });
 
+  it('expands the blur paint bounding box by the blur kernel radius', () => {
+    const engine = new BrushEngine();
+    engine.init(500, 500);
+    engine.beginStroke({ x: 100, y: 100 }, { shape: 'circle', size: 20, feather: 0 });
+    // Stroke bounds 90..110; base pad 4 plus 3× blur radius 10 = 34 → 56..144.
+    expect(engine.getStrokeBoundingBox(0, 10)).toEqual({ x: 56, y: 56, width: 88, height: 88 });
+    expect(engine.endStroke(0, 10)).toEqual({ x: 56, y: 56, width: 88, height: 88 });
+    expect(engine.getStrokeBoundingBox(0)).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+  });
+
   it('clamps the stroke bounding box at the canvas edges', () => {
     const engine = new BrushEngine();
     engine.init(100, 100);

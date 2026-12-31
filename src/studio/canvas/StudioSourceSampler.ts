@@ -1,13 +1,16 @@
 import { t } from '../../shared/i18n';
-import type { BoundingBox, InpaintSource, TextObject } from '../types';
-import { TextRenderer } from './TextRenderer';
-import { WarpMesh } from './WarpMesh';
+import { createDefaultLayerTree } from '../layers/tree';
+import { renderLayers, resolveLayerRenderPlan, type ResolvedLayer } from '../layers/renderLayers';
+import type { PageLayerTree } from '../layers/types';
+import type { BoundingBox, ImageLayer, InpaintSource, TextObject } from '../types';
 
 export interface SampleContext {
   originalImage: HTMLImageElement | null;
   backgroundCanvas: HTMLCanvasElement;
   overlayCanvas?: HTMLCanvasElement | null;
   textObjects?: TextObject[];
+  imageLayers?: ImageLayer[];
+  layerTree?: PageLayerTree;
   isOverlayRendered?: boolean;
   fallbackToBackground?: boolean;
 }
@@ -31,7 +34,16 @@ export class StudioSourceSampler {
     bounds: BoundingBox,
     context: SampleContext
   ): HTMLCanvasElement {
-    const { originalImage, backgroundCanvas, overlayCanvas, textObjects, isOverlayRendered, fallbackToBackground } = context;
+    const {
+      originalImage,
+      backgroundCanvas,
+      overlayCanvas,
+      textObjects,
+      imageLayers,
+      layerTree,
+      isOverlayRendered,
+      fallbackToBackground,
+    } = context;
 
     const patchCanvas = document.createElement('canvas');
     patchCanvas.width = bounds.width;
@@ -124,41 +136,49 @@ export class StudioSourceSampler {
         bounds.width,
         bounds.height
       );
-    } else if (textObjects && textObjects.length > 0) {
+    } else if ((textObjects && textObjects.length > 0) || (imageLayers && imageLayers.length > 0)) {
       // When current presentation viewMode hides the overlay (e.g. user is in Original or Inpainted BG mode),
-      // manually render intersecting visible text objects so the composite crop correctly contains translated text.
+      // repaint the translated overlay layers through the shared layer renderer so skipped/artwork
+      // text stays hidden and stickers keep their tree order, opacity and blend mode.
+      const tree = layerTree ?? createDefaultLayerTree({
+        textObjects: textObjects ?? [],
+        imageLayers: imageLayers ?? [],
+      });
+      const plan = resolveLayerRenderPlan(
+        tree,
+        {
+          imageLayers: imageLayers ?? [],
+          textObjects: textObjects ?? [],
+          originalImage: null,
+          cleanedSource: backgroundCanvas,
+        },
+        { viewMode: 'translated', overlayOnly: true }
+      ).filter((entry) => StudioSourceSampler.intersectsBounds(entry, bounds));
+
       patchCtx.save();
       patchCtx.translate(-bounds.x, -bounds.y);
-      for (const obj of textObjects) {
-        if (obj.isVisible === false) continue;
-        if (
-          obj.x + obj.width < bounds.x ||
-          obj.x > bounds.x + bounds.width ||
-          obj.y + obj.height < bounds.y ||
-          obj.y > bounds.y + bounds.height
-        ) {
-          continue;
-        }
-
-        if (obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints) {
-          const tempCanvas = document.createElement('canvas');
-          tempCanvas.width = obj.width;
-          tempCanvas.height = obj.height;
-          const tempCtx = tempCanvas.getContext('2d');
-          if (tempCtx) {
-            TextRenderer.renderText(tempCtx, { ...obj, x: 0, y: 0, rotation: 0 });
-            patchCtx.save();
-            patchCtx.translate(obj.x, obj.y);
-            WarpMesh.renderWarpedMesh(patchCtx, tempCanvas, obj.quadPoints);
-            patchCtx.restore();
-          }
-        } else {
-          TextRenderer.renderText(patchCtx, obj);
-        }
-      }
+      renderLayers(patchCtx, plan);
       patchCtx.restore();
     }
 
     return patchCanvas;
+  }
+
+  /**
+   * Checks whether a resolved overlay layer's box intersects the sampled patch bounds.
+   *
+   * @param entry - Resolved text or image layer from the render plan.
+   * @param bounds - Sampled patch bounds in image pixels.
+   * @returns True when the layer can paint pixels inside the patch.
+   */
+  private static intersectsBounds(entry: ResolvedLayer, bounds: BoundingBox): boolean {
+    const box = entry.textObject ?? entry.imageLayer;
+    if (!box) return false;
+    return !(
+      box.x + box.width < bounds.x ||
+      box.x > bounds.x + bounds.width ||
+      box.y + box.height < bounds.y ||
+      box.y > bounds.y + bounds.height
+    );
   }
 }

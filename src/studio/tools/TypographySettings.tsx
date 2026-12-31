@@ -109,8 +109,8 @@ export const TypographySettings: React.FC = () => {
 
   const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const initialTextObjectsRef = useRef<TextObject[] | null>(null);
-  /** Open slider gesture snapshot; one drag/keyboard hold commits a single undo entry. */
-  const sliderGestureRef = useRef<{ before: TextObject[] } | null>(null);
+  /** Open continuous edit gesture snapshot; one drag, keyboard hold or typing burst commits a single undo entry. */
+  const editGestureRef = useRef<{ before: TextObject[] } | null>(null);
 
   const isSelectionActive = Boolean(
     !globalEditMode &&
@@ -275,34 +275,55 @@ export const TypographySettings: React.FC = () => {
   };
 
   /**
-   * Opens a slider gesture: snapshots the scene once before the first drag frame so the
-   * whole gesture (pointer drag or held arrow key) becomes a single undo entry, matching
+   * Opens a continuous edit gesture: snapshots the scene once before the first drag frame,
+   * keystroke or held arrow key so the whole gesture becomes a single undo entry, matching
    * the canvas drag handles' commit-on-release behavior.
    * @returns Nothing.
    */
-  const beginSliderGesture = () => {
-    if (!sliderGestureRef.current) {
-      sliderGestureRef.current = { before: [...studioStore.getState().textObjects] };
+  const beginEditGesture = () => {
+    if (!editGestureRef.current) {
+      editGestureRef.current = { before: [...studioStore.getState().textObjects] };
     }
   };
 
   /**
-   * Commits the open slider gesture as one undo entry when the scene actually changed.
+   * Commits the open edit gesture as one undo entry when the scene actually changed.
+   * @param descriptionKey - Translation key describing the committed edit.
    * @returns Nothing.
    */
-  const commitSliderGesture = () => {
-    const gesture = sliderGestureRef.current;
-    sliderGestureRef.current = null;
+  const commitEditGesture = (descriptionKey: string = 'studio.undo.updateTypography') => {
+    const gesture = editGestureRef.current;
+    editGestureRef.current = null;
     if (!gesture) return;
     const current = studioStore.getState().textObjects;
     if (JSON.stringify(gesture.before) === JSON.stringify(current)) return;
     studioUndoStack.push({
-      id: `slider-gesture-${Date.now()}`,
+      id: `edit-gesture-${Date.now()}`,
       timestamp: Date.now(),
-      description: t('studio.undo.updateTypography'),
+      description: t(descriptionKey),
       textObjects: { before: gesture.before, after: current },
     });
   };
+
+  /**
+   * Builds the shared handlers that coalesce a range slider drag or held arrow key into one
+   * undo entry while streaming transient updates.
+   * @param partial - Maps the slider value to the typography fields it edits.
+   * @returns Pointer, change, blur and key handlers to spread onto a range input.
+   */
+  const sliderGestureProps = (partial: (value: number) => Partial<TextObject>) => ({
+    onPointerDown: beginEditGesture,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      beginEditGesture();
+      updateSelected(partial(Number(e.target.value)), { transient: true });
+    },
+    onPointerUp: () => commitEditGesture(),
+    onPointerCancel: () => commitEditGesture(),
+    onBlur: () => commitEditGesture(),
+    onKeyUp: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (!e.repeat) commitEditGesture();
+    },
+  });
 
   /**
    * Edits dialogue live with dynamic typeset and line reflow in its chosen mode.
@@ -383,18 +404,27 @@ export const TypographySettings: React.FC = () => {
     setTimeout(() => setCopiedOriginal(false), 1500);
   };
 
+  /**
+   * Edits the original OCR transcription live; keystrokes group into one undo entry
+   * committed on blur or when editing ends.
+   * @param newOriginal - Replacement source OCR text.
+   * @returns Nothing; writes the updated source text to the store.
+   */
   const handleUpdateOriginalText = (newOriginal: string) => {
-    const prev = [...textObjects];
-    const next = textObjects.map((item) =>
+    beginEditGesture();
+    const liveTexts = studioStore.getState().textObjects;
+    const next = liveTexts.map((item) =>
       item.id === obj.id ? { ...item, originalText: newOriginal } : item
     );
     studioStore.setState({ textObjects: next });
-    studioUndoStack.push({
-      id: `orig-text-edit-${Date.now()}`,
-      timestamp: Date.now(),
-      description: t('studio.undo.updateOriginalOcrText'),
-      textObjects: { before: prev, after: next },
-    });
+  };
+
+  /**
+   * Commits the pending original-OCR text edit as one undo entry when it changed.
+   * @returns Nothing.
+   */
+  const commitOriginalTextEdit = () => {
+    commitEditGesture('studio.undo.updateOriginalOcrText');
   };
 
   /** Restores original OCR dialogue using current editing mode and records the resulting layout for undo. */
@@ -595,7 +625,10 @@ export const TypographySettings: React.FC = () => {
               </button>
             )}
             <button
-              onClick={() => setIsEditingOriginal(!isEditingOriginal)}
+              onClick={() => {
+                if (isEditingOriginal) commitOriginalTextEdit();
+                setIsEditingOriginal(!isEditingOriginal);
+              }}
               title={t(isEditingOriginal ? 'studio.tools.typography.doneEditingOriginalTitle' : 'studio.tools.typography.editOriginalTitle')}
               className={`p-1 rounded text-[10px] transition ${
                 isEditingOriginal
@@ -620,6 +653,7 @@ export const TypographySettings: React.FC = () => {
           <textarea
             value={obj.originalText ?? ''}
             onChange={(e) => handleUpdateOriginalText(e.target.value)}
+            onBlur={commitOriginalTextEdit}
             placeholder={t('studio.tools.typography.editOriginalPlaceholder')}
             rows={2}
             className="w-full rounded-lg border border-[#e85c82]/60 bg-[#12141c] p-2 text-xs text-slate-200 resize-none font-sans"
@@ -797,10 +831,17 @@ export const TypographySettings: React.FC = () => {
             type="button"
             onClick={() => {
               if (!selectedObj.originalContourPoints || !selectedObj.detectedWidth || !selectedObj.detectedHeight) return;
+              const scaleX = selectedObj.width > 0 ? selectedObj.detectedWidth / selectedObj.width : 1;
+              const scaleY = selectedObj.height > 0 ? selectedObj.detectedHeight / selectedObj.height : 1;
+              const scaledQuad = selectedObj.quadPoints?.map((point) => ({
+                x: point.x * scaleX,
+                y: point.y * scaleY,
+              })) as TextObject['quadPoints'];
               updateSelected({
                 width: selectedObj.detectedWidth,
                 height: selectedObj.detectedHeight,
                 contourPoints: [...selectedObj.originalContourPoints],
+                ...(scaledQuad ? { quadPoints: scaledQuad } : {}),
               });
             }}
             className="mt-2 w-full py-1 px-2 rounded-md border border-[#282d3f] bg-[#12151f] hover:bg-[#1a1e2d] text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5 text-[11px] cursor-pointer"
@@ -846,15 +887,7 @@ export const TypographySettings: React.FC = () => {
             min="8"
             max={FONT_SIZE_SLIDER_MAX}
             value={effectiveFontSize}
-            onPointerDown={beginSliderGesture}
-            onChange={(e) => {
-              beginSliderGesture();
-              updateSelected({ fontSize: Number(e.target.value) }, { transient: true });
-            }}
-            onPointerUp={commitSliderGesture}
-            onPointerCancel={commitSliderGesture}
-            onBlur={commitSliderGesture}
-            onKeyUp={(e) => { if (!e.repeat) commitSliderGesture(); }}
+            {...sliderGestureProps((value) => ({ fontSize: value }))}
             className="w-full accent-[#e85c82]"
           />
         </div>
@@ -875,15 +908,7 @@ export const TypographySettings: React.FC = () => {
             title={lineSpacingEffective
               ? undefined
               : t('studio.tools.typography.lineSpacingFixedTitle')}
-            onPointerDown={beginSliderGesture}
-            onChange={(e) => {
-              beginSliderGesture();
-              updateSelected({ lineSpacing: Number(e.target.value) }, { transient: true });
-            }}
-            onPointerUp={commitSliderGesture}
-            onPointerCancel={commitSliderGesture}
-            onBlur={commitSliderGesture}
-            onKeyUp={(e) => { if (!e.repeat) commitSliderGesture(); }}
+            {...sliderGestureProps((value) => ({ lineSpacing: value }))}
             className="w-full accent-[#e85c82] disabled:opacity-40 disabled:cursor-not-allowed"
           />
         </div>
@@ -1019,15 +1044,7 @@ export const TypographySettings: React.FC = () => {
             max="180"
             step="1"
             value={obj.rotation || 0}
-            onPointerDown={beginSliderGesture}
-            onChange={(e) => {
-              beginSliderGesture();
-              updateSelected({ rotation: Number(e.target.value) }, { transient: true });
-            }}
-            onPointerUp={commitSliderGesture}
-            onPointerCancel={commitSliderGesture}
-            onBlur={commitSliderGesture}
-            onKeyUp={(e) => { if (!e.repeat) commitSliderGesture(); }}
+            {...sliderGestureProps((value) => ({ rotation: value }))}
             className="flex-1 accent-[#e85c82]"
           />
           <div className="flex items-center gap-1 shrink-0">
@@ -1093,7 +1110,12 @@ export const TypographySettings: React.FC = () => {
           <input
             type="text"
             value={effectiveColor}
-            onChange={(e) => updateSelected({ color: e.target.value })}
+            onChange={(e) => {
+              beginEditGesture();
+              updateSelected({ color: e.target.value }, { transient: true });
+            }}
+            onBlur={() => commitEditGesture()}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitEditGesture(); }}
             className="flex-1 rounded-lg border border-[#282d3f] bg-[#090a0f] px-2 py-1 font-mono text-slate-200"
           />
         </div>
@@ -1117,7 +1139,7 @@ export const TypographySettings: React.FC = () => {
             min="0"
             max="20"
             value={effectiveStrokeWidth}
-            onChange={(e) => updateSelected({ strokeWidth: Number(e.target.value) })}
+            {...sliderGestureProps((value) => ({ strokeWidth: value }))}
             className="flex-1 accent-[#e85c82]"
           />
         </div>
@@ -1134,7 +1156,7 @@ export const TypographySettings: React.FC = () => {
               min="0"
               max="25"
               value={obj.shadowDistance || 0}
-              onChange={(e) => updateSelected({ shadowDistance: Number(e.target.value) })}
+              {...sliderGestureProps((value) => ({ shadowDistance: value }))}
               className="w-full accent-[#e85c82]"
             />
           </div>
@@ -1148,7 +1170,7 @@ export const TypographySettings: React.FC = () => {
               min="0"
               max="360"
               value={obj.shadowAngle || 45}
-              onChange={(e) => updateSelected({ shadowAngle: Number(e.target.value) })}
+              {...sliderGestureProps((value) => ({ shadowAngle: value }))}
               className="w-full accent-[#e85c82]"
             />
           </div>
@@ -1184,7 +1206,7 @@ export const TypographySettings: React.FC = () => {
                 min="0"
                 max="30"
                 value={obj.backgroundPadding || 4}
-                onChange={(e) => updateSelected({ backgroundPadding: Number(e.target.value) })}
+                {...sliderGestureProps((value) => ({ backgroundPadding: value }))}
                 className="w-full accent-[#e85c82]"
               />
             </div>
@@ -1198,7 +1220,7 @@ export const TypographySettings: React.FC = () => {
                 min="0"
                 max="50"
                 value={obj.backgroundBorderRadius || 0}
-                onChange={(e) => updateSelected({ backgroundBorderRadius: Number(e.target.value) })}
+                {...sliderGestureProps((value) => ({ backgroundBorderRadius: value }))}
                 className="w-full accent-[#e85c82]"
               />
             </div>

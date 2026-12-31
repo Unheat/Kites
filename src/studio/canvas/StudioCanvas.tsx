@@ -14,7 +14,7 @@ import {
   Italic,
   Download,
 } from 'lucide-react';
-import { studioStore, useStudioStore } from '../state/studioStore';
+import { studioStore, useStudioStore, MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import {
   renderFullCompositeCanvas,
@@ -24,13 +24,10 @@ import {
 import {
   clientToImage,
   imageToClient,
-  MIN_ZOOM_LEVEL,
-  MAX_ZOOM_LEVEL,
 } from './CanvasViewport';
 import { BrushEngine, type StrokeOptions } from './BrushEngine';
-import { TextRenderer } from './TextRenderer';
 import { CanvasFurniture } from './CanvasFurniture';
-import { renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
+import { paintTextObject, renderLayers, resolveLayerRenderPlan } from '../layers/renderLayers';
 import { reconcileLayerTree } from '../layers/scene';
 import { findLayer, setLayerOpacity, textLayerId } from '../layers/tree';
 import { createStudioOcrCrops } from './studioOcrCrop';
@@ -65,6 +62,54 @@ import type {
  * trade-off, not a correctness knob.
  */
 export const LIVE_REFIT_INTERVAL_MS = 60;
+
+/** Extra capture margin around rasterized text for anti-aliasing and warp mesh edges, in pixels. */
+const RASTERIZE_BOUNDS_MARGIN_PX = 2;
+
+/**
+ * Computes the image-space bounding box a text object can paint into, covering its box
+ * expanded by background padding, stroke width, drop-shadow offset/blur, rotation and warp
+ * quad corners. Used so rasterize undo patches restore every pixel the paint touched.
+ *
+ * @param obj - Text object about to be painted or rasterized.
+ * @returns Bounding box in image pixels (unclamped; patch capture clamps to the canvas).
+ */
+export function getTextObjectPaintBounds(obj: TextObject): BoundingBox {
+  const hasBackgroundBox = Boolean(obj.backgroundFill && obj.backgroundFill !== 'transparent');
+  const backgroundPad = hasBackgroundBox ? (obj.backgroundPadding ?? 4) : 0;
+  const strokeWidth = obj.strokeWidth && obj.strokeWidth > 0 ? obj.strokeWidth : 0;
+  const shadowDistance = strokeWidth > 0 ? (obj.shadowDistance ?? 0) : 0;
+  const shadowBlur = shadowDistance > 0 ? (obj.shadowBlur ?? 2) : 0;
+  // Canvas shadowBlur is a Gaussian kernel reach; pad for the full falloff.
+  const overflow = backgroundPad + strokeWidth + shadowDistance + shadowBlur * 2;
+  const centerX = obj.x + obj.width / 2;
+  const centerY = obj.y + obj.height / 2;
+  const rad = ((obj.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rotatePoint = (localX: number, localY: number): Point => {
+    const dx = localX - obj.width / 2;
+    const dy = localY - obj.height / 2;
+    return { x: centerX + dx * cos - dy * sin, y: centerY + dx * sin + dy * cos };
+  };
+  const isWarped = Boolean(obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints);
+  const points: Point[] = isWarped && obj.quadPoints
+    // The warp scratch canvas clips content to the box, so the quad corners bound the paint.
+    ? obj.quadPoints.map((point) => rotatePoint(point.x, point.y))
+    : [
+        rotatePoint(-overflow, -overflow),
+        rotatePoint(obj.width + overflow, -overflow),
+        rotatePoint(obj.width + overflow, obj.height + overflow),
+        rotatePoint(-overflow, obj.height + overflow),
+      ];
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const minX = Math.floor(Math.min(...xs)) - RASTERIZE_BOUNDS_MARGIN_PX;
+  const minY = Math.floor(Math.min(...ys)) - RASTERIZE_BOUNDS_MARGIN_PX;
+  const maxX = Math.ceil(Math.max(...xs)) + RASTERIZE_BOUNDS_MARGIN_PX;
+  const maxY = Math.ceil(Math.max(...ys)) + RASTERIZE_BOUNDS_MARGIN_PX;
+  return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
 
 /**
  * Coherent gesture record tracking an active text box transform or stationary click.
@@ -418,19 +463,15 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     if (studioStore.getState().editingTextId) handleFinishInlineEdit();
     const liveTexts = studioStore.getState().textObjects;
     const selected = liveTexts.find((t) => t.id === selectedTextId);
+    if (!selected || selected.isArtwork || selected.isSkipped || selected.isVisible === false) return;
     const bgCanvas = bgCanvasRef.current;
     const bgCtx = bgCanvas?.getContext('2d', { willReadFrequently: true });
-    if (!selected || !bgCanvas || !bgCtx) return;
+    if (!bgCanvas || !bgCtx) return;
 
-    const bbox: BoundingBox = {
-      x: selected.x,
-      y: selected.y,
-      width: selected.width,
-      height: selected.height,
-    };
+    const bbox = getTextObjectPaintBounds(selected);
     const prePatch = BrushEngine.captureBoundingPatch(bgCtx, bbox);
 
-    TextRenderer.renderText(bgCtx, selected);
+    paintTextObject(bgCtx, selected, { scratchCanvas: warpScratchCanvasRef.current });
     const postPatch = BrushEngine.captureBoundingPatch(bgCtx, bbox);
 
     const prevTexts = [...liveTexts];
@@ -728,34 +769,41 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     setContextMenu(null);
   };
 
-  // Mouse wheel listener: natural scrolling vs cursor-centered zoom
-  const handleWheel = (e: React.WheelEvent) => {
+  // Mouse wheel listener: natural scrolling vs cursor-centered zoom. Attached natively with
+  // { passive: false } because React 19 registers wheel as a passive root listener, where
+  // preventDefault() cannot cancel browser page zoom or Shift+wheel scrolling.
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const containerRect = container.getBoundingClientRect();
+        const mouseX = e.clientX - containerRect.left + container.scrollLeft;
+        const mouseY = e.clientY - containerRect.top + container.scrollTop;
+        const currentZoom = studioStore.getState().zoom;
+        if (currentZoom <= 0) return;
 
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const containerRect = container.getBoundingClientRect();
-      const mouseX = e.clientX - containerRect.left + container.scrollLeft;
-      const mouseY = e.clientY - containerRect.top + container.scrollTop;
+        const factor = e.deltaY < 0 ? 1.15 : 0.85;
+        const newZoom = Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, currentZoom * factor));
+        const ratio = newZoom / currentZoom;
 
-      const factor = e.deltaY < 0 ? 1.15 : 0.85;
-      const newZoom = Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, zoom * factor));
-      const ratio = newZoom / zoom;
+        studioStore.setState({ zoom: newZoom });
 
-      studioStore.setState({ zoom: newZoom });
-
-      requestAnimationFrame(() => {
-        if (containerRef.current) {
-          containerRef.current.scrollLeft = mouseX * ratio - (e.clientX - containerRect.left);
-          containerRef.current.scrollTop = mouseY * ratio - (e.clientY - containerRect.top);
-        }
-      });
-    } else if (e.shiftKey) {
-      e.preventDefault();
-      container.scrollLeft += e.deltaY * 0.6;
-    }
-  };
+        requestAnimationFrame(() => {
+          if (containerRef.current) {
+            containerRef.current.scrollLeft = mouseX * ratio - (e.clientX - containerRect.left);
+            containerRef.current.scrollTop = mouseY * ratio - (e.clientY - containerRect.top);
+          }
+        });
+      } else if (e.shiftKey) {
+        e.preventDefault();
+        container.scrollLeft += e.deltaY * 0.6;
+      }
+    };
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const getPointerImageCoords = (e: { clientX: number; clientY: number }): Point => {
     const overlay = overlayCanvasRef.current;
@@ -844,6 +892,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         updated.originalContourPoints = baseContour;
         updated.detectedWidth = baseW;
         updated.detectedHeight = baseH;
+      }
+      // Warp quads live in the box's local coordinates, so a resize scales them from the
+      // gesture-start baseline to keep the warped text locked to the new box.
+      const baseQuad = initialTransform.quadPoints;
+      if (baseQuad && initialTransform.width > 0 && initialTransform.height > 0) {
+        const quadScaleX = newBounds.width / initialTransform.width;
+        const quadScaleY = newBounds.height / initialTransform.height;
+        updated.quadPoints = baseQuad.map((p) => ({
+          x: p.x * quadScaleX,
+          y: p.y * quadScaleY,
+        })) as TextObject['quadPoints'];
       }
     }
 
@@ -1189,7 +1248,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     if (strokeOwner === 'erase' || strokeOwner === 'paint') {
       if (bgCtx) {
         const feather = strokeOwner === 'erase' ? eraseSettings.feather : paintSettings.feather;
-        const bbox = brushEngineRef.current.endStroke(feather);
+        const blurRadius =
+          strokeOwner === 'paint' && paintSettings.mode === 'blur' ? paintSettings.blurRadius : 0;
+        const bbox = brushEngineRef.current.endStroke(feather, blurRadius);
         const snapshotCanvas = brushEngineRef.current.getSnapshotCanvas();
         const snapshotCtx = snapshotCanvas?.getContext('2d');
 
@@ -1241,6 +1302,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           backgroundCanvas: bgCanvas,
           overlayCanvas: overlayCanvasRef.current,
           textObjects,
+          imageLayers,
+          layerTree,
           isOverlayRendered: viewMode === 'translated',
         }
       );
@@ -1323,6 +1386,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           ocrSettings.scanSource,
           {
             textObjects,
+            imageLayers,
+            layerTree,
             isOverlayRendered: viewMode === 'translated',
           }
         );
@@ -1589,6 +1654,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const isSelectedLocked = Boolean(
     selectedObj && (selectedObj.isLocked || findLayer(layerTree, textLayerId(selectedObj.id))?.locked)
   );
+  const isSelectedNonRenderable = Boolean(
+    selectedObj && (selectedObj.isArtwork || selectedObj.isSkipped || selectedObj.isVisible === false)
+  );
+  const isRasterizeDisabled = isSelectedLocked || isSelectedNonRenderable;
   const contextTargetLocked = Boolean(
     contextMenu?.targetObj &&
       (contextMenu.targetObj.isLocked ||
@@ -1599,7 +1668,6 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     <div
       ref={containerRef}
       data-studio-canvas-container="true"
-      onWheel={handleWheel}
       className={`relative flex flex-1 min-h-0 overflow-auto p-4 w-full h-full bg-[#0a0c12] select-none ${
         isSpacePanning ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
@@ -1987,10 +2055,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleRasterizeText}
-                disabled={isSelectedLocked}
+                disabled={isRasterizeDisabled}
                 title={t(isSelectedLocked ? 'studio.layers.unlockTitle' : 'studio.canvas.rasterizeTitle')}
                 className={`p-1.5 rounded-lg text-slate-300 transition ${
-                  isSelectedLocked ? 'opacity-40 cursor-not-allowed' : 'hover:bg-[#1c1f2e] hover:text-white cursor-pointer'
+                  isRasterizeDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-[#1c1f2e] hover:text-white cursor-pointer'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
