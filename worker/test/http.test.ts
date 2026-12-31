@@ -5,7 +5,12 @@ import { ipRateLimiter } from '../src/security/rate-limiter';
 import { tokenCache } from '../src/auth/token-cache';
 import { authManager } from '../src/auth/manager';
 import { Env, TranslationResult } from '../src/types';
-import { POOL_WATERFALL_LEGACY_MS, POOL_WATERFALL_MAX_MS } from '../../src/shared/translation/poolContract';
+import {
+  POOL_CLIENT_TIMEOUT_MS,
+  POOL_STREAM_WATERFALL_MS,
+  POOL_WATERFALL_LEGACY_MS,
+  POOL_WATERFALL_MAX_MS,
+} from '../../src/shared/translation/poolContract';
 
 describe('HTTP Layer & Gateway Boundaries', () => {
   const dummyCtx = {
@@ -15,6 +20,8 @@ describe('HTTP Layer & Gateway Boundaries', () => {
 
   let mockDO: {
     handleTranslation: ReturnType<typeof vi.fn>;
+    handleStreamingTranslation: ReturnType<typeof vi.fn>;
+    cancelStreamingTranslation: ReturnType<typeof vi.fn>;
     getQuota: ReturnType<typeof vi.fn>;
   };
 
@@ -49,6 +56,8 @@ describe('HTTP Layer & Gateway Boundaries', () => {
           actualModel: 'mistral-small-latest',
         },
       } as TranslationResult),
+      handleStreamingTranslation: vi.fn(),
+      cancelStreamingTranslation: vi.fn().mockResolvedValue(undefined),
       getQuota: vi.fn().mockResolvedValue({
         remaining: 99,
         limit: 100,
@@ -344,12 +353,15 @@ describe('HTTP Layer & Gateway Boundaries', () => {
           dummyCtx
         );
 
+      await send({ ...basePayload, client_timeout_ms: POOL_CLIENT_TIMEOUT_MS });
       await send({ ...basePayload, client_timeout_ms: 30_000 });
       await send(basePayload);
 
-      expect(mockDO.handleTranslation).toHaveBeenCalledTimes(2);
+      expect(mockDO.handleTranslation).toHaveBeenCalledTimes(3);
       expect(mockDO.handleTranslation.mock.calls[0][3]).toBe(POOL_WATERFALL_MAX_MS);
-      expect(mockDO.handleTranslation.mock.calls[1][3]).toBe(POOL_WATERFALL_LEGACY_MS);
+      expect(mockDO.handleTranslation.mock.calls[0][3]).toBe(115_000);
+      expect(mockDO.handleTranslation.mock.calls[1][3]).toBe(25_000);
+      expect(mockDO.handleTranslation.mock.calls[2][3]).toBe(POOL_WATERFALL_LEGACY_MS);
     });
 
     it('rejects missing SOURCE marker with 400 missing_source', async () => {
@@ -378,15 +390,33 @@ describe('HTTP Layer & Gateway Boundaries', () => {
       expect(json.error.code).toBe('missing_source');
     });
 
-    it('rejects streaming requests (stream: true) with 400 stream_not_supported', async () => {
+    it('streams stream: true requests through the DO with the 95 s waterfall and CORS headers', async () => {
       vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
         sub: 'user-test',
         provider: 'google',
       });
+      const encoder = new TextEncoder();
+      const sseBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"object":"chat.completion.chunk"}\n\n'));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      mockDO.handleStreamingTranslation.mockResolvedValueOnce(
+        new Response(sseBody, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'X-Provider': 'groq-gpt-oss-120b',
+          },
+        })
+      );
 
       const streamingPayload = {
         model: 'kites-translation',
         stream: true,
+        client_timeout_ms: 120_000,
         messages: [
           { role: 'user', content: 'SOURCE:\n{"b0": "text"}' },
         ],
@@ -397,14 +427,111 @@ describe('HTTP Layer & Gateway Boundaries', () => {
         headers: {
           Authorization: 'Bearer ya29.token',
           'Content-Type': 'application/json',
+          Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
         },
         body: JSON.stringify(streamingPayload),
       });
 
       const res = await handleHttpRequest(req, mockEnv, dummyCtx);
-      expect(res.status).toBe(400);
-      const json = (await res.json()) as any;
-      expect(json.error.code).toBe('stream_not_supported');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      expect(res.headers.get('access-control-allow-origin')).toBe(
+        'chrome-extension://abcdefghijklmnopabcdefghijklmnop'
+      );
+      expect(res.headers.get('x-request-id')).toBeTruthy();
+      expect(res.headers.get('x-provider')).toBe('groq-gpt-oss-120b');
+      expect(await res.text()).toContain('data: [DONE]');
+
+      expect(mockDO.handleTranslation).not.toHaveBeenCalled();
+      expect(mockDO.handleStreamingTranslation).toHaveBeenCalledTimes(1);
+      const args = mockDO.handleStreamingTranslation.mock.calls[0];
+      expect(args[1].stream).toBe(true);
+      expect(args[1].client_timeout_ms).toBe(120_000);
+      expect(args[3]).toBe(POOL_STREAM_WATERFALL_MS);
+    });
+
+    it('cancels an in-flight streamed translation when the client disconnects before commit', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
+        sub: 'user-test',
+        provider: 'google',
+      });
+      let resolveDo!: (response: Response) => void;
+      mockDO.handleStreamingTranslation.mockImplementationOnce(
+        () => new Promise<Response>((resolve) => { resolveDo = resolve; })
+      );
+      const clientAbort = new AbortController();
+      const req = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ya29.token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'kites-translation',
+          stream: true,
+          messages: [{ role: 'user', content: 'SOURCE:\n{"b0": "hi"}' }],
+        }),
+        signal: clientAbort.signal,
+      });
+
+      const pending = handleHttpRequest(req, mockEnv, dummyCtx);
+      await vi.waitFor(() => expect(mockDO.handleStreamingTranslation).toHaveBeenCalledTimes(1));
+      const requestId = mockDO.handleStreamingTranslation.mock.calls[0][2];
+      clientAbort.abort();
+      expect(mockDO.cancelStreamingTranslation).toHaveBeenCalledWith(requestId);
+      resolveDo(
+        new Response(
+          JSON.stringify({ error: { message: 'Client closed request', type: 'invalid_request_error', code: 'client_closed' } }),
+          { status: 499 }
+        )
+      );
+      const res = await pending;
+      expect(res.status).toBe(499);
+    });
+
+    it('cancels the DO stream when the returned response body is cancelled after commit', async () => {
+      vi.spyOn(authManager, 'verifyToken').mockResolvedValueOnce({
+        sub: 'user-test',
+        provider: 'google',
+      });
+      const encoder = new TextEncoder();
+      let resolveDoCancel!: () => void;
+      const doCancelled = new Promise<void>((resolve) => { resolveDoCancel = resolve; });
+      const doStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"object":"chat.completion.chunk"}\n\n'));
+        },
+        cancel() {
+          resolveDoCancel();
+        },
+      });
+      mockDO.handleStreamingTranslation.mockResolvedValueOnce(
+        new Response(doStream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        })
+      );
+      const req = new Request('https://api.12094852.xyz/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ya29.token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'kites-translation',
+          stream: true,
+          messages: [{ role: 'user', content: 'SOURCE:\n{"b0": "hi"}' }],
+        }),
+      });
+
+      const res = await handleHttpRequest(req, mockEnv, dummyCtx);
+      const requestId = mockDO.handleStreamingTranslation.mock.calls[0][2];
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      await reader.cancel();
+      await doCancelled;
+      await vi.waitFor(() => expect(mockDO.cancelStreamingTranslation).toHaveBeenCalledWith(requestId));
     });
 
     it('rejects invalid UTF-8 request bytes with 400 invalid_json', async () => {

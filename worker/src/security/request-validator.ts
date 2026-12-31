@@ -1,9 +1,10 @@
 /**
  * Strict Request Validator for OpenAI Chat Translation Requests
  *
- * Invariants: reject stream, bound total chars (2048), strict roles, strict numeric bounds,
- * virtual model whitelist, mandatory SOURCE extraction (b0..b{n-1}), and canonical buildSchema(n)
- * substitution discarding raw client schema ($ref/URLs). Zero error reflection.
+ * Invariants: boolean stream only (streaming is an opt-in transport, legacy clients omit it),
+ * bound total chars (2048), strict roles, strict numeric bounds, virtual model whitelist,
+ * mandatory SOURCE extraction (b0..b{n-1}), and canonical buildSchema(n) substitution discarding
+ * raw client schema ($ref/URLs). Zero error reflection.
  */
 
 import {
@@ -53,14 +54,13 @@ export function validateChatCompletionRequest(raw: unknown): OpenAIChatRequest {
     );
   }
 
-  // 2. Reject stream: true or non-boolean stream
+  // 2. Boolean stream only; true selects the SSE streaming path, absent/false keeps the legacy path.
+  let streamRequested = false;
   if (input.stream !== undefined) {
     if (typeof input.stream !== 'boolean') {
       throw new InvalidRequestError('stream parameter must be a boolean', 'invalid_stream');
     }
-    if (input.stream === true) {
-      throw new InvalidRequestError('Streaming is not supported on this endpoint', 'stream_not_supported');
-    }
+    streamRequested = input.stream;
   }
 
   // 3. Messages array validation
@@ -257,7 +257,7 @@ export function validateChatCompletionRequest(raw: unknown): OpenAIChatRequest {
   const sanitized: OpenAIChatRequest = {
     model: trimmedModel,
     messages: validatedMessages,
-    stream: false,
+    stream: streamRequested,
   };
 
   if (sanitizedTemperature !== undefined) sanitized.temperature = sanitizedTemperature;

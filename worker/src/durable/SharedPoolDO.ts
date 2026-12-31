@@ -21,6 +21,7 @@ import { LatencyHealthTracker, MIN_TIMEOUT_MS } from '../routing/latencyHealth';
 import { deriveExpectedKeys, ensureRequestResponseFormat, validateCompletion } from '../routing/validation';
 import { estimateTokenCount } from '../../../src/shared/translation/tokenEstimation';
 import { outputBudgetForRoute, POOL_WATERFALL_LEGACY_MS } from '../../../src/shared/translation/poolContract';
+import { startStreamingTranslation, type StreamingTranslationHandle } from './streamingWaterfall';
 
 /** One route rejected before dispatch, retained for the whole-pool failure cause. */
 interface SkippedRoute extends PoolSkipEvidence {
@@ -32,6 +33,7 @@ export class SharedPoolDO extends DurableObject<Env> {
   private quotaService = new QuotaAccountingService();
   private circuitBreaker = new CircuitBreakerService();
   private latencyTracker = new LatencyHealthTracker();
+  private activeStreams = new Map<string, StreamingTranslationHandle>();
 
   private get store(): DurableSqlStore {
     return {
@@ -55,6 +57,61 @@ export class SharedPoolDO extends DurableObject<Env> {
    */
   async getQuota(userHash: string, quotaPolicy?: QuotaPolicy): Promise<TranslationQuotaInfo> {
     return this.quotaService.getQuota(userHash, this.store, Date.now(), quotaPolicy ?? DEFAULT_QUOTA_POLICY);
+  }
+
+  /**
+   * Streamed Translation Entrypoint via DO RPC.
+   *
+   * Returns an SSE `Response` once the first content or reasoning chunk commits, or a JSON error
+   * `Response` when every route fails before committing. The stream continues pumping after the
+   * RPC returns; cancelling the response body aborts the upstream attempt and settles quota.
+   *
+   * @param userHash - HMAC user key used for quota accounting.
+   * @param rawRequest - Validated chat request with `stream: true`.
+   * @param requestId - Correlation id for logs and cancellation.
+   * @param waterfallBudgetMs - Stream waterfall deadline; defaults from the announced client timeout.
+   * @param quotaPolicy - Optional policy for non-default quota buckets.
+   * @returns Streaming or JSON error Response.
+   */
+  async handleStreamingTranslation(
+    userHash: string,
+    rawRequest: OpenAIChatRequest,
+    requestId?: string,
+    waterfallBudgetMs?: number,
+    quotaPolicy?: QuotaPolicy
+  ): Promise<Response> {
+    const correlationId = requestId || crypto.randomUUID();
+    const handle = startStreamingTranslation(
+      {
+        env: this.env,
+        quotaService: this.quotaService,
+        circuitBreaker: this.circuitBreaker,
+        latencyTracker: this.latencyTracker,
+        store: this.store,
+      },
+      {
+        userHash,
+        rawRequest,
+        requestId: correlationId,
+        ...(waterfallBudgetMs !== undefined ? { waterfallBudgetMs } : {}),
+        ...(quotaPolicy !== undefined ? { quotaPolicy } : {}),
+      },
+      () => {
+        this.activeStreams.delete(correlationId);
+      }
+    );
+    this.activeStreams.set(correlationId, handle);
+    return await handle.response;
+  }
+
+  /**
+   * Cancels an in-flight streamed translation when the client disconnects before the response
+   * headers were returned (post-commit disconnects cancel the response body stream directly).
+   *
+   * @param requestId - Correlation id passed to {@link handleStreamingTranslation}.
+   */
+  async cancelStreamingTranslation(requestId: string): Promise<void> {
+    this.activeStreams.get(requestId)?.cancel();
   }
 
   /**

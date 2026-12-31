@@ -26,11 +26,11 @@ import { deriveExpectedKeys, validateCompletion } from '../routing/validation';
 import { constantTimeTokenMatches } from '../security/token-match';
 
 /**
- * Per-route probe budget. Generous on purpose: cold-start reasoning models on free tiers
- * routinely need more than a production request would, and a probe false alarm is worse
- * than a slow report.
+ * Per-route probe budget. Matches the pool's 60 s per-route first-chunk cap: a route allowed
+ * 60 s in production must not be reported broken by a shorter probe. With the single
+ * `invalid_output` retry the worst case is 2 × 60 s, covered by the workflow's 180 s curl cap.
  */
-const PROBE_TIMEOUT_MS = 12_000;
+export const PROBE_TIMEOUT_MS = 60_000;
 
 /** Expected probe slots; also the keys the returned object must contain. */
 const PROBE_SLOTS = 2;
@@ -66,9 +66,10 @@ const PROBE_REQUEST: OpenAIChatRequest = {
  * Builds the probe request for one route with the same output budget live traffic grants it.
  *
  * Probes use the route-aware budget ({@link outputBudgetForRoute}): a plain route gets the
- * 1024-token answer ceiling and a thinking route gets 2048, so a reasoning-heavy backend is not
- * cut off by a smaller probe-only cap and reported `invalid_output`. Unused room is free, since
- * providers bill generated tokens rather than the ceiling.
+ * 1024-token answer ceiling and a thinking route gets 3072 (1024 answer + 2048 reasoning
+ * headroom), so a reasoning-heavy backend is not cut off by a smaller probe-only cap and
+ * reported `invalid_output`. Unused room is free, since providers bill generated tokens rather
+ * than the ceiling.
  *
  * @param route - Catalog route under test.
  * @returns Probe request carrying the route-aware completion budget.

@@ -4,7 +4,7 @@
  * Sends the same HTTP contract the extension uses:
  *   1. GET  /health                         (unauthenticated liveness)
  *   2. GET  /v1/quota                       (Bearer DEPLOY_SMOKE_TOKEN)
- *   3. POST /v1/chat/completions            (one keyed-JSON request with the extension headers/body)
+ *   3. POST /v1/chat/completions            (one keyed-JSON streaming request with the extension headers/body)
  *   4. GET  /internal/provider-health       (optional, when PROVIDER_HEALTH_TOKEN is set; broken === 0)
  *
  * Usage:
@@ -32,7 +32,7 @@ export const PRODUCTION_WORKER_HOST = 'api.12094852.xyz';
 export const CLOUDFLARE_TRANSLATE_MODEL = 'kites-translation';
 
 /** Matches POOL_CLIENT_TIMEOUT_MS in src/shared/translation/poolContract.ts. */
-export const POOL_CLIENT_TIMEOUT_MS = 30_000;
+export const POOL_CLIENT_TIMEOUT_MS = 120_000;
 
 /** Matches DEPLOY_SMOKE_MAX_REQUESTS_PER_HOUR in worker/src/security/deploy-smoke.ts. */
 export const DEPLOY_SMOKE_HOURLY_LIMIT = 5;
@@ -55,7 +55,7 @@ const MAX_POOL_ANSWER_TOKENS = 1024;
 const HEALTH_TIMEOUT_MS = 15_000;
 const QUOTA_TIMEOUT_MS = 15_000;
 const CHAT_TIMEOUT_MS = POOL_CLIENT_TIMEOUT_MS + 5_000;
-const PROVIDER_HEALTH_TIMEOUT_MS = 90_000;
+const PROVIDER_HEALTH_TIMEOUT_MS = 180_000;
 
 /**
  * Builds the strict keyed-JSON schema for a fixed slot count, matching buildSchema.
@@ -156,7 +156,7 @@ export function buildChatRequestBody() {
     messages: buildSmokeMessages(),
     temperature: 0,
     max_tokens: maxTokensForBatch(sources),
-    stream: false,
+    stream: true,
     client_timeout_ms: POOL_CLIENT_TIMEOUT_MS,
     response_format: createJsonSchemaResponseFormat(schema),
   };
@@ -259,6 +259,39 @@ export function isProductionHost(baseUrl) {
 }
 
 /**
+ * Validates keyed-JSON assistant content and returns its sorted keys.
+ *
+ * @param {unknown} content - Raw assistant message content.
+ * @param {string[]} expectedKeys - Keys required by the request schema.
+ * @returns {string[]} Parsed keys for the success line.
+ */
+export function assertKeyedJsonContent(content, expectedKeys = Object.keys(SMOKE_SOURCE)) {
+  if (typeof content !== 'string' || content.trim() === '') {
+    throw new Error('chat completion response has no message content');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    throw new Error('chat completion message content is not valid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('chat completion message content is not a JSON object');
+  }
+  const keys = Object.keys(parsed).sort();
+  const expected = [...expectedKeys].sort();
+  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+    throw new Error(`chat completion keys mismatch: expected ${expected.join(',')}, got ${keys.join(',')}`);
+  }
+  for (const key of expected) {
+    if (typeof parsed[key] !== 'string' || parsed[key].trim() === '') {
+      throw new Error(`chat completion key ${key} is not a non-empty string`);
+    }
+  }
+  return keys;
+}
+
+/**
  * Checks the public keyed-JSON chat completion response contract.
  *
  * @param {any} body - Parsed response body.
@@ -275,33 +308,128 @@ export function assertChatResponse(body, expectedKeys = Object.keys(SMOKE_SOURCE
   if (!Array.isArray(body.choices) || body.choices.length === 0) {
     throw new Error('chat completion response has no choices');
   }
-  const choice = body.choices[0];
-  const content = choice?.message?.content;
-  if (typeof content !== 'string' || content.trim() === '') {
-    throw new Error('chat completion response has no message content');
-  }
+  return assertKeyedJsonContent(body.choices[0]?.message?.content, expectedKeys);
+}
 
-  let parsed;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    throw new Error('chat completion message content is not valid JSON');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('chat completion message content is not a JSON object');
-  }
+/**
+ * Reads an OpenAI-compatible SSE chat-completions stream and returns its accumulated content.
+ *
+ * @param {Response} response - Streaming HTTP response.
+ * @returns {Promise<string>} Accumulated assistant content.
+ */
+export async function readChatStreamContent(response) {
+  if (!response.body) throw new Error('/v1/chat/completions stream had no body');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let dataLines = [];
+  let eventName = '';
+  let content = '';
+  let sawDone = false;
 
-  const keys = Object.keys(parsed).sort();
-  const expected = [...expectedKeys].sort();
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
-    throw new Error(`chat completion keys mismatch: expected ${expected.join(',')}, got ${keys.join(',')}`);
-  }
-  for (const key of expected) {
-    if (typeof parsed[key] !== 'string' || parsed[key].trim() === '') {
-      throw new Error(`chat completion key ${key} is not a non-empty string`);
+  const dispatch = () => {
+    if (dataLines.length === 0) {
+      eventName = '';
+      return;
     }
+    const payload = dataLines.join('\n').trim();
+    const name = eventName || 'message';
+    dataLines = [];
+    eventName = '';
+    if (!payload) return;
+    if (name === 'error') {
+      let detail = '';
+      try {
+        const parsed = JSON.parse(payload);
+        detail = parsed?.error?.message || parsed?.error?.code || '';
+      } catch {
+        detail = payload.slice(0, 200);
+      }
+      throw new Error(`/v1/chat/completions stream error${detail ? `: ${detail}` : ''}`);
+    }
+    if (payload === '[DONE]') {
+      sawDone = true;
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      throw new Error('/v1/chat/completions stream sent malformed JSON');
+    }
+    if (parsed?.error) {
+      throw new Error(
+        `/v1/chat/completions stream error: ${parsed.error.message || parsed.error.code || 'unknown'}`
+      );
+    }
+    const choice = parsed?.choices?.[0];
+    if (!choice) return;
+    const delta = choice.delta;
+    if (delta && typeof delta.content === 'string') content += delta.content;
+  };
+
+  const handleLine = (rawLine) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '') {
+      dispatch();
+      return;
+    }
+    if (line.startsWith(':')) return;
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? '' : line.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'data') dataLines.push(value);
+    else if (field === 'event') eventName = value;
+  };
+
+  const drain = (atEof) => {
+    while (!sawDone) {
+      const lf = buffer.indexOf('\n');
+      const cr = buffer.indexOf('\r');
+      if (lf === -1 && cr === -1) return;
+      let index;
+      if (lf === -1) index = cr;
+      else if (cr === -1) index = lf;
+      else index = Math.min(lf, cr);
+      let length = 1;
+      if (buffer[index] === '\r') {
+        if (index === buffer.length - 1 && !atEof) return;
+        length = buffer[index + 1] === '\n' ? 2 : 1;
+      }
+      const line = buffer.slice(0, index);
+      buffer = buffer.slice(index + length);
+      handleLine(line);
+    }
+  };
+
+  try {
+    while (!sawDone) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      drain(false);
+    }
+    if (!sawDone) {
+      buffer += decoder.decode();
+      drain(true);
+      if (!sawDone) {
+        if (buffer.length > 0) handleLine(buffer);
+        dispatch();
+      }
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Stream already closed or errored.
+    }
+    reader.releaseLock();
   }
-  return keys;
+  if (!content.trim()) {
+    throw new Error('/v1/chat/completions stream carried no assistant content');
+  }
+  return content;
 }
 
 /**
@@ -398,8 +526,18 @@ export async function runDeploySmoke({
     if (remaining === null || !/^\d+$/.test(remaining)) {
       throw new Error('/v1/chat/completions response is missing a numeric X-RateLimit-Remaining header');
     }
-    const body = await readJson(response, '/v1/chat/completions');
-    const keys = assertChatResponse(body);
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    let content;
+    if (contentType.includes('text/event-stream')) {
+      content = await readChatStreamContent(response);
+    } else {
+      const body = await readJson(response, '/v1/chat/completions');
+      if (!body || typeof body !== 'object' || body.object !== 'chat.completion' || !Array.isArray(body.choices) || body.choices.length === 0) {
+        throw new Error('chat completion response is not an OpenAI chat.completion object');
+      }
+      content = body.choices[0]?.message?.content;
+    }
+    const keys = assertKeyedJsonContent(content);
     return `keys=${keys.join(',')} remaining=${remaining}`;
   });
 

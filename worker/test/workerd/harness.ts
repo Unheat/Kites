@@ -85,7 +85,7 @@ export default {
 };
 `;
 
-/** Request body matching the extension's CloudflareTranslateEngine chat request. */
+/** Legacy non-streaming request body matching released CloudflareTranslateEngine clients. */
 export const EXTENSION_CHAT_REQUEST = {
   model: CLOUDFLARE_TRANSLATE_MODEL,
   messages: [
@@ -100,6 +100,12 @@ export const EXTENSION_CHAT_REQUEST = {
   stream: false,
   client_timeout_ms: POOL_CLIENT_TIMEOUT_MS,
   response_format: createJsonSchemaResponseFormat(buildSchema(1)),
+};
+
+/** Streamed request body matching the current CloudflareTranslateEngine client. */
+export const EXTENSION_STREAM_CHAT_REQUEST = {
+  ...EXTENSION_CHAT_REQUEST,
+  stream: true,
 };
 
 /** Options for booting the real worker in Miniflare. */
@@ -120,8 +126,12 @@ export interface OutboundStubOptions {
   onProviderRequest?: (url: string) => void;
   /** Callback receiving each intercepted tokeninfo request URL. */
   onTokeninfoRequest?: (url: string) => void;
+  /** Callback receiving each intercepted provider request body (parsed JSON, when available). */
+  onProviderBody?: (body: any) => void;
   /** Completion content returned by the provider stub. */
   providerContent?: string;
+  /** Answer Groq requests with an OpenAI-compatible SSE stream instead of JSON. */
+  providerStream?: boolean;
 }
 
 /** Response returned by Miniflare's fetch dispatcher. */
@@ -320,7 +330,7 @@ export function createSeedHarness(persistencePath: string): Miniflare {
  */
 export function createOutboundStub(options: OutboundStubOptions = {}): V4ServiceDesignator {
   const providerContent = options.providerContent ?? EXTENSION_SUCCESS_CONTENT;
-  return (request) => {
+  return async (request) => {
     const url = request.url;
     if (url.startsWith(TOKENINFO_URL_PREFIX)) {
       options.onTokeninfoRequest?.(url);
@@ -337,6 +347,43 @@ export function createOutboundStub(options: OutboundStubOptions = {}): V4Service
     }
     if (url.startsWith(GROQ_API_PREFIX)) {
       options.onProviderRequest?.(url);
+      const requestBody = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      options.onProviderBody?.(requestBody);
+      if (options.providerStream && requestBody?.stream === true) {
+        const encoder = new TextEncoder();
+        const midpoint = Math.max(1, Math.floor(providerContent.length / 2));
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const send = (payload: unknown) =>
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+            send({
+              id: 'chatcmpl-workerd-test',
+              object: 'chat.completion.chunk',
+              created: 1_700_000_000,
+              model: 'openai/gpt-oss-120b',
+              choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }],
+            });
+            send({
+              id: 'chatcmpl-workerd-test',
+              object: 'chat.completion.chunk',
+              created: 1_700_000_000,
+              model: 'openai/gpt-oss-120b',
+              choices: [{ index: 0, delta: { content: providerContent.slice(0, midpoint) }, finish_reason: null }],
+            });
+            send({
+              id: 'chatcmpl-workerd-test',
+              object: 'chat.completion.chunk',
+              created: 1_700_000_000,
+              model: 'openai/gpt-oss-120b',
+              choices: [{ index: 0, delta: { content: providerContent.slice(midpoint) }, finish_reason: 'stop' }],
+              usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+            });
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
       return jsonStubResponse({
         id: 'chatcmpl-workerd-test',
         object: 'chat.completion',

@@ -69,6 +69,11 @@ describe('Upstream error taxonomy', () => {
   it('keeps the timeout and 5xx ladders', () => {
     expect(calculateRouteCooldown(408, 'unknown', undefined, 1)).toBe(5_000);
     expect(calculateRouteCooldown(408, 'unknown', undefined, 2)).toBe(15_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 3)).toBe(30_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 4)).toBe(60_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 5)).toBe(120_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 6)).toBe(300_000);
+    expect(calculateRouteCooldown(408, 'unknown', undefined, 9)).toBe(300_000);
     expect(calculateRouteCooldown(500, 'unknown', undefined, 1)).toBe(10_000);
     expect(calculateRouteCooldown(503, 'unknown', undefined, 2)).toBe(30_000);
     expect(calculateRouteCooldown(502, 'unknown', undefined, 3)).toBe(120_000);

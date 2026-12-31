@@ -97,7 +97,7 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     }
   });
 
-  it('announces the 30 s client timeout and lets a 20 s reply finish', async () => {
+  it('announces the 120 s client timeout and accepts a 20 s JSON reply to a stream request', async () => {
     vi.useFakeTimers();
     try {
       let sentBody: Record<string, any> | undefined;
@@ -124,8 +124,9 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
       }
 
       await expect(pending).resolves.toEqual(['Hello']);
+      expect(sentBody?.stream).toBe(true);
       expect(sentBody?.client_timeout_ms).toBe(POOL_CLIENT_TIMEOUT_MS);
-      expect(sentBody?.client_timeout_ms).toBe(30_000);
+      expect(sentBody?.client_timeout_ms).toBe(120_000);
     } finally {
       vi.useRealTimers();
     }

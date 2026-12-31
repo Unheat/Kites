@@ -10,9 +10,20 @@
 import { ProviderRouteConfig } from '../config/providers';
 
 export const MIN_TIMEOUT_MS = 2000;
-/** Longest single-route attempt; matches the 12 s ceiling the provider-health probe already allows. */
-export const MAX_TIMEOUT_MS = 12_000;
+/**
+ * Longest single-route first-chunk budget on the streamed pool path; matches the 60 s ceiling
+ * the provider-health probe allows (`PROBE_TIMEOUT_MS`).
+ */
+export const MAX_TIMEOUT_MS = 60_000;
+/** Legacy non-streaming clamp; released clients keep the old 2–12 s budget. */
+export const LEGACY_MAX_TIMEOUT_MS = 12_000;
 const STALE_CONFIDENCE_MS = 60 * 60 * 1000; // 1 hour
+/** EWMA smoothing factor for both latency and mean absolute deviation. */
+const EWMA_ALPHA = 0.3;
+/** Proportional margin applied on top of EWMA when MAD is zero or tiny (25% of EWMA). */
+const STREAM_MARGIN_RATIO = 0.25;
+/** Fixed transport slack added to the streamed per-route budget. */
+const STREAM_MARGIN_FIXED_MS = 500;
 
 /** Empirical workload buckets for text batch sizes */
 export type WorkloadBucket = 'small' | 'medium' | 'large';
@@ -47,6 +58,19 @@ function createDefaultBucketStats(defaultLatencyMs: number): BucketStats {
   };
 }
 
+/**
+ * Resets a streamed bucket to the no-data state so stale samples cannot bias fresh observations.
+ *
+ * @param bucket - Bucket to reset in place.
+ */
+function resetStreamedBucket(bucket: BucketStats): void {
+  bucket.ewmaLatencyMs = 0;
+  bucket.meanDeviationMs = 0;
+  bucket.sampleCount = 0;
+  bucket.consecutiveTimeouts = 0;
+  bucket.lastSampleAt = 0;
+}
+
 export class LatencyHealthTracker {
   private routeStats = new Map<string, RouteStats>();
 
@@ -64,7 +88,7 @@ export class LatencyHealthTracker {
         buckets: {
           small: createDefaultBucketStats(Math.max(MIN_TIMEOUT_MS, Math.round(defaultTimeoutMs * 0.7))),
           medium: createDefaultBucketStats(defaultTimeoutMs),
-          large: createDefaultBucketStats(Math.min(MAX_TIMEOUT_MS, Math.round(defaultTimeoutMs * 1.3))),
+          large: createDefaultBucketStats(Math.min(LEGACY_MAX_TIMEOUT_MS, Math.round(defaultTimeoutMs * 1.3))),
         },
         diagnosticEmaMsPerToken: 12,
         totalSamples: 0,
@@ -75,22 +99,51 @@ export class LatencyHealthTracker {
   }
 
   /**
-   * Calculates adaptive timeout using workload-bucketed EWMA and deviation.
-   * Respects censored lower-bound timeout observations and decays confidence on stale samples.
+   * Calculates the adaptive per-route timeout for a workload bucket.
+   *
+   * Streamed routes (`streaming = true`) use the pool first-chunk EMA rules: no samples means the
+   * full 60 s cap; with samples the budget is
+   * `EWMA + max(3 × MAD, 25% of EWMA) + 500 ms`, and a timeout raises it to at least
+   * `EWMA × 2` until a success resets the timeout streak. A bucket with no sample for an hour
+   * resets to the no-data state. The legacy non-streaming path keeps its bucket defaults before
+   * three samples, `EWMA + 2 × MAD` after, and the 2–12 s clamp.
    *
    * @param route - Target provider route.
    * @param estimatedTokens - Estimated token volume for the translation request.
    * @param now - Current epoch timestamp.
-   * @returns Bounded timeout in milliseconds [MIN_TIMEOUT_MS, MAX_TIMEOUT_MS].
+   * @param streaming - True for the streamed pool path; false keeps legacy non-streaming behavior.
+   * @returns Bounded timeout in milliseconds ([MIN_TIMEOUT_MS, MAX_TIMEOUT_MS] streamed,
+   * [MIN_TIMEOUT_MS, LEGACY_MAX_TIMEOUT_MS] legacy).
    */
-  calculateTimeout(route: ProviderRouteConfig, estimatedTokens: number, now = Date.now()): number {
+  calculateTimeout(
+    route: ProviderRouteConfig,
+    estimatedTokens: number,
+    now = Date.now(),
+    streaming = false
+  ): number {
     const defaultTimeout = route.defaultTimeoutMs ?? 3500;
     const stats = this.getStats(route.id, defaultTimeout);
     const bucketType = getWorkloadBucket(estimatedTokens);
     const bucket = stats.buckets[bucketType];
+    const stale = bucket.lastSampleAt > 0 && now - bucket.lastSampleAt > STALE_CONFIDENCE_MS;
 
-    // Stale confidence decay
-    if (bucket.lastSampleAt > 0 && now - bucket.lastSampleAt > STALE_CONFIDENCE_MS) {
+    if (streaming) {
+      if (stale) resetStreamedBucket(bucket);
+      if (bucket.sampleCount === 0) return MAX_TIMEOUT_MS;
+      const base = Math.round(
+        bucket.ewmaLatencyMs +
+          Math.max(3 * bucket.meanDeviationMs, STREAM_MARGIN_RATIO * bucket.ewmaLatencyMs) +
+          STREAM_MARGIN_FIXED_MS
+      );
+      const predicted =
+        bucket.consecutiveTimeouts > 0
+          ? Math.max(base, Math.round(bucket.ewmaLatencyMs * 2))
+          : base;
+      return Math.min(Math.max(predicted, MIN_TIMEOUT_MS), MAX_TIMEOUT_MS);
+    }
+
+    // Legacy non-streaming confidence decay: keep a couple of samples as a weaker prior.
+    if (stale) {
       bucket.sampleCount = Math.min(bucket.sampleCount, 2);
     }
 
@@ -107,7 +160,7 @@ export class LatencyHealthTracker {
       predicted = Math.max(predicted, bucket.ewmaLatencyMs + 500);
     }
 
-    return Math.min(Math.max(predicted, MIN_TIMEOUT_MS), MAX_TIMEOUT_MS);
+    return Math.min(Math.max(predicted, MIN_TIMEOUT_MS), LEGACY_MAX_TIMEOUT_MS);
   }
 
   /**
@@ -139,8 +192,12 @@ export class LatencyHealthTracker {
       bucket.meanDeviationMs = 0;
     } else {
       const dev = Math.abs(latencyMs - bucket.ewmaLatencyMs);
-      bucket.meanDeviationMs = Math.round(bucket.meanDeviationMs * 0.7 + dev * 0.3);
-      bucket.ewmaLatencyMs = Math.round(bucket.ewmaLatencyMs * 0.7 + latencyMs * 0.3);
+      bucket.meanDeviationMs = Math.round(
+        bucket.meanDeviationMs * (1 - EWMA_ALPHA) + dev * EWMA_ALPHA
+      );
+      bucket.ewmaLatencyMs = Math.round(
+        bucket.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA
+      );
     }
     bucket.sampleCount += 1;
     stats.totalSamples += 1;
@@ -150,7 +207,7 @@ export class LatencyHealthTracker {
     const rawRate = latencyMs / tokens;
     const clampedRate = Math.min(Math.max(rawRate, 2), 50);
     stats.diagnosticEmaMsPerToken = Number(
-      (stats.diagnosticEmaMsPerToken * 0.7 + clampedRate * 0.3).toFixed(2)
+      (stats.diagnosticEmaMsPerToken * (1 - EWMA_ALPHA) + clampedRate * EWMA_ALPHA).toFixed(2)
     );
   }
 

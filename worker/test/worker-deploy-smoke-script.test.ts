@@ -19,6 +19,7 @@ interface SmokeScriptModule {
   }>;
   isProductionHost: (baseUrl: string) => boolean;
   assertChatResponse: (body: unknown) => string[];
+  readChatStreamContent: (response: Response) => Promise<string>;
 }
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -65,6 +66,44 @@ function chatResponse(content = '{"b0":"Hello.","b1":"Thank you!"}'): Record<str
   };
 }
 
+/**
+ * Writes an OpenAI-compatible SSE chat completion response.
+ *
+ * @param res - HTTP response to write.
+ * @param content - Full assistant content, split across two deltas.
+ * @param headers - Extra response headers.
+ */
+function sseChatResponse(
+  res: http.ServerResponse,
+  content = '{"b0":"Hello.","b1":"Thank you!"}',
+  headers: Record<string, string> = {}
+): void {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', ...headers });
+  const midpoint = Math.max(1, Math.floor(content.length / 2));
+  const deltas = [
+    {
+      id: 'chatcmpl-smoke',
+      object: 'chat.completion.chunk',
+      created: 1700000000,
+      model: 'smoke-model',
+      choices: [{ index: 0, delta: { content: content.slice(0, midpoint) }, finish_reason: null }],
+    },
+    {
+      id: 'chatcmpl-smoke',
+      object: 'chat.completion.chunk',
+      created: 1700000000,
+      model: 'smoke-model',
+      choices: [{ index: 0, delta: { content: content.slice(midpoint) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
+    },
+  ];
+  res.write(': keep-alive\n\n');
+  for (const delta of deltas) {
+    res.write(`data: ${JSON.stringify(delta)}\n\n`);
+  }
+  res.end('data: [DONE]\n\n');
+}
+
 function startServer(
   handler: (request: RecordedRequest, res: http.ServerResponse) => void
 ): Promise<TestServer> {
@@ -107,7 +146,7 @@ function happyHandler(request: RecordedRequest, res: http.ServerResponse): void 
     return;
   }
   if (request.url === '/v1/chat/completions') {
-    json(res, 200, chatResponse(), { 'X-RateLimit-Remaining': '4' });
+    sseChatResponse(res, undefined, { 'X-RateLimit-Remaining': '4' });
     return;
   }
   if (request.url === '/internal/provider-health') {
@@ -179,8 +218,8 @@ describe('worker-deploy-smoke script HTTP contract', () => {
     expect(chatBody.model).toBe('kites-translation');
     expect(chatBody.temperature).toBe(0);
     expect(chatBody.max_tokens).toBe(94);
-    expect(chatBody.stream).toBe(false);
-    expect(chatBody.client_timeout_ms).toBe(30_000);
+    expect(chatBody.stream).toBe(true);
+    expect(chatBody.client_timeout_ms).toBe(120_000);
     expect(chatBody.response_format).toEqual({
       type: 'json_schema',
       json_schema: {
@@ -205,6 +244,46 @@ describe('worker-deploy-smoke script HTTP contract', () => {
 
     const providerHealthRequest = server.requests[3];
     expect(providerHealthRequest.headers['x-provider-health-token']).toBe('diag-token');
+  });
+
+  it('reads streamed SSE chunks with comments, CRLF and a usage-only final chunk', async () => {
+    const body = [
+      ': keep-alive',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":"Hello.",' }, finish_reason: null }] })}`,
+      '',
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '"b1":"Thank you!"}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } })}`,
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\r\n');
+    const content = await script.readChatStreamContent(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+    expect(content).toBe('{"b0":"Hello.","b1":"Thank you!"}');
+  });
+
+  it('fails the chat check on an SSE error event', async () => {
+    const server = await withServer((request, res) => {
+      if (request.url === '/v1/chat/completions') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-RateLimit-Remaining': '4' });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"b0":"Hel' }, finish_reason: null }] })}\n\n`);
+        res.end('event: error\ndata: {"error":{"message":"Upstream model timed out","code":"timeout"}}\n\n');
+        return;
+      }
+      happyHandler(request, res);
+    });
+
+    const result = await script.runDeploySmoke({
+      deploySmokeToken: 'smoke-token',
+      baseUrl: server.url,
+      allowNonProd: true,
+      log: () => {},
+      logError: () => {},
+    });
+
+    expect(result.ok).toBe(false);
+    const chat = result.checks.find((check) => check.name === 'chat-completions');
+    expect(chat?.error).toContain('stream error: Upstream model timed out');
   });
 
   it('skips provider-health when PROVIDER_HEALTH_TOKEN is not configured', async () => {
