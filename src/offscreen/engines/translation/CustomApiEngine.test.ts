@@ -239,6 +239,20 @@ describe('CustomApiEngine', () => {
     await expect(engine.translate(['line1', 'line2'], 'en', 'fr')).rejects.toThrow('Keyed parsing failed');
   });
 
+  it.each([
+    ['plain prose', "I'm sorry, I cannot translate this content."],
+    ['fenced prose', '```\nSorry, no.\n```'],
+  ])('rejects marker-less %s instead of accepting it as dialogue', async (_label, reply) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+      id: 'chatcmpl-test',
+      choices: [{ index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    }));
+    const engine = await createEngine();
+
+    await expect(engine.translate(['hello'], 'en', 'fr')).rejects.toThrow('Keyed parsing failed');
+  });
+
   it('retries on transient failure', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ error: { message: 'upstream unavailable' } }, 503))

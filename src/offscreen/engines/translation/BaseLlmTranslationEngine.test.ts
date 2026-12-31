@@ -506,6 +506,65 @@ describe('BaseLlmTranslationEngine Keyed JSON Protocol', () => {
       'Keyed parsing failed for chunk'
     );
   });
+
+  it.each([
+    ['plain prose', "I'm sorry, I cannot translate this content."],
+    ['fenced prose', '```\nSorry, no.\n```'],
+  ])('rejects marker-less %s under strict policy instead of accepting it as dialogue', async (_label, reply) => {
+    class StrictThrowingEngine extends MockLlmEngine {
+      constructor() {
+        super(15, true);
+        this.strictKeyedParsing = true;
+      }
+    }
+    const engine = new StrictThrowingEngine();
+    engine.mockResponse = reply;
+
+    await expect(engine.translate(['Hello', 'World'], 'en', 'es')).rejects.toThrow('Keyed parsing failed');
+  });
+
+  it.each([
+    ['plain prose', "I'm sorry, I cannot translate this content."],
+    ['fenced prose', '```\nSorry, no.\n```'],
+  ])('keeps source text for marker-less %s under strict fallback policy', async (_label, reply) => {
+    class StrictFallbackEngine extends MockLlmEngine {
+      constructor() {
+        super(15, false);
+        this.strictKeyedParsing = true;
+      }
+    }
+    const engine = new StrictFallbackEngine();
+    engine.mockResponse = reply;
+
+    const result = await engine.translate(['你好世界', '再见朋友'], 'zh', 'en');
+
+    expect(result).toEqual(['你好世界', '再见朋友']);
+    // First pass plus one recovery request; the prose is never accepted as a translation.
+    expect(engine.promptHistory).toHaveLength(2);
+  });
+
+  it.each([
+    ['direct keyed JSON', '{"b0":"Hello","b1":"World"}'],
+    ['json-fenced keyed JSON', '```json\n{"b0":"Hello","b1":"World"}\n```'],
+  ])('still accepts valid %s under strict policy', async (_label, reply) => {
+    class StrictFallbackEngine extends MockLlmEngine {
+      constructor() {
+        super(15, false);
+        this.strictKeyedParsing = true;
+      }
+    }
+    const engine = new StrictFallbackEngine();
+    engine.mockResponse = reply;
+
+    await expect(engine.translate(['Item 0', 'Item 1'], 'ja', 'en')).resolves.toEqual(['Hello', 'World']);
+  });
+
+  it('keeps legacy delimited parsing for non-strict local engines', async () => {
+    const engine = new MockLlmEngine(15, false);
+    engine.mockResponse = '<|1|>Hello<|2|>World';
+
+    await expect(engine.translate(['你好世界', '再见朋友'], 'zh', 'en')).resolves.toEqual(['Hello', 'World']);
+  });
 });
 
 /** Engine that opts into story context, mirroring the Custom API capability flag. */
