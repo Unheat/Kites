@@ -151,6 +151,73 @@ describe('persisted renderer layout restoration', () => {
     expect(plain).toMatchObject({ bold: false, italic: false, align: 'center', strokeColor: '#ffffff' });
   });
 
+  it('restores persisted gradient, shadow, stroke, casing, spacing, background and warp styles', () => {
+    const charStyles = [{ bold: true }, null, { italic: true, color: '#123456' }];
+    const quadPoints = [
+      { x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }, { x: 7, y: 8 },
+    ] as NonNullable<TextBlock['quadPoints']>;
+    const restored = restoreTextObject({
+      ...block,
+      lines: ['A'],
+      color2: '#ff0000',
+      isGradient: true,
+      gradientAngle: 45,
+      strokeColor2: '#00ff00',
+      isStrokeGradient: true,
+      strokeWidth: 0,
+      strokeBlur: 3,
+      shadowDistance: 8,
+      shadowAngle: 30,
+      shadowBlur: 5,
+      shadowColor: '#112233',
+      uppercase: true,
+      lowercase: false,
+      letterSpacing: 2,
+      backgroundFill: '#ffffff',
+      backgroundPadding: 6,
+      backgroundBorderRadius: 4,
+      charStyles,
+      warpPreset: 'arch',
+      warpBend: 0.7,
+      quadPoints,
+    });
+    expect(restored).toMatchObject({
+      color2: '#ff0000',
+      isGradient: true,
+      gradientAngle: 45,
+      strokeColor2: '#00ff00',
+      isStrokeGradient: true,
+      strokeWidth: 0,
+      strokeBlur: 3,
+      shadowDistance: 8,
+      shadowAngle: 30,
+      shadowBlur: 5,
+      shadowColor: '#112233',
+      uppercase: true,
+      lowercase: false,
+      letterSpacing: 2,
+      backgroundFill: '#ffffff',
+      backgroundPadding: 6,
+      backgroundBorderRadius: 4,
+      charStyles,
+      warpPreset: 'arch',
+      warpBend: 0.7,
+      quadPoints,
+    });
+  });
+
+  it('defaults legacy rows without a persisted stroke width to 2', () => {
+    expect(restoreTextObject({ ...block, lines: ['A'] }).strokeWidth).toBe(2);
+    expect(restoreTextObject({ ...block, lines: ['A'], strokeWidth: 0 }).strokeWidth).toBe(0);
+  });
+
+  it('restores vertical orientation for non-CJK text from the persisted direction', () => {
+    const restored = restoreTextObject({
+      ...block, translatedText: 'Vertical Latin', lines: ['Vertical Latin'], direction: 'v',
+    });
+    expect(restored.isVertical).toBe(true);
+  });
+
   it('derives contour typesetting from contour points and maps legacy ellipse mode', () => {
     const contourPoints = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }];
     const derived = restoreTextObject({ ...block, lines: ['A'], contourPoints });

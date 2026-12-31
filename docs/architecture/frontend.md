@@ -204,6 +204,11 @@ extension, not by per-symbol docs.
   `TextObject.id` in `TextBlock.textObjectId` (`textObjectToTextBlock`, shared by Studio save and
   retranslate); `restoreTextObject` and `textBlockObjectId` prefer it and fall back to the legacy
   row id, so text layer `refId`s survive reload even though `savePageRecords` replaces rows.
+  Text blocks also persist the editable typography, background, casing and warp fields (gradient,
+  shadow, stroke width/secondary color, letter spacing, background box, `charStyles`, vertical
+  orientation, warp preset/bend/quad) so reload, batch export and thumbnails restore the same
+  lettering; Studio Save, Retranslate and Colorize refresh `bakedImageBlob` with the delivered
+  composite for history/ZIP delivery.
   Sticker bytes live on image nodes; Studio builds runtime `ImageLayer`s synchronously from the tree
   on page load (`imageLayersFromTree`) and decodes bitmaps asynchronously (`decodeImageLayerBitmaps`),
   so stickers survive reload and stay scoped to their page.
@@ -220,7 +225,10 @@ extension, not by per-symbol docs.
   opacity edits (locked text layers also ignore the canvas Delete shortcut, context-menu delete
   and Rasterize, with the floating toolbar disabling both actions), and locked sticker layers
   disable edits in `ImageLayerSettings`. Undo/redo syncs restored runtime properties back into
-  the tree (`syncLayerTreeFromScene`) before reconciling.
+  the tree (`syncLayerTreeFromScene`) before reconciling; layer deletion undo also carries the
+  pre-delete tree so the restored node keeps its custom name and stack position. Deleting a
+  sticker revokes its runtime object URL, and Studio revokes uploaded sticker URLs on page switch
+  and unmount.
 - **Phase 1 limits**: see `docs/development/known-limitations.md`.
 
 ## What this doc intentionally omits

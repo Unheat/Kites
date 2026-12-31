@@ -1,3 +1,4 @@
+import type { PageLayerTree } from '../layers/types';
 import type {
   BoundedDirtyRectPatch,
   ImageLayer,
@@ -74,6 +75,7 @@ export class UndoStack {
     applyRasterPatch?: (patch: BoundedDirtyRectPatch) => void;
     applyTextObjects?: (objects: TextObject[]) => void;
     applyImageLayers?: (layers: ImageLayer[]) => void;
+    applyLayerTree?: (tree: PageLayerTree) => void;
     applyColorState?: (isColorized: boolean) => void;
   }): UndoAction | null {
     const action = this.undoEntries.pop();
@@ -87,6 +89,9 @@ export class UndoStack {
     }
     if (action.imageLayers && handlers.applyImageLayers) {
       handlers.applyImageLayers(action.imageLayers.before);
+    }
+    if (action.layerTree && handlers.applyLayerTree) {
+      handlers.applyLayerTree(action.layerTree.before);
     }
     if (action.colorState && handlers.applyColorState) {
       handlers.applyColorState(action.colorState.before);
@@ -107,6 +112,7 @@ export class UndoStack {
     applyRasterPatch?: (patch: BoundedDirtyRectPatch) => void;
     applyTextObjects?: (objects: TextObject[]) => void;
     applyImageLayers?: (layers: ImageLayer[]) => void;
+    applyLayerTree?: (tree: PageLayerTree) => void;
     applyColorState?: (isColorized: boolean) => void;
   }): UndoAction | null {
     const action = this.redoEntries.pop();
@@ -120,6 +126,9 @@ export class UndoStack {
     }
     if (action.imageLayers && handlers.applyImageLayers) {
       handlers.applyImageLayers(action.imageLayers.after);
+    }
+    if (action.layerTree && handlers.applyLayerTree) {
+      handlers.applyLayerTree(action.layerTree.after);
     }
     if (action.colorState && handlers.applyColorState) {
       handlers.applyColorState(action.colorState.after);

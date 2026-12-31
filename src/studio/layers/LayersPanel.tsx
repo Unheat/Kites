@@ -18,6 +18,7 @@ import { studioStore, useStudioStore } from '../state/studioStore';
 import { studioUndoStack } from '../state/undoStack';
 import { LAYER_KIND_BY_ID, type LayerKind } from './catalog';
 import { applyLayerTreeToScene, reconcileLayerTree } from './scene';
+import { revokeImageLayerObjectUrl } from './persistence';
 import {
   findLayer,
   layersTopmostFirst,
@@ -122,10 +123,11 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({ onCollapse }) => {
     if (node.kind === 'text' && node.refId) {
       const prev = [...state.textObjects];
       const next = state.textObjects.filter((obj) => obj.id !== node.refId);
-      const nextTree = removeLayer(
-        reconcileLayerTree(state.layerTree, { textObjects: next, imageLayers: state.imageLayers }),
-        node.id
-      );
+      const beforeTree = reconcileLayerTree(state.layerTree, {
+        textObjects: state.textObjects,
+        imageLayers: state.imageLayers,
+      });
+      const nextTree = removeLayer(beforeTree, node.id);
       studioStore.setState({
         textObjects: next,
         layerTree: nextTree,
@@ -138,6 +140,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({ onCollapse }) => {
         timestamp: Date.now(),
         description: t('studio.undo.deleteTextLayer'),
         textObjects: { before: prev, after: next },
+        layerTree: { before: beforeTree, after: nextTree },
       });
       return;
     }
@@ -145,21 +148,25 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({ onCollapse }) => {
     if (node.kind === 'image' && node.refId) {
       const prev = [...state.imageLayers];
       const next = state.imageLayers.filter((layer) => layer.id !== node.refId);
-      const nextTree = removeLayer(
-        reconcileLayerTree(state.layerTree, { textObjects: state.textObjects, imageLayers: next }),
-        node.id
-      );
+      const beforeTree = reconcileLayerTree(state.layerTree, {
+        textObjects: state.textObjects,
+        imageLayers: state.imageLayers,
+      });
+      const nextTree = removeLayer(beforeTree, node.id);
+      const removedLayer = state.imageLayers.find((layer) => layer.id === node.refId);
       studioStore.setState({
         imageLayers: next,
         layerTree: nextTree,
         selectedImageLayerId: state.selectedImageLayerId === node.refId ? null : state.selectedImageLayerId,
         selectedLayerId: state.selectedLayerId === node.id ? null : state.selectedLayerId,
       });
+      if (removedLayer) revokeImageLayerObjectUrl(removedLayer.src);
       studioUndoStack.push({
         id: `delete-layer-${Date.now()}`,
         timestamp: Date.now(),
         description: t('studio.undo.deleteImageLayer'),
         imageLayers: { before: prev, after: next },
+        layerTree: { before: beforeTree, after: nextTree },
       });
     }
   };
