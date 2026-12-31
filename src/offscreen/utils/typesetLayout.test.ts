@@ -375,8 +375,55 @@ describe('typesetLayout', () => {
       });
       expect(result).not.toBeNull();
       expect(fonts.length).toBeGreaterThan(0);
-      expect(fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px "Klee One"(?:,|$)/.test(font))).toBe(true);
+      expect(fonts.every((font) => /^(?:bold )?\d+(?:\.\d+)?px "?Klee One"?(?:,|$)/.test(font))).toBe(true);
       expect(fonts.every((font) => font.includes(CJK_FONT_STACK))).toBe(true);
+    });
+
+    it('builds the contour measurement stack exactly like fontSpec paint', () => {
+      const contour = Array.from({ length: 32 }, (_, i) => {
+        const t = (i / 32) * Math.PI * 2;
+        return { x: 100 + 90 * Math.cos(t), y: 80 + 70 * Math.sin(t) };
+      });
+      const cases = [
+        { family: 'sans-serif', text: 'Hello there friend' },
+        { family: 'monospace', text: 'Hello there friend' },
+        { family: 'serif', text: 'Hello there friend' },
+        { family: '"Comic Neue"', text: 'Hello there friend' },
+        { family: 'Comic Neue', text: 'Hello there friend' },
+        { family: 'Comic Neue', text: 'どこに行くの？' },
+      ];
+      for (const { family, text } of cases) {
+        const fonts: string[] = [];
+        const ctx = {
+          _font: '16px sans-serif',
+          textAlign: 'left',
+          textBaseline: 'alphabetic',
+          get font(): string { return this._font; },
+          set font(value: string) { this._font = value; fonts.push(value); },
+          measureText(s: string) {
+            const size = Number(this._font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 16);
+            return {
+              width: s.length * size * 0.6,
+              actualBoundingBoxAscent: size * 0.8,
+              actualBoundingBoxDescent: size * 0.1,
+            };
+          },
+        };
+        const result = wrapTextContour(text, contour, ctx as any, family, {
+          frame: { width: 200, height: 160 }, minFontSize: 9, targetLang: 'en', sizingPolicy: 'fill',
+        });
+        expect(result, family).not.toBeNull();
+        expect(ctx.font, family).toBe(fontSpec(result!.fontSize, family, text));
+        expect(fonts.every((font) => !font.includes('"sans-serif"') && !font.includes('"monospace"'))).toBe(true);
+        expect(fonts.every((font) => font.includes(CJK_FONT_STACK))).toBe(true);
+      }
+    });
+  });
+
+  describe('fontSpec style prefix', () => {
+    it('prefixes italic before bold to match Studio paint', () => {
+      expect(fontSpec(16, 'sans-serif', 'Hello', undefined, true, true).startsWith('italic bold 16px ')).toBe(true);
+      expect(fontSpec(16, 'sans-serif', 'Hello', undefined, false, true).startsWith('italic 16px ')).toBe(true);
     });
   });
 

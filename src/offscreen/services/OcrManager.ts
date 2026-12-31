@@ -765,7 +765,7 @@ export class OcrManager {
     // XianScan-style orphan punctuation recovery. Cotrans deliberately drops pure punctuation
     // as noise, but vertical manga often detects a terminal `!`/`?` in its own small quad.
     const purePunctuation = /^[！!？?…~〜ー─―.]+$/;
-    const claimedPunctuation = new Set<number>();
+    const claimedPunctuationOwners = new Map<number, number>();
     for (const punctuationIndex of universe) {
       const punctuation = rawTexts[punctuationIndex]?.trim();
       const punctuationPolygon = rawPolygons[punctuationIndex];
@@ -795,7 +795,7 @@ export class OcrManager {
         rawTexts[closestIndex] = append
           ? `${rawTexts[closestIndex]}${punctuation}`
           : `${punctuation}${rawTexts[closestIndex]}`;
-        claimedPunctuation.add(punctuationIndex);
+        claimedPunctuationOwners.set(punctuationIndex, closestIndex);
         console.log(`[OcrManager] Attached orphan punctuation "${punctuation}" to "${rawTexts[closestIndex]}"`);
       }
     }
@@ -807,7 +807,7 @@ export class OcrManager {
       let txt = rawTexts[i];
       if (!poly || poly.length < 3) continue;
       if (!txt || !txt.trim()) continue;
-      if (claimedPunctuation.has(i)) continue;
+      if (claimedPunctuationOwners.has(i)) continue;
 
       if (!isValuableText(txt)) {
         console.log(`[OcrManager] Filtered out non-valuable noise line "${txt}"`);
@@ -1045,6 +1045,9 @@ export class OcrManager {
     const texts = filteredTexts.filter((_, index) => !duplicateIndices.has(index));
     const polygons = filteredPolygons.filter((_, index) => !duplicateIndices.has(index));
     const scores = filteredScores.filter((_, index) => !duplicateIndices.has(index));
+    // Raw-array index aligned with each filtered line, so claimed punctuation can follow its owner
+    // through duplicate removal and low-confidence suppression.
+    const rawIndices = langPrunedIndices.filter((_, index) => !duplicateIndices.has(index));
 
 
     if (texts.length === 0) {
@@ -1077,6 +1080,7 @@ export class OcrManager {
     let workingTexts = texts;
     let workingScores = scores;
     let workingQuads = quads;
+    let workingRawIndices = rawIndices;
     const pageMaxScore = scores.reduce((m, s) => Math.max(m, s || 0), 0);
     if (pageMaxScore >= 0.70) {
       const suppressed = new Set<number>();
@@ -1102,6 +1106,7 @@ export class OcrManager {
         workingTexts = kept.map(i => texts[i]);
         workingScores = kept.map(i => scores[i]);
         workingQuads = kept.map(i => quads[i]);
+        workingRawIndices = kept.map(i => rawIndices[i]);
       }
     }
 
@@ -1365,6 +1370,16 @@ export class OcrManager {
     // the final text groups, no translated text will be drawn over it — so inpainting
     // must NEVER erase it (preventing empty, blanked-out speech bubbles).
     const maskPolygons: Point2D[][] = [];
+    // Claimed orphan punctuation is not a renderable line, so it never enters workingQuads; keep
+    // its quad keyed by owner raw line so a surviving owner still erases the source punctuation ink.
+    const punctuationByOwner = new Map<number, Point2D[][]>();
+    for (const [punctuationIndex, ownerIndex] of claimedPunctuationOwners) {
+      const punctuationPolygon = rawPolygons[punctuationIndex];
+      if (!punctuationPolygon) continue;
+      const owned = punctuationByOwner.get(ownerIndex);
+      if (owned) owned.push(punctuationPolygon);
+      else punctuationByOwner.set(ownerIndex, [punctuationPolygon]);
+    }
     // `rows` is the final text order, so a position in `sfxIndices` maps back to a merged group.
     // Under the 'translate-plainly' policy the caller wants the lettering erased and replaced, so
     // the preserve-only exclusion does not apply.
@@ -1380,6 +1395,12 @@ export class OcrManager {
       for (const idx of groupIndices) {
         if (workingQuads[idx]?.pts) {
           maskPolygons.push(workingQuads[idx].pts);
+        }
+        const claimedPunctuation = punctuationByOwner.get(workingRawIndices[idx]);
+        if (claimedPunctuation) {
+          for (const punctuationPolygon of claimedPunctuation) {
+            maskPolygons.push(punctuationPolygon);
+          }
         }
       }
     }

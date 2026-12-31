@@ -127,6 +127,67 @@ describe('OcrManager', () => {
     });
   });
 
+  describe('orphan punctuation erase mask', () => {
+    const dialoguePolygon = [
+      { x: 100, y: 100 }, { x: 140, y: 100 }, { x: 140, y: 300 }, { x: 100, y: 300 },
+    ];
+    const punctuationPolygon = [
+      { x: 150, y: 100 }, { x: 170, y: 100 }, { x: 170, y: 130 }, { x: 150, y: 130 },
+    ];
+
+    /**
+     * Runs two raw OCR lines through the real merge/filter path.
+     *
+     * @param texts - Recognized line texts.
+     * @param polygons - Axis-aligned line polygons in matching order.
+     * @returns OCR result with erase masks and artwork marks.
+     */
+    const processPair = async (
+      texts: string[],
+      polygons: { x: number; y: number }[][],
+    ) => {
+      (PaddleOcrEngine as any).mockImplementationOnce(function () {
+        return {
+          init: vi.fn().mockResolvedValue(undefined),
+          recognize: vi.fn().mockResolvedValue({
+            texts,
+            polygons,
+            scores: texts.map(() => 0.95),
+            detectionScores: texts.map(() => 0.95),
+            boxes: polygons.map((p) => ({ x: p[0].x, y: p[0].y, w: p[1].x - p[0].x, h: p[2].y - p[0].y })),
+          }),
+          destroy: vi.fn().mockResolvedValue(undefined),
+          isProviderCurrent: vi.fn().mockResolvedValue(true),
+        };
+      });
+      return ocrManager.processImage(new ArrayBuffer(1), 'v6-small', {
+        pageWidth: 800, pageHeight: 1200, sourceLang: 'ja',
+      });
+    };
+
+    it('includes claimed orphan punctuation in rawPolygons alongside its owner line', async () => {
+      const result = await processPair(['こんにちは', '！'], [dialoguePolygon, punctuationPolygon]);
+
+      expect(result.texts).toEqual(['こんにちは！']);
+      expect(result.rawPolygons).toHaveLength(2);
+      expect(result.rawPolygons).toContainEqual(dialoguePolygon);
+      expect(result.rawPolygons).toContainEqual(punctuationPolygon);
+    });
+
+    it('excludes both the preserved owner and its claimed punctuation from rawPolygons', async () => {
+      const sfxPolygon = [
+        { x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 300 }, { x: 100, y: 300 },
+      ];
+      const markPolygon = [
+        { x: 210, y: 100 }, { x: 230, y: 100 }, { x: 230, y: 130 }, { x: 210, y: 130 },
+      ];
+      const result = await processPair(['ドドドド', '！'], [sfxPolygon, markPolygon]);
+
+      expect(result.artwork).toEqual([{ index: 0, kind: 'sound-effect' }]);
+      expect(result.rawPolygons).toEqual([]);
+    });
+  });
+
   describe('line ownership gating before merge', () => {
     /**
      * Builds a recognizer result with two adjacent vertical columns that the Cotrans merge graph

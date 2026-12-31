@@ -370,7 +370,7 @@ describe('PipelineOrchestrator', () => {
     await pipelineOrchestrator.runPipeline(500);
     expect(measureSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ text: 'Hello', fontSize: 18 }),
       expect.any(Object), expect.any(String), expect.any(Boolean), expect.any(String), undefined,
-      expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }));
+      expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }), false);
     for (const call of measureSpy.mock.calls) {
       expect(call[7]).toEqual({ width: call[2].w, height: call[2].h });
     }

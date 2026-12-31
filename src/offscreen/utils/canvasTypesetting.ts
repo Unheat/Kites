@@ -262,6 +262,7 @@ function wrapText(
  * @param isWestern - Whether to wrap on words rather than characters.
  * @param fontFamily - Font family used for measurement and rendering.
  * @param isBold - Whether the measured face is bold.
+ * @param isItalic - Whether the measured face is italic.
  * @returns The chosen font size, the wrapped lines, and the line height.
  */
 export function calculateOptimalFontSize(
@@ -271,7 +272,8 @@ export function calculateOptimalFontSize(
   height: number,
   isWestern: boolean = true,
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
-  isBold: boolean = false
+  isBold: boolean = false,
+  isItalic: boolean = false
 ): { fontSize: number; lines: string[]; lineHeight: number } {
   const targetWidth = Math.max(10, width * 0.85);
   const targetHeight = Math.max(10, height * 0.85);
@@ -285,7 +287,7 @@ export function calculateOptimalFontSize(
 
   while (minSize <= maxSize) {
     const midSize = Math.floor((minSize + maxSize) / 2);
-    ctx.font = fontSpec(midSize, fontFamily, text, undefined, isBold);
+    ctx.font = fontSpec(midSize, fontFamily, text, undefined, isBold, isItalic);
 
     const lines = wrapText(ctx, text, targetWidth, isWestern);
     const lineHeight = midSize * 1.15;
@@ -301,7 +303,7 @@ export function calculateOptimalFontSize(
     }
   }
 
-  ctx.font = fontSpec(bestSize, fontFamily, text, undefined, isBold);
+  ctx.font = fontSpec(bestSize, fontFamily, text, undefined, isBold, isItalic);
   bestLines = wrapText(ctx, text, targetWidth, isWestern);
 
   return {
@@ -344,6 +346,8 @@ export interface TextBlockItem {
   sourceLineCount?: number;
   /** Horizontal alignment override; defaults to 'center' for the default renderer. */
   alignment?: 'left' | 'center' | 'right';
+  /** Whether the block is rendered italic (page render font policy). */
+  isItalic?: boolean;
   /** When true, block was filtered by bubble mode or user and should not be drawn onto the page. */
   isSkipped?: boolean;
   /** Whether the block is enclosed in an oval speech bubble. */
@@ -382,6 +386,7 @@ function bubbleLayoutFontTarget(block: TextBlockItem): number {
  * @param targetLang - Hyphenation language for the layout.
  * @param minFontSize - Optional user minimum override forwarded to the strategy.
  * @param frame - Explicit inset layout frame. Omitted keeps the legacy box dimensions.
+ * @param isItalic - Whether the layout is rendered italic.
  * @returns Fitted font size, or 0 for empty text, invalid dimensions, or no layout at all.
  *          A minimum-size overflow layout still returns its fitted size (donor best-effort).
  */
@@ -393,7 +398,8 @@ export function measureBubbleLayoutFontSize(
   isBold: boolean = false,
   targetLang: string = 'en',
   minFontSize?: number,
-  frame?: { width: number; height: number }
+  frame?: { width: number; height: number },
+  isItalic: boolean = false
 ): number {
   if (!block.text?.trim() || !Number.isFinite(box.w) || !Number.isFinite(box.h) || box.w < 1 || box.h < 1) return 0;
   const layoutFrame = frame ?? { width: box.w, height: box.h };
@@ -429,6 +435,7 @@ export function measureBubbleLayoutFontSize(
         minFontSize: minFontSize ?? MINIMUM_READABLE_FONT_SIZE,
         targetLang,
         isBold,
+        isItalic,
         targetCenterY,
         frame: layoutFrame
       }
@@ -442,8 +449,8 @@ export function measureBubbleLayoutFontSize(
     return res.fontSize;
   }
 
-  const fitted = measureDefaultLayout(ctx, block.text.trim(), layoutFrame.width, layoutFrame.height, bubbleLayoutFontTarget(block), undefined, fontFamily, isBold, undefined, targetLang);
-  return defaultLayoutFits(ctx, fitted, layoutFrame.width, layoutFrame.height, fontFamily, isBold) ? fitted.size : 0;
+  const fitted = measureDefaultLayout(ctx, block.text.trim(), layoutFrame.width, layoutFrame.height, bubbleLayoutFontTarget(block), undefined, fontFamily, isBold, undefined, targetLang, isItalic);
+  return defaultLayoutFits(ctx, fitted, layoutFrame.width, layoutFrame.height, fontFamily, isBold, isItalic) ? fitted.size : 0;
 }
 
 /** Per-block render outcome, aligned with the input blocks array. */
@@ -560,6 +567,7 @@ function sampleQuadBackground(ctx: OffscreenCanvasRenderingContext2D, quad: Poin
  * @param imageBounds - Page dimensions (defaults to the canvas size).
  * @param fontFamily - CSS font-family stack to render and measure with.
  * @param isBold - Whether to render with the bold face.
+ * @param isItalic - Whether to render with the italic face.
  * @returns Per-block render info aligned with `blocks` (null for skipped blocks).
  */
 export function renderTextBlocksBatch(
@@ -568,7 +576,8 @@ export function renderTextBlocksBatch(
   targetLang: string = 'en',
   imageBounds?: RenderImageBounds,
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
-  isBold: boolean = false
+  isBold: boolean = false,
+  isItalic: boolean = false
 ): (RenderedBlockInfo | null)[] {
   if (!blocks || blocks.length === 0) return [];
 
@@ -594,9 +603,9 @@ export function renderTextBlocksBatch(
   const orientation = LANGUAGE_ORIENTATION_PRESETS[langKey] || 'h';
 
   if (orientation === 'h') {
-    return renderTextBlocksDefault(ctx, coloredBlocks, bounds.width, bounds.height, fontFamily, isBold, targetLang);
+    return renderTextBlocksDefault(ctx, coloredBlocks, bounds.width, bounds.height, fontFamily, isBold, targetLang, isItalic);
   }
-  return renderTextBlocksLegacy(ctx, coloredBlocks, targetLang, bounds, fontFamily, isBold);
+  return renderTextBlocksLegacy(ctx, coloredBlocks, targetLang, bounds, fontFamily, isBold, isItalic);
 }
 
 /**
@@ -610,6 +619,7 @@ export function renderTextBlocksBatch(
  * @param fontFamily - CSS font-family stack to render and measure with.
  * @param isBold - Whether to render text in bold weight.
  * @param targetLang - Target language code for hyphenation and typesetting rules.
+ * @param isItalic - Whether to render text italic.
  * @returns Per-block render info aligned with `blocks` (null for skipped blocks).
  */
 function renderTextBlocksDefault(
@@ -619,7 +629,8 @@ function renderTextBlocksDefault(
   pageHeight: number,
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
   isBold: boolean = false,
-  targetLang: string = 'en'
+  targetLang: string = 'en',
+  isItalic: boolean = false
 ): (RenderedBlockInfo | null)[] {
   const results: (RenderedBlockInfo | null)[] = blocks.map(() => null);
   // WORKAROUND: [Tall strip font floor inflation] -> on extreme tall strips the Cotrans
@@ -647,6 +658,7 @@ function renderTextBlocksDefault(
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (b.isSkipped) continue;
+    const blockItalic = b.isItalic ?? isItalic;
     const translation = (b.text || '').trim();
     if (!translation || !b.polygon || b.polygon.length < 3) continue;
 
@@ -694,6 +706,7 @@ function renderTextBlocksDefault(
       borderRadius: fixed ? (b.borderRadius ?? 0) : 0,
       typesetMode: fixed ? (b.typesetMode ?? (b.isRounded ? 'contour' : undefined)) : 'balloon',
       contourPoints: fixed ? b.contourPoints : undefined,
+      isItalic: blockItalic,
       fixed,
     };
 
@@ -701,7 +714,7 @@ function renderTextBlocksDefault(
       const { dstPoints, fontSize: targetFontSize } = fixed
         ? { dstPoints: poly, fontSize: bubbleLayoutFontTarget(b) }
         : resizeRegionToFontSize(region, pageWidth, pageHeight);
-      if (fixed && measureBubbleLayoutFontSize(ctx, b, b.typesetBox!, fontFamily, isBold, targetLang) === 0) continue;
+      if (fixed && measureBubbleLayoutFontSize(ctx, b, b.typesetBox!, fontFamily, isBold, targetLang, undefined, undefined, blockItalic) === 0) continue;
       const wordCount = translation.split(/\s+/).filter(Boolean).length;
       if (wordCount >= 2) {
         // Same quad dims renderRegionDefault will lay out against (edge midpoints).
@@ -712,8 +725,8 @@ function renderTextBlocksDefault(
         // renderer normalization shared with the layout solver's measurement callback.
         const sanitizedTranslation = sanitizeTypesetText(compactSpecialSymbols(translation));
         const fitted = fixed
-          ? measureDefaultLayout(ctx, sanitizedTranslation, normH, normV, targetFontSize, undefined, fontFamily, isBold, pageMeasureCache, targetLang)
-          : fitFontSizeWithLines(ctx, sanitizedTranslation, fontFamily, normH, normV, targetFontSize, Math.max(targetFontSize, 48), 0.05, undefined, isBold, pageMeasureCache, targetLang);
+          ? measureDefaultLayout(ctx, sanitizedTranslation, normH, normV, targetFontSize, undefined, fontFamily, isBold, pageMeasureCache, targetLang, blockItalic)
+          : fitFontSizeWithLines(ctx, sanitizedTranslation, fontFamily, normH, normV, targetFontSize, Math.max(targetFontSize, 48), 0.05, undefined, isBold, pageMeasureCache, targetLang, blockItalic);
         dialogueSizes.push(fitted.size);
       }
       planned.push({ index: i, region, dstPoints, targetFontSize, wordCount, fixed });
@@ -808,6 +821,7 @@ function renderTextBlocksDefault(
  * @param bounds - Page dimensions, used to keep blocks on-page during collision solving.
  * @param fontFamily - CSS font-family stack to render and measure with.
  * @param isBold - Whether to render with the bold face.
+ * @param isItalic - Whether to render with the italic face.
  * @returns Per-block render info aligned with `blocks` (null for skipped blocks).
  */
 function renderTextBlocksLegacy(
@@ -816,7 +830,8 @@ function renderTextBlocksLegacy(
   targetLang: string,
   bounds: { width: number; height: number },
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
-  isBold: boolean = false
+  isBold: boolean = false,
+  isItalic: boolean = false
 ): (RenderedBlockInfo | null)[] {
   const results: (RenderedBlockInfo | null)[] = blocks.map(() => null);
 
@@ -845,6 +860,7 @@ function renderTextBlocksLegacy(
     // applies the Unicode bidi algorithm + contextual shaping itself, so pre-reversing
     // (Cotrans FreeType-era port) double-reversed the text and broke letter joining.
 
+    const blockItalic = b.isItalic ?? isItalic;
     const { fontSize, lines, lineHeight } = calculateOptimalFontSize(
       ctx,
       finalText,
@@ -852,10 +868,11 @@ function renderTextBlocksLegacy(
       box.height,
       false,
       fontFamily,
-      isBold
+      isBold,
+      blockItalic
     );
 
-    ctx.font = fontSpec(fontSize, fontFamily, finalText, undefined, isBold);
+    ctx.font = fontSpec(fontSize, fontFamily, finalText, undefined, isBold, blockItalic);
     let maxLineWidth = 0;
     for (const line of lines) {
       const w = ctx.measureText(line).width;
@@ -912,7 +929,7 @@ function renderTextBlocksLegacy(
     // punctuation ordering (no manual string operations).
     ctx.direction = isRtl ? 'rtl' : 'ltr';
 
-    ctx.font = fontSpec(meta.fontSize, fontFamily, meta.finalText, undefined, isBold);
+    ctx.font = fontSpec(meta.fontSize, fontFamily, meta.finalText, undefined, isBold, meta.block.isItalic ?? isItalic);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 

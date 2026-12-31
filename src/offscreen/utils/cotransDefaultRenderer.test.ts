@@ -18,8 +18,12 @@ function mockCtx() {
 function recordingCtx() {
   const fills: Array<{ text: string; x: number; y: number; font: string; baseline: string }> = [];
   const strokes: Array<{ text: string; x: number; y: number }> = [];
+  const fonts: string[] = [];
+  let font = '';
   const ctx: any = {
-    font: '', textBaseline: '', textAlign: '', fillStyle: '', strokeStyle: '',
+    get font(): string { return font; },
+    set font(value: string) { font = value; fonts.push(value); },
+    textBaseline: '', textAlign: '', fillStyle: '', strokeStyle: '',
     lineJoin: '', miterLimit: 0, lineWidth: 0,
     measureText: (t: string) => {
       const match = ctx.font.match(/(\d+(?:\.\d+)?)px/);
@@ -32,7 +36,7 @@ function recordingCtx() {
     },
     strokeText: (text: string, x: number, y: number) => { strokes.push({ text, x, y }); },
   };
-  return { ctx, fills, strokes };
+  return { ctx, fills, strokes, fonts };
 }
 
 describe('calcHorizontal', () => {
@@ -471,6 +475,36 @@ describe('renderRegionDefault options', () => {
     expect(result).not.toBeNull();
     expect(fills.length).toBeGreaterThan(0);
     expect(fills.every((fill) => fill.font.startsWith('bold '))).toBe(true);
+  });
+
+  it('renders italic text when the region requests italic, matching Studio order before bold', () => {
+    const { ctx, fills } = recordingCtx();
+    const metadata = {
+      ...region(200, 200, 16, '', 'Hello there friend'),
+      fixed: true,
+      typesetMode: 'contour' as const,
+      isItalic: true,
+    };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16, undefined, 'sans-serif', true);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.every((fill) => fill.font.startsWith('italic bold '))).toBe(true);
+  });
+
+  it('measures italic contour layout with the italic face it paints', () => {
+    const { ctx, fills, fonts } = recordingCtx();
+    const metadata = {
+      ...region(200, 200, 16, '', 'Hello there friend'),
+      fixed: true,
+      typesetMode: 'contour' as const,
+      isItalic: true,
+    };
+    const result = renderRegionDefault(ctx, metadata, metadata.polygon, 16);
+    expect(result).not.toBeNull();
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fonts.length).toBeGreaterThan(0);
+    expect(fonts.every((font) => font.startsWith('italic '))).toBe(true);
+    expect(fills.every((fill) => fill.font.startsWith('italic '))).toBe(true);
   });
 
   it('uses an explicit frame instead of the destination quad dimensions', () => {

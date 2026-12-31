@@ -36,12 +36,12 @@ const UNICASE_LANG_CODES = new Set([
  * ALL-CAPS even in sentence-case normalization.
  */
 export const PROTECTED_ACRONYMS = new Set([
-  'AI', 'AM', 'API', 'AR', 'ATM', 'CD', 'CEO', 'CFO', 'CIA', 'CPU', 'CSS',
+  'AI', 'API', 'AR', 'ATM', 'CD', 'CEO', 'CFO', 'CIA', 'CPU', 'CSS',
   'CTO', 'DJ', 'DNA', 'DVD', 'EU', 'FAQ', 'FBI', 'FM', 'GPS', 'GPU', 'HP',
-  'HTML', 'HTTP', 'HTTPS', 'ID', 'IP', 'JPG', 'JS', 'LCD', 'LED', 'MC',
-  'MP', 'MR', 'NASA', 'NATO', 'NPC', 'OK', 'PC', 'PDF', 'PIN', 'PNG',
-  'RNA', 'RPG', 'SMS', 'SOS', 'TV', 'UFO', 'UK', 'UN', 'URL', 'US',
-  'USA', 'USB', 'VIP', 'VR', 'WHO', 'XP',
+  'HTML', 'HTTP', 'HTTPS', 'IP', 'JPG', 'JS', 'LCD', 'LED', 'MC',
+  'MP', 'NASA', 'NATO', 'NPC', 'OK', 'PC', 'PDF', 'PNG',
+  'RNA', 'RPG', 'SMS', 'SOS', 'TV', 'UFO', 'UK', 'UN', 'URL',
+  'USA', 'USB', 'VIP', 'VR', 'XP',
 ]);
 
 /** Standard Roman numerals to preserve in all-caps. */
@@ -167,14 +167,16 @@ export function capitalizeWord(word: string, preserveAcronyms = true): string {
     return `I${quote}${parts[1].toLowerCase()}`;
   }
 
-  // Extract clean alphabetical portion for acronym lookup
+  // Extract clean alphabetical portion for acronym lookup. Only an already-uppercase token can
+  // be a protected acronym; ordinary lowercase words ("us", "who", "am") must not be uppercased.
   const cleanAlpha = word.replace(/[^\p{L}]/gu, '');
-  if (preserveAcronyms && PROTECTED_ACRONYMS.has(cleanAlpha.toUpperCase())) {
+  const isUppercaseToken = cleanAlpha.length >= 2 && cleanAlpha === cleanAlpha.toUpperCase();
+  if (preserveAcronyms && isUppercaseToken && PROTECTED_ACRONYMS.has(cleanAlpha)) {
     return word.toUpperCase();
   }
 
-  // Handle Roman numerals (e.g. "II", "III", "IV", "VII")
-  if (ROMAN_NUMERALS.has(cleanAlpha.toUpperCase())) {
+  // Handle Roman numerals (e.g. "II", "III", "IV", "VII"), also only when already uppercase.
+  if (cleanAlpha === cleanAlpha.toUpperCase() && ROMAN_NUMERALS.has(cleanAlpha)) {
     return word.toUpperCase();
   }
 
@@ -235,15 +237,15 @@ export function toSentenceCase(text: string): string {
       return parts.length === 1 ? 'I' : `I${quote}${parts[1].toLowerCase()}`;
     }
 
-    // Acronym check
+    // Acronym check: preserve only tokens already written in uppercase.
     const cleanAlpha = token.replace(/[^\p{L}]/gu, '');
-    if (PROTECTED_ACRONYMS.has(cleanAlpha.toUpperCase())) {
+    if (cleanAlpha.length >= 2 && cleanAlpha === cleanAlpha.toUpperCase() && PROTECTED_ACRONYMS.has(cleanAlpha)) {
       isStartOfSentence = false;
       return token.toUpperCase();
     }
 
-    // Roman numeral check
-    if (ROMAN_NUMERALS.has(cleanAlpha.toUpperCase())) {
+    // Roman numeral check: preserve only uppercase tokens.
+    if (cleanAlpha === cleanAlpha.toUpperCase() && ROMAN_NUMERALS.has(cleanAlpha)) {
       isStartOfSentence = false;
       return token.toUpperCase();
     }
@@ -333,18 +335,21 @@ export function normalizeTargetCasing(text: string, targetLang?: string): string
 
   // Identify uppercase words (length >= 2, all uppercase, not protected acronym)
   const upperWordIndices = new Set<number>();
+  let uppercaseWordCount = 0;
   wordTokens.forEach(({ token, idx }) => {
     const cleanAlpha = token.replace(/[^\p{L}]/gu, '');
     const isUpper = cleanAlpha.length >= 2 && cleanAlpha === cleanAlpha.toUpperCase();
-    const isAcronym = PROTECTED_ACRONYMS.has(cleanAlpha.toUpperCase());
+    if (isUpper) uppercaseWordCount++;
+    const isAcronym = cleanAlpha.length >= 2 && cleanAlpha === cleanAlpha.toUpperCase()
+      && PROTECTED_ACRONYMS.has(cleanAlpha);
     if (isUpper && !isAcronym) {
       upperWordIndices.add(idx);
     }
   });
 
   // Detect Frankenstein mixed casing:
-  // There are at least 2 uppercase words, but NOT all words are uppercase
-  const isFrankenstein = upperWordIndices.size >= 2 && upperWordIndices.size < wordTokens.length;
+  // There are at least 2 uppercase non-acronym words, but NOT all words are uppercase
+  const isFrankenstein = upperWordIndices.size >= 2 && uppercaseWordCount < wordTokens.length;
 
   if (isFrankenstein) {
     // Find the first non-all-caps word (e.g. "Trông" in "A-ARA-ARA, Trông NHƯ MẸ...")
@@ -354,7 +359,9 @@ export function normalizeTargetCasing(text: string, targetLang?: string): string
       if (!BICAMERAL_LETTER_REGEX.test(token)) return;
 
       const cleanAlpha = token.replace(/[^\p{L}]/gu, '');
-      if (PROTECTED_ACRONYMS.has(cleanAlpha.toUpperCase())) return;
+      const isAcronym = cleanAlpha.length >= 2 && cleanAlpha === cleanAlpha.toUpperCase()
+        && PROTECTED_ACRONYMS.has(cleanAlpha);
+      if (isAcronym) return;
 
       const isUpper = upperWordIndices.has(idx);
 
@@ -374,7 +381,7 @@ export function normalizeTargetCasing(text: string, targetLang?: string): string
   }
 
   // If ALL words in dialogue are uppercase and it has >= 3 words, convert whole dialogue to sentence case
-  if (upperWordIndices.size >= 3 && upperWordIndices.size === wordTokens.length) {
+  if (uppercaseWordCount >= 3 && uppercaseWordCount === wordTokens.length) {
     return toSentenceCase(trimmed);
   }
 

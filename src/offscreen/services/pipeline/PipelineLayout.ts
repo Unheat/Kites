@@ -132,28 +132,6 @@ function resolveLiveBubbleStyle(
 }
 
 /**
- * Picks the contour that measures a proposed bubble region.
- *
- * @param bubbleGeometry - Region geometry carrying page-space contours.
- * @param index - OCR index of the region.
- * @param proposed - Proposed box in page coordinates.
- * @param proposedContour - Explicit candidate contour from the layout solver, if any.
- * @returns Box-local contour points or undefined.
- */
-function resolveCandidateContour(
-  bubbleGeometry: BubbleGeometry,
-  index: number,
-  proposed: { x: number; y: number },
-  proposedContour?: Point2D[],
-): Point2D[] | undefined {
-  return proposedContour
-    ?? bubbleGeometry.contours?.[index]?.map((point) => ({
-      x: point.x - proposed.x,
-      y: point.y - proposed.y,
-    }));
-}
-
-/**
  * Creates the font-fit acceptance callback for bubble layout resolution.
  *
  * @param context - Measurement context, geometry, block lookup, and run configuration.
@@ -170,8 +148,8 @@ function createBubbleLayoutAcceptor(context: {
     const block = blockByOcrIndex.get(index);
     if (!block) return false;
     // Measure with the exact polygon this region will keep: a partition cell or sub-chamber
-    // contour, not the whole shared chamber whose wide chords reject valid layouts.
-    const contourPoints = resolveCandidateContour(bubbleGeometry, index, proposed, proposedContour);
+    // contour, not the raw chamber contour (a rejected leak never reaches acceptance).
+    const contourPoints = proposedContour;
     const curvature = bubbleGeometry.curvatures?.[index];
     const blockWithCurvature: TextBlockItem = {
       ...block,
@@ -187,6 +165,7 @@ function createBubbleLayoutAcceptor(context: {
       config.targetLang,
       config.renderFontMinSize,
       { width: proposed.w, height: proposed.h },
+      config.renderFontItalic,
     );
     const ok = fitted > 0;
     if (import.meta.env.DEV) {
@@ -260,6 +239,7 @@ export function buildTextBlockItems(input: BuildTextBlockItemsInput): TextBlockB
           config.renderFontAlignment && config.renderFontAlignment !== 'auto'
             ? config.renderFontAlignment
             : undefined,
+        isItalic: config.renderFontItalic,
       });
       itemOcrIndices.push(index);
     }
@@ -327,6 +307,7 @@ export function renderPageBlocks(input: RenderPageBlocksInput): RenderedPageBloc
     { width: pageWidth, height: pageHeight },
     config.resolvedFontFamily,
     config.renderFontBold,
+    config.renderFontItalic,
   );
   const renderInfoByOcrIndex = new Map<number, RenderedBlockInfo>();
   for (let position = 0; position < renderInfos.length; position++) {

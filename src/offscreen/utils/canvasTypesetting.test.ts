@@ -552,6 +552,48 @@ describe('Canvas Typesetting', () => {
     expect(ctx.font).toContain('bold');
   });
 
+  it('threads italic through the default and legacy page renderers', () => {
+    const defaultCtx = createCanvas(500, 500).getContext('2d');
+    const fonts: string[] = [];
+    const originalFill = defaultCtx.fillText.bind(defaultCtx);
+    defaultCtx.fillText = ((text: string, x: number, y: number) => {
+      fonts.push(defaultCtx.font);
+      originalFill(text, x, y);
+    }) as typeof defaultCtx.fillText;
+
+    const block: TextBlockItem = {
+      text: 'Hello there',
+      polygon: quad(60, 60, 160, 90),
+      typesetBox: { x: 60, y: 60, w: 160, h: 90 },
+      fontSize: 20,
+    };
+    const defaultResults = renderTextBlocksBatch(
+      defaultCtx as unknown as OffscreenCanvasRenderingContext2D,
+      [block],
+      'en',
+      { width: 500, height: 500 },
+      'sans-serif',
+      false,
+      true,
+    );
+    expect(defaultResults[0]).not.toBeNull();
+    expect(fonts.length).toBeGreaterThan(0);
+    expect(fonts.every((font) => font.startsWith('italic '))).toBe(true);
+
+    const legacyCtx = createMockCtx();
+    const legacyResults = renderTextBlocksBatch(
+      legacyCtx,
+      [{ text: '「はい…」', polygon: quad(0, 0, 100, 100), direction: 'v' }],
+      'ja',
+      { width: 100, height: 100 },
+      'sans-serif',
+      false,
+      true,
+    );
+    expect(legacyResults[0]).not.toBeNull();
+    expect(legacyCtx.font.startsWith('italic ')).toBe(true);
+  });
+
   it('aligns lines left and center according to alignment', () => {
     const render = (alignment: 'left' | 'center') => {
       const ctx = createCanvas(400, 200).getContext('2d');

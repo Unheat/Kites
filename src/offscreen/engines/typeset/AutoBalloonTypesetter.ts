@@ -28,7 +28,8 @@ export function measureDefaultLayout(
   fontFamily: string = DEFAULT_RENDER_FONT_FAMILY,
   isBold: boolean = false,
   measureCache?: MeasureCache,
-  targetLang: string = 'en'
+  targetLang: string = 'en',
+  isItalic: boolean = false
 ): ReturnType<typeof fitFontSizeWithLines> {
   return fitFontSizeWithLines(
     ctx,
@@ -45,7 +46,8 @@ export function measureDefaultLayout(
     undefined,
     isBold,
     measureCache,
-    targetLang
+    targetLang,
+    isItalic
   );
 }
 
@@ -69,7 +71,8 @@ export class AutoBalloonTypesetter implements ITypesetStrategy {
       options.fontFamily,
       options.isBold,
       options.measureCache,
-      options.targetLang ?? 'en'
+      options.targetLang ?? 'en',
+      options.isItalic ?? false
     );
 
     if (!fitted || !fitted.lines || fitted.lines.length === 0) return null;
@@ -82,7 +85,8 @@ export class AutoBalloonTypesetter implements ITypesetStrategy {
       container.w,
       container.h,
       options.fontFamily,
-      options.isBold ?? false
+      options.isBold ?? false,
+      options.isItalic ?? false
     );
 
     return {

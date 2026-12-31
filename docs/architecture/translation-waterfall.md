@@ -130,6 +130,14 @@ toggle is on (resolvers return `undefined` while it is off). WebLLM, Google Tran
 by the manager even when a fallback chain contains an opted-in Custom API. See
 [story-context.md](story-context.md).
 
+**Casing normalization.** Before the engine loop, `normalizeSourceCasingForMt()` converts all-caps
+bicameral comic lettering to sentence case; after translation, `normalizeTargetCasing()` heals
+mixed uppercase runs and sentence-cases all-uppercase targets of three or more words. Protected
+acronyms are preserved only when the token is already uppercase, and ordinary-word collisions
+(`US`, `WHO`, `AM`, `MR`, `PIN`, `ID`) are not protected, so `WHO ARE YOU?` / `TELL US…` become
+`Who are you?` / `Tell us…` while all-uppercase targets containing acronyms (`THE FBI AND CIA…`)
+still reach `toSentenceCase()`.
+
 ### Google Translate in-tier fallback (`GoogleTranslateEngine`)
 
 The `gg-translate` tier has its own internal fallback, separate from the waterfall loop. For each
@@ -259,9 +267,11 @@ state carries `sourceLang: 'auto'`). Two consumers need different things from it
 writing-system evidence, cheapest and most certain first:
 
 1. Kana above `KANA_SHARE_FOR_JAPANESE` (0.01) **with Japanese evidence** — hiragana anywhere, or a
-   katakana-only page above `KATAKANA_SHARE_FOR_JAPANESE` (0.15) — resolves `ja`. Hiragana is
-   uniquely Japanese; katakana is not (a Chinese manhua naming a product `コーヒー` must not relabel
-   the page).
+   katakana-only page above `KATAKANA_SHARE_FOR_JAPANESE` (0.15) — resolves `ja`. The share is
+   computed over all page letters (Han, Hangul, kana, Latin, …), and punctuation `・`/`゠` is not
+   counted as kana, so a Hangul-dominant page with one stray kana or middle dot stays Korean.
+   Hiragana is uniquely Japanese; katakana is not (a Chinese manhua naming a product `コーヒー` must
+   not relabel the page).
 2. Hangul resolves `ko`.
 3. Han characters without any Japanese evidence resolve `zh` — the one assumption kept on purpose,
    protected by the kana gates above it.

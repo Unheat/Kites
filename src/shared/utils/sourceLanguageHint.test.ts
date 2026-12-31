@@ -78,6 +78,14 @@ describe('resolvePageSourceLanguage', () => {
     expect(resolvePageSourceLanguage([repeat('ゴ', 3) + repeat('中', 18)])).toEqual({ langId: 'zh', evidence: 'han-only' });
   });
 
+  it.each([['ドン'], ['の'], ['・']])(
+    'keeps a Hangul-dominant page Korean despite stray kana marker %s',
+    (marker) => {
+      const page = [...Array(20).fill('안녕하세요 반갑습니다'), marker];
+      expect(resolvePageSourceLanguage(page)).toEqual({ langId: 'ko', evidence: 'hangul' });
+    },
+  );
+
   it('resolves mixed-script pages by rule precedence', () => {
     expect(resolvePageSourceLanguage(['안녕', '中文'])).toEqual({ langId: 'ko', evidence: 'hangul' });
     expect(resolvePageSourceLanguage(['あ', '안녕'])).toEqual({ langId: 'ja', evidence: 'kana' });

@@ -20,7 +20,7 @@ recognize ─ prepareLines ─ assign owner per line ─ merge within a bucket �
 | Purpose | Owns the OCR engine lifecycle and turns raw recognition into renderable regions. |
 | Input | `imageBuffer`, tier id, page context (`sourceLang`, page dimensions, `sfxPolicy`), optional lifecycle callback, optional `partitionLines`. |
 | Output | `OcrResult`: region texts, boxes, polygons, directions, font sizes, angles, line counts, artwork marks, inflate mask polygons, `groupLineIndices`. |
-| Guarantees | Only regions that will be drawn get an inpaint mask; preserved artwork never does. Merge never connects lines with different owners. A partitioner that fails to cover every line is an internal error, not a silent skip. |
+| Guarantees | Only regions that will be drawn get an inpaint mask; preserved artwork never does. Claimed orphan punctuation is masked with its surviving owner line and excluded with a dropped or preserved owner. Merge never connects lines with different owners. A partitioner that fails to cover every line is an internal error, not a silent skip. |
 | Entry points | `processImage(imageBuffer, tier, context, onInitialization?, options?)`. |
 
 ## `PreparedPageLine`

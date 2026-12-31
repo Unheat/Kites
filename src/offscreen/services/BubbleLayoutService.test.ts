@@ -776,6 +776,7 @@ describe('contour-owned typeset box (tier-blind chamber evidence)', () => {
     const textBox: BoxRect = { x: 220, y: 120, w: 60, h: 260 };
     const tightCarrier: BoxRect = { x: 218, y: 118, w: 64, h: 264 };
     const leaked = oval(240, 240);
+    const accept = vi.fn((_index: number, _proposed: BoxRect, _ratio?: number, _contour?: Point2D[]) => true);
 
     const detailed = resolveBubbleLayoutsDetailed({
       pageWidth: 500,
@@ -787,11 +788,79 @@ describe('contour-owned typeset box (tier-blind chamber evidence)', () => {
       curvatures: [{ isRounded: true, borderRadius: 90 }],
       contours: [leaked],
       directions: ['h'],
-      accept: () => true,
+      accept,
     });
 
     // Leaked components must not define the box: falls back to the carrier-derived box.
     expect(detailed.typesetBoxes[0]).toEqual(computeTypesetBox(textBox, tightCarrier, false, 500, true));
+    // The rejected contour must not be forwarded to acceptance or returned for typesetting.
+    expect(accept.mock.calls[0][3]).toBeUndefined();
+    expect(detailed.contourPoints[0]).toBeUndefined();
+  });
+
+  it('does not group separate regions that carry the same leaked page contour', () => {
+    const left: BoxRect = { x: 60, y: 80, w: 80, h: 120 };
+    const right: BoxRect = { x: 300, y: 80, w: 80, h: 120 };
+    const leftCarrier: BoxRect = { x: 40, y: 60, w: 120, h: 160 };
+    const rightCarrier: BoxRect = { x: 280, y: 60, w: 120, h: 160 };
+    const leaked = oval(240, 240);
+    let diagnostics = { single: -1, xy: -1, fallback: -1 };
+    const detailed = resolveBubbleLayoutsDetailed({
+      pageWidth: 500,
+      pageHeight: 500,
+      boxes: [left, right],
+      carriers: [leftCarrier, rightCarrier],
+      proposals: [leftCarrier, rightCarrier],
+      shapes: [],
+      curvatures: [{ isRounded: true, borderRadius: 40 }, { isRounded: true, borderRadius: 40 }],
+      contours: [leaked, leaked],
+      directions: ['h', 'h'],
+      accept: () => true,
+      onDiagnostics: (counts) => { diagnostics = counts; },
+    });
+
+    expect(diagnostics).toEqual({ single: 2, xy: 0, fallback: 0 });
+    expect(detailed.contourPoints[0]).toBeUndefined();
+    expect(detailed.contourPoints[1]).toBeUndefined();
+    expect(detailed.typesetBoxes[0]).toEqual(computeTypesetBox(left, leftCarrier, false, 500, false));
+    expect(detailed.typesetBoxes[1]).toEqual(computeTypesetBox(right, rightCarrier, false, 500, false));
+  });
+
+  it('rejects a leaked shared contour on the multi-region noise-guard path', () => {
+    const dominant: BoxRect = { x: 150, y: 160, w: 120, h: 80 };
+    const fragment: BoxRect = { x: 160, y: 245, w: 40, h: 20 };
+    const carrier: BoxRect = { x: 140, y: 150, w: 140, h: 125 };
+    const sharedProposal: BoxRect = { ...carrier };
+    const leaked = oval(240, 240);
+    const offered: Array<Point2D[] | undefined> = [];
+    const detailed = resolveBubbleLayoutsDetailed({
+      pageWidth: 500,
+      pageHeight: 500,
+      boxes: [dominant, fragment],
+      carriers: [carrier, carrier],
+      proposals: [sharedProposal, sharedProposal],
+      shapes: [],
+      curvatures: [{ isRounded: true, borderRadius: 40 }, { isRounded: true, borderRadius: 40 }],
+      contours: [leaked, leaked],
+      directions: ['h', 'h'],
+      accept: (index, _proposed, _ratio, proposedContour) => {
+        offered[index] = proposedContour;
+        return true;
+      },
+    });
+
+    expect(detailed.typesetBoxes[0]).toBeDefined();
+    expect(detailed.typesetBoxes[1]).toBeDefined();
+    for (let index = 0; index < 2; index++) {
+      const contour = offered[index];
+      expect(contour).toBeDefined();
+      const box = detailed.typesetBoxes[index]!;
+      const xs = contour!.map((p) => p.x);
+      const ys = contour!.map((p) => p.y);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(box.w + 2);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(box.h + 2);
+      expect(detailed.contourPoints[index]).toEqual(contour);
+    }
   });
 
   it('produces the same box for the same contour regardless of proposal identity', () => {

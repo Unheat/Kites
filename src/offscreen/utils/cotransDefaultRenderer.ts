@@ -54,6 +54,8 @@ export interface DefaultRenderRegion {
   alignment: 'left' | 'center' | 'right';
   /** Source reading direction from OCR merge ('v' for vertical manga columns). */
   sourceDirection?: 'h' | 'v';
+  /** Whether the region is rendered italic (page render font policy). */
+  isItalic?: boolean;
   /** Whether the region is enclosed in a speech bubble with curved boundary. */
   isRounded?: boolean;
   /** Mathematical bubble corner radius in pixels. */
@@ -117,6 +119,7 @@ export function renderRegionDefault(
 
   const fg = region.textColor || '#000000';
   const bg = region.strokeColor && region.strokeColor !== 'transparent' ? region.strokeColor : null;
+  const isItalic = region.isItalic ?? false;
 
   // OOP Typeset Strategy Pattern (AGENTS.md Section 3):
   // Delegates typesetting to dedicated strategies (ContourDp, SimpleRect, AutoBalloon)
@@ -152,6 +155,7 @@ export function renderRegionDefault(
       maxFontSizeCap,
       targetLang,
       isBold,
+      isItalic,
       targetCenterY,
       measureCache,
       frame: frame ?? { width: normH, height: normV }
@@ -167,7 +171,7 @@ export function renderRegionDefault(
   const drawableLines = fitted.lines.filter((line) => line.trim());
   if (drawableLines.length === 0) return null;
 
-  const drawFont = fontSpec(fitted.size, fontFamily, drawableLines.join(''), undefined, isBold);
+  const drawFont = fontSpec(fitted.size, fontFamily, drawableLines.join(''), undefined, isBold, isItalic);
   ctx.save();
   ctx.font = drawFont;
   const widths = drawableLines.map((line) => ctx.measureText(line).width);
