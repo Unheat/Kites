@@ -3,6 +3,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FontPickerDropdown } from './FontPickerDropdown';
 import { downloadCatalogFont, importFontFile } from '../fontLibrary';
+import { applyUiLanguageSetting } from '../i18n';
+
+/** Builds a coded font-library rejection like the real FontLibraryError. */
+function codedFontError(code: string, extra: Record<string, unknown> = {}): Error {
+  return Object.assign(new Error('raw internal detail'), { code, ...extra });
+}
 
 // Library mock resolves asynchronously with an installed face, replaying the live
 // sequence that previously crashed the picker: open → installed resolves → items
@@ -37,6 +43,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   listLibraryMock.mockClear();
+  applyUiLanguageSetting('en');
 });
 
 /** Changes a controlled input through its native setter and input event. */
@@ -110,20 +117,33 @@ describe('FontPickerDropdown', () => {
     expect(container.textContent).toContain('No fonts match “zzzz”.');
   });
 
-  it('reports a catalog download failure and re-enables the download button', async () => {
-    vi.mocked(downloadCatalogFont).mockRejectedValueOnce(new Error('integrity check failed'));
+  it('localizes a catalog download integrity failure and re-enables the download button', async () => {
+    vi.mocked(downloadCatalogFont).mockRejectedValueOnce(codedFontError('integrity-failed'));
     await openPicker();
     const download = container.querySelector('button[aria-label="Download Comic Neue"]') as HTMLButtonElement;
 
     await act(async () => { download.click(); });
     await act(async () => { await Promise.resolve(); });
 
-    expect(container.textContent).toContain('integrity check failed');
+    expect(container.textContent).toContain('The downloaded font failed its integrity check and was not installed.');
+    expect(container.textContent).not.toContain('raw internal detail');
     expect((container.querySelector('button[aria-label="Download Comic Neue"]') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('reports an import failure with the file error message', async () => {
-    vi.mocked(importFontFile).mockRejectedValueOnce(new Error('Invalid font data'));
+  it('localizes HTTP download failures with the status code', async () => {
+    vi.mocked(downloadCatalogFont).mockRejectedValueOnce(codedFontError('http-error', { status: 404 }));
+    await openPicker();
+    const download = container.querySelector('button[aria-label="Download Comic Neue"]') as HTMLButtonElement;
+
+    await act(async () => { download.click(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(container.textContent).toContain('Could not download the font (HTTP 404).');
+    expect(container.textContent).not.toContain('raw internal detail');
+  });
+
+  it('localizes an import failure without interpolating browser error text', async () => {
+    vi.mocked(importFontFile).mockRejectedValueOnce(codedFontError('invalid-font'));
     await openPicker();
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['bad'], 'broken.ttf', { type: 'font/ttf' });
@@ -134,7 +154,46 @@ describe('FontPickerDropdown', () => {
     });
     await act(async () => { await Promise.resolve(); });
 
-    expect(container.textContent).toContain('Could not load that file as a font: Invalid font data');
+    expect(container.textContent).toContain('That file is not a valid font.');
+    expect(container.textContent).not.toContain('raw internal detail');
+  });
+
+  it('uses a localized generic fallback for uncoded errors', async () => {
+    vi.mocked(downloadCatalogFont).mockRejectedValueOnce(new Error('raw browser failure'));
+    vi.mocked(importFontFile).mockRejectedValueOnce(new Error('raw parser failure'));
+    await openPicker();
+    const download = container.querySelector('button[aria-label="Download Comic Neue"]') as HTMLButtonElement;
+
+    await act(async () => { download.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain('Could not download that font.');
+    expect(container.textContent).not.toContain('raw browser failure');
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['bad'], 'broken.ttf', { type: 'font/ttf' });
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain('Could not load that file as a font.');
+    expect(container.textContent).not.toContain('raw parser failure');
+  });
+
+  it('renders font import errors in the active UI language', async () => {
+    applyUiLanguageSetting('vi');
+    vi.mocked(importFontFile).mockRejectedValueOnce(codedFontError('invalid-font'));
+    await openPicker();
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['bad'], 'broken.ttf', { type: 'font/ttf' });
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(container.textContent).toContain('Tệp đó không phải là phông chữ hợp lệ.');
   });
 
   it('reports the selected preset or installed family and closes the panel', async () => {

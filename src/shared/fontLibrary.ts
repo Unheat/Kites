@@ -18,6 +18,49 @@ export interface InstalledFont {
   source: 'catalog' | 'import';
 }
 
+/** Stable failure kinds exposed by the font library for localized UI messages. */
+export type FontLibraryErrorCode =
+  | 'http-error'
+  | 'integrity-failed'
+  | 'network-error'
+  | 'invalid-font'
+  | 'read-failed'
+  | 'persist-failed';
+
+/**
+ * Font library failure carrying a stable machine-readable code.
+ *
+ * The `message` stays an internal English diagnostic; UI callers map `code`
+ * (and `status` for HTTP failures) to localized catalog strings.
+ */
+export class FontLibraryError extends Error {
+  /** Stable failure kind used to select a localized message. */
+  readonly code: FontLibraryErrorCode;
+  /** HTTP status code for `http-error` failures. */
+  readonly status?: number;
+  /** Font family involved in the failure, when known. */
+  readonly family?: string;
+
+  /**
+   * Creates a coded font library error.
+   *
+   * @param code - Stable failure kind.
+   * @param message - Internal diagnostic message.
+   * @param options - Optional HTTP status, font family, and underlying cause.
+   */
+  constructor(
+    code: FontLibraryErrorCode,
+    message: string,
+    options: { status?: number; family?: string; cause?: unknown } = {},
+  ) {
+    super(message, { cause: options.cause });
+    this.name = 'FontLibraryError';
+    this.code = code;
+    this.status = options.status;
+    this.family = options.family;
+  }
+}
+
 const registeredFamilies = new Set<string>();
 const registeredFaces = new Map<string, FontFace>();
 let registrationPromise: Promise<void> | null = null;
@@ -32,8 +75,13 @@ let registrationPromise: Promise<void> | null = null;
  */
 export async function registerFontFace(family: string, data: ArrayBuffer): Promise<void> {
   if (registeredFamilies.has(family)) return;
-  const face = new FontFace(family, data);
-  await face.load();
+  let face: FontFace;
+  try {
+    face = new FontFace(family, data);
+    await face.load();
+  } catch (error) {
+    throw new FontLibraryError('invalid-font', `Invalid font data for "${family}".`, { family, cause: error });
+  }
   document.fonts.add(face);
   registeredFamilies.add(family);
   registeredFaces.set(family, face);
@@ -119,14 +167,40 @@ export async function sha256Hex(data: ArrayBuffer): Promise<string> {
  * @throws When the download fails or the bytes do not match the pinned hash.
  */
 export async function downloadCatalogFont(entry: FontCatalogEntry): Promise<InstalledFont> {
-  const response = await fetch(entry.url);
-  if (!response.ok) {
-    throw new Error(`Font download failed (HTTP ${response.status}) for "${entry.family}".`);
+  let response: Response;
+  try {
+    response = await fetch(entry.url);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FontLibraryError('network-error', `Font download failed for "${entry.family}": ${detail}`, {
+      family: entry.family,
+      cause: error,
+    });
   }
-  const data = await response.arrayBuffer();
+  if (!response.ok) {
+    throw new FontLibraryError(
+      'http-error',
+      `Font download failed (HTTP ${response.status}) for "${entry.family}".`,
+      { status: response.status, family: entry.family },
+    );
+  }
+  let data: ArrayBuffer;
+  try {
+    data = await response.arrayBuffer();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FontLibraryError('network-error', `Font download failed for "${entry.family}": ${detail}`, {
+      family: entry.family,
+      cause: error,
+    });
+  }
   const hash = await sha256Hex(data);
   if (hash !== entry.sha256) {
-    throw new Error(`Font integrity check failed for "${entry.family}" — refusing to install unverified bytes.`);
+    throw new FontLibraryError(
+      'integrity-failed',
+      `Font integrity check failed for "${entry.family}" — refusing to install unverified bytes.`,
+      { family: entry.family },
+    );
   }
   const record: FontRecord = {
     id: entry.id,
@@ -136,7 +210,15 @@ export async function downloadCatalogFont(entry: FontCatalogEntry): Promise<Inst
     data,
     addedAt: Date.now(),
   };
-  await db.fonts.put(record);
+  try {
+    await db.fonts.put(record);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FontLibraryError('persist-failed', `Failed to save font "${entry.family}": ${detail}`, {
+      family: entry.family,
+      cause: error,
+    });
+  }
   await registerFontFace(record.family, record.data);
   return { id: record.id, family: record.family, label: record.label, source: 'catalog' };
 }
@@ -151,11 +233,23 @@ export async function downloadCatalogFont(entry: FontCatalogEntry): Promise<Inst
  * @throws When the file is not a loadable font or cannot be persisted.
  */
 export async function importFontFile(file: File): Promise<InstalledFont> {
-  const data = await file.arrayBuffer();
+  let data: ArrayBuffer;
+  try {
+    data = await file.arrayBuffer();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FontLibraryError('read-failed', `Failed to read font file "${file.name}": ${detail}`, {
+      cause: error,
+    });
+  }
   const family = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9 _-]/g, '_').trim() || 'Imported Font';
   // Validation gate: a file that cannot shape as a font never enters the library.
-  const probe = new FontFace(family, data);
-  await probe.load();
+  try {
+    const probe = new FontFace(family, data);
+    await probe.load();
+  } catch (error) {
+    throw new FontLibraryError('invalid-font', `Invalid font data for "${family}".`, { family, cause: error });
+  }
   const record: FontRecord = {
     id: `import-${family.replace(/\s+/g, '_')}-${Date.now()}`,
     family,
@@ -164,7 +258,15 @@ export async function importFontFile(file: File): Promise<InstalledFont> {
     data,
     addedAt: Date.now(),
   };
-  await db.fonts.put(record);
+  try {
+    await db.fonts.put(record);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FontLibraryError('persist-failed', `Failed to save font "${family}": ${detail}`, {
+      family,
+      cause: error,
+    });
+  }
   await registerFontFace(record.family, record.data);
   return { id: record.id, family: record.family, label: record.label, source: 'import' };
 }

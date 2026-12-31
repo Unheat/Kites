@@ -8,7 +8,6 @@
     "loading": "読み込み中...",
     "off": "オフ",
     "auto": "自動",
-    "custom": "カスタム",
     "helpInformation": "ヘルプ情報"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "サインインして、Gemma、Mistral、NVIDIA モデルで <strong>1 日 {{total}} 回の無料クラウド翻訳</strong>を利用しましょう。",
       "connectingGoogle": "Google に接続中...",
       "signInWithGoogle": "Google でサインイン"
-    },
-    "export": {
-      "noPagesTitle": "このタブにはまだ翻訳済みページがありません。画像を翻訳してチャプターを ZIP でエクスポートしてください。",
-      "downloadZipTitle": "翻訳済みのすべてのページを ZIP アーカイブとしてダウンロード",
-      "exporting": "エクスポート中…",
-      "exportingPercent": "エクスポート中 {{percent}}%",
-      "redownload": "チャプター ZIP を再ダウンロード",
-      "downloadPages": "翻訳済み {{count}} ページをダウンロード",
-      "downloadZero": "チャプター ZIP をダウンロード（0 ページ）"
-    },
-    "reader": {
-      "noPagesTitle": "このタブにはまだ翻訳済みページがありません。画像を翻訳して没入型リーダーで表示してください。",
-      "open": "チャプターリーダーを開く",
-      "openTitle": "このチャプターを全画面の没入型リーダーで開く"
     },
     "storyContext": {
       "title": "ストーリーコンテキスト",
@@ -351,7 +336,8 @@
         "simple": "シンプル塗りつぶし • 0 MB",
         "telea": "Telea 拡散 • 0 MB",
         "aotgan": "AOT-GAN • 約 50 MB",
-        "lamaManga": "LaMa Manga • 約 200 MB"
+        "lamaManga": "LaMa Manga • 約 200 MB",
+        "strokeFill": "精密塗りつぶし • 0 MB"
       },
       "bubble": {
         "off": "オフ • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "エクスポート形式",
         "exportGlossary": "用語集をエクスポート",
         "export": "エクスポート"
+      },
+      "importError": {
+        "invalidJson": "有効な JSON ではありません。",
+        "notArray": "用語集エントリの JSON 配列が必要です。",
+        "entryNotObject": "{{entry}} 番目のエントリはオブジェクトである必要があります。",
+        "entryFieldInvalid": "{{entry}} 番目のエントリに無効なフィールドがあります。",
+        "entryFieldEmpty": "{{entry}} 番目のエントリに原文または訳文がありません。",
+        "lineFieldCount": "{{line}} 行目：タブ区切りのフィールドが 2 つまたは 3 つ必要です。",
+        "lineFormat": "{{line}} 行目：\"source->translation\" またはタブ区切りのフィールドが必要です。",
+        "lineFieldEmpty": "{{line}} 行目に原文または訳文がありません。",
+        "unsupportedFormat": "サポートされていない用語集形式です。JSON、TSV、TXT のいずれかを使用してください。"
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "{{name}} を削除",
     "downloadAria": "{{name}} をダウンロード",
     "font": "フォント",
-    "importFailed": "そのファイルをフォントとして読み込めませんでした：{{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "そのファイルをフォントとして読み込めませんでした。",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "フォントをダウンロードできませんでした（HTTP {{status}}）。",
+      "integrity": "ダウンロードしたフォントの整合性チェックに失敗したため、インストールしませんでした。",
+      "network": "フォントサーバーに接続できませんでした。接続を確認して再試行してください。",
+      "invalidFont": "そのファイルは有効なフォントではありません。",
+      "readFailed": "そのファイルを読み込めませんでした。",
+      "saveFailed": "フォントをライブラリに保存できませんでした。",
+      "downloadFailed": "そのフォントをダウンロードできませんでした。"
+    }
   },
   "studio": {
     "layout": {
@@ -1511,10 +1517,6 @@
       "captureFailed": "画面のキャプチャに失敗しました",
       "decodeFailed": "キャプチャした画面のデコードに失敗しました",
       "queueFailed": "翻訳のキュー追加に失敗しました",
-      "zipExportFailed": "ZIP エクスポートに失敗しました。何もダウンロードされませんでした。",
-      "saveStoryContextFailed": "ストーリーコンテキストの保存に失敗しました。",
-      "createProjectFailed": "Studio プロジェクトの作成に失敗しました。",
-      "retryHint": "「範囲を翻訳」をクリックして再試行してください。",
       "queueFull": "翻訳キューがいっぱいです。現在のページが完了するのを待ってから再試行してください。",
       "unreachable": "拡張機能に接続できません。このページを再読み込みしてから、もう一度範囲を翻訳してください。",
       "failed": "翻訳に失敗しました。「範囲を翻訳」をクリックして再試行してください。"

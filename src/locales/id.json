@@ -8,7 +8,6 @@
     "loading": "Memuat...",
     "off": "Nonaktif",
     "auto": "Otomatis",
-    "custom": "Kustom",
     "helpInformation": "Informasi bantuan"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "Masuk untuk membuka <strong>{{total}} terjemahan cloud gratis/hari</strong> di model Gemma, Mistral, dan NVIDIA.",
       "connectingGoogle": "Menghubungkan ke Google...",
       "signInWithGoogle": "Masuk dengan Google"
-    },
-    "export": {
-      "noPagesTitle": "Belum ada halaman terjemahan di tab ini. Terjemahkan gambar untuk mengekspor bab sebagai ZIP.",
-      "downloadZipTitle": "Unduh semua halaman terjemahan sebagai arsip ZIP",
-      "exporting": "Mengekspor…",
-      "exportingPercent": "Mengekspor {{percent}}%",
-      "redownload": "Unduh Ulang ZIP Bab",
-      "downloadPages": "Unduh {{count}} Halaman Terjemahan",
-      "downloadZero": "Unduh ZIP Bab (0 halaman)"
-    },
-    "reader": {
-      "noPagesTitle": "Belum ada halaman terjemahan di tab ini. Terjemahkan gambar untuk melihatnya di pembaca tanpa gangguan.",
-      "open": "Buka Pembaca Bab",
-      "openTitle": "Buka pembaca layar penuh tanpa gangguan untuk bab ini"
     },
     "storyContext": {
       "title": "Konteks cerita",
@@ -351,7 +336,8 @@
         "simple": "Isi Sederhana • 0 MB",
         "telea": "Difusi Telea • 0 MB",
         "aotgan": "AOT-GAN • ~50 MB",
-        "lamaManga": "LaMa Manga • ~200 MB"
+        "lamaManga": "LaMa Manga • ~200 MB",
+        "strokeFill": "Isi Presisi • 0 MB"
       },
       "bubble": {
         "off": "Nonaktif • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "Format ekspor",
         "exportGlossary": "Ekspor glosarium",
         "export": "Ekspor"
+      },
+      "importError": {
+        "invalidJson": "bukan JSON yang valid.",
+        "notArray": "diharapkan array JSON berisi entri glosarium.",
+        "entryNotObject": "entri {{entry}} harus berupa objek.",
+        "entryFieldInvalid": "entri {{entry}} memiliki bidang dengan nilai yang tidak valid.",
+        "entryFieldEmpty": "entri {{entry}} tidak memiliki sumber atau target.",
+        "lineFieldCount": "baris {{line}}: diharapkan 2 atau 3 bidang dipisahkan tab.",
+        "lineFormat": "baris {{line}}: diharapkan \"source->translation\" atau bidang dipisahkan tab.",
+        "lineFieldEmpty": "baris {{line}} tidak memiliki sumber atau target.",
+        "unsupportedFormat": "format glosarium tidak didukung; gunakan JSON, TSV, atau TXT."
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "Hapus {{name}}",
     "downloadAria": "Unduh {{name}}",
     "font": "Font",
-    "importFailed": "Tidak dapat memuat file itu sebagai font: {{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "Tidak dapat memuat file itu sebagai font.",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "Tidak dapat mengunduh font (HTTP {{status}}).",
+      "integrity": "Font yang diunduh gagal pemeriksaan integritas dan tidak dipasang.",
+      "network": "Tidak dapat terhubung ke server font. Periksa koneksi Anda lalu coba lagi.",
+      "invalidFont": "File itu bukan font yang valid.",
+      "readFailed": "Tidak dapat membaca file itu.",
+      "saveFailed": "Tidak dapat menyimpan font ke pustaka.",
+      "downloadFailed": "Tidak dapat mengunduh font itu."
+    }
   },
   "studio": {
     "layout": {
@@ -1511,10 +1517,6 @@
       "captureFailed": "Gagal menangkap layar",
       "decodeFailed": "Gagal mendekode layar yang ditangkap",
       "queueFailed": "Gagal memasukkan terjemahan ke antrean",
-      "zipExportFailed": "Ekspor ZIP gagal. Tidak ada yang diunduh.",
-      "saveStoryContextFailed": "Gagal menyimpan konteks cerita.",
-      "createProjectFailed": "Gagal membuat proyek Studio.",
-      "retryHint": "Klik Terjemahkan area untuk mencoba lagi.",
       "queueFull": "Antrean terjemahan penuh. Tunggu halaman saat ini selesai, lalu coba lagi.",
       "unreachable": "Ekstensi tidak dapat dijangkau. Muat ulang halaman ini, lalu terjemahkan area lagi.",
       "failed": "Terjemahan gagal. Klik Terjemahkan area untuk mencoba lagi."

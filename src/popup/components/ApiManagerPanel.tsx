@@ -4,7 +4,7 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { PopupState } from '../../shared/types';
 import { isStoryContextFeatureEnabled } from '../../shared/storyContext';
 import AddApiForm from './AddApiForm';
-import { NEW_CUSTOM_API_DRAFT_TARGET } from '../services/customApiDraft';
+import { NEW_CUSTOM_API_DRAFT_TARGET, clearCustomApiDraft } from '../services/customApiDraft';
 import { useI18n } from '../../shared/i18n';
 
 interface ApiManagerPanelProps {
@@ -33,6 +33,7 @@ export default function ApiManagerPanel({ state, updateState, onClose, initialDr
       activeEngineId: state.activeEngineId === id ? 'gg-translate' : state.activeEngineId,
       fallbackChain: state.fallbackChain.filter(chainId => chainId !== id)
     });
+    void clearCustomApiDraft(id);
     if (editingId === id) setEditingId(null);
     if (deletingId === id) setDeletingId(null);
   };

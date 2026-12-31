@@ -410,6 +410,65 @@ describe('ApiManagerPanel editing', () => {
     });
   });
 
+  it('clears the stored draft for a deleted API while keeping other drafts', async () => {
+    const updateState = vi.fn();
+    const baseDraft = {
+      provider: 'openai-compatible' as const,
+      modelName: 'deepseek-chat',
+      apiKey: '',
+      baseUrl: 'https://api.deepseek.com/v1',
+      customPrompt: '',
+      showAdvanced: false,
+      outputModeOverride: null,
+      storyContextEnabled: false,
+      contextWindow: '',
+      storyContextTokenBudget: '',
+      maxInputTokens: '',
+      maxOutputTokens: '',
+      updatedAt: 1,
+    };
+    const drafts = {
+      api_saved: { ...baseDraft, modelName: 'deepseek-reasoner', apiKey: 'sk-replacement-secret', updatedAt: 3 },
+      new: { ...baseDraft, updatedAt: 2 },
+    };
+    const store: Record<string, unknown> = { [STORAGE_KEYS.CUSTOM_API_DRAFT]: structuredClone(drafts) };
+    const local = {
+      get: vi.fn(async (keys: string | string[]) => {
+        const result: Record<string, unknown> = {};
+        for (const key of Array.isArray(keys) ? keys : [keys]) {
+          if (key in store) result[key] = structuredClone(store[key]);
+        }
+        return result;
+      }),
+      set: vi.fn(async (items: Record<string, unknown>) => {
+        Object.assign(store, structuredClone(items));
+      }),
+      remove: vi.fn(async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) delete store[key];
+      }),
+    };
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn() }, storage: { local } };
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<ApiManagerPanel state={buildState([SAVED_API])} updateState={updateState} onClose={vi.fn()} />);
+    });
+
+    await act(async () => {
+      (container.querySelector('button[title="Delete API"]') as HTMLButtonElement).click();
+    });
+    const confirm = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Delete'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(store[STORAGE_KEYS.CUSTOM_API_DRAFT]).toEqual({ new: drafts.new });
+    expect(JSON.stringify(store)).not.toContain('sk-replacement-secret');
+  });
+
   it('adds a new API through the add form and appends it to customApis', async () => {
     const updateState = vi.fn();
     const sendMessage = vi.fn((_message: unknown, callback: (response: unknown) => void) => {

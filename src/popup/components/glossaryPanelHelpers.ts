@@ -1,4 +1,5 @@
 import {
+  GlossaryFileError,
   normalizeGlossaryEntries,
   parseGlossaryAliases,
   MAX_GLOSSARY_ENTRIES,
@@ -81,6 +82,63 @@ export function buildGlossaryDraftEntry(draft: GlossaryDraft): GlossaryEntry | n
  */
 export function hasOptionalFields(entry: GlossaryEntry): boolean {
   return Boolean(entry.category || entry.gender || entry.aliases?.length || entry.description || entry.origin);
+}
+
+/**
+ * Maps a glossary file parse failure to a localized detail clause.
+ *
+ * `GlossaryFileError` messages are English parser diagnostics; the panel maps
+ * their structure to catalog keys so no raw parser prose reaches the UI.
+ *
+ * @param error - Error thrown while reading or parsing the selected file.
+ * @param t - Active translator function.
+ * @returns Localized detail clause for the import failure status line.
+ */
+export function localizeGlossaryImportError(error: unknown, t: TranslateFn): string {
+  if (!(error instanceof GlossaryFileError)) return t('settings.glossary.importFailedFallback');
+  const message = error.message;
+  if (/^Invalid JSON\b/.test(message)) return t('settings.glossary.importError.invalidJson');
+  if (message === 'Expected a JSON array of glossary entries.') {
+    return t('settings.glossary.importError.notArray');
+  }
+  if (/^Unsupported glossary format\./.test(message)) {
+    return t('settings.glossary.importError.unsupportedFormat');
+  }
+  const entryMatch = /^Entry (\d+): (.+)$/.exec(message);
+  if (entryMatch) {
+    const entry = entryMatch[1];
+    const detail = entryMatch[2];
+    if (detail === 'expected an object.') {
+      return t('settings.glossary.importError.entryNotObject', { entry });
+    }
+    if (detail === 'source must not be empty.' || detail === 'target must not be empty.') {
+      return t('settings.glossary.importError.entryFieldEmpty', { entry });
+    }
+    if (
+      detail === '"source" (or "src") must be a string.'
+      || detail === '"target" (or "dst") must be a string.'
+      || /^(category|gender|description|info) must be a string\.$/.test(detail)
+      || detail === 'aliases must be an array of strings.'
+      || detail === 'origin must be "user" or "ai".'
+    ) {
+      return t('settings.glossary.importError.entryFieldInvalid', { entry });
+    }
+  }
+  const lineMatch = /^Line (\d+): (.+)$/.exec(message);
+  if (lineMatch) {
+    const line = lineMatch[1];
+    const detail = lineMatch[2];
+    if (detail === 'expected 2 or 3 tab-separated fields.') {
+      return t('settings.glossary.importError.lineFieldCount', { line });
+    }
+    if (detail === 'expected "source->translation" or tab-separated fields.') {
+      return t('settings.glossary.importError.lineFormat', { line });
+    }
+    if (detail === 'source must not be empty.' || detail === 'target must not be empty.') {
+      return t('settings.glossary.importError.lineFieldEmpty', { line });
+    }
+  }
+  return t('settings.glossary.importFailedFallback');
 }
 
 /**

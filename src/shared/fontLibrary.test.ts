@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  FontLibraryError,
   deleteFont,
   downloadCatalogFont,
   ensureFontsRegistered,
@@ -109,6 +110,62 @@ describe('fontLibrary', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     await expect(downloadCatalogFont(FONT_CATALOG[0])).rejects.toThrow(/HTTP 404/);
     expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('exposes stable codes for UI localization on every download failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    await expect(downloadCatalogFont(FONT_CATALOG[0])).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'http-error',
+      status: 404,
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+    await expect(downloadCatalogFont(fixtureEntry())).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'network-error',
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new TextEncoder().encode('tampered').buffer })));
+    await expect(downloadCatalogFont(fixtureEntry())).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'integrity-failed',
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => INVALID_FONT_BYTES })));
+    await expect(
+      downloadCatalogFont(fixtureEntry({ family: 'Corrupt Font', sha256: EMPTY_SHA256 })),
+    ).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'invalid-font',
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => fixtureBytes.buffer })));
+    putMock.mockRejectedValueOnce(new Error('quota exceeded'));
+    await expect(downloadCatalogFont(fixtureEntry())).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'persist-failed',
+    });
+  });
+
+  it('exposes stable codes for import failures', async () => {
+    await expect(importFontFile(new File([INVALID_FONT_BYTES], 'Broken.ttf'))).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'invalid-font',
+    });
+
+    const unreadable = {
+      name: 'Broken.ttf',
+      arrayBuffer: async () => { throw new Error('read failed'); },
+    } as unknown as File;
+    await expect(importFontFile(unreadable)).rejects.toBeInstanceOf(FontLibraryError);
+    await expect(importFontFile(unreadable)).rejects.toMatchObject({ code: 'read-failed' });
+
+    putMock.mockRejectedValueOnce(new Error('quota exceeded'));
+    await expect(importFontFile(new File([fixtureBytes], 'Good.ttf'))).rejects.toMatchObject({
+      name: 'FontLibraryError',
+      code: 'persist-failed',
+    });
   });
 
   it.each(['Chewy', 'Klee One'])('downloads and registers the %s catalog entry', async (family) => {

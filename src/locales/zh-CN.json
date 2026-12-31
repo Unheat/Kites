@@ -8,7 +8,6 @@
     "loading": "加载中...",
     "off": "关闭",
     "auto": "自动",
-    "custom": "自定义",
     "helpInformation": "帮助信息"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "登录即可解锁 <strong>每天 {{total}} 次免费云端翻译</strong>，覆盖 Gemma、Mistral 和 NVIDIA 模型。",
       "connectingGoogle": "正在连接 Google...",
       "signInWithGoogle": "使用 Google 登录"
-    },
-    "export": {
-      "noPagesTitle": "此标签页还没有已翻译的页面。翻译图片后即可将章节导出为 ZIP。",
-      "downloadZipTitle": "将所有已翻译页面下载为 ZIP 压缩包",
-      "exporting": "正在导出…",
-      "exportingPercent": "正在导出 {{percent}}%",
-      "redownload": "重新下载章节 ZIP",
-      "downloadPages": "下载 {{count}} 个已翻译页面",
-      "downloadZero": "下载章节 ZIP（0 页）"
-    },
-    "reader": {
-      "noPagesTitle": "此标签页还没有已翻译的页面。翻译图片后即可在无干扰阅读器中查看。",
-      "open": "打开章节阅读器",
-      "openTitle": "打开本章节的无干扰全屏阅读器"
     },
     "storyContext": {
       "title": "故事背景",
@@ -351,7 +336,8 @@
         "simple": "Simple Fill • 0 MB",
         "telea": "Telea Diffusion • 0 MB",
         "aotgan": "AOT-GAN • ~50 MB",
-        "lamaManga": "LaMa Manga • ~200 MB"
+        "lamaManga": "LaMa Manga • ~200 MB",
+        "strokeFill": "精确填充 • 0 MB"
       },
       "bubble": {
         "off": "关闭 • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "导出格式",
         "exportGlossary": "导出术语表",
         "export": "导出"
+      },
+      "importError": {
+        "invalidJson": "不是有效的 JSON。",
+        "notArray": "应为术语条目的 JSON 数组。",
+        "entryNotObject": "第 {{entry}} 项必须是一个对象。",
+        "entryFieldInvalid": "第 {{entry}} 项包含无效字段。",
+        "entryFieldEmpty": "第 {{entry}} 项缺少原文或译文。",
+        "lineFieldCount": "第 {{line}} 行：应为 2 或 3 个以制表符分隔的字段。",
+        "lineFormat": "第 {{line}} 行：应为 \"source->translation\" 或以制表符分隔的字段。",
+        "lineFieldEmpty": "第 {{line}} 行缺少原文或译文。",
+        "unsupportedFormat": "不支持的术语表格式；请使用 JSON、TSV 或 TXT。"
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "移除 {{name}}",
     "downloadAria": "下载 {{name}}",
     "font": "字体",
-    "importFailed": "无法将该文件作为字体加载：{{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "无法将该文件作为字体加载。",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "无法下载字体（HTTP {{status}}）。",
+      "integrity": "下载的字体未通过完整性校验，未安装。",
+      "network": "无法连接字体服务器。请检查网络连接后重试。",
+      "invalidFont": "该文件不是有效的字体。",
+      "readFailed": "无法读取该文件。",
+      "saveFailed": "无法将字体保存到字体库。",
+      "downloadFailed": "无法下载该字体。"
+    }
   },
   "studio": {
     "layout": {
@@ -1511,10 +1517,6 @@
       "captureFailed": "截取屏幕失败",
       "decodeFailed": "解码截取的屏幕失败",
       "queueFailed": "加入翻译队列失败",
-      "zipExportFailed": "ZIP 导出失败。未下载任何内容。",
-      "saveStoryContextFailed": "保存故事背景失败。",
-      "createProjectFailed": "创建工作室项目失败。",
-      "retryHint": "点击翻译区域重试。",
       "queueFull": "翻译队列已满。请等待当前页面完成后再重试。",
       "unreachable": "无法连接扩展。请重新加载此页面，然后再次翻译该区域。",
       "failed": "翻译失败。点击翻译区域重试。"

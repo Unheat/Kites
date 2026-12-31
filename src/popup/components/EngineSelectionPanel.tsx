@@ -543,8 +543,12 @@ export default function EngineSelectionPanel({ state, updateState }: EngineSelec
     if (!searchQuery.trim() || !miniSearch) {
       return allEngines.slice(0, 100);
     }
-    const results = miniSearch.search(searchQuery);
-    return results.slice(0, 100) as unknown as Engine[];
+    const enginesById = new Map(allEngines.map((engine) => [engine.id, engine]));
+    return miniSearch
+      .search(searchQuery)
+      .map((result) => enginesById.get(String(result.id)))
+      .filter((engine): engine is Engine => Boolean(engine))
+      .slice(0, 100);
   }, [searchQuery, miniSearch, allEngines]);
 
   const activeEngine = allEngines.find((engine) => engine.id === state.activeEngineId && !(engine.type === 'local' && !engine.isDownloaded))

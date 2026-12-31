@@ -10,7 +10,7 @@ import {
   listLibrary,
   type InstalledFont,
 } from '../fontLibrary';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslateFn } from '../i18n';
 
 /** A font chosen in the picker: a registered preset, or a library family. */
 export type FontSelection =
@@ -97,6 +97,51 @@ function displayFamily(stack: string): string {
 }
 
 /**
+ * Extracts the stable error code from a font library failure, when present.
+ *
+ * @param error - Thrown value from a font library call.
+ * @returns Error code and optional HTTP status, or null for uncoded failures.
+ */
+function fontErrorInfo(error: unknown): { code: string; status?: number } | null {
+  if (!error || typeof error !== 'object') return null;
+  const candidate = error as { code?: unknown; status?: unknown };
+  if (typeof candidate.code !== 'string') return null;
+  return {
+    code: candidate.code,
+    status: typeof candidate.status === 'number' ? candidate.status : undefined,
+  };
+}
+
+/**
+ * Maps a font library failure to a localized message instead of raw browser/parser text.
+ *
+ * @param error - Thrown value from a font library call.
+ * @param t - Active translator function.
+ * @param fallbackKey - Catalog key used when the failure has no known code.
+ * @returns Localized error message.
+ */
+function formatFontError(error: unknown, t: TranslateFn, fallbackKey: string): string {
+  const info = fontErrorInfo(error);
+  if (info) {
+    switch (info.code) {
+      case 'http-error':
+        return t('fontPicker.errors.http', { status: info.status ?? '' });
+      case 'integrity-failed':
+        return t('fontPicker.errors.integrity');
+      case 'network-error':
+        return t('fontPicker.errors.network');
+      case 'invalid-font':
+        return t('fontPicker.errors.invalidFont');
+      case 'read-failed':
+        return t('fontPicker.errors.readFailed');
+      case 'persist-failed':
+        return t('fontPicker.errors.saveFailed');
+    }
+  }
+  return t(fallbackKey);
+}
+
+/**
  * Shared searchable font picker (popup + Studio): presets, on-demand catalog
  * downloads with pinned-hash verification, persisted user imports, and search.
  * Library faces register in the current document so previews are live.
@@ -179,8 +224,8 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
       await downloadCatalogFont(entry);
       refresh();
       onSelect({ type: 'family', family: entry.family });
-    } catch (err: any) {
-      setError(err?.message || String(err));
+    } catch (err) {
+      setError(formatFontError(err, t, 'fontPicker.errors.downloadFailed'));
     } finally {
       setDownloading((prev) => {
         const next = new Set(prev);
@@ -196,8 +241,8 @@ export const FontPickerDropdown: React.FC<FontPickerDropdownProps> = ({ selectio
       const installedFont = await importFontFile(file);
       refresh();
       onSelect({ type: 'family', family: installedFont.family });
-    } catch (err: any) {
-      setError(t('fontPicker.importFailed', { message: err?.message || String(err) }));
+    } catch (err) {
+      setError(formatFontError(err, t, 'fontPicker.importFailed'));
     }
   };
 

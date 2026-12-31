@@ -8,7 +8,6 @@
     "loading": "Đang tải...",
     "off": "Tắt",
     "auto": "Tự động",
-    "custom": "Tùy chỉnh",
     "helpInformation": "Thông tin trợ giúp"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "Đăng nhập để mở khóa <strong>{{total}} lượt dịch đám mây miễn phí/ngày</strong> trên các mô hình Gemma, Mistral và NVIDIA.",
       "connectingGoogle": "Đang kết nối Google...",
       "signInWithGoogle": "Đăng nhập bằng Google"
-    },
-    "export": {
-      "noPagesTitle": "Chưa có trang nào được dịch trong tab này. Hãy dịch ảnh để xuất chương dưới dạng ZIP.",
-      "downloadZipTitle": "Tải tất cả các trang đã dịch dưới dạng tệp ZIP",
-      "exporting": "Đang xuất…",
-      "exportingPercent": "Đang xuất {{percent}}%",
-      "redownload": "Tải lại ZIP chương",
-      "downloadPages": "Tải {{count}} trang đã dịch",
-      "downloadZero": "Tải ZIP chương (0 trang)"
-    },
-    "reader": {
-      "noPagesTitle": "Chưa có trang nào được dịch trong tab này. Hãy dịch ảnh để xem trong trình đọc không bị phân tâm.",
-      "open": "Mở trình đọc chương",
-      "openTitle": "Mở trình đọc toàn màn hình không bị phân tâm cho chương này"
     },
     "storyContext": {
       "title": "Bối cảnh truyện",
@@ -351,7 +336,8 @@
         "simple": "Simple Fill • 0 MB",
         "telea": "Telea Diffusion • 0 MB",
         "aotgan": "AOT-GAN • ~50 MB",
-        "lamaManga": "LaMa Manga • ~200 MB"
+        "lamaManga": "LaMa Manga • ~200 MB",
+        "strokeFill": "Tô chính xác • 0 MB"
       },
       "bubble": {
         "off": "Tắt • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "Định dạng xuất",
         "exportGlossary": "Xuất bảng thuật ngữ",
         "export": "Xuất"
+      },
+      "importError": {
+        "invalidJson": "không phải JSON hợp lệ.",
+        "notArray": "cần một mảng JSON gồm các mục thuật ngữ.",
+        "entryNotObject": "mục {{entry}} phải là một đối tượng.",
+        "entryFieldInvalid": "mục {{entry}} có một trường không hợp lệ.",
+        "entryFieldEmpty": "mục {{entry}} thiếu nguồn hoặc bản dịch.",
+        "lineFieldCount": "dòng {{line}}: cần 2 hoặc 3 trường phân tách bằng tab.",
+        "lineFormat": "dòng {{line}}: cần \"source->translation\" hoặc các trường phân tách bằng tab.",
+        "lineFieldEmpty": "dòng {{line}} thiếu nguồn hoặc bản dịch.",
+        "unsupportedFormat": "định dạng thuật ngữ không được hỗ trợ; hãy dùng JSON, TSV hoặc TXT."
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "Xóa {{name}}",
     "downloadAria": "Tải {{name}}",
     "font": "Phông chữ",
-    "importFailed": "Không thể tải tệp đó dưới dạng phông chữ: {{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "Không thể tải tệp đó dưới dạng phông chữ.",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "Không thể tải phông chữ (HTTP {{status}}).",
+      "integrity": "Phông chữ đã tải không vượt qua kiểm tra toàn vẹn và chưa được cài đặt.",
+      "network": "Không thể kết nối máy chủ phông chữ. Kiểm tra kết nối và thử lại.",
+      "invalidFont": "Tệp đó không phải là phông chữ hợp lệ.",
+      "readFailed": "Không thể đọc tệp đó.",
+      "saveFailed": "Không thể lưu phông chữ vào thư viện.",
+      "downloadFailed": "Không thể tải xuống phông chữ đó."
+    }
   },
   "studio": {
     "layout": {
@@ -1511,10 +1517,6 @@
       "captureFailed": "Không thể chụp màn hình",
       "decodeFailed": "Không thể giải mã màn hình đã chụp",
       "queueFailed": "Không thể xếp hàng dịch",
-      "zipExportFailed": "Xuất ZIP thất bại. Không có gì được tải xuống.",
-      "saveStoryContextFailed": "Không thể lưu bối cảnh truyện.",
-      "createProjectFailed": "Không thể tạo dự án Studio.",
-      "retryHint": "Nhấp Dịch vùng để thử lại.",
       "queueFull": "Hàng đợi dịch đã đầy. Hãy chờ các trang hiện tại hoàn tất rồi thử lại.",
       "unreachable": "Không thể kết nối tiện ích. Hãy tải lại trang này rồi dịch lại vùng.",
       "failed": "Dịch thất bại. Nhấp Dịch vùng để thử lại."

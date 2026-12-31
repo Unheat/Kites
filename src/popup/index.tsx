@@ -59,6 +59,37 @@ export function completePopupState(state?: Partial<PopupState>): PopupState {
   };
 }
 
+/**
+ * Applies one popup state patch over a base state, deep-merging WebGPU overrides.
+ *
+ * @param base - State snapshot to patch.
+ * @param updates - Popup fields changed by the caller.
+ * @returns The patched complete popup state.
+ */
+function applyPopupUpdates(base: PopupState, updates: Partial<PopupState>): PopupState {
+  return completePopupState({
+    ...base,
+    ...updates,
+    webgpuOverrides: {
+      ...base.webgpuOverrides,
+      ...(updates.webgpuOverrides ?? {}),
+    },
+  });
+}
+
+/**
+ * Normalizes a popup state snapshot before it is written to storage.
+ *
+ * @param state - Complete popup state to persist.
+ * @returns Storage snapshot that never persists `webgpuSupported: false`.
+ */
+function toPersistedPopupState(state: PopupState): PopupState {
+  return {
+    ...state,
+    webgpuSupported: state.webgpuSupported === true ? true : null,
+  };
+}
+
 export function PopupApp() {
   const { t } = useI18n();
   const [isSidePanelView] = useState(() => isSidePanelPath(window.location.pathname));
@@ -84,6 +115,13 @@ export function PopupApp() {
   const stateRef = useRef<PopupState>(DEFAULT_POPUP_STATE);
   const windowIdRef = useRef<number | undefined>(undefined);
   const [selfWrites] = useState(() => new PopupStateWriteTracker());
+  const pendingWriteCountRef = useRef(0);
+  const pendingDeltasRef = useRef<Array<Partial<PopupState>>>([]);
+  const batchStartRevisionRef = useRef(0);
+  const externalStateRef = useRef<PopupState | null>(null);
+  const externalRevisionRef = useRef(0);
+  const lastPersistedStateRef = useRef<PopupState | null>(null);
+  const lastPersistedRevisionRef = useRef(0);
 
   /**
    * Applies a popup state update and keeps the synchronous ref mirror in sync.
@@ -293,6 +331,8 @@ export function PopupApp() {
       // newer local update would otherwise rewind sliders and previews mid-drag.
       if (selfWrites.consumeSelfWrite(newValue)) return;
       const nextState = completePopupState(newValue as Partial<PopupState>);
+      externalStateRef.current = nextState;
+      externalRevisionRef.current += 1;
       applyUiLanguageSetting(nextState.uiLanguage);
       applyState(nextState);
     };
@@ -334,37 +374,94 @@ export function PopupApp() {
    */
   const updateState = (updates: Partial<PopupState>): Promise<void> => {
     const prev = stateRef.current;
-    const newState = completePopupState({
-      ...prev,
-      ...updates,
-      webgpuOverrides: {
-        ...prev.webgpuOverrides,
-        ...(updates.webgpuOverrides ?? {}),
-      },
-    });
+    const newState = applyPopupUpdates(prev, updates);
     applyState(newState);
-    // WORKAROUND: Serial writes prevent two rapid toggle updates from persisting
-    // independent snapshots and restoring stale GPU flags behind the live React UI.
-    // Never persist webgpuSupported as false to chrome.storage.local to avoid permanent WASM fallback.
-    const stateToPersist: PopupState = {
-      ...newState,
-      webgpuSupported: newState.webgpuSupported === true ? true : null,
-    };
+    if (pendingWriteCountRef.current === 0) {
+      batchStartRevisionRef.current = externalRevisionRef.current;
+      lastPersistedStateRef.current = null;
+    }
+    pendingWriteCountRef.current += 1;
+    pendingDeltasRef.current.push(updates);
     let resolveWrite!: () => void;
     const writeDone = new Promise<void>((resolve) => {
       resolveWrite = resolve;
     });
+    // WORKAROUND: Serial writes prevent two rapid toggle updates from persisting
+    // independent snapshots and restoring stale GPU flags behind the live React UI.
+    // Each queued write re-reads storage and reapplies every queued local delta so an
+    // external POPUP_STATE write made while a write is queued is preserved instead of
+    // being overwritten by a stale full snapshot. Never persist webgpuSupported as false
+    // to chrome.storage.local to avoid permanent WASM fallback.
     storageWriteQueue.current = storageWriteQueue.current
       .catch(() => undefined)
       .then(async () => {
+        const deltas = pendingDeltasRef.current.slice();
+        let base: PopupState;
+        try {
+          const data = await chrome.storage.local.get(STORAGE_KEYS.POPUP_STATE);
+          const stored = data?.[STORAGE_KEYS.POPUP_STATE];
+          base = stored && typeof stored === 'object'
+            ? completePopupState(stored as Partial<PopupState>)
+            : newState;
+        } catch {
+          base = newState;
+        }
+        let revision = externalRevisionRef.current;
+        if (revision !== batchStartRevisionRef.current && externalStateRef.current) {
+          base = externalStateRef.current;
+        }
+        const buildPersisted = (baseState: PopupState): PopupState =>
+          toPersistedPopupState(
+            deltas.reduce<PopupState>((state, delta) => applyPopupUpdates(state, delta), baseState),
+          );
+        let stateToPersist = buildPersisted(base);
         selfWrites.record(stateToPersist);
-        await chrome.storage.local.set({ [STORAGE_KEYS.POPUP_STATE]: stateToPersist });
+        try {
+          await chrome.storage.local.set({ [STORAGE_KEYS.POPUP_STATE]: stateToPersist });
+        } catch (error) {
+          selfWrites.forget(stateToPersist);
+          throw error;
+        }
+        let correctiveWrites = 0;
+        while (externalRevisionRef.current !== revision && externalStateRef.current && correctiveWrites < 5) {
+          correctiveWrites += 1;
+          revision = externalRevisionRef.current;
+          stateToPersist = buildPersisted(externalStateRef.current);
+          selfWrites.record(stateToPersist);
+          try {
+            await chrome.storage.local.set({ [STORAGE_KEYS.POPUP_STATE]: stateToPersist });
+          } catch (error) {
+            selfWrites.forget(stateToPersist);
+            throw error;
+          }
+        }
+        lastPersistedStateRef.current = stateToPersist;
+        lastPersistedRevisionRef.current = revision;
       })
       .catch((error) => {
-        selfWrites.forget(stateToPersist);
+        lastPersistedStateRef.current = null;
         console.error('[Popup] Failed to persist popup state:', error);
       })
-      .finally(() => resolveWrite());
+      .finally(() => {
+        pendingWriteCountRef.current -= 1;
+        if (pendingWriteCountRef.current === 0) {
+          pendingDeltasRef.current = [];
+          const persisted = lastPersistedStateRef.current;
+          if (
+            persisted
+            && externalRevisionRef.current !== batchStartRevisionRef.current
+            && externalRevisionRef.current === lastPersistedRevisionRef.current
+          ) {
+            applyUiLanguageSetting(persisted.uiLanguage);
+            applyState((current) => ({
+              ...persisted,
+              webgpuSupported: persisted.webgpuSupported === true ? true : current.webgpuSupported,
+            }));
+          }
+          lastPersistedStateRef.current = null;
+        }
+        resolveWrite();
+      });
     return writeDone;
   };
 

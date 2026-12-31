@@ -16,6 +16,7 @@ interface GpuAccelerationPanelProps {
 const INPAINT_VRAM_KEYS: Record<string, string> = {
   none: 'settings.gpu.inpaint.none',
   simple: 'settings.gpu.inpaint.simple',
+  'stroke-fill': 'settings.gpu.inpaint.strokeFill',
   telea: 'settings.gpu.inpaint.telea',
   aotgan: 'settings.gpu.inpaint.aotgan',
   'lama-manga': 'settings.gpu.inpaint.lamaManga',
@@ -37,9 +38,12 @@ export default function GpuAccelerationPanel({ state, updateState }: GpuAccelera
   }, []);
 
   const activeEngine = engines.find(e => e.id === state.activeEngineId);
-  const translationVramText = activeEngine 
-    ? `${translateEngineName(activeEngine, t)} • ${activeEngine.vramEstimate || '0 MB'}` 
-    : t('settings.gpu.googleTranslateZero');
+  const activeCustomApi = state.customApis?.find(api => api.id === state.activeEngineId);
+  const translationVramText = activeEngine
+    ? `${translateEngineName(activeEngine, t)} • ${activeEngine.vramEstimate || '0 MB'}`
+    : activeCustomApi
+      ? `${activeCustomApi.provider}/${activeCustomApi.modelName} • 0 MB`
+      : t('settings.gpu.googleTranslateZero');
   const inpaintVramText = t(INPAINT_VRAM_KEYS[state.activeInpaintId] ?? 'settings.gpu.inpaintFallback');
   const bubbleVramText = t(BUBBLE_VRAM_KEYS[state.bubbleMode ?? DEFAULT_BUBBLE_MODE] ?? 'settings.gpu.offZero');
   const colorVramText = state.activeColorId === 'manga-colorization-v2'

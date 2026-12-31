@@ -8,7 +8,6 @@
     "loading": "불러오는 중...",
     "off": "끄기",
     "auto": "자동",
-    "custom": "사용자 지정",
     "helpInformation": "도움말 정보"
   },
   "popup": {
@@ -67,20 +66,6 @@
       "signInUnlock": "로그인하여 Gemma, Mistral, NVIDIA 모델에서 <strong>하루 {{total}}회 무료 클라우드 번역</strong>을 이용하세요.",
       "connectingGoogle": "Google에 연결 중...",
       "signInWithGoogle": "Google로 로그인"
-    },
-    "export": {
-      "noPagesTitle": "이 탭에는 아직 번역된 페이지가 없습니다. 이미지를 번역하여 챕터를 ZIP으로 내보내세요.",
-      "downloadZipTitle": "번역된 모든 페이지를 ZIP 아카이브로 다운로드",
-      "exporting": "내보내는 중…",
-      "exportingPercent": "{{percent}}% 내보내는 중",
-      "redownload": "챕터 ZIP 다시 다운로드",
-      "downloadPages": "번역된 페이지 {{count}}개 다운로드",
-      "downloadZero": "챕터 ZIP 다운로드(0페이지)"
-    },
-    "reader": {
-      "noPagesTitle": "이 탭에는 아직 번역된 페이지가 없습니다. 이미지를 번역하여 몰입형 리더에서 보세요.",
-      "open": "챕터 리더 열기",
-      "openTitle": "이 챕터를 전체 화면 몰입형 리더로 열기"
     },
     "storyContext": {
       "title": "스토리 컨텍스트",
@@ -351,7 +336,8 @@
         "simple": "단순 채우기 • 0 MB",
         "telea": "Telea 확산 • 0 MB",
         "aotgan": "AOT-GAN • 약 50 MB",
-        "lamaManga": "LaMa Manga • 약 200 MB"
+        "lamaManga": "LaMa Manga • 약 200 MB",
+        "strokeFill": "정밀 채우기 • 0 MB"
       },
       "bubble": {
         "off": "끄기 • 0 MB",
@@ -498,6 +484,17 @@
         "exportFormat": "내보내기 형식",
         "exportGlossary": "용어집 내보내기",
         "export": "내보내기"
+      },
+      "importError": {
+        "invalidJson": "유효한 JSON이 아닙니다.",
+        "notArray": "용어집 항목의 JSON 배열이어야 합니다.",
+        "entryNotObject": "{{entry}}번째 항목은 객체여야 합니다.",
+        "entryFieldInvalid": "{{entry}}번째 항목에 잘못된 필드가 있습니다.",
+        "entryFieldEmpty": "{{entry}}번째 항목에 원문 또는 번역이 없습니다.",
+        "lineFieldCount": "{{line}}번째 줄: 탭으로 구분된 필드가 2개 또는 3개여야 합니다.",
+        "lineFormat": "{{line}}번째 줄: \"source->translation\" 또는 탭으로 구분된 필드여야 합니다.",
+        "lineFieldEmpty": "{{line}}번째 줄에 원문 또는 번역이 없습니다.",
+        "unsupportedFormat": "지원되지 않는 용어집 형식입니다. JSON, TSV 또는 TXT를 사용하세요."
       }
     },
     "prompt": {
@@ -699,8 +696,17 @@
     "removeAria": "{{name}} 제거",
     "downloadAria": "{{name}} 다운로드",
     "font": "글꼴",
-    "importFailed": "해당 파일을 글꼴로 불러오지 못했습니다: {{message}}",
-    "sizeLicense": "{{size}} KB · {{license}}"
+    "importFailed": "해당 파일을 글꼴로 불러오지 못했습니다.",
+    "sizeLicense": "{{size}} KB · {{license}}",
+    "errors": {
+      "http": "글꼴을 다운로드하지 못했습니다(HTTP {{status}}).",
+      "integrity": "다운로드한 글꼴이 무결성 검사를 통과하지 못해 설치되지 않았습니다.",
+      "network": "글꼴 서버에 연결하지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
+      "invalidFont": "해당 파일은 유효한 글꼴이 아닙니다.",
+      "readFailed": "해당 파일을 읽지 못했습니다.",
+      "saveFailed": "글꼴을 라이브러리에 저장하지 못했습니다.",
+      "downloadFailed": "해당 글꼴을 다운로드하지 못했습니다."
+    }
   },
   "studio": {
     "layout": {
@@ -1511,10 +1517,6 @@
       "captureFailed": "화면 캡처에 실패했습니다",
       "decodeFailed": "캡처한 화면을 디코딩하지 못했습니다",
       "queueFailed": "번역을 대기열에 추가하지 못했습니다",
-      "zipExportFailed": "ZIP 내보내기에 실패했습니다. 다운로드된 항목이 없습니다.",
-      "saveStoryContextFailed": "스토리 컨텍스트를 저장하지 못했습니다.",
-      "createProjectFailed": "Studio 프로젝트를 만들지 못했습니다.",
-      "retryHint": "'영역 번역'을 클릭하여 다시 시도하세요.",
       "queueFull": "번역 대기열이 가득 찼습니다. 현재 페이지가 끝날 때까지 기다린 후 다시 시도하세요.",
       "unreachable": "확장 프로그램에 연결할 수 없습니다. 이 페이지를 새로고침한 후 영역을 다시 번역하세요.",
       "failed": "번역에 실패했습니다. '영역 번역'을 클릭하여 다시 시도하세요."
