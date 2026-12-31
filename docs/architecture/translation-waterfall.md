@@ -210,6 +210,13 @@ budget constants.
    rules and block, so story context shrinks chunks instead of overflowing the window.
 7. **Keyed JSON request.** Each chunk asks for slots `b0..bN` and passes a strict JSON schema to
    `response_format: { type: 'json_object', schema }` — XGrammar-constrained generation on WebLLM.
+   **Strict parsing (Cloudflare, Custom API).** `strictKeyedParsing` rejects any reply that does
+   not parse as a keyed JSON object — malformed JSON or marker-less prose, plain or fenced — before
+   the legacy `bN:` regex and positional/newline delimiter parser. With `throwOnCountMismatch`
+   (Custom API) the parse failure throws so the waterfall advances to the next engine; with
+   `throwOnCountMismatch = false` (Cloudflare) every slot keeps its source text and enters the
+   recovery pass. WebLLM (`strictKeyedParsing = false`) keeps the legacy regex and delimited
+   fallbacks.
 8. **Transport (`requestLlm`).** Sampling: temperature 0.7, `top_p` 0.8, `top_k` 20,
    `presence_penalty` 1.5 (measured echo-suppression lever: 0 → 75 % of short-line slots came back
    unchanged, 1.5 → 41.7 %, 2.0 → 59.4 %). Streaming is requested so the `ProgressWatchdog` sees

@@ -132,6 +132,27 @@ describe('CloudflareTranslateEngine Keyed JSON Protocol', () => {
     }
   });
 
+  it('does not copy marker-less prose into every slot', async () => {
+    const prose = "I'm sorry, I cannot translate this content.";
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: prose } }] }), { status: 200 })
+    );
+
+    const result = await engine.translate(['你好世界', '再见朋友'], 'zh', 'en');
+
+    expect(result).toEqual(['你好世界', '再见朋友']);
+    expect(result).not.toContain(prose);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to source text for fenced prose', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: '```\nSorry, no.\n```' } }] }), { status: 200 })
+    );
+
+    await expect(engine.translate(['你好世界'], 'zh', 'en')).resolves.toEqual(['你好世界']);
+  });
+
   it('preserves alignment without shifting when upstream model drops a key', async () => {
     const mockResponse = {
       choices: [
