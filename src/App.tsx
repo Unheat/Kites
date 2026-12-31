@@ -118,6 +118,18 @@ export function computeNewBounds(
   return { x, y, w, h };
 }
 
+/**
+ * Reads the one-time dashboard deep-link job id from the current URL.
+ *
+ * @returns Valid positive integer job id, or null when absent or malformed.
+ */
+function readDeepLinkJobId(): number | null {
+  const raw = new URLSearchParams(window.location.search).get('jobId');
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 export default function App() {
   const { t } = useI18n();
   const [jobs, setJobs] = useState<TranslationJob[]>([]);
@@ -160,6 +172,7 @@ export default function App() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const activeBlobUrlsRef = useRef<string[]>([]);
   const jobLoadVersionRef = useRef(0);
+  const deepLinkAppliedRef = useRef(false);
   const activeJobIdRef = useRef<number | null>(activeJobId);
   const uploadInFlightRef = useRef(false);
   useLayoutEffect(() => {
@@ -186,10 +199,12 @@ export default function App() {
       const allJobs = await db.translationJobs.orderBy('timestamp').reverse().toArray();
       setJobs(allJobs);
       if (allJobs.length > 0) {
-        const params = new URLSearchParams(window.location.search);
-        const queryJobId = params.get('jobId') ? Number(params.get('jobId')) : null;
-        if (queryJobId && allJobs.some((j) => j.id === queryJobId)) {
-          setActiveJobId(queryJobId);
+        // `?jobId=` is an entry deep link, not a permanent selection pin: apply it once on the
+        // first load so later job events, uploads and deletes keep the user's chosen page.
+        const deepLinkJobId = deepLinkAppliedRef.current ? null : readDeepLinkJobId();
+        deepLinkAppliedRef.current = true;
+        if (deepLinkJobId && allJobs.some((j) => j.id === deepLinkJobId)) {
+          setActiveJobId(deepLinkJobId);
         } else {
           setActiveJobId((curr) => curr ?? allJobs[0].id ?? null);
         }

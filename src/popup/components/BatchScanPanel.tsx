@@ -141,8 +141,9 @@ export default function BatchScanPanel() {
         let rawUrl: string | undefined;
         let transUrl: string | undefined;
 
-        if (img?.translatedImageBlob) {
-          transUrl = URL.createObjectURL(img.translatedImageBlob);
+        const deliveredBlob = img?.bakedImageBlob || img?.translatedImageBlob;
+        if (deliveredBlob) {
+          transUrl = URL.createObjectURL(deliveredBlob);
           nextUrls.push(transUrl);
         }
         if (img?.rawImageBlob) {
@@ -461,6 +462,7 @@ export default function BatchScanPanel() {
       const recordsToExport = readyItems.map((item, idx) => ({
         originalUrl: item.url,
         translatedUrl: item.translatedUrl!,
+        ...(item.jobId !== undefined ? { jobId: item.jobId } : {}),
         sourcePage: item.source === 'page' ? (tab.url || '') : 'history',
         documentPath: null,
         documentY: idx * 1000,

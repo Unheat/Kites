@@ -658,6 +658,74 @@ describe('orphaned in-flight job reset', () => {
     });
   });
 
+  it('fails queued jobs too when startup recovery runs for a browser restart or extension reload', async () => {
+    await db.translationJobs.add({
+      id: 8110,
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/page_007.webp',
+      tabId: 5,
+    });
+    await db.translationJobs.add({
+      id: 8111,
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'local-page.png',
+    });
+
+    await resetOrphanedInFlightJobs({ includeQueued: true });
+
+    expect((await db.translationJobs.get(8110))?.status).toBe('error');
+    expect((await db.translationJobs.get(8111))?.status).toBe('error');
+    const sendMessage = vi.mocked((globalThis as any).chrome.tabs.sendMessage);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(5, {
+      type: 'TRANSLATION_ERROR',
+      payload: {
+        originalUrl: 'https://cdn.example.com/page_007.webp',
+        error: 'Translation was interrupted because the extension restarted.',
+      },
+    });
+    expect(vi.mocked((globalThis as any).chrome.runtime.sendMessage)).toHaveBeenCalledWith({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId: 8110, status: 'error' },
+    });
+    expect(vi.mocked((globalThis as any).chrome.runtime.sendMessage)).toHaveBeenCalledWith({
+      type: 'JOB_STATUS_CHANGED',
+      payload: { jobId: 8111, status: 'error' },
+    });
+  });
+
+  it('frees capacity and clears the duplicate guard for queued jobs orphaned by a restart', async () => {
+    for (const n of [1, 2, 3]) {
+      await db.translationJobs.add({
+        timestamp: Date.now(),
+        status: 'queued',
+        srcUrl: `https://cdn.example.com/orphan-${n}.webp`,
+        tabId: 1,
+      });
+    }
+
+    await resetOrphanedInFlightJobs({ includeQueued: true });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['image'], { type: 'image/png' }),
+    } as Response);
+    try {
+      offscreenState.sendMessageBehavior = 'pong';
+      expect(await queueTranslation('https://cdn.example.com/fresh.webp', 1)).toEqual({ status: 'queued' });
+      expect(await queueTranslation('https://cdn.example.com/orphan-1.webp', 1)).toEqual({ status: 'queued' });
+      for (const url of ['https://cdn.example.com/fresh.webp', 'https://cdn.example.com/orphan-1.webp']) {
+        const row = await db.translationJobs.where('srcUrl').equals(url).first();
+        expect(row?.id).toBeDefined();
+        await waitForJobTerminalStatus(row!.id!);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('notifies a capture job with CAPTURE_TRANSLATION_ERROR', async () => {
     await db.translationJobs.add({
       id: 8101,
@@ -1090,20 +1158,42 @@ describe('queue capacity limit', () => {
     // A queued job can legitimately wait minutes behind an active job (e.g. a
     // first-run model download); the duplicate guard must not treat its age as
     // staleness and insert a second pipeline run for the same URL.
-    await db.translationJobs.add({
+    offscreenState.sendMessageBehavior = 'pong';
+    const queuedId = (await db.translationJobs.add({
       timestamp: Date.now() - 10 * 60 * 1000,
       status: 'queued',
       srcUrl: 'https://cdn.example.com/waiting.webp',
       tabId: 1,
-    });
+    }))!;
+    await db.images.add({ jobId: queuedId, rawImageBlob: new Blob(['image'], { type: 'image/png' }) });
 
-    await queueTranslation('https://cdn.example.com/waiting.webp', 1);
+    const admission = await queueTranslation('https://cdn.example.com/waiting.webp', 1);
 
+    expect(admission).toEqual({ status: 'duplicate' });
     const count = await db.translationJobs
       .where('srcUrl')
       .equals('https://cdn.example.com/waiting.webp')
       .count();
     expect(count).toBe(1);
+    // The duplicate request kicks the queue, so a queued row without an active owner drains.
+    expect(await waitForJobTerminalStatus(queuedId)).toBe('completed');
+  });
+
+  it('drains queued rows left without an active owner when a request is rejected at capacity', async () => {
+    (chrome.storage.local.get as any).mockResolvedValueOnce({ popupState: { concurrency: 1 } });
+    offscreenState.sendMessageBehavior = 'pong';
+    const queuedId = (await db.translationJobs.add({
+      timestamp: Date.now(),
+      status: 'queued',
+      srcUrl: 'https://cdn.example.com/orphaned-queued.webp',
+      tabId: 1,
+    }))!;
+    await db.images.add({ jobId: queuedId, rawImageBlob: new Blob(['image'], { type: 'image/png' }) });
+
+    const admission = await queueTranslation('https://cdn.example.com/rejected.webp', 1);
+
+    expect(admission).toEqual({ status: 'rejected', reason: expect.stringContaining('full') });
+    expect(await waitForJobTerminalStatus(queuedId)).toBe('completed');
   });
 });
 

@@ -225,6 +225,7 @@ flowchart TD
 ### 3. Streaming Chapter Reader & Live Hot-Swap
 - Users can launch the reader immediately with untranslated or partially translated chapters.
 - As the background translation worker finishes pages, the reader dynamically hot-swaps low-res originals with freshly translated clean plates without disrupting the user's reading position.
+- **History pages and ZIP export:** history pages from the Batch Scan hub carry popup-owned `blob:chrome-extension:` URLs that content cannot fetch (and that are revoked when the popup closes). Opening the reader and exporting a ZIP both resolve those records by `jobId` through background `GET_JOB_IMAGE` into content-owned Blob URLs (`resolveHistoryPageUrl`); the exporter caches one resolution per job id. `GET_JOB_IMAGE` serves the baked translated page (`bakedImageBlob`, falling back to `translatedImageBlob` then `rawImageBlob`) so reader and archive show the delivered translation, not the erased plate. The reader "Translate all" spinner clears once every page is translated or errored, including per-URL rejections from `BATCH_QUEUE_TRANSLATIONS`.
 
 ### 4. 128 MiB Session Memory Budget Guard
 - To prevent browser tab crashes during 100+ page webtoon translation sessions:
