@@ -828,6 +828,7 @@
         "generatingPsd": "Gerando PSD em camadas...",
         "exportedPsd": "PSD em camadas exportado com sucesso!",
         "exportPsdFailed": "Falha ao exportar PSD",
+        "exportImageFailed": "Falha ao exportar a imagem",
         "copiedImage": "Imagem completa copiada para a área de transferência!",
         "copyImageFailed": "Não foi possível copiar a imagem para a área de transferência",
         "savedChanges": "Alterações salvas na biblioteca!",
@@ -918,7 +919,8 @@
         "empty": "Nenhuma página disponível na biblioteca corresponde aos filtros.",
         "selectedCount_one": "{{count}} página selecionada",
         "selectedCount_other": "{{count}} páginas selecionadas",
-        "addToProject": "Adicionar ao projeto"
+        "addToProject": "Adicionar ao projeto",
+        "addFailed": "Falha ao adicionar páginas ao projeto."
       },
       "appearance": {
         "title": "Aparência do editor",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "O contexto da história será enviado para: {{engines}}.",
         "enginesNone": "Nenhuma API personalizada tem o contexto da história ativado ainda — ative nas configurações da API.",
         "saveStoryContext": "Salvar contexto da história",
+        "storyContextSaveFailed": "Falha ao salvar o contexto da história.",
         "openInStudio": "Abrir no Studio",
         "addPagesFromLibrary": "Adicionar páginas da biblioteca",
         "exportPackage": "Exportar pacote",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "Não foi possível ler a biblioteca de projetos.",
         "preparingExport": "Preparando pacote de exportação...",
         "exportFailed": "Falha na exportação",
+        "createFailed": "Falha ao criar o projeto.",
+        "renameFailed": "Falha ao renomear o projeto.",
+        "deleteFailed": "Falha ao excluir o projeto.",
         "dismissExportError": "Dispensar erro de exportação",
         "dismiss": "Dispensar",
         "loadingProjects": "Carregando projetos…",

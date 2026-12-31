@@ -28,7 +28,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<ProjectFolder | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgressText, setExportProgressText] = useState('');
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [totalImages, setTotalImages] = useState(0);
@@ -61,11 +61,17 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
 
   const handleCreateProject = async () => {
-    const newId = await createProject(undefined, undefined, t('studio.projects.untitledManga'));
-    // Select only once the list contains the new project, or the details pane renders a frame
-    // with no selection before its row exists.
-    await refreshProjects();
-    setSelectedProjectId(newId);
+    setErrorMessage(null);
+    try {
+      const newId = await createProject(undefined, undefined, t('studio.projects.untitledManga'));
+      // Select only once the list contains the new project, or the details pane renders a frame
+      // with no selection before its row exists.
+      await refreshProjects();
+      setSelectedProjectId(newId);
+    } catch (err) {
+      console.error('[ProjectsDashboard] Failed creating project:', err);
+      setErrorMessage(err instanceof Error ? err.message : t('studio.projects.dashboard.createFailed'));
+    }
   };
 
   const handleStartRename = (projectId: number) => {
@@ -78,8 +84,14 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const handleConfirmRename = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!renameTarget || !renameTarget.id || !renameValue.trim()) return;
-    await renameProject(renameTarget.id, renameValue);
-    setRenameTarget(null);
+    setErrorMessage(null);
+    try {
+      await renameProject(renameTarget.id, renameValue);
+      setRenameTarget(null);
+    } catch (err) {
+      console.error('[ProjectsDashboard] Failed renaming project:', err);
+      setErrorMessage(err instanceof Error ? err.message : t('studio.projects.dashboard.renameFailed'));
+    }
   };
 
   const handleStartDelete = (projectId: number) => {
@@ -89,11 +101,17 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   const handleConfirmDelete = async (cascade: boolean) => {
     if (!deleteTarget || !deleteTarget.id) return;
-    await deleteProject(deleteTarget.id, cascade);
-    if (selectedProjectId === deleteTarget.id) {
-      setSelectedProjectId(null);
+    setErrorMessage(null);
+    try {
+      await deleteProject(deleteTarget.id, cascade);
+      if (selectedProjectId === deleteTarget.id) {
+        setSelectedProjectId(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      console.error('[ProjectsDashboard] Failed deleting project:', err);
+      setErrorMessage(err instanceof Error ? err.message : t('studio.projects.dashboard.deleteFailed'));
     }
-    setDeleteTarget(null);
   };
 
   const handleBatchExport = async (
@@ -103,7 +121,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
     if (!projectId) return;
     setIsExporting(true);
     setExportProgressText(t('studio.projects.dashboard.preparingExport'));
-    setExportError(null);
+    setErrorMessage(null);
     try {
       const { exportProjectBundle } = await import('../export/batchExport');
       await exportProjectBundle(projectId, format, (_cur: number, _tot: number, status: string) => {
@@ -111,7 +129,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       });
     } catch (err) {
       console.error('[Dashboard] Export failed:', err);
-      setExportError(err instanceof Error ? err.message : t('studio.projects.dashboard.exportFailed'));
+      setErrorMessage(err instanceof Error ? err.message : t('studio.projects.dashboard.exportFailed'));
     } finally {
       setIsExporting(false);
       setExportProgressText('');
@@ -120,19 +138,19 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
 
   return (
     <div className="dark relative w-full h-dvh overflow-hidden bg-[#090a0f] text-slate-100 flex">
-      {/* Non-blocking export failure: the dashboard stays usable and the message can be dismissed. */}
-      {exportError && (
+      {/* Non-blocking action failure: the dashboard stays usable and the message can be dismissed. */}
+      {errorMessage && (
         <div
           role="alert"
           className="absolute top-3 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 rounded-lg border border-red-500/40 bg-[#2a1218] px-3 py-2 shadow-xl"
         >
           <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-          <span className="text-xs text-red-200 max-w-md">{exportError}</span>
+          <span className="text-xs text-red-200 max-w-md">{errorMessage}</span>
           <button
             type="button"
-            onClick={() => setExportError(null)}
+            onClick={() => setErrorMessage(null)}
             className="text-xs font-semibold text-red-300 hover:text-white cursor-pointer"
-            aria-label={t('studio.projects.dashboard.dismissExportError')}
+            aria-label={t('studio.shell.dismissMessage')}
           >
             {t('studio.projects.dashboard.dismiss')}
           </button>

@@ -340,6 +340,86 @@ describe('projectStore database operations', () => {
     await addJobsToProject(projectId, [j1]);
 
     expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([j1, j2]);
+    expect((await db.translationJobs.get(j1))?.projectOrder).toBe(0);
+    expect((await db.translationJobs.get(j2))?.projectOrder).toBe(1);
+  });
+
+  it('appends a re-added page after existing members without colliding projectOrder', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+
+    await removeJobsFromProject([j1]);
+    await addJobsToProject(projectId, [j1]);
+
+    const first = await db.translationJobs.get(j1);
+    const second = await db.translationJobs.get(j2);
+    expect(second?.projectOrder).toBe(1);
+    expect(first?.projectOrder).toBe(2);
+    expect((await db.projectFolders.get(projectId))?.customOrder).toEqual([j2, j1]);
+    const members = await db.translationJobs.where('folderId').equals(projectId).sortBy('projectOrder');
+    expect(members.map((member) => member.id)).toEqual([j2, j1]);
+  });
+
+  it('removes a moved job from the source project custom order and cover', async () => {
+    const sourceId = await createProject('Source');
+    const targetId = await createProject('Target');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(sourceId, [j1]);
+
+    await addJobsToProject(targetId, [j1]);
+
+    const source = await db.projectFolders.get(sourceId);
+    const target = await db.projectFolders.get(targetId);
+    expect(source?.customOrder).toEqual([]);
+    expect(source?.coverJobId).toBeUndefined();
+    expect(target?.customOrder).toEqual([j1]);
+    expect(target?.coverJobId).toBe(j1);
+    expect((await db.translationJobs.get(j1))?.folderId).toBe(targetId);
+  });
+
+  it('replaces the source cover with a remaining member when the cover job moves', async () => {
+    const sourceId = await createProject('Source');
+    const targetId = await createProject('Target');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(sourceId, [j1, j2]);
+
+    await addJobsToProject(targetId, [j1]);
+
+    const source = await db.projectFolders.get(sourceId);
+    expect(source?.customOrder).toEqual([j2]);
+    expect(source?.coverJobId).toBe(j2);
+    expect((await db.translationJobs.get(j2))?.folderId).toBe(sourceId);
+  });
+
+  it('resolves the cover fallback from remaining members when customOrder is missing', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+    await db.projectFolders.update(projectId, { coverJobId: j1, customOrder: undefined });
+
+    await removeJobsFromProject([j1]);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([]);
+    expect(project?.coverJobId).toBe(j2);
+  });
+
+  it('skips stale customOrder ids when falling back to a remaining cover member', async () => {
+    const projectId = await createProject('Chapter 1');
+    const j1 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    const j2 = (await db.translationJobs.add({ timestamp: NOW, status: 'completed' }))!;
+    await addJobsToProject(projectId, [j1, j2]);
+    await db.projectFolders.update(projectId, { coverJobId: j1, customOrder: [9999, j1, j2] });
+
+    await removeJobsFromProject([j1]);
+
+    const project = await db.projectFolders.get(projectId);
+    expect(project?.customOrder).toEqual([9999, j2]);
+    expect(project?.coverJobId).toBe(j2);
   });
 
   it('ignores removeJobsFromProject with an empty job list', async () => {

@@ -828,6 +828,7 @@
         "generatingPsd": "레이어 PSD 생성 중...",
         "exportedPsd": "레이어 PSD를 성공적으로 내보냈습니다!",
         "exportPsdFailed": "PSD 내보내기에 실패했습니다",
+        "exportImageFailed": "이미지 내보내기에 실패했습니다",
         "copiedImage": "전체 이미지를 클립보드에 복사했습니다!",
         "copyImageFailed": "이미지를 클립보드에 복사하지 못했습니다",
         "savedChanges": "변경 사항을 라이브러리에 저장했습니다!",
@@ -918,7 +919,8 @@
         "empty": "필터와 일치하는 사용 가능한 페이지가 라이브러리에 없습니다.",
         "selectedCount_one": "{{count}}페이지 선택됨",
         "selectedCount_other": "{{count}}페이지 선택됨",
-        "addToProject": "프로젝트에 추가"
+        "addToProject": "프로젝트에 추가",
+        "addFailed": "페이지를 프로젝트에 추가하지 못했습니다."
       },
       "appearance": {
         "title": "편집기 모양",
@@ -1115,6 +1117,7 @@
         "enginesEnabled": "스토리 컨텍스트 전송 대상: {{engines}}.",
         "enginesNone": "스토리 컨텍스트가 활성화된 사용자 지정 API가 아직 없습니다 — API 설정에서 활성화하세요.",
         "saveStoryContext": "스토리 컨텍스트 저장",
+        "storyContextSaveFailed": "스토리 컨텍스트를 저장하지 못했습니다.",
         "openInStudio": "Studio에서 열기",
         "addPagesFromLibrary": "라이브러리에서 페이지 추가",
         "exportPackage": "패키지 내보내기",
@@ -1128,6 +1131,9 @@
         "loadErrorFallback": "프로젝트 라이브러리를 읽을 수 없습니다.",
         "preparingExport": "내보내기 번들 준비 중...",
         "exportFailed": "내보내기 실패",
+        "createFailed": "프로젝트를 만들지 못했습니다.",
+        "renameFailed": "프로젝트 이름을 변경하지 못했습니다.",
+        "deleteFailed": "프로젝트를 삭제하지 못했습니다.",
         "dismissExportError": "내보내기 오류 닫기",
         "dismiss": "닫기",
         "loadingProjects": "프로젝트 불러오는 중…",

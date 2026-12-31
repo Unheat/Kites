@@ -30,6 +30,22 @@ export function formatPageNumber(index: number): string {
 }
 
 /**
+ * Escapes XML text content so titles containing `&`, `<`, `>`, quotes or apostrophes keep
+ * ComicInfo.xml well-formed.
+ *
+ * @param value - Raw text to embed in an XML element.
+ * @returns XML-safe text.
+ */
+function escapeXmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
  * Builds standard ComicInfo.xml metadata for CBZ comic archives.
  *
  * @param seriesTitle - Name of the comic or project.
@@ -37,10 +53,11 @@ export function formatPageNumber(index: number): string {
  * @returns XML string.
  */
 export function generateComicInfoXml(seriesTitle: string, pageCount: number): string {
+  const safeTitle = escapeXmlText(seriesTitle);
   return `<?xml version="1.0" encoding="utf-8"?>
 <ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-  <Title>${seriesTitle}</Title>
-  <Series>${seriesTitle}</Series>
+  <Title>${safeTitle}</Title>
+  <Series>${safeTitle}</Series>
   <PageCount>${pageCount}</PageCount>
   <Manga>Yes</Manga>
 </ComicInfo>`;

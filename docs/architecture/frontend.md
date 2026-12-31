@@ -177,6 +177,11 @@ extension, not by per-symbol docs.
   `BatchUploadError`) formatted through `formatStudioUploadError` at the App boundary.
   The relative path is stored in `TranslationJob.srcUrl` so page labels and order match the folder;
   `projectOrder` follows the sorted order. Multi-file selection keeps its original selection order.
+- **Project membership and covers**: `addJobsToProject` keeps existing members untouched, appends
+  new jobs after the highest current `projectOrder`, and removes moved jobs from their source
+  project's `customOrder` and cover; `removeJobsFromProject` and moves resolve the cover from
+  actual remaining member rows. `ProjectDetailsPane` clears the cover on project switch and
+  ignores a `coverJobId` that is not a member of the selected project.
 - **Project story context**: `ProjectDetailsPane`'s Story context section renders only while the
   global feature toggle is on (it reacts to `GET_POPUP_STATE` and `chrome.storage.onChanged`). It
   edits the project's "Story so far" note and context span (previous pages 1..30, lines per page

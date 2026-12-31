@@ -54,6 +54,7 @@ export const PageRail: React.FC<PageRailProps> = ({
   const libraryRevision = useProjectLibraryRevision();
   const [isExporting, setIsExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -106,12 +107,14 @@ export const PageRail: React.FC<PageRailProps> = ({
 
   const handleExport = async (format: BatchExportFormat) => {
     setExportMenuOpen(false);
+    setExportError(null);
     setIsExporting(true);
     try {
       const { exportProjectBundle } = await import('../export/batchExport');
       await exportProjectBundle(projectId, format);
     } catch (err) {
       console.error('[PageRail] Export failed:', err);
+      setExportError(err instanceof Error ? err.message : t('studio.projects.dashboard.exportFailed'));
     } finally {
       setIsExporting(false);
     }
@@ -163,6 +166,24 @@ export const PageRail: React.FC<PageRailProps> = ({
           </button>
         </div>
       </div>
+
+      {exportError && (
+        <div
+          role="alert"
+          className="mx-2 mt-2 flex items-start gap-1.5 rounded-lg border border-red-500/40 bg-[#2a1218] px-2 py-1.5 text-[0.65rem] leading-snug text-red-200"
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-px" />
+          <span className="flex-1 min-w-0 break-words">{exportError}</span>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            aria-label={t('studio.projects.dashboard.dismissExportError')}
+            className="shrink-0 font-semibold text-red-300 hover:text-white cursor-pointer"
+          >
+            {t('studio.projects.dashboard.dismiss')}
+          </button>
+        </div>
+      )}
 
       {/* Pages List */}
       <div className="flex-1 overflow-y-auto p-2.5 flex flex-col gap-2">
