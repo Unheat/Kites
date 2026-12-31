@@ -1,4 +1,4 @@
-import { generateText, type ModelMessage } from 'ai';
+import { generateText, streamText, type ModelMessage } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle } from '@ai-sdk/google';
 import type { CustomApiConfig } from '../../../shared/types';
@@ -19,16 +19,65 @@ import {
   type LlmChatMessage,
   type LlmRequestHints,
 } from './BaseLlmTranslationEngine';
+import { ProgressWatchdog } from './ProgressWatchdog';
 import {
+  isStreamingRejectionStatus,
   requestStructuredChatCompletion,
+  StreamingUnsupportedError,
   StructuredOutputUnsupportedError,
 } from './structuredOutputClient';
 
-/** Network request timeout in milliseconds */
-const REQUEST_TIMEOUT_MS = 45_000;
+/** Window for the first streamed output delta (content or reasoning) before an attempt is aborted. */
+export const CUSTOM_API_FIRST_TOKEN_MS = 60_000;
+
+/** Longest silence tolerated between two streamed output deltas. */
+export const CUSTOM_API_IDLE_MS = 30_000;
+
+/** Absolute ceiling for one streamed Custom API attempt, progress or not. */
+export const CUSTOM_API_CEILING_MS = 120_000;
+
+/** Fixed timeout for the one non-streaming retry after an endpoint rejects streaming. */
+export const CUSTOM_API_FALLBACK_TIMEOUT_MS = 90_000;
 
 /** Maximum attempts for transient network failures */
 const MAX_ATTEMPTS = 2;
+
+/** Which timeout bound aborted a Custom API attempt. */
+export type CustomApiTimeoutBound = 'first-token' | 'idle' | 'ceiling' | 'fallback';
+
+/**
+ * Raised when a Custom API attempt hits its first-token, idle, ceiling or fallback timeout.
+ *
+ * Deliberately non-transient: immediately retrying a timed-out attempt would repeat the same wait
+ * without the provider getting faster.
+ */
+export class CustomApiTimeoutError extends Error {
+  /** Bound that fired and aborted the attempt. */
+  readonly bound: CustomApiTimeoutBound;
+  /** Timeout duration of the bound that fired, in milliseconds. */
+  readonly timeoutMs: number;
+
+  /**
+   * Creates the timeout error.
+   *
+   * @param bound - Which bound fired.
+   * @param timeoutMs - Duration of that bound in milliseconds.
+   */
+  constructor(bound: CustomApiTimeoutBound, timeoutMs: number) {
+    super(`Custom API request timed out after ${timeoutMs}ms (${bound} bound).`);
+    this.name = 'CustomApiTimeoutError';
+    this.bound = bound;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Per-attempt transport selection and progress hook passed down to one provider call. */
+interface ProviderTransport {
+  /** Request streaming (SSE / AI SDK `streamText`) or the non-streaming fallback. */
+  streaming: boolean;
+  /** Called whenever output progress arrives, so the attempt watchdog can re-arm. */
+  onProgress: () => void;
+}
 
 /** Default batch size for custom API requests (dense pages fit in 1 pass) */
 export const DEFAULT_CUSTOM_API_BATCH_SIZE = 25;
@@ -211,7 +260,12 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
   }
 
   /**
-   * Implements the abstract requestLlm method with retry logic for transient errors.
+   * Implements the abstract requestLlm method with progress-aware timeout bounds and retry logic.
+   *
+   * Each attempt streams under the two-bound watchdog plus AI SDK timeouts (Claude/Gemini) and
+   * falls back once to a fixed-timeout non-streaming request when the endpoint rejects streaming.
+   * Transient 408/429/5xx failures are retried once, but only before any content arrived so a
+   * stream that died mid-answer never duplicates work.
    *
    * @param prompt - The assembled batch prompt string fallback.
    * @param messages - Optional structured ChatMessage array.
@@ -231,29 +285,116 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
   ): Promise<string> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-      const abortHandler = () => controller.abort();
-      if (signal) {
-        signal.addEventListener('abort', abortHandler);
-      }
-
+      let sawProgress = false;
       try {
-        return await this.requestProvider(prompt, messages, schema, controller.signal, maxTokens, hints);
+        return await this.runAttempt(prompt, messages, schema, signal, maxTokens, hints, () => {
+          sawProgress = true;
+        });
       } catch (error) {
         lastError = error;
-        if (attempt === MAX_ATTEMPTS || !this.isTransientFailure(error)) throw error;
+        if (attempt === MAX_ATTEMPTS || sawProgress || !this.isTransientFailure(error)) throw error;
         console.warn(`[CustomApiEngine] Transient failure on attempt ${attempt}; retrying...`);
-      } finally {
-        clearTimeout(timeout);
-        // Each attempt registers its own listener; leaving it attached leaks one closure per retry
-        // and keeps aborting an already-settled request.
-        if (signal) {
-          signal.removeEventListener('abort', abortHandler);
-        }
       }
     }
     throw lastError;
+  }
+
+  /**
+   * Runs one provider attempt: streams under the attempt's timeout bounds, then retries once
+   * without streaming when the endpoint rejects streaming.
+   *
+   * Every provider arms a `ProgressWatchdog` (first-token, idle, ceiling); Claude and Gemini also
+   * receive the same bounds through AI SDK timeouts. Progress is any non-empty streamed delta,
+   * content or reasoning. Any timeout aborts the request and surfaces as a `CustomApiTimeoutError`
+   * naming the bound that fired. A caller abort propagates unchanged.
+   *
+   * @param prompt - The assembled batch prompt string fallback.
+   * @param messages - Optional structured ChatMessage array.
+   * @param schema - Strict keyed JSON schema for this batch.
+   * @param signal - Optional caller abort signal.
+   * @param maxTokens - Optional maximum tokens allowed.
+   * @param hints - Request hints carrying the output space left in the model window.
+   * @param onProgress - Called whenever output progress arrives during the attempt.
+   * @returns Provider response text.
+   */
+  private async runAttempt(
+    prompt: string,
+    messages: LlmChatMessage[] | undefined,
+    schema: Record<string, unknown> | undefined,
+    signal: AbortSignal | undefined,
+    maxTokens: number | undefined,
+    hints: LlmRequestHints | undefined,
+    onProgress: () => void
+  ): Promise<string> {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const controller = new AbortController();
+    const abortHandler = () => controller.abort();
+    if (signal) {
+      signal.addEventListener('abort', abortHandler);
+    }
+
+    const attemptState = { timeout: null as { bound: CustomApiTimeoutBound; ms: number } | null };
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let sawProgress = false;
+    const handleProgress = () => {
+      sawProgress = true;
+      onProgress();
+    };
+
+    const watchdog = new ProgressWatchdog(
+      CUSTOM_API_IDLE_MS,
+      CUSTOM_API_CEILING_MS,
+      (reason) => {
+        attemptState.timeout = reason === 'ceiling'
+          ? { bound: 'ceiling', ms: CUSTOM_API_CEILING_MS }
+          : sawProgress
+            ? { bound: 'idle', ms: CUSTOM_API_IDLE_MS }
+            : { bound: 'first-token', ms: CUSTOM_API_FIRST_TOKEN_MS };
+        controller.abort();
+      },
+      CUSTOM_API_FIRST_TOKEN_MS
+    ).start();
+
+    try {
+      try {
+        return await this.requestProvider(prompt, messages, schema, controller.signal, maxTokens, hints, {
+          streaming: true,
+          onProgress: () => {
+            handleProgress();
+            watchdog.touch();
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof StreamingUnsupportedError)) throw error;
+        watchdog.stop();
+        console.warn(
+          `[CustomApiEngine] ${this.config.provider} rejected streaming (${error.message}); retrying once without streaming.`
+        );
+        fallbackTimer = setTimeout(() => {
+          attemptState.timeout = { bound: 'fallback', ms: CUSTOM_API_FALLBACK_TIMEOUT_MS };
+          controller.abort();
+        }, CUSTOM_API_FALLBACK_TIMEOUT_MS);
+        return await this.requestProvider(prompt, messages, schema, controller.signal, maxTokens, hints, {
+          streaming: false,
+          onProgress: handleProgress,
+        });
+      }
+    } catch (error) {
+      if (attemptState.timeout !== null) {
+        throw new CustomApiTimeoutError(attemptState.timeout.bound, attemptState.timeout.ms);
+      }
+      throw error;
+    } finally {
+      watchdog.stop();
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      // Each attempt registers its own listener; leaving it attached leaks one closure per retry
+      // and keeps aborting an already-settled request.
+      if (signal) {
+        signal.removeEventListener('abort', abortHandler);
+      }
+    }
   }
 
   /**
@@ -265,6 +406,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    * @param signal - AbortSignal.
    * @param maxTokens - Optional maximum tokens allowed.
    * @param hints - Request hints carrying the output space left in the model window.
+   * @param transport - Streaming mode and progress hook for this attempt.
    * @returns Provider response text.
    */
   private async requestProvider(
@@ -273,7 +415,8 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     schema: Record<string, unknown> | undefined,
     signal: AbortSignal,
     maxTokens: number | undefined,
-    hints?: LlmRequestHints
+    hints: LlmRequestHints | undefined,
+    transport: ProviderTransport
   ): Promise<string> {
     // The completion floor must never push input + output past the model window; when a single
     // oversized segment leaves less output space than the floor, the remaining space wins.
@@ -288,10 +431,10 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     switch (this.config.provider) {
       case 'openai':
       case 'openai-compatible':
-        return this.requestOpenAiChat(prompt, messages, schema, signal, effectiveMaxTokens);
+        return this.requestOpenAiChat(prompt, messages, schema, signal, effectiveMaxTokens, transport);
       case 'claude':
       case 'gemini':
-        return this.requestViaAiSdk(prompt, messages, signal, effectiveMaxTokens);
+        return this.requestViaAiSdk(prompt, messages, signal, effectiveMaxTokens, transport);
       default: {
         const unreachable: never = this.config.provider;
         throw new Error(`Unsupported Custom API provider: ${String(unreachable)}`);
@@ -311,6 +454,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    * @param schema - Strict keyed JSON schema for this batch.
    * @param signal - AbortSignal.
    * @param maxTokens - Token ceiling for the structured attempt.
+   * @param transport - Streaming mode and progress hook for this attempt.
    * @returns Raw completion text.
    */
   private async requestOpenAiChat(
@@ -318,7 +462,8 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
     messages: LlmChatMessage[] | undefined,
     schema: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    maxTokens: number
+    maxTokens: number,
+    transport: ProviderTransport
   ): Promise<string> {
     const root = this.config.provider === 'openai' ? OPENAI_API_ROOT : this.getCompatibleApiRoot();
     const chatMessages = messages && messages.length > 0
@@ -338,6 +483,8 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
           maxTokens,
           requireSchemaParameters: this.isOpenRouter(root),
           signal,
+          stream: transport.streaming,
+          onProgress: transport.onProgress,
         });
         this.logFinishReason(reply.finishReason, maxTokens);
         return reply.text;
@@ -363,6 +510,8 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
       maxTokens: undefined,
       requireSchemaParameters: false,
       signal,
+      stream: transport.streaming,
+      onProgress: transport.onProgress,
     });
     this.logFinishReason(reply.finishReason, undefined);
     return reply.text;
@@ -371,17 +520,23 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
   /**
    * Sends a batch through the Vercel AI SDK for providers without a `response_format` field.
    *
+   * Streams with the AI SDK's first-chunk, inter-chunk and total timeouts; if the provider rejects
+   * streaming before any text arrived, raises `StreamingUnsupportedError` so the attempt retries
+   * once with `generateText` under the fixed fallback timeout.
+   *
    * @param prompt - Prompt string used when no structured messages exist.
    * @param messages - Structured system and user turns.
    * @param signal - AbortSignal.
    * @param maxTokens - Token ceiling for this batch.
+   * @param transport - Streaming mode and progress hook for this attempt.
    * @returns Raw completion text.
    */
   private async requestViaAiSdk(
     prompt: string,
     messages: LlmChatMessage[] | undefined,
     signal: AbortSignal,
-    maxTokens: number
+    maxTokens: number,
+    transport: ProviderTransport
   ): Promise<string> {
     const model = this.getLanguageModel();
 
@@ -395,12 +550,81 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
         ? (nonSystemMsgs as ModelMessage[])
         : [{ role: 'user', content: prompt }];
 
-    const result = await generateText({
+    const request = {
       model,
       instructions: systemMsg?.content,
       messages: formattedMessages,
       maxOutputTokens: maxTokens,
       abortSignal: signal,
+    };
+
+    if (transport.streaming) {
+      // streamText reports the provider failure through `onError` and rejects `textStream` with a
+      // generic NoOutputGeneratedError, so keep the real error for classification and diagnostics.
+      const streamState = { error: null as unknown };
+      const result = streamText({
+        ...request,
+        timeout: {
+          firstChunkMs: CUSTOM_API_FIRST_TOKEN_MS,
+          chunkMs: CUSTOM_API_IDLE_MS,
+          totalMs: CUSTOM_API_CEILING_MS,
+        },
+        onChunk: ({ chunk }) => {
+          if (
+            (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') &&
+            typeof chunk.text === 'string' &&
+            chunk.text.length > 0
+          ) {
+            streamState.error = null;
+            transport.onProgress();
+          }
+        },
+        onError: ({ error }) => {
+          streamState.error = error;
+        },
+      });
+
+      let text = '';
+      try {
+        for await (const delta of result.textStream) {
+          if (typeof delta !== 'string') {
+            throw new Error('Provider response did not contain text content.');
+          }
+          text += delta;
+        }
+        const finishReason = await result.finishReason;
+        if (streamState.error !== null) {
+          throw streamState.error;
+        }
+        this.logFinishReason(finishReason, maxTokens);
+        return text;
+      } catch (error) {
+        const providerError = streamState.error ?? error;
+        const rejection = text.length === 0 ? this.toStreamingRejection(providerError) : null;
+        if (rejection !== null) {
+          throw new StreamingUnsupportedError(rejection.status, rejection.detail);
+        }
+        throw providerError;
+      }
+    }
+
+    return this.generateViaAiSdk(request, maxTokens);
+  }
+
+  /**
+   * Sends a batch through the non-streaming AI SDK call under the fixed fallback timeout.
+   *
+   * @param request - Model, prompt, token ceiling and abort signal shared with the streaming call.
+   * @param maxTokens - Token ceiling that was requested, for finish-reason logging.
+   * @returns Raw completion text.
+   */
+  private async generateViaAiSdk(
+    request: Parameters<typeof generateText>[0],
+    maxTokens: number
+  ): Promise<string> {
+    const result = await generateText({
+      ...request,
+      timeout: { totalMs: CUSTOM_API_FALLBACK_TIMEOUT_MS },
     });
 
     this.logFinishReason(result.finishReason, maxTokens);
@@ -410,6 +634,37 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
       throw new Error(`Provider response did not contain text content.`);
     }
     return text;
+  }
+
+  /**
+   * Classifies an AI SDK error as a streaming rejection when the provider refused the stream.
+   *
+   * Unwraps AI SDK `RetryError.lastError` so a retried 501 streaming rejection is still recognised.
+   *
+   * @param error - Caught error from `streamText`.
+   * @returns HTTP status and detail for the rejection, or null when the failure is not a rejection.
+   */
+  private toStreamingRejection(error: unknown): { status: number; detail: string } | null {
+    if (!error || typeof error !== 'object') return null;
+    const err = error as {
+      status?: unknown;
+      statusCode?: unknown;
+      message?: unknown;
+      lastError?: unknown;
+    };
+    const status = typeof err.statusCode === 'number' ? err.statusCode : err.status;
+    const message = typeof err.message === 'string' ? err.message : '';
+    if (typeof status === 'number' && isStreamingRejectionStatus(status)) {
+      return { status, detail: message || `HTTP ${status}` };
+    }
+    const lower = message.toLowerCase();
+    if (lower.includes('stream') && (lower.includes('not support') || lower.includes('unsupported'))) {
+      return { status: typeof status === 'number' ? status : 0, detail: message };
+    }
+    if (err.lastError !== undefined && err.lastError !== error) {
+      return this.toStreamingRejection(err.lastError);
+    }
+    return null;
   }
 
   /**
@@ -463,6 +718,7 @@ export class CustomApiEngine extends BaseLlmTranslationEngine {
    */
   private isTransientFailure(error: unknown): boolean {
     if (!error) return false;
+    if (error instanceof CustomApiTimeoutError || error instanceof StreamingUnsupportedError) return false;
     const err = error as { status?: number; statusCode?: number; name?: string; message?: string };
     if (err.name === 'AbortError') return false;
     const status = err.status ?? err.statusCode;

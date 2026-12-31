@@ -178,6 +178,7 @@ function attachGatewayCapture(browser) {
   const requests = [];
   const attached = new WeakSet();
   const attachableTypes = new Set(['service_worker', 'background_page', 'page', 'other']);
+  const decodeBase64 = (value) => Buffer.from(value, 'base64').toString('utf8');
 
   const attach = async (target) => {
     if (!attachableTypes.has(target.type()) || attached.has(target)) return;
@@ -202,15 +203,31 @@ function attachGatewayCapture(browser) {
           method: event.request.method,
           postData,
           timestamp: Date.now(),
+          streamedBody: '',
+          bodySettled: false,
         });
         console.log(`[kilo-e2e] Captured gateway request: ${event.request.method} ${event.request.url}`);
       });
       client.on('Network.responseReceived', (event) => {
         const entry = requests.find((candidate) => candidate.requestId === event.requestId);
-        if (entry) {
-          entry.status = event.response.status;
-          entry.responseHeaders = event.response.headers;
-        }
+        if (!entry) return;
+        entry.status = event.response.status;
+        entry.responseHeaders = event.response.headers;
+        // The engine cancels the body reader once it sees `[DONE]`, which can make CDP report a
+        // canceled request with no response body. Streaming the resource at header time keeps
+        // every SSE chunk so the assertion still sees the gateway's assistant content.
+        void client.send('Network.streamResourceContent', { requestId: event.requestId })
+          .then((result) => {
+            if (typeof result.bufferedData === 'string' && result.bufferedData.length > 0) {
+              entry.streamedBody = decodeBase64(result.bufferedData) + entry.streamedBody;
+            }
+          })
+          .catch(() => {});
+      });
+      client.on('Network.dataReceived', (event) => {
+        if (typeof event.data !== 'string' || event.data.length === 0) return;
+        const entry = requests.find((candidate) => candidate.requestId === event.requestId);
+        if (entry) entry.streamedBody += decodeBase64(event.data);
       });
       client.on('Network.loadingFinished', async (event) => {
         const entry = requests.find((candidate) => candidate.requestId === event.requestId);
@@ -218,11 +235,27 @@ function attachGatewayCapture(browser) {
         try {
           const body = await client.send('Network.getResponseBody', { requestId: event.requestId });
           entry.responseBody = body.base64Encoded
-            ? Buffer.from(body.body, 'base64').toString('utf8')
+            ? decodeBase64(body.body)
             : body.body;
         } catch (error) {
-          entry.responseBodyError = String(error);
+          if (entry.streamedBody) {
+            entry.responseBody = entry.streamedBody;
+          } else {
+            entry.responseBodyError = String(error);
+            console.warn('[kilo-e2e] Could not read response body:', error);
+          }
         }
+        entry.bodySettled = true;
+      });
+      client.on('Network.loadingFailed', (event) => {
+        const entry = requests.find((candidate) => candidate.requestId === event.requestId);
+        if (!entry) return;
+        if (entry.streamedBody) {
+          entry.responseBody = entry.streamedBody;
+        } else {
+          entry.responseBodyError = `loading failed: ${event.errorText}`;
+        }
+        entry.bodySettled = true;
       });
     } catch (error) {
       console.warn('[kilo-e2e] Could not attach CDP to target:', error);
@@ -265,6 +298,8 @@ function parseGatewayRequest(request) {
 /**
  * Extracts the assistant content from a captured chat-completions response.
  *
+ * Handles both the non-streaming JSON shape and the SSE `data:` deltas the engine now requests.
+ *
  * @param request - Captured request record.
  * @returns Assistant content, or null when unavailable.
  */
@@ -274,8 +309,22 @@ function responseContent(request) {
     const payload = JSON.parse(request.responseBody);
     return payload?.choices?.[0]?.message?.content ?? null;
   } catch {
-    return null;
+    // Streaming responses arrive as SSE; accumulate delta content from the data lines.
   }
+  let content = '';
+  for (const line of request.responseBody.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') continue;
+    try {
+      const chunk = JSON.parse(data);
+      const delta = chunk?.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string') content += delta;
+    } catch {
+      // Ignore malformed or keep-alive lines; the assertions still require content.
+    }
+  }
+  return content || null;
 }
 
 runE2E('custom-api-story-context', async () => {
@@ -392,8 +441,23 @@ runE2E('custom-api-story-context', async () => {
     await page.screenshot({ path: path.join(EVIDENCE_DIR, 'studio-page-2.png') });
 
     const deadline = Date.now() + 30_000;
-    while (gatewayRequests.length < 2 && Date.now() < deadline) await wait(500);
+    const responsesSettled = () =>
+      gatewayRequests.length >= 2 &&
+      gatewayRequests.every((request) => request.bodySettled || request.streamedBody.length > 0);
+    while (!responsesSettled() && Date.now() < deadline) await wait(500);
+    await wait(500);
+    for (const request of gatewayRequests) {
+      if (!request.responseBody && request.streamedBody) {
+        request.responseBody = request.streamedBody;
+      }
+    }
     assert(gatewayRequests.length >= 2, `Expected at least 2 gateway requests, captured ${gatewayRequests.length}.`);
+    for (const request of gatewayRequests) {
+      assert(
+        !request.responseBodyError,
+        `Gateway response body capture failed: ${request.responseBodyError}`
+      );
+    }
 
     const parsedRequests = gatewayRequests.map((request) => ({
       ...request,

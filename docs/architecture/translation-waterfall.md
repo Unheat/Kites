@@ -80,7 +80,7 @@ flowchart TD
         O --> P["filterRelevantGlossary() + custom prompt<br>WebLLM cap: custom prompt ≤ 80 tokens"]
         P --> Q["partitionIntoChunks()<br>batch = 8 lines · input budget 550 tokens<br>planner context window 1024"]
         Q --> R["per chunk: keyed JSON protocol<br>slots b0..bN requested + parsed<br>XGrammar schema via response_format json_object"]
-        R --> S["requestLlm()<br>temp 0.7 · top_p 0.8 · top_k 20 · presence_penalty 1.5<br>streamed tokens feed ProgressWatchdog:<br>15 s token silence or 120 s ceiling → interruptGenerate()"]
+        R --> S["requestLlm()<br>temp 0.7 · top_p 0.8 · top_k 20 · presence_penalty 1.5<br>streamed tokens feed ProgressWatchdog:<br>30 s first-token window · 15 s token silence · 120 s ceiling → interruptGenerate()"]
         S --> T["parse + validate slots<br>slot returned source unchanged = failed"]
         T --> U{"failed slots<br>and retry budget left?"}
         U -->|"yes"| V["recovery pass<br>1 line per request · budget 8 requests · temp 0.9"]
@@ -228,16 +228,34 @@ budget constants.
 8. **Transport (`requestLlm`).** Sampling: temperature 0.7, `top_p` 0.8, `top_k` 20,
    `presence_penalty` 1.5 (measured echo-suppression lever: 0 → 75 % of short-line slots came back
    unchanged, 1.5 → 41.7 %, 2.0 → 59.4 %). Streaming is requested so the `ProgressWatchdog` sees
-   per-token progress: a 30 s first-token window (`WEBLLM_FIRST_TOKEN_MS`, covering prompt prefill),
-   15 s of token silence (`WEBLLM_IDLE_DEADLINE_MS`) or a 120 s ceiling
-   (`WEBLLM_MAX_GENERATION_MS`) triggers `interruptGenerate()`. Abort signals map to the same
-   interrupt. All tiers' bounds are specified in [llm-timeouts.md](llm-timeouts.md).
+   per-token progress: a 30 s first-token window (`WEBLLM_FIRST_TOKEN_MS`, covering prompt prefill;
+   model download and shader compilation run in `init()`, outside the watchdog), then 15 s of token
+   silence (`WEBLLM_IDLE_DEADLINE_MS`) or a 120 s ceiling (`WEBLLM_MAX_GENERATION_MS`) triggers
+   `interruptGenerate()`. Abort signals map to the same interrupt. All tiers' bounds are specified in
+   [llm-timeouts.md](llm-timeouts.md).
 9. **Slot validation and recovery.** A slot that returns its source text unchanged counts as failed.
    Failed slots get a recovery pass: one line per request (`WEBLLM_RECOVERY_SEGMENT_LIMIT` = 1) with
    a budget of 8 requests per `translate()` call (`WEBLLM_RECOVERY_REQUEST_BUDGET`) at temperature
    0.9 (`WEBLLM_RECOVERY_TEMPERATURE`). Measured on an eight-line short-line chunk, single-line
    recovery cut the unchanged share from 75 % to 18.8 %; the hotter sampling escapes the copy-back
    attractor that greedy decoding walks into.
+
+### Custom API transport (`CustomApiEngine`)
+
+OpenAI and OpenAI-compatible profiles send `stream: true` to `/chat/completions` and parse SSE
+`data:` lines, accumulating `choices[0].delta.content` and capturing `finish_reason`. The same
+`ProgressWatchdog` bounds each attempt: 60 s to the first content chunk
+(`CUSTOM_API_FIRST_TOKEN_MS`), 30 s of silence between chunks (`CUSTOM_API_IDLE_MS`) and a 120 s
+absolute ceiling (`CUSTOM_API_CEILING_MS`). Expiry aborts the fetch and raises a
+`CustomApiTimeoutError` naming the bound that fired; the error is non-transient. A 200 response
+whose content type is not `text/event-stream` is treated as a normal non-streaming JSON completion
+(the endpoint ignored `stream: true`). An endpoint that rejects streaming with HTTP 400/404/422/501
+is retried once without streaming under the fixed 90 s `CUSTOM_API_FALLBACK_TIMEOUT_MS`; a stream
+that dies after content arrived fails without falling back, and the one transient 408/429/5xx retry
+only runs before any content arrived. Claude and Gemini use AI SDK `streamText` with
+`timeout: { firstChunkMs: 60 000, chunkMs: 30 000, totalMs: 120 000 }`, falling back to `generateText`
+with `timeout: { totalMs: 90 000 }` when streaming is rejected. See
+[devlog 173](../dev-history/devlog/173_phase173_two_bound_streaming_timeouts.md).
 
 ## 5. Echo guard and waterfall decision
 
@@ -348,7 +366,10 @@ Every threshold in this page, with its definition site:
 | `WEBLLM_PRESENCE_PENALTY` | 1.5 | `WebLLMEngine.ts` | 0 → 75 % echo, 1.5 → 41.7 %, 2.0 → 59.4 % |
 | `WEBLLM_RECOVERY_SEGMENT_LIMIT` / `REQUEST_BUDGET` | 1 / 8 | `WebLLMEngine.ts` | 8-line recovery echoed 75 %, single-line 18.8 % |
 | `WEBLLM_RECOVERY_TEMPERATURE` | 0.9 | `WebLLMEngine.ts` | Echoed lines translated 3/3 at 0.3+ sampling, 0/3 at temperature 0 |
+| `WEBLLM_FIRST_TOKEN_MS` | 30 000 | `WebLLMEngine.ts` | Prompt-prefill window before the first streamed token |
 | `WEBLLM_IDLE_DEADLINE_MS` / `MAX_GENERATION_MS` | 15 000 / 120 000 | `WebLLMEngine.ts` | Token-stall detection vs absolute GPU hold ceiling |
+| `CUSTOM_API_FIRST_TOKEN_MS` / `IDLE_MS` / `CEILING_MS` | 60 000 / 30 000 / 120 000 | `CustomApiEngine.ts` | SSE first-chunk, inter-chunk and total attempt bounds |
+| `CUSTOM_API_FALLBACK_TIMEOUT_MS` | 90 000 | `CustomApiEngine.ts` | Fixed timeout for the one non-streaming retry |
 | `KANA_SHARE_FOR_JAPANESE` / `KATAKANA_SHARE_FOR_JAPANESE` | 0.01 / 0.15 | `sourceLanguageHint.ts` | `コーヒー` ≈ 0.12 share must not relabel a Han page |
 | `MIN_PAGE_LATIN_SHARE_FOR_ORACLE` | 0.5 | `targetLanguageOracle.ts` | Oracle skips 0/186 lines on CJK fixtures; parse costs ~585 ms |
 | `MIN_LATIN_LETTERS_FOR_ORACLE` | 4 | `targetLanguageOracle.ts` | `Yes` 0.80 / `Ah` 0.68 false positives below it |

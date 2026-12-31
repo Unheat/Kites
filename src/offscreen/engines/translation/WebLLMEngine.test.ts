@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setOracleDisabledForTests } from './targetLanguageOracle';
-import { WebLLMEngine, WEBLLM_IDLE_DEADLINE_MS, WEBLLM_MAX_GENERATION_MS, WEBLLM_PRESENCE_PENALTY, WEBLLM_RECOVERY_TEMPERATURE, WEBLLM_TEMPERATURE, temperatureForAttempt } from './WebLLMEngine';
+import { WebLLMEngine, WEBLLM_FIRST_TOKEN_MS, WEBLLM_IDLE_DEADLINE_MS, WEBLLM_MAX_GENERATION_MS, WEBLLM_PRESENCE_PENALTY, WEBLLM_RECOVERY_TEMPERATURE, WEBLLM_TEMPERATURE, temperatureForAttempt } from './WebLLMEngine';
 
 // 1. Mock the @mlc-ai/web-llm module
 const mockCreate = vi.fn();
@@ -290,6 +290,7 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
     expect(WEBLLM_IDLE_DEADLINE_MS).toBeLessThan(WEBLLM_MAX_GENERATION_MS);
     // The streamed answer is what the keyed parser receives, not an empty string.
     expect(mockCreate.mock.calls[0][0]).toMatchObject({ stream: true });
+    expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
 
@@ -318,6 +319,84 @@ describe('WebLLMEngine Keyed JSON Protocol', () => {
 
     expect(interrupted).toBe(true);
     vi.useRealTimers();
+  });
+
+  it('waits through a slow prompt prefill inside the first-token window', async () => {
+    vi.useFakeTimers();
+    const interruptGenerate = vi.fn();
+    (engine as any).engine.interruptGenerate = interruptGenerate;
+
+    const streamed = JSON.stringify({ b0: 'slow prefill' });
+    mockCreate.mockImplementation(async () => {
+      async function* tokens() {
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        yield { choices: [{ delta: { content: streamed }, finish_reason: 'stop' }] };
+      }
+      return tokens();
+    });
+
+    const pending = engine.translate(['台詞'], 'ja', 'en');
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(pending).resolves.toEqual(['slow prefill']);
+
+    expect(interruptGenerate).not.toHaveBeenCalled();
+    expect(WEBLLM_FIRST_TOKEN_MS).toBe(30_000);
+    expect(WEBLLM_IDLE_DEADLINE_MS).toBe(15_000);
+    expect(WEBLLM_MAX_GENERATION_MS).toBe(120_000);
+    vi.useRealTimers();
+  });
+
+  it('interrupts a generation that produces no first token inside the first-token window', async () => {
+    vi.useFakeTimers();
+    let interrupted = false;
+    (engine as any).engine.interruptGenerate = vi.fn(() => { interrupted = true; });
+
+    mockCreate.mockImplementation(async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => new Promise((_resolve, reject) => {
+            const check = () => {
+              if (interrupted) {
+                reject(new Error('Generation interrupted'));
+                return;
+              }
+              setTimeout(check, 50);
+            };
+            check();
+          }),
+        };
+      },
+    }));
+
+    const pending = engine.translate(['台詞'], 'ja', 'en');
+    const expectation = expect(pending).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(interrupted).toBe(false);
+    await vi.advanceTimersByTimeAsync(WEBLLM_FIRST_TOKEN_MS - 20_000 + 1_000);
+    await expectation;
+
+    expect(interrupted).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('clears the watchdog timers when the completion fails', async () => {
+    vi.useFakeTimers();
+    mockCreate.mockImplementation(async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => Promise.reject(new Error('generation failed')),
+        };
+      },
+    }));
+
+    try {
+      await expect(
+        (engine as any).requestLlm('prompt', [{ role: 'user', content: 'prompt' }])
+      ).rejects.toThrow('generation failed');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('interrupts generation when the abort signal fires', async () => {
