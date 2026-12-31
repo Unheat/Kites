@@ -29,10 +29,12 @@ Run on a machine with a GPU, because the measurement is the real model in a real
 
 ```bash
 npm run build
-npx tsx scripts/webllm-matrix.mjs --label gate --repeats 2
+npm run gate:translation:matrix -- --label gate --repeats 2
 node scripts/translation-gate.mjs --record --from /tmp/kites-matrix-gate.json --repeats 2
 node scripts/translation-gate.mjs            # verify before committing
 ```
+
+`gate:translation:matrix` forwards its arguments to `scripts/webllm-matrix.mjs` (for example `--only`, `--repeats`, `--label`).
 
 `--record` writes `docs/dev-history/receipts/translation-gate/latest.json`, which stores:
 
@@ -45,7 +47,7 @@ something honest to compare against, use `--absorb`:
 
 ```bash
 git stash && npm run build
-npx tsx scripts/webllm-matrix.mjs --label ref --repeats 2
+npm run gate:translation:matrix -- --label ref --repeats 2
 node scripts/translation-gate.mjs --absorb /tmp/kites-matrix-ref.json
 git stash pop && npm run build
 ``` `baseline.json` is the reference the next run is compared
