@@ -1,5 +1,6 @@
 import { t } from '../../shared/i18n';
-import type { BoundingBox, TextObject } from '../types';
+import type { PageLayerTree } from '../layers/types';
+import type { BoundingBox, ImageLayer, TextObject } from '../types';
 import type { OcrScanSource } from '../state/studioStore';
 import { StudioSourceSampler } from './StudioSourceSampler';
 
@@ -8,6 +9,8 @@ const OCR_CROP_PADDING_PX = 8;
 
 export interface StudioOcrCropOptions {
   textObjects?: TextObject[];
+  imageLayers?: ImageLayer[];
+  layerTree?: PageLayerTree;
   isOverlayRendered?: boolean;
 }
 
@@ -47,6 +50,8 @@ export function createStudioOcrCrops(
     backgroundCanvas: background,
     overlayCanvas: overlay,
     textObjects: options?.textObjects,
+    imageLayers: options?.imageLayers,
+    layerTree: options?.layerTree,
     isOverlayRendered: options?.isOverlayRendered,
     fallbackToBackground: false,
   });

@@ -110,10 +110,50 @@ export function resolveLayerRenderPlan(
   return plan;
 }
 
-/** Options for {@link renderLayers}. */
+/** Options for {@link renderLayers} and {@link paintTextObject}. */
 export interface RenderLayersOptions {
   /** Reusable scratch canvas for warped text layers. */
   scratchCanvas?: HTMLCanvasElement | null;
+}
+
+/**
+ * Paints one text object at its own position, honoring warp meshes and rotation.
+ * Warped text renders into a box-sized scratch canvas and is then warped through
+ * its quad, rotated around the box center like the unwarped renderer. Shared by the
+ * layer renderer, rasterize and composition sampling so warped text agrees everywhere.
+ *
+ * @param ctx - Target canvas 2D context.
+ * @param obj - Text object to paint.
+ * @param options - Optional reusable scratch canvas for warped text.
+ * @returns Nothing.
+ */
+export function paintTextObject(
+  ctx: CanvasRenderingContext2D,
+  obj: TextObject,
+  options: RenderLayersOptions = {}
+): void {
+  if (obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints) {
+    const scratch = options.scratchCanvas ?? document.createElement('canvas');
+    scratch.width = Math.max(1, Math.round(obj.width));
+    scratch.height = Math.max(1, Math.round(obj.height));
+    const scratchCtx = scratch.getContext('2d');
+    if (!scratchCtx) return;
+    scratchCtx.clearRect(0, 0, scratch.width, scratch.height);
+    TextRenderer.renderText(scratchCtx, { ...obj, x: 0, y: 0, rotation: 0 });
+    ctx.save();
+    ctx.translate(obj.x, obj.y);
+    if (obj.rotation) {
+      const centerX = obj.width / 2;
+      const centerY = obj.height / 2;
+      ctx.translate(centerX, centerY);
+      ctx.rotate((obj.rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+    WarpMesh.renderWarpedMesh(ctx, scratch, obj.quadPoints);
+    ctx.restore();
+    return;
+  }
+  TextRenderer.renderText(ctx, obj);
 }
 
 /**
@@ -169,20 +209,7 @@ export function renderLayers(
       ctx.save();
       ctx.globalAlpha = entry.opacity;
       ctx.globalCompositeOperation = blend.canvasComposite;
-      if (obj.warpPreset && obj.warpPreset !== 'none' && obj.quadPoints) {
-        const scratch = options.scratchCanvas ?? document.createElement('canvas');
-        scratch.width = Math.max(1, Math.round(obj.width));
-        scratch.height = Math.max(1, Math.round(obj.height));
-        const scratchCtx = scratch.getContext('2d');
-        if (scratchCtx) {
-          scratchCtx.clearRect(0, 0, scratch.width, scratch.height);
-          TextRenderer.renderText(scratchCtx, { ...paintObject, x: 0, y: 0, rotation: 0 });
-          ctx.translate(obj.x, obj.y);
-          WarpMesh.renderWarpedMesh(ctx, scratch, obj.quadPoints);
-        }
-      } else {
-        TextRenderer.renderText(ctx, paintObject);
-      }
+      paintTextObject(ctx, paintObject, options);
       ctx.restore();
     }
   }

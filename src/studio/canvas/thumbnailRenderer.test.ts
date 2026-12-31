@@ -59,6 +59,24 @@ async function addImage(jobId: number, blobs: { raw?: Blob; translated?: Blob } 
   return id!;
 }
 
+/**
+ * Stores a layer tree whose raster is the only visible layer so the base-blob fast path
+ * applies (a visible background below the raster forces compositing).
+ */
+async function storeRasterOnlyTree(imageId: number): Promise<void> {
+  await db.pageLayers.put({
+    imageId,
+    updatedAt: 1,
+    tree: {
+      version: 1,
+      layers: [
+        { id: BACKGROUND_LAYER_ID, kind: 'background', name: 'Original Scan', visible: false, locked: true, opacity: 1, blendMode: 'normal' },
+        { id: RASTER_LAYER_ID, kind: 'raster', name: 'Cleaned Background', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+      ],
+    },
+  });
+}
+
 beforeEach(async () => {
   clearThumbnailCache();
   await clearDatabase();
@@ -80,7 +98,8 @@ describe('thumbnailRenderer', () => {
 
   it('returns base blob URL directly when no text blocks are present', async () => {
     const fakeBlob = new Blob(['data'], { type: 'image/png' });
-    await db.images.add({ jobId: 1, rawImageBlob: fakeBlob, translatedImageBlob: fakeBlob });
+    const imageId = (await db.images.add({ jobId: 1, rawImageBlob: fakeBlob, translatedImageBlob: fakeBlob }))!;
+    await storeRasterOnlyTree(imageId);
 
     const url = await getTranslatedPageThumbnailUrl(1);
     expect(url).toBeDefined();
@@ -89,7 +108,8 @@ describe('thumbnailRenderer', () => {
 
   it('invalidates cache correctly', async () => {
     const fakeBlob = new Blob(['data'], { type: 'image/png' });
-    await db.images.add({ jobId: 2, rawImageBlob: fakeBlob });
+    const imageId = (await db.images.add({ jobId: 2, rawImageBlob: fakeBlob }))!;
+    await storeRasterOnlyTree(imageId);
     const { createObjectURL } = stubThumbnailEnvironment();
 
     const url1 = await getTranslatedPageThumbnailUrl(2);
@@ -315,6 +335,7 @@ describe('thumbnailRenderer', () => {
     ['raster opacity below 1', { rasterOpacity: 0.5, rasterBlend: 'normal' as const, backgroundAbove: false }],
     ['non-normal raster blend mode', { rasterOpacity: 1, rasterBlend: 'multiply' as const, backgroundAbove: false }],
     ['visible background above the raster', { rasterOpacity: 1, rasterBlend: 'normal' as const, backgroundAbove: true }],
+    ['visible background below the raster', { rasterOpacity: 1, rasterBlend: 'normal' as const, backgroundAbove: false }],
   ])('renders through the shared renderer when %s', async (_label, options) => {
     const rawBlob = new NodeBlob(['raw'], { type: 'image/png' }) as unknown as Blob;
     const cleanBlob = new NodeBlob(['clean'], { type: 'image/png' }) as unknown as Blob;
@@ -410,7 +431,8 @@ describe('thumbnailRenderer', () => {
   it('defers revoking an invalidated URL so mounted consumers can swap first', async () => {
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
     const fakeBlob = new Blob(['data'], { type: 'image/png' });
-    await db.images.add({ jobId: 3, rawImageBlob: fakeBlob });
+    const imageId = (await db.images.add({ jobId: 3, rawImageBlob: fakeBlob }))!;
+    await storeRasterOnlyTree(imageId);
     const url = await getTranslatedPageThumbnailUrl(3);
 
     vi.useFakeTimers();
@@ -467,7 +489,8 @@ describe('thumbnailRenderer', () => {
   it('prefers translatedImageBlob over rawImageBlob', async () => {
     const raw = new Blob(['raw'], { type: 'image/png' });
     const translated = new Blob(['translated'], { type: 'image/png' });
-    await addImage(11, { raw, translated });
+    const imageId = await addImage(11, { raw, translated });
+    await storeRasterOnlyTree(imageId);
     const { createObjectURL } = stubThumbnailEnvironment();
 
     await getTranslatedPageThumbnailUrl(11);
@@ -538,8 +561,10 @@ describe('thumbnailRenderer', () => {
   });
 
   it('revokes all cached URLs and clears the cache', async () => {
-    await addImage(20);
-    await addImage(21);
+    const image20 = await addImage(20);
+    const image21 = await addImage(21);
+    await storeRasterOnlyTree(image20);
+    await storeRasterOnlyTree(image21);
     const { createObjectURL, revokeObjectURL } = stubThumbnailEnvironment();
 
     const url20 = await getTranslatedPageThumbnailUrl(20);

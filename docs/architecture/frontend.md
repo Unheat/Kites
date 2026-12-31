@@ -216,7 +216,8 @@ extension, not by per-symbol docs.
   (`src/studio/layers/renderLayers.ts`) resolve the tree against the live scene and paint visible
   layers in tree order with per-layer opacity/blend. `StudioCanvas` (overlay layers),
   `compositeExport`, `thumbnailRenderer` (now includes stickers; the base-blob fast path is used
-  only for a single full-opacity normal raster with no visible overlays or background above it)
+  only for a single full-opacity normal raster with no visible overlays and no visible background,
+  because a transparent clean plate reveals the background below it)
   and `psdExport` (same plan; hidden layers preserved with `hidden: true`, locked layers
   `protected.all`, opacity/blend written) all consume it.
 - **Layers panel**: `LayersPanel` renders the topmost-first list with select, show/hide, lock,

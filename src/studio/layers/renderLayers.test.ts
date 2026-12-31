@@ -276,6 +276,50 @@ describe('shared layer renderer', () => {
     ]);
   });
 
+  it('rotates warped text around the box center before rendering the mesh', () => {
+    const target = makeCanvas('target');
+    const ctx = target.getContext('2d')!;
+    const translateCalls: Array<[number, number]> = [];
+    const rotateCalls: number[] = [];
+    const originalTranslate = ctx.translate.bind(ctx);
+    const originalRotate = ctx.rotate.bind(ctx);
+    ctx.translate = ((x: number, y: number) => {
+      translateCalls.push([x, y]);
+      originalTranslate(x, y);
+    }) as CanvasRenderingContext2D['translate'];
+    ctx.rotate = ((angle: number) => {
+      rotateCalls.push(angle);
+      originalRotate(angle);
+    }) as CanvasRenderingContext2D['rotate'];
+    const transformSpy = vi.spyOn(ctx, 'transform');
+    const warped = textObject('warped', {
+      warpPreset: 'arch',
+      quadPoints: [{ x: 0, y: 10 }, { x: 80, y: 10 }, { x: 80, y: 30 }, { x: 0, y: 30 }],
+      rotation: 90,
+    });
+    const tree: PageLayerTree = {
+      version: 1,
+      layers: [
+        { id: BACKGROUND_LAYER_ID, kind: 'background', name: 'background', visible: true, locked: true, opacity: 1, blendMode: 'normal' },
+        { id: RASTER_LAYER_ID, kind: 'raster', name: 'raster', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+        { id: textLayerId('warped'), kind: 'text', name: 'warped', refId: 'warped', visible: true, locked: false, opacity: 1, blendMode: 'normal' },
+      ],
+    };
+    const plan = resolveLayerRenderPlan(
+      tree,
+      { imageLayers: [], textObjects: [warped] },
+      { viewMode: 'translated' }
+    );
+
+    renderLayers(ctx, plan, { scratchCanvas: document.createElement('canvas') });
+
+    expect(translateCalls[0]).toEqual([warped.x, warped.y]);
+    expect(translateCalls[1]).toEqual([warped.width / 2, warped.height / 2]);
+    expect(rotateCalls).toEqual([Math.PI / 2]);
+    expect(translateCalls[2]).toEqual([-warped.width / 2, -warped.height / 2]);
+    expect(transformSpy).toHaveBeenCalledTimes(20);
+  });
+
   it('skips skipped and artwork text layers in the plan', () => {
     const scene = buildScene();
     const textObjects = [
