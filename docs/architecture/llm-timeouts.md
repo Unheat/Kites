@@ -71,7 +71,7 @@ Cloud Shared Pool still uses the fixed non-streaming path described under "Curre
 | WebLLM | `ProgressWatchdog` idle 15 s re-armed on every streamed chunk + 120 s ceiling (`WEBLLM_IDLE_DEADLINE_MS`, `WEBLLM_MAX_GENERATION_MS`); model init is already outside the watchdog, prefill is inside the 15 s idle |
 | Custom API | fixed 45 s per attempt (`REQUEST_TIMEOUT_MS`), `stream: false`, retry once on 408/429/5xx, AbortError not retried |
 | Pool client | fixed 30 s abort (`POOL_CLIENT_TIMEOUT_MS`), announces `client_timeout_ms: 30000` |
-| Pool worker | waterfall 25 s, per-route timeout 2–12 s (`MAX_TIMEOUT_MS` 12 s), `stream: false`; validator rejects `stream: true` with `stream_not_supported` |
+| Pool worker | waterfall 25 s, per-route timeout 2–12 s (`MAX_TIMEOUT_MS` 12 s), `stream: false`; validator rejects `stream: true` with `stream_not_supported`; provider-health probe 12 s (`PROBE_TIMEOUT_MS`) |
 
 ## Per-tier notes
 
@@ -150,6 +150,17 @@ The chain is additive: each engine attempt starts its own bounds fresh, and ther
 page-level deadline today. A page can therefore outlive any single tier's ceiling when several
 engines are slow in turn (see Open questions).
 
+### Provider health probe
+
+- `GET /internal/provider-health` (`worker/src/http/provider-health.ts`) probes every catalog route
+  through the same adapters with `PROBE_TIMEOUT_MS`, raised from 12 s to 60 s to match the pool's
+  per-route first-chunk cap: a route allowed 60 s in production must not be reported broken by a
+  12 s probe (the 2026-12-30 run measured `typhoon-30b-a3b` at 9.6 s against the 12 s cap).
+- One retry on `invalid_output`, so the worst case is 2 × 60 s.
+- The `worker-key-health.yml` curl `--max-time` is raised 90 s → 180 s to cover that worst case.
+- The latency tracker's `MAX_TIMEOUT_MS` (60 s) stays aligned with the probe budget; the old
+  "matches the 12 s ceiling the provider-health probe already allows" comment becomes 60 s.
+
 ### Pool per-route EMA learning rules
 
 The adaptive first-chunk budget for streamed routes is learned per route and per workload bucket
@@ -190,15 +201,21 @@ Any non-empty streamed delta counts as progress — content **or** reasoning:
 
 | Budget | Custom API | Pool | WebLLM local |
 | --- | --- | --- | --- |
-| Input | default 4000 tokens (default context window 8192); configurable: window 2048–131072, input 512–131072 | 2048 chars total across all messages, 32 KB request body (also 20 messages, `max_tokens` ≤ 2048) | 1024-token planner window, 550 input tokens (`DEFAULT_WEBLLM_MAX_INPUT_TOKENS`), 8 segments per batch |
-| Output | default 4096 tokens (configurable 64–65536); thinking tokens count inside | answer 1024 + thinking headroom 1024 = 2048 hard cap (`MAX_POOL_ANSWER_TOKENS`, `REASONING_OUTPUT_HEADROOM`, `MAX_POOL_OUTPUT_TOKENS`) | `maxTokensForBatch` clamped to 1024 |
+| Input | default 4000 tokens (default context window 8192); configurable: window 2048–131072, input 512–131072 | 2048 chars total across all messages, 32 KB request body (also 20 messages, `max_tokens` ≤ 3072) | 1024-token planner window, 550 input tokens (`DEFAULT_WEBLLM_MAX_INPUT_TOKENS`), 8 segments per batch |
+| Output | default 4096 tokens (configurable 64–65536); thinking tokens count inside | answer 1024 + thinking headroom 2048 = 3072 hard cap (`MAX_POOL_ANSWER_TOKENS` 1024, `REASONING_OUTPUT_HEADROOM` 2048, `MAX_POOL_OUTPUT_TOKENS` 3072) | `maxTokensForBatch` clamped to 1024 |
 
 - **Custom API:** input + output + ChatML framing are always clamped to the configured context
   window; the completion floor derives from the window (reserve `min(4096, window / 2)`, min 512)
   unless the profile sets explicit overrides. Story context is opt-in with its own budget.
 - **Pool:** `maxTokensForBatch` clamps the answer estimate to 1024; the Durable Object adds the
-  1024-token headroom only on routes that declare `thinking: true`; the validator and adapter
-  defaults enforce the 2048 cap; the upstream response body is bounded at 64 KB.
+  2048-token headroom only on routes that declare `thinking: true`; the validator and adapter
+  defaults enforce the 3072 cap; the upstream response body is bounded at 64 KB.
+- **Pool thinking headroom decision (2026-12-31):** raised from 1024 to 2048. The four
+  `thinking: true` routes — `groq-gpt-oss-120b`, `groq-qwen-3.8`, `groq-gpt-oss-20b` and
+  `openrouter-free` — share `max_tokens` between private reasoning and the answer, so 1024 tokens
+  could be spent thinking before any keyed JSON is emitted. Unused room is free because providers
+  bill generated tokens, not the ceiling, and each route's TPM/TPD windows bound spend; 3072 stays
+  below the Custom API default of 4096.
 - **WebLLM:** XGrammar keyed-JSON schema; story context is Custom API only.
 
 ## Evidence for the numbers
@@ -209,8 +226,8 @@ Any non-empty streamed delta counts as progress — content **or** reasoning:
   ~43 s to first text.
 - **60 s first token** covers that measured tail and the ~43 s thinking prefill; **30 s idle** is
   roughly 30× normal chunk gaps; **120 s ceilings** are several times a typical batch. Our batches
-  are small: WebLLM has a 1024-token context, the pool allows at most 1024 answer + 1024 reasoning
-  tokens, and Custom API answers are a few hundred tokens of keyed JSON.
+  are small: WebLLM has a 1024-token context, the pool allows at most 1024 answer + 2048 reasoning
+  tokens (3072 cap), and Custom API answers are a few hundred tokens of keyed JSON.
 - **Local WebLLM** keeps the fast 15 s stall detector for streaming tokens and adds a 30 s prefill
   window because a working local model emits a token well within a second once prefill finishes.
 - **SDK defaults:** OpenAI and Anthropic SDKs default to a 10-minute total timeout and both
@@ -280,8 +297,6 @@ Any non-empty streamed delta counts as progress — content **or** reasoning:
 
 Not decided:
 
-- **Pool thinking headroom:** raise `REASONING_OUTPUT_HEADROOM` from 1024 to 2048 (total cap 3072)?
-  The current 2048 cap leaves 1024 for reasoning; a reasoning-heavy route may need more.
 - **Engine-chain page deadline:** add a page-level deadline across the engine chain? The chain is
   additive today, so a page with several slow engines can outlive any single tier's ceiling.
 - **Custom API ceiling for long outputs:** 120 s may be tight for a full 4096-token output on a slow
