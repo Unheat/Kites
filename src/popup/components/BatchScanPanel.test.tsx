@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
+import { Blob as NodeBlob } from 'node:buffer';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
@@ -534,6 +535,119 @@ describe('BatchScanPanel UI & Controls', () => {
     else delete (URL as any).revokeObjectURL;
   });
 
+  it('prefers the baked page for history thumbnails and sends jobId when exporting history pages', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    let urlCounter = 0;
+    const createObjectURL = vi.fn(() => `blob:history-${++urlCounter}`);
+    (URL as any).createObjectURL = createObjectURL;
+    (URL as any).revokeObjectURL = vi.fn();
+    const root = createRoot(container);
+
+    try {
+      const jobId = (await db.translationJobs.add({
+        timestamp: 1700000000000,
+        status: 'completed',
+        srcUrl: 'https://example.com/history-baked.jpg',
+      }))!;
+      await db.images.add({
+        jobId,
+        rawImageBlob: new NodeBlob(['raw'], { type: 'image/jpeg' }) as unknown as Blob,
+        translatedImageBlob: new NodeBlob(['plate'], { type: 'image/jpeg' }) as unknown as Blob,
+        bakedImageBlob: new NodeBlob(['baked-page'], { type: 'image/jpeg' }) as unknown as Blob,
+      });
+
+      const sendMessageMock = vi.fn().mockImplementation((tabIdOrMsg: any, maybeMsg?: any) => {
+        const msg = maybeMsg || tabIdOrMsg;
+        if (msg.type === 'SCAN_CHAPTER_PAGES') {
+          return Promise.resolve({ status: 'success', pages: [] });
+        }
+        if (msg.type === 'GET_QUEUE_STATUS') {
+          return Promise.resolve({ status: 'success', jobs: [] });
+        }
+        if (msg.type === 'EXPORT_CHAPTER_ZIP') {
+          return Promise.resolve({ phase: 'success' });
+        }
+        return Promise.resolve({ status: 'success' });
+      });
+
+      (globalThis as any).chrome = {
+        tabs: {
+          query: vi.fn().mockResolvedValue([{ id: 101, url: 'https://mangadex.org/chapter/1' }]),
+          sendMessage: sendMessageMock,
+        },
+        runtime: { sendMessage: sendMessageMock },
+      };
+
+      await act(async () => {
+        root.render(<BatchScanPanel />);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      const historyTab = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('History')
+      ) as HTMLButtonElement;
+      await act(async () => {
+        historyTab.click();
+      });
+      // The History tab click reloads history items; wait for that second load's URL to render.
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (
+          createObjectURL.mock.calls.length >= 4 &&
+          container.querySelector('img[alt="Page 1"]')?.getAttribute('src') === 'blob:history-3'
+        ) {
+          break;
+        }
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      expect(container.querySelector('img[alt="Page 1"]')?.getAttribute('src')).toBe('blob:history-3');
+      expect(await (createObjectURL.mock.calls[2][0] as Blob).text()).toBe('baked-page');
+
+      const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Export ZIP')
+      ) as HTMLButtonElement;
+      await act(async () => {
+        exportBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(sendMessageMock).toHaveBeenCalledWith(
+        101,
+        expect.objectContaining({
+          type: 'EXPORT_CHAPTER_ZIP',
+          payload: {
+            records: [
+              expect.objectContaining({
+                originalUrl: 'https://example.com/history-baked.jpg',
+                translatedUrl: 'blob:history-3',
+                jobId,
+                sourcePage: 'history',
+                sequence: 1,
+              }),
+            ],
+          },
+        }),
+        { frameId: 0 }
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+      await db.images.clear();
+      await db.translationJobs.clear();
+      if (originalCreateObjectURL) (URL as any).createObjectURL = originalCreateObjectURL;
+      else delete (URL as any).createObjectURL;
+      if (originalRevokeObjectURL) (URL as any).revokeObjectURL = originalRevokeObjectURL;
+      else delete (URL as any).revokeObjectURL;
+    }
+  });
+
   it('revokes previous history object URLs when refreshing and on unmount', async () => {
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -577,9 +691,11 @@ describe('BatchScanPanel UI & Controls', () => {
     await act(async () => {
       root.render(<BatchScanPanel />);
     });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    for (let attempt = 0; attempt < 50 && createObjectURL.mock.calls.length < 2; attempt += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     expect(revokeObjectURL).not.toHaveBeenCalled();
 
@@ -588,8 +704,12 @@ describe('BatchScanPanel UI & Controls', () => {
     ) as HTMLButtonElement;
     await act(async () => {
       historyTab.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    for (let attempt = 0; attempt < 50 && createObjectURL.mock.calls.length < 4; attempt += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
     expect(createObjectURL).toHaveBeenCalledTimes(4);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-1');
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:history-2');

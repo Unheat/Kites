@@ -772,6 +772,147 @@ describe('chapterZip', () => {
       expect(res2.busy).toBe(true); // second call returned snapshot of busy state
     });
 
+    it('resolves popup-owned history pages through the background resolver once per job id', async () => {
+      const sourcePage = 'https://example.com/ch1';
+      const bytes = new Uint8Array([137, 80, 78, 71]);
+      const records: ChapterImageRecord[] = [
+        {
+          originalUrl: 'https://example.com/history-1.jpg',
+          translatedUrl: 'blob:chrome-extension://abcdef/popup-1',
+          jobId: 41,
+          sourcePage: 'history',
+          documentPath: null,
+          documentY: 0,
+          sequence: 1,
+        },
+        {
+          originalUrl: 'https://example.com/history-2.jpg',
+          translatedUrl: 'blob:chrome-extension://abcdef/popup-2',
+          jobId: 41,
+          sourcePage: 'history',
+          documentPath: null,
+          documentY: 1000,
+          sequence: 2,
+        },
+      ];
+      const resolveJobImage = vi.fn(async () => 'blob:resolved-41');
+      const fetcher = vi.fn(async (url: string) => {
+        if (url !== 'blob:resolved-41') throw new Error(`unexpected fetch ${url}`);
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      });
+      const download = vi.fn();
+      const exporter = createChapterExporter({
+        getRecords: () => [],
+        getSourcePage: () => sourcePage,
+        getTitle: () => 'History',
+        fetcher,
+        download,
+        resolveJobImage,
+      });
+
+      const result = await exporter.exportChapter(records);
+
+      expect(result.phase).toBe('success');
+      expect(result.included).toBe(2);
+      expect(result.failed).toBe(0);
+      expect(resolveJobImage).toHaveBeenCalledTimes(1);
+      expect(resolveJobImage).toHaveBeenCalledWith(41);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(fetcher).toHaveBeenCalledWith('blob:resolved-41', expect.any(Object));
+      expect(download).toHaveBeenCalledTimes(1);
+    });
+
+    it('exports a mixed page and history selection, resolving only the history page', async () => {
+      const bytes = new Uint8Array([1, 2, 3]);
+      const records: ChapterImageRecord[] = [
+        {
+          originalUrl: 'https://example.com/page-1.png',
+          translatedUrl: 'blob:content-page-1',
+          sourcePage: 'https://example.com/ch1',
+          documentPath: null,
+          documentY: 0,
+          sequence: 1,
+        },
+        {
+          originalUrl: 'https://example.com/history-1.png',
+          translatedUrl: 'blob:chrome-extension://abcdef/popup-1',
+          jobId: 9,
+          sourcePage: 'history',
+          documentPath: null,
+          documentY: 1000,
+          sequence: 2,
+        },
+      ];
+      const resolveJobImage = vi.fn(async () => 'blob:resolved-9');
+      const fetchedUrls: string[] = [];
+      const fetcher = vi.fn(async (url: string) => {
+        fetchedUrls.push(url);
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      });
+      const exporter = createChapterExporter({
+        getRecords: () => [],
+        getSourcePage: () => 'https://example.com/ch1',
+        getTitle: () => 'Mixed',
+        fetcher,
+        download: vi.fn(),
+        resolveJobImage,
+      });
+
+      const result = await exporter.exportChapter(records);
+
+      expect(result.phase).toBe('success');
+      expect(result.included).toBe(2);
+      expect(resolveJobImage).toHaveBeenCalledTimes(1);
+      expect(fetchedUrls).toEqual(['blob:content-page-1', 'blob:resolved-9']);
+    });
+
+    it('counts a history page as failed when it cannot be resolved into a content-owned URL', async () => {
+      const records: ChapterImageRecord[] = [
+        {
+          originalUrl: 'https://example.com/page-1.png',
+          translatedUrl: 'blob:content-page-1',
+          sourcePage: 'https://example.com/ch1',
+          documentPath: null,
+          documentY: 0,
+          sequence: 1,
+        },
+        {
+          originalUrl: 'https://example.com/history-1.png',
+          translatedUrl: 'blob:chrome-extension://abcdef/popup-1',
+          jobId: 12,
+          sourcePage: 'history',
+          documentPath: null,
+          documentY: 1000,
+          sequence: 2,
+        },
+      ];
+      const fetcher = vi.fn(async (url: string) => {
+        if (url === 'blob:content-page-1') {
+          return new Response(new Uint8Array([1, 2, 3]), {
+            status: 200,
+            headers: { 'Content-Type': 'image/png' },
+          });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      });
+      const resolveJobImage = vi.fn(async () => undefined);
+      const exporter = createChapterExporter({
+        getRecords: () => [],
+        getSourcePage: () => 'https://example.com/ch1',
+        getTitle: () => 'Partial',
+        fetcher,
+        download: vi.fn(),
+        resolveJobImage,
+      });
+
+      const result = await exporter.exportChapter(records);
+
+      expect(result).toMatchObject({ phase: 'partial', included: 1, failed: 1 });
+      expect(resolveJobImage).toHaveBeenCalledWith(12);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledWith('blob:content-page-1', expect.any(Object));
+    });
+
     it('exports explicit records passed to exportChapter even when they are not in the registry', async () => {
       const specificRecords: ChapterImageRecord[] = [
         {

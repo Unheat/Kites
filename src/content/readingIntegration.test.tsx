@@ -796,6 +796,70 @@ describe('real content reading shortcut wiring', () => {
     expect(document.querySelector('.kites-reader-modal')).not.toBeNull();
   });
 
+  it('clears the reader Translate all spinner when every batch page ends in error', async () => {
+    const pages = [
+      image('https://example.com/ch/page-1.png'),
+      image('https://example.com/ch/page-2.png'),
+      image('https://example.com/ch/page-3.png'),
+    ];
+    media.targets = pages;
+    await mount();
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    const translateAll = document.querySelector<HTMLButtonElement>('.kites-reader-btn-primary');
+    expect(translateAll).not.toBeNull();
+    await act(async () => { translateAll!.click(); });
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'BATCH_QUEUE_TRANSLATIONS' }));
+    expect(document.querySelector('.kites-reader-modal')?.textContent).toContain('Translating 0/3');
+
+    for (const page of pages) {
+      await deliver({
+        type: 'TRANSLATION_ERROR',
+        payload: { originalUrl: page.srcUrl, error: 'pipeline failed' },
+      });
+    }
+
+    const modalText = document.querySelector('.kites-reader-modal')?.textContent ?? '';
+    expect(modalText).not.toContain('Translating 0/3');
+    expect(document.querySelector('.kites-reader-btn-primary')).not.toBeNull();
+  });
+
+  it('clears the reader Translate all spinner when the batch response rejects every page', async () => {
+    const pages = [
+      image('https://example.com/ch/rejected-1.png'),
+      image('https://example.com/ch/rejected-2.png'),
+    ];
+    media.targets = pages;
+    await mount();
+    await deliver({ type: 'OPEN_CHAPTER_READER' });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    sendMessage.mockImplementation((message: any) => {
+      if (message?.type === 'BATCH_QUEUE_TRANSLATIONS') {
+        return Promise.resolve({
+          status: 'success',
+          queuedCount: 0,
+          total: pages.length,
+          queuedUrls: [],
+          rejected: pages.map((page) => ({ url: page.srcUrl, error: 'Translation queue is full.' })),
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const translateAll = document.querySelector<HTMLButtonElement>('.kites-reader-btn-primary');
+    expect(translateAll).not.toBeNull();
+    await act(async () => {
+      translateAll!.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    const modalText = document.querySelector('.kites-reader-modal')?.textContent ?? '';
+    expect(modalText).not.toContain('Translating');
+    expect(document.querySelector('.kites-reader-btn-primary')).not.toBeNull();
+  });
+
   it('repeats the last screen crop when the REPEAT_SCREEN_CROP command arrives', async () => {
     sessionStorage.setItem('kites_last_screen_crop', JSON.stringify({ left: 30, top: 40, width: 200, height: 150 }));
     await mount();
