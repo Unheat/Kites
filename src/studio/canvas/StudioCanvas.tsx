@@ -599,11 +599,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   // Spacebar pan gesture & keyboard shortcut listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat) {
+      if (e.code === 'Space') {
         const target = e.target as HTMLElement;
         if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+        // Held Space fires repeat keydowns; cancel the browser scroll on every one.
         e.preventDefault();
-        setIsSpacePanning(true);
+        if (!e.repeat) setIsSpacePanning(true);
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedTextId) {
         const target = e.target as HTMLElement;
@@ -646,11 +647,18 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     };
 
+    // Keyup is missed when the window loses focus or the tab hides mid-pan.
+    const resetSpacePanning = () => setIsSpacePanning(false);
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', resetSpacePanning);
+    document.addEventListener('visibilitychange', resetSpacePanning);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', resetSpacePanning);
+      document.removeEventListener('visibilitychange', resetSpacePanning);
     };
   }, [selectedTextId, editingTextId, handleDeleteSelectedText, handleDuplicateSelectedText, handleCopyStyle, handlePasteStyle, handleToggleBold, handleToggleItalic]);
 
