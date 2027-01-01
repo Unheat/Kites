@@ -16,6 +16,8 @@ This document preserves the complete technical background, rationale, and implem
   Packages: `ppu-paddle-ocr`, `ppu-paddle-ocr/node`, `@napi-rs/canvas`, `@napi-rs/canvas-darwin-arm64`, `canvas`, and `onnxruntime-node`. Without these exclusions, Rolldown may attempt to parse native `.node` binaries as UTF-8 and bundle the desktop/OpenCV fallback into the browser extension.
 * **Keep `build.minify` mode-aware:**
   `minify: mode === 'production'` leaves dev output readable while production dead-code elimination removes blocks guarded by `import.meta.env.DEV`, including performance timing and diagnostic logs.
+* **Expect Chrome's Local Network Access prompt only in dev builds:**
+  Under `npm run dev`, the CRXJS content-script loaders (`src/content/index.tsx-loader.js`, `src/content/untaint.ts-loader.js`) import `vendor/vite-client.js`, whose Vite HMR client opens a WebSocket to the dev server on loopback port `5173`. Content-script requests are attributed to the page's web origin, so Chrome's Local Network Access prompt ("wants to access other apps and services on this device") names the visited website rather than Kites. Allow keeps HMR working on that site and Block stops it, and Chrome remembers the decision per origin. Production builds (`npm run build`, `npm run package`) contain no dev-server or Vite HMR references, so store users never see this prompt and store-submission testing should load a packaged or production build instead of the dev `dist/`.
 
 ---
 
