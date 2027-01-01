@@ -78,6 +78,7 @@ To run local ONNX Runtime Web and WebLLM models on your GPU:
 npm run dev
 ```
 - Starts the Vite server at `http://localhost:5173/`.
+- Dev builds can show Chrome's Local Network Access prompt on new sites because the content scripts' Vite HMR client connects to the loopback dev server; see [workarounds §1](workarounds.md#1-vite-8--crxjs-build-configuration).
 - Hot Module Replacement (HMR) will update UI files in `src/popup/` and `src/App.tsx`.
 - **Note on Extension Reloading:** Whenever you modify files in `src/background/` or `src/content/`, click the 🔄 **Refresh icon** on the Kites card in `chrome://extensions/` to reload the extension context in Chrome.
 
