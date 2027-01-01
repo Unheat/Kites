@@ -740,6 +740,62 @@ describe('StudioCanvas wheel zoom', () => {
   });
 });
 
+describe('StudioCanvas spacebar pan gesture', () => {
+  /** Dispatches a cancelable Space keydown to a target (window by default). */
+  function spaceKeyDown(target: EventTarget = window, init: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', {
+      code: 'Space', key: ' ', bubbles: true, cancelable: true, ...init,
+    });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  }
+
+  /** Returns the scrollable canvas stage whose class reflects pan mode. */
+  function stage(): HTMLElement {
+    return container.querySelector('[data-studio-canvas-container="true"]') as HTMLElement;
+  }
+
+  it('cancels the browser default for every Space keydown while the key is held', () => {
+    expect(spaceKeyDown().defaultPrevented).toBe(true);
+    expect(stage().classList.contains('cursor-grab')).toBe(true);
+
+    // Held Space fires repeats; each one must still cancel the browser's page scroll.
+    expect(spaceKeyDown(window, { repeat: true }).defaultPrevented).toBe(true);
+    expect(stage().classList.contains('cursor-grab')).toBe(true);
+  });
+
+  it.each(['input', 'textarea', 'contenteditable'] as const)(
+    'leaves Space untouched on %s targets',
+    (kind) => {
+      const target = document.createElement(kind === 'input' ? 'input' : kind === 'textarea' ? 'textarea' : 'div');
+      if (kind === 'contenteditable') {
+        Object.defineProperty(target, 'isContentEditable', { value: true });
+      }
+      container.appendChild(target);
+
+      expect(spaceKeyDown(target).defaultPrevented).toBe(false);
+      expect(stage().classList.contains('cursor-grab')).toBe(false);
+    },
+  );
+
+  it('clears pan mode on keyup, window blur and visibilitychange', () => {
+    spaceKeyDown();
+    expect(stage().classList.contains('cursor-grab')).toBe(true);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true })); });
+    expect(stage().classList.contains('cursor-grab')).toBe(false);
+
+    spaceKeyDown();
+    expect(stage().classList.contains('cursor-grab')).toBe(true);
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    expect(stage().classList.contains('cursor-grab')).toBe(false);
+
+    spaceKeyDown();
+    expect(stage().classList.contains('cursor-grab')).toBe(true);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(stage().classList.contains('cursor-grab')).toBe(false);
+  });
+});
+
 describe('StudioCanvas blur paint patch', () => {
   it('captures an undo patch padded by the blur kernel radius', () => {
     act(() => studioStore.setState({
