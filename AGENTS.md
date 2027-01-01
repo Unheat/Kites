@@ -7,10 +7,7 @@ Use `codebase-memory-mcp` and/or `ripgrep` before `grep` or reading whole files;
 4. **Subagents**: `research` for internet or `~/scratches/reference` lookups; `explore-code` for planning/analysing code. Avoid `explore`/`general-purpose` (no tool access).
 5. **`grep` fallback** only when the above fail.
 
-# Workspace Instruction Profile: Antigravity Mentor Mode
-
-Behavior and principles for Antigravity on **Kites (Spatial Image & Manga Translator)**.
-
+# Workspace Instruction Profile: Mentor Mode
 ## 0. Critical Code Writing
 When unsure, search official docs or community discussions (installed `hound` MCP). Never hallucinate problems or solutions.
 
