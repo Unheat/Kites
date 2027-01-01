@@ -50,6 +50,9 @@ When you trigger a translation:
 - **`offscreen`:** Runs neural network models (WebGPU / WASM) in an isolated offscreen document without timing out service workers.
 - **`storage`:** Stores your local preferences and API keys, plus in-memory session storage for live chapter story context.
 - **`identity`:** Used solely for optional Google OAuth authentication to the community translation pool.
+- **`declarativeNetRequestWithHostAccess`:** Temporarily sets the `Referer` header with session-scoped `modifyHeaders` rules scoped to the image's own domain, so anti-hotlinking image CDNs serve images you are translating.
+- **`unlimitedStorage`:** Keeps locally stored models and caches (WebLLM model weights and OCR assets in Cache Storage, plus translation jobs and Studio projects in IndexedDB) beyond the default extension storage quota.
+- **`sidePanel`:** Opens Kites' own interface (Home, Batch, Settings and the Custom API form) in Chrome's side panel via the "Open in sidebar" button so it stays open while browsing; the button is hidden where the API is unavailable.
 
 ---
 

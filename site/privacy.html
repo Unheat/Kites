@@ -203,6 +203,9 @@
         <li><code>offscreen</code>: Runs memory-intensive neural network models (WebGPU and WebAssembly) inside an isolated offscreen document, preventing browser service worker timeouts.</li>
         <li><code>storage</code>: Stores your language preferences, engine choices, and private API keys locally on your device via <code>chrome.storage.local</code>.</li>
         <li><code>identity</code>: Used solely for optional Google OAuth authentication to access the community Cloudflare translation pool.</li>
+        <li><code>declarativeNetRequestWithHostAccess</code>: Temporarily sets the <code>Referer</code> header with session-scoped <code>modifyHeaders</code> rules scoped to the image's own domain, so anti-hotlinking image CDNs serve images you are translating.</li>
+        <li><code>unlimitedStorage</code>: Keeps locally stored models and caches (WebLLM model weights and OCR assets in Cache Storage, plus translation jobs and Studio projects in IndexedDB) beyond the default extension storage quota.</li>
+        <li><code>sidePanel</code>: Opens Kites' own interface (Home, Batch, Settings and the Custom API form) in Chrome's side panel via the "Open in sidebar" button so it stays open while browsing; the button is hidden where the API is unavailable.</li>
       </ul>
 
       <h2>4. Data Sharing, Sale, and Disclosure</h2>
