@@ -137,6 +137,7 @@ other AI tools.
    npm run lint      # Run linter
    npm run docs:check # Documentation gate
    npm run build     # Verify TypeScript types and production bundle
+   npm run bundle:check # Scan built dist/ for remotely-hosted code URLs (MV3)
    ```
    *(If modifying the translation worker, also run `npm run worker:test` — it runs both the Node Vitest suite and the workerd/Miniflare Durable Object suite.)*
 2. **Push your branch and open a PR** using the [Pull Request Template](.github/pull_request_template.md).
@@ -156,6 +157,7 @@ Before submitting for review, ensure:
 - [ ] `npm run lint` passes with zero errors.
 - [ ] `npm run docs:check` passes, and changed behaviour is reflected in the matching architecture doc.
 - [ ] `npm run build` succeeds without TypeScript or bundling warnings.
+- [ ] `npm run bundle:check` passes on the built `dist/` (no remotely-hosted code URLs).
 - [ ] Preserves established library workarounds (Vite 8 config, popup RPC routing, LaMa cache reuse).
 - [ ] PR description uses the [Pull Request Template](.github/pull_request_template.md).
 
