@@ -80,6 +80,24 @@ if [ -f scripts/e2e/run.mjs ]; then
   fi
 fi
 
+# 1c. Bundle remote-code gate: Manifest V3 rejects remotely-hosted code in the extension
+# package. Always rebuild the production bundle first so a leftover dev-server dist/ (CRXJS
+# dev mode with react-refresh) or stale build cannot mask or fake the scan of the dir
+# `npm run package` zips.
+if [ -f scripts/check-bundle-remote-code.mjs ]; then
+  echo "🔒 [swe-git-gate] Building production bundle for remote-code gate..."
+  if ! npm run build > /dev/null 2>&1; then
+    echo "❌ [swe-git-gate] BLOCKED: build failed before the remote-code bundle gate!" >&2
+    exit 1
+  fi
+  if ! npm run bundle:check; then
+    echo "❌ [swe-git-gate] BLOCKED: remotely-hosted code URL detected in dist/!" >&2
+    echo "   Run 'npm run bundle:check' to inspect. Fix the bundle source; do not skip this gate." >&2
+    exit 1
+  fi
+  echo "✅ [swe-git-gate] Bundle remote-code gate passed."
+fi
+
 # 2. Check for unresolved merge conflicts
 if git grep -n "^<<<<<<< " -- ':!*.test.*' ':!*.json' ':!*.md' 2>/dev/null; then
   echo "❌ [swe-git-gate] BLOCKED: Unresolved merge conflicts detected in code!" >&2

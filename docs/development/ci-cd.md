@@ -35,7 +35,8 @@ Job `test-and-build` runs, in order:
 4. **Documentation gate** — `npm run docs:check` (undocumented-symbol ratchet, then TSDoc shape including the per-symbol `@param` completeness ratchet), followed by `npm run docs:test` for the gate self-tests.
 5. **API reference** — `npm run docs:api` (TypeDoc; must generate without validation warnings).
 6. **Build** — `npm run build` (`copy-wasm` → `tsc -b` → `vite build`). TypeScript project checks fail the build.
-7. **Artifact** — `dist/` uploaded as `kites-extension-build`, 7-day retention.
+7. **Bundle remote-code gate** — `npm run bundle:check` scans the built `dist/` for remotely-hosted code URLs (Manifest V3 forbids them), followed by `npm run bundle:test` for the gate self-tests.
+8. **Artifact** — `dist/` uploaded as `kites-extension-build`, 7-day retention.
 
 PRs to `main` must pass this workflow before merge.
 

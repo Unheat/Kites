@@ -287,3 +287,15 @@ This document preserves the complete technical background, rationale, and implem
   jsdom 31 follows the CSSWG resolution and returns empty `getComputedStyle()` values for elements outside a document (matching Blink/WebKit). Tests for `discoverAddedMediaTargets`/`createStyleRevealedTarget` must attach fixtures to `document.body`; production callers only receive attached MutationObserver nodes.
 * **CSSOM serializes zero lengths with units:**
   jsdom 31 serializes `translate3d(208px, 108px, 0)` as `translate3d(208px, 108px, 0px)`, matching browsers. `overlayPlacement.test.ts` asserts the browser-serialized string.
+
+---
+
+## 20. ppu-paddle-ocr `platform.web.js` jsdelivr wasmPaths Fallback
+
+**Affected Files:** [`vite.config.ts`](../../vite.config.ts), [`scripts/check-bundle-remote-code.mjs`](../../scripts/check-bundle-remote-code.mjs), [`src/offscreen/engines/ocr/PaddleOcrEngine.ts`](../../src/offscreen/engines/ocr/PaddleOcrEngine.ts)  
+**Related Devlog:** [`175_phase175_bundle_remote_code_gate.md`](../dev-history/devlog/175_phase175_bundle_remote_code_gate.md)
+
+* **Never let ppu-paddle-ocr's jsdelivr fallback literal reach the bundle:**
+  `ppu-paddle-ocr/web/platform.web.js` (6.12.0) calls `applyDefaultWasmPaths()` at module load; when `ort.env.wasm.wasmPaths` is unset it assigns `https://cdn.jsdelivr.net/npm/onnxruntime-web@${version}/dist/` from `defaultWasmPaths()`. `PaddleOcrEngine.init()` sets `ort.env.wasm.wasmPaths = chrome.runtime.getURL('/ort-wasm/')` before `await import('ppu-paddle-ocr/web')`, so the CDN is never fetched at runtime, but the literal string still lands in the emitted `assets/web-*.js` chunk and Chrome Web Store MV3 review rejects it as remotely-hosted code. The `kites:strip-paddle-ocr-cdn-wasm-fallback` Vite plugin (`vite.config.ts`, `transform` hook on that module id) rewrites the template literal to the extension-local `/ort-wasm/` path populated by `scripts/copy-wasm.mjs`, and throws if the upstream pattern disappears so a dependency bump cannot silently reintroduce the URL. Runtime behavior is unchanged: the fallback still points at the bundled wasm files when unset, and `PaddleOcrEngine`'s explicit `chrome.runtime.getURL('/ort-wasm/')` still wins when it imports `ppu-paddle-ocr/web`.
+* **Enforce with the built-bundle gate:**
+  `npm run bundle:check` (`scripts/check-bundle-remote-code.mjs`) scans the built `dist/` for jsdelivr/unpkg/cdnjs/esm.sh/skypack/jspm hosts, remote `.js`/`.mjs`/`.cjs`/`.wasm` URLs, and remote `importScripts()`/`import()` calls; `npm run package` runs it before zipping, CI runs it after `Build Extension`, and `.githooks/pre-push` runs it before push. Remote model/font/data URLs (`.onnx`, `.woff2`, `.json`) are allowed. `npm run bundle:test` self-tests the gate's failure modes.
