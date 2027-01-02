@@ -85,6 +85,13 @@ jobs:
       - name: Build Extension
         run: npm run build
 
+      # Manifest V3 forbids remotely-hosted code: scan the built bundle for CDN/remote code URLs.
+      - name: Bundle Remote-Code Gate
+        run: npm run bundle:check
+
+      - name: Bundle Remote-Code Gate Self-Test
+        run: npm run bundle:test
+
       # Upload the built extension as an artifact so you can download it
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
